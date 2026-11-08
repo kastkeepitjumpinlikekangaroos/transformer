@@ -679,16 +679,20 @@ ship a fix or move something from "not done" to "done".
   tables (orderbook prices + timestamps) override per-table via
   `output.json`'s `options.compression = "uncompressed"`; the legacy alias
   `NONE` is accepted for symmetry with Spark.
-- **Parquet decode is vectorized**, not row-at-a-time. `ParquetPartitionIterator`
-  uses `ColumnReadStoreImpl` to expose one `ColumnReader` per column per row
-  group and copies values straight into `ColumnarBatch` primitive vectors —
-  no `Group`/`SimpleGroup` allocations, no `Integer`/`Long` boxing per cell.
-  To read a new kind of column, add a `ParquetColumns.Decoding` case, the
-  annotation that selects it in `ParquetColumns.decoding`, and its loop in
-  `decodeColumn`; to write a new `DataType`, extend `ParquetSchema.toMessageType`
-  and `BatchWriteSupport.write`. The decode match is over a sealed type, so a
-  missing loop is a compiler warning; a missing write case is a runtime
-  `UnsupportedOperationException`.
+- **Parquet decode is vectorized**, not row-at-a-time, and not parquet-mr's.
+  parquet-mr reads a row group's pages; `ColumnChunkReader` decodes them in
+  bulk straight into `ColumnarBatch` vectors — no `ColumnReader`, no
+  `Group`/`SimpleGroup` allocations, no `Integer`/`Long` boxing per cell. To
+  read a new kind of column, add a `ParquetColumns.Decoding` case, the
+  annotation that selects it in `ParquetColumns.decoding`, and its case in
+  `ColumnChunkReader.decodeValues` (which reads the page's values as their
+  physical type and converts them); to write a new `DataType`, extend
+  `ParquetSchema.toMessageType` and `BatchWriteSupport.write`. The decode match
+  is over a sealed type, so a missing case is a compiler warning; a missing
+  write case is a runtime `UnsupportedOperationException`. A new value
+  encoding needs nothing to read correctly (an encoding the decoder does not
+  know goes through parquet-mr's `ValuesReader` for it, a value at a time),
+  only to read fast: a `Values` of its own in `ColumnChunkReader`.
 - **A parquet scan reads each file's columns as that file stores them.**
   `ParquetPartitionIterator` asks parquet-mr for the view's columns with
   `setRequestedSchema`, and parquet-mr decodes each column chunk as whatever

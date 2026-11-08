@@ -983,4 +983,90 @@ class ParquetExternalFormatTest {
       if (target == 1L) assertEquals(what, bytes.length, parts.length)
     }
   }
+
+  // ─────────────────────────────────────────────────────────────────────
+  // Pages: every value read, however the writer laid the pages out.
+  // ─────────────────────────────────────────────────────────────────────
+
+  /** The reader decodes a page's definition levels and values in bulk, a
+    * batch at a time, so pages and batches end where they like: a batch
+    * spans pages, a page spans batches, and a dictionary-encoded chunk falls
+    * back to plain pages part way through. Every flat physical type, a
+    * quarter of each optional column NULL, half of each column's values drawn
+    * from a few (a dictionary's) and half not, in seven layouts, read at batch
+    * sizes that cross every boundary, against the values written. */
+  @Test def everyLayoutReadsEveryValueAtEveryBatchSize(): Unit = {
+    val schema = ExternalParquet.schema(
+      """message m {
+        |  required int32 id;
+        |  optional int32 i;
+        |  optional int64 l;
+        |  optional float f;
+        |  optional double d;
+        |  optional boolean b;
+        |  optional binary s (STRING);
+        |  optional binary raw;
+        |  optional fixed_len_byte_array(3) fixed;
+        |  optional int32 day (DATE);
+        |  optional int64 ms (TIMESTAMP(MILLIS,true));
+        |  optional int64 us (TIMESTAMP(MICROS,true));
+        |  optional int32 small (DECIMAL(9,2));
+        |  optional fixed_len_byte_array(9) big (DECIMAL(19,4));
+        |  required double rd;
+        |}""".stripMargin)
+    val rnd = new scala.util.Random(20261108L)
+    val words = Vector.tabulate(40)(k => s"word-$k-" + "x" * (k % 9))
+    def maybe(v: => Any): Any = if (rnd.nextInt(4) == 0) null else v
+    def pick[T](few: => T, many: => T): T = if (rnd.nextBoolean()) few else many
+    val stored: Seq[Seq[Any]] = (0 until 3000).map { id =>
+      Seq[Any](
+        id,
+        maybe(pick(rnd.nextInt(10), rnd.nextInt())),
+        maybe(pick(rnd.nextInt(10).toLong, rnd.nextLong())),
+        maybe(pick(rnd.nextInt(10).toFloat, rnd.nextFloat() * 1e6f)),
+        maybe(pick(rnd.nextInt(10).toDouble, rnd.nextGaussian() * 1e9)),
+        maybe(rnd.nextBoolean()),
+        maybe(pick(words(rnd.nextInt(words.length)), "unique-" + rnd.alphanumeric.take(rnd.nextInt(30)).mkString)),
+        maybe(Array.fill(rnd.nextInt(6))(rnd.nextInt(256).toByte)),
+        maybe(Array.fill(3)(pick(1.toByte, rnd.nextInt(256).toByte))),
+        maybe(pick(rnd.nextInt(10), rnd.nextInt(40000) - 20000)),
+        maybe(pick(rnd.nextInt(10).toLong * 1000L, rnd.nextLong() % 4000000000000L)),
+        maybe(pick(rnd.nextInt(10).toLong, rnd.nextLong() % 4000000000000000L)),
+        maybe(pick(rnd.nextInt(10), rnd.nextInt(2000000000) - 1000000000)),
+        maybe(fixed(BigInteger.valueOf(pick(rnd.nextInt(10).toLong, rnd.nextLong())), 9)),
+        rnd.nextDouble())
+    }
+    // What each stored value reads as, worked out with java.time and
+    // java.math: a byte array as its bytes, a DATE its day, a timestamp its
+    // instant, a decimal its unscaled integer at its scale.
+    val written: Seq[Seq[Any]] = stored.map(_.zipWithIndex.map {
+      case (null, _) => null
+      case (v: Array[Byte], 13) => new JBigDecimal(new BigInteger(v), 4)
+      case (v: Array[Byte], _) => v.toSeq
+      case (v: Int, 9) => java.time.LocalDate.ofEpochDay(v.toLong)
+      case (v: Long, 10) => Instant.ofEpochMilli(v)
+      case (v: Long, 11) => Instant.EPOCH.plus(v, ChronoUnit.MICROS)
+      case (v: Int, 12) => JBigDecimal.valueOf(v.toLong, 2)
+      case (v, _) => v
+    })
+    val layouts = Seq(
+      ExternalParquet.Layout(),
+      ExternalParquet.Layout(dictionaryPageSize = 512),
+      ExternalParquet.Layout(dictionary = false, pageRowLimit = 37),
+      ExternalParquet.Layout(pageRowLimit = 101, codec = CompressionCodecName.SNAPPY),
+      ExternalParquet.Layout(writerVersion = ParquetProperties.WriterVersion.PARQUET_2_0, pageRowLimit = 211),
+      ExternalParquet.Layout(writerVersion = ParquetProperties.WriterVersion.PARQUET_2_0, dictionary = false),
+      ExternalParquet.Layout(byteStreamSplit = true, dictionary = false, pageRowLimit = 500))
+    for (layout <- layouts) {
+      val file = newDir().resolve("layout.parquet")
+      ExternalParquet.write(file, schema, stored, layout)
+      for (batch <- Seq(1, 5, 64, 1000, 4096)) {
+        val got = rows(ParquetReader.fromPath(file.toString, batch))
+        val what = s"$layout at a batch of $batch"
+        assertEquals(s"$what: rows", written.length, got.length)
+        written.indices.find(i => written(i) != got(i))
+          .foreach(i => fail(s"$what: row $i reads ${got(i)}, written ${written(i)}"))
+      }
+    }
+  }
 }

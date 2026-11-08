@@ -7,16 +7,13 @@ import com.transformer.sql.plan.Expr
 import org.apache.hadoop.conf.Configuration
 import org.apache.hadoop.fs.{Path => HPath}
 import org.apache.parquet.column.ColumnDescriptor
-import org.apache.parquet.column.impl.ColumnReadStoreImpl
 import org.apache.parquet.column.page.PageReadStore
-import org.apache.parquet.io.api.{Converter, GroupConverter, PrimitiveConverter}
 import org.apache.parquet.filter2.predicate.FilterPredicate
 import org.apache.parquet.filter2.statisticslevel.StatisticsFilter
 import org.apache.parquet.HadoopReadOptions
 import org.apache.parquet.hadoop.{CodecFactory, ParquetFileReader}
 import org.apache.parquet.hadoop.metadata.{BlockMetaData, ColumnChunkMetaData, CompressionCodecName, FileMetaData}
 import org.apache.parquet.hadoop.util.HadoopInputFile
-import org.apache.parquet.schema.LogicalTypeAnnotation.TimeUnit
 import org.apache.parquet.schema.MessageType
 
 import java.nio.channels.ClosedByInterruptException
@@ -42,13 +39,11 @@ import scala.util.control.NonFatal
   * `readNextRowGroup()`. Skipping is O(1) per group (just a metadata pointer
   * advance) — no column data is read or decoded for skipped groups.
   *
-  * Decode is vectorized at the column-batch level: every row group is unpacked
-  * one column at a time through parquet-mr's [[ColumnReadStoreImpl]] straight
-  * into a [[ColumnarBatch]]'s primitive vectors. No `Group`/`SimpleGroup`
-  * objects are allocated per row, no `Integer`/`Long` boxing — the per-row
-  * overhead is one definition-level check + one primitive value copy. This is
-  * an order of magnitude faster than the older `RecordReader[Group]` path on
-  * wide primitive schemas like the polymarket orderbook.
+  * Decode is vectorized: parquet-mr reads each row group's pages, and
+  * [[ColumnChunkReader]] decodes them a column at a time, in bulk, straight
+  * into a [[ColumnarBatch]]'s typed vectors (definition levels and dictionary
+  * indices a run at a time, PLAIN values a range at a time, a dictionary's
+  * values converted once a chunk).
   *
   * Predicate pushdown is supported via [[withPushdownFilter]]. The supplied
   * predicate is best-effort translated to parquet's `FilterPredicate` and
@@ -458,14 +453,10 @@ object ParquetReader {
   * cost a high-level `HParquetReader` approach would incur. `skipNextRowGroup`
   * only advances the metadata pointer — no column data is read or decoded.
   *
-  * Decode is column-at-a-time. For each loaded row group we instantiate one
-  * [[org.apache.parquet.column.ColumnReader]] per output column, then per
-  * `next()` we copy up to `batchSize` typed values from each reader directly
-  * into the matching primitive vector in a fresh [[ColumnarBatch]]. The
-  * `RecordReader[Group]` path the older implementation used would allocate one
-  * `SimpleGroup` per row plus a wrapping `Integer`/`Long` per cell — billions
-  * of those objects are the dominant cost on a 2.7B-row scan and the entire
-  * reason this rewrite exists.
+  * Decode is column-at-a-time. For each loaded row group we open one
+  * [[ColumnChunkReader]] per output column over its chunk's pages, then per
+  * `next()` each decodes up to `batchSize` rows in bulk into the matching
+  * vector of a fresh [[ColumnarBatch]].
   *
   * `schema` is the view's (all of the first file's columns, or the projected
   * subset). Its columns are found in this file by name and decoded as this
@@ -537,41 +528,19 @@ final class ParquetPartitionIterator(
     val mc = columns.requested.getColumns
     Array.tabulate(mc.size)(i => mc.get(i))
   }
-  private val maxDefinitionLevels: Array[Int] =
-    columnDescriptors.map(_.getMaxDefinitionLevel)
   private val decodings: Array[ParquetColumns.Decoding] = columns.decodings
-  // Per-column String intern cache. parquet-mr decoders return a fresh
-  // `Binary` per row and converting that to a `String` via `toStringUsingUTF8`
-  // allocates a brand-new `String` on every call. In ETL workloads it's
-  // typical for a single column (foreign-key columns like `market_id`) to
-  // hold a tiny dictionary of unique values repeated millions of times — so
-  // we cache `Binary → String` per row group and reuse the same `String`
-  // instance for matching subsequent rows. The cache is reset at row-group
-  // boundaries. Null entries mean "not a string column" — populated lazily in
-  // `decodeColumn`.
-  //
-  // A column caches at most `InternBudgetBytes` of values a row group. A key
-  // is the `Binary` the decoder returned: a dictionary's own value, which a
-  // lookup finds by reference, or a slice of a page buffer, which keeps that
-  // page alive while the row group is read. Unbounded, a column whose values
-  // do not repeat, such as a JSON document per row, kept every value of the
-  // row group and every page it was read from (some 600 MB a row group of
-  // polymarket's snapshots, on each thread reading one), so a scan of it ran
-  // out of a 4 GB heap; bounded, it keeps the pages of its first values.
-  private val stringInternCache: Array[java.util.HashMap[org.apache.parquet.io.api.Binary, String]] =
-    new Array[java.util.HashMap[org.apache.parquet.io.api.Binary, String]](columnDescriptors.length)
-  private val internedBytes: Array[Long] = new Array[Long](columnDescriptors.length)
   // Strict UTF-8, for a binaryAsString column; one an iterator, which one
   // thread at a time reads.
   private lazy val utf8: java.nio.charset.CharsetDecoder = java.nio.charset.StandardCharsets.UTF_8.newDecoder()
     .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
     .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+  private val strictUtf8: () => java.nio.charset.CharsetDecoder = () => utf8
 
   private val groupsToProcess: Int = math.max(0, endRowGroup - startRowGroup)
   private var groupsAdvanced: Int = 0
-  // Column readers + remaining row count for the row group currently being
-  // decoded. Reset whenever we advance to a new row group.
-  private var columnReaders: Array[org.apache.parquet.column.ColumnReader] = _
+  // Column chunk readers + remaining row count for the row group currently
+  // being decoded. Reset whenever we advance to a new row group.
+  private var chunks: Array[ColumnChunkReader] = _
   private var currentRowsRemaining: Long = 0L
   // The row group being read, by its place in the file, for a refusal, and
   // its rows.
@@ -584,7 +553,7 @@ final class ParquetPartitionIterator(
       closed = true
       try reader.close() catch { case _: Throwable => () }
       // The row group being read is let go with the file.
-      columnReaders = null
+      chunks = null
       currentRowsRemaining = 0L
       LeakAudit.closed(this)
     }
@@ -624,27 +593,14 @@ final class ParquetPartitionIterator(
           closeQuietly()
           return false
         }
-        // ColumnReadStoreImpl needs a GroupConverter for the (unused-by-us)
-        // record-assembly path; supply a no-op one so we never pay for record
-        // materialization — we drive each column reader directly. Making a
-        // column's reader reads its dictionary page.
-        val crs = new ColumnReadStoreImpl(
-          pages,
-          ParquetPartitionIterator.NoopGroupConverter,
-          columns.requested,
-          reader.getFileMetaData.getCreatedBy
-        )
-        columnReaders = Array.tabulate(columnDescriptors.length) { c =>
-          try crs.getColumnReader(columnDescriptors(c))
+        // Opening a column's chunk reads its dictionary page.
+        chunks = Array.tabulate(columnDescriptors.length) { c =>
+          try new ColumnChunkReader(pages.getPageReader(columnDescriptors(c)), columnDescriptors(c), decodings(c),
+            fileLabel, schema.fields(c).name, strictUtf8)
           catch { case e: Throwable if ParquetReader.libraryFailure(e) => throw columnRefusal(c, absoluteIdx, e) }
         }
         currentRowsRemaining = pages.getRowCount
         currentGroupRows = pages.getRowCount
-        // Reset the per-column intern caches — Binary refs from the prior
-        // row group's page buffers are no longer valid once that row group's
-        // pages are released.
-        java.util.Arrays.fill(stringInternCache.asInstanceOf[Array[AnyRef]], null)
-        java.util.Arrays.fill(internedBytes, 0L)
         if (metricsRecorder != null) {
           metricsRecorder.addRowGroupsRead(1L)
           // Compressed bytes for the row group from the footer — cheap and
@@ -686,7 +642,7 @@ final class ParquetPartitionIterator(
     val ncols = schema.length
     var c = 0
     try while (c < ncols) {
-      try decodeColumn(out, c, rowsThisBatch)
+      try chunks(c).read(out.column(c), 0, rowsThisBatch, batchFirstRow)
       catch { case e: Throwable if ParquetReader.libraryFailure(e) => throw columnRefusal(c, currentGroup, e) }
       c += 1
     } catch { case e: Throwable => closeQuietly(); throw e }
@@ -736,264 +692,11 @@ final class ParquetPartitionIterator(
     } catch { case e: Throwable if ParquetReader.libraryFailure(e) => false }
     finally alone.close()
   }
-
-  /** Drain `rowCount` values from `columnReaders(col)` into `batch.column(col)`.
-    *
-    * The hot inner loop is dispatched once per column (not per row) on how
-    * this file stores the column, then specialized to the matching primitive
-    * vector. Each row is one definition-level check + one typed copy — no
-    * boxing, no `Group` allocation.
-    */
-  private def decodeColumn(batch: ColumnarBatch, col: Int, rowCount: Int): Unit = {
-    val cr = columnReaders(col)
-    val maxDef = maxDefinitionLevels(col)
-    val vec = batch.column(col)
-    decodings(col) match {
-      case ParquetColumns.Decoding.Booleans =>
-        val v = vec.asInstanceOf[BooleanVector]
-        var r = 0
-        while (r < rowCount) {
-          if (cr.getCurrentDefinitionLevel < maxDef) v.setNull(r)
-          else v.set(r, cr.getBoolean)
-          cr.consume(); r += 1
-        }
-      case ParquetColumns.Decoding.Ints | ParquetColumns.Decoding.UnsignedNarrowInts =>
-        val v = vec.asInstanceOf[IntVector]
-        var r = 0
-        while (r < rowCount) {
-          if (cr.getCurrentDefinitionLevel < maxDef) v.setNull(r)
-          else v.set(r, cr.getInteger)
-          cr.consume(); r += 1
-        }
-      case ParquetColumns.Decoding.UnsignedInts =>
-        val v = vec.asInstanceOf[LongVector]
-        var r = 0
-        while (r < rowCount) {
-          if (cr.getCurrentDefinitionLevel < maxDef) v.setNull(r)
-          else v.set(r, java.lang.Integer.toUnsignedLong(cr.getInteger))
-          cr.consume(); r += 1
-        }
-      case ParquetColumns.Decoding.Dates =>
-        val v = vec.asInstanceOf[DateVector]
-        var r = 0
-        while (r < rowCount) {
-          if (cr.getCurrentDefinitionLevel < maxDef) v.setNull(r)
-          else v.set(r, cr.getInteger)
-          cr.consume(); r += 1
-        }
-      case ParquetColumns.Decoding.Longs =>
-        val v = vec.asInstanceOf[LongVector]
-        var r = 0
-        while (r < rowCount) {
-          if (cr.getCurrentDefinitionLevel < maxDef) v.setNull(r)
-          else v.set(r, cr.getLong)
-          cr.consume(); r += 1
-        }
-      case ParquetColumns.Decoding.UnsignedLongs =>
-        val v = vec.asInstanceOf[DecimalVector]
-        var r = 0
-        while (r < rowCount) {
-          if (cr.getCurrentDefinitionLevel < maxDef) v.setNull(r)
-          else {
-            val bits = cr.getLong
-            v.set(r,
-              if (bits >= 0L) java.math.BigDecimal.valueOf(bits)
-              else new java.math.BigDecimal(java.math.BigInteger.valueOf(bits).add(ParquetPartitionIterator.TwoTo64)))
-          }
-          cr.consume(); r += 1
-        }
-      case ParquetColumns.Decoding.Timestamps(unit) =>
-        val v = vec.asInstanceOf[TimestampVector]
-        var r = 0
-        unit match {
-          case TimeUnit.MICROS =>
-            while (r < rowCount) {
-              if (cr.getCurrentDefinitionLevel < maxDef) v.setNull(r)
-              else v.set(r, cr.getLong)
-              cr.consume(); r += 1
-            }
-          case TimeUnit.MILLIS =>
-            while (r < rowCount) {
-              if (cr.getCurrentDefinitionLevel < maxDef) v.setNull(r)
-              else {
-                val millis = cr.getLong
-                if (millis > ParquetPartitionIterator.MaxMillis || millis < ParquetPartitionIterator.MinMillis)
-                  throw new ParquetReader.OutOfRange(
-                    s"Parquet file '$fileLabel' column '${schema.fields(col).name}' holds TIMESTAMP(MILLIS) " +
-                      s"$millis, which is past the range of a timestamp in microseconds")
-                v.set(r, millis * 1000L)
-              }
-              cr.consume(); r += 1
-            }
-          case TimeUnit.NANOS =>
-            while (r < rowCount) {
-              if (cr.getCurrentDefinitionLevel < maxDef) v.setNull(r)
-              else v.set(r, Math.floorDiv(cr.getLong, 1000L))
-              cr.consume(); r += 1
-            }
-        }
-      case ParquetColumns.Decoding.Int96Timestamps =>
-        // parquet-mr surfaces the 12 bytes as a Binary; `int96ToMicros`
-        // reads the Julian day and nanoseconds of the day out of them.
-        val v = vec.asInstanceOf[TimestampVector]
-        var r = 0
-        while (r < rowCount) {
-          if (cr.getCurrentDefinitionLevel < maxDef) v.setNull(r)
-          else v.set(r,
-            try ParquetPartitionIterator.int96ToMicros(cr.getBinary.getBytes)
-            catch {
-              case e: ArithmeticException => throw new ParquetReader.OutOfRange(
-                s"Parquet file '$fileLabel' column '${schema.fields(col).name}' holds an ${e.getMessage}, " +
-                  "which is past the range of a timestamp in microseconds")
-            })
-          cr.consume(); r += 1
-        }
-      case ParquetColumns.Decoding.Floats =>
-        val v = vec.asInstanceOf[FloatVector]
-        var r = 0
-        while (r < rowCount) {
-          if (cr.getCurrentDefinitionLevel < maxDef) v.setNull(r)
-          else v.set(r, cr.getFloat)
-          cr.consume(); r += 1
-        }
-      case ParquetColumns.Decoding.HalfFloats =>
-        val v = vec.asInstanceOf[FloatVector]
-        var r = 0
-        while (r < rowCount) {
-          if (cr.getCurrentDefinitionLevel < maxDef) v.setNull(r)
-          else v.set(r, java.lang.Float.float16ToFloat(cr.getBinary.get2BytesLittleEndian))
-          cr.consume(); r += 1
-        }
-      case ParquetColumns.Decoding.Doubles =>
-        val v = vec.asInstanceOf[DoubleVector]
-        var r = 0
-        while (r < rowCount) {
-          if (cr.getCurrentDefinitionLevel < maxDef) v.setNull(r)
-          else v.set(r, cr.getDouble)
-          cr.consume(); r += 1
-        }
-      case ParquetColumns.Decoding.Strings =>
-        val v = vec.asInstanceOf[StringVector]
-        // Lazily build the row-group-scoped intern cache. After the first
-        // ~K distinct values are seen the cache hits dominate and we save
-        // a `String` allocation per row. For columns with very high
-        // distinct cardinality (a UUID per row, say) the cache stays
-        // ineffective but the overhead is one HashMap lookup per row —
-        // negligible next to the avoided allocation on the common case.
-        var cache = stringInternCache(col)
-        if (cache == null) {
-          cache = new java.util.HashMap[org.apache.parquet.io.api.Binary, String]()
-          stringInternCache(col) = cache
-        }
-        var r = 0
-        while (r < rowCount) {
-          if (cr.getCurrentDefinitionLevel < maxDef) v.setNull(r)
-          else {
-            val bin = cr.getBinary
-            var s = cache.get(bin)
-            if (s == null) {
-              s = bin.toStringUsingUTF8
-              if (internedBytes(col) < ParquetPartitionIterator.InternBudgetBytes) {
-                cache.put(bin, s)
-                internedBytes(col) += bin.length
-              }
-            }
-            v.set(r, s)
-          }
-          cr.consume(); r += 1
-        }
-      case ParquetColumns.Decoding.BinaryText =>
-        // As Strings, but each value is decoded strictly: bytes that are no
-        // UTF-8 fail the read rather than read as U+FFFD.
-        val v = vec.asInstanceOf[StringVector]
-        var cache = stringInternCache(col)
-        if (cache == null) {
-          cache = new java.util.HashMap[org.apache.parquet.io.api.Binary, String]()
-          stringInternCache(col) = cache
-        }
-        var r = 0
-        while (r < rowCount) {
-          if (cr.getCurrentDefinitionLevel < maxDef) v.setNull(r)
-          else {
-            val bin = cr.getBinary
-            var s = cache.get(bin)
-            if (s == null) {
-              s = try utf8.decode(bin.toByteBuffer).toString
-                catch {
-                  case _: java.nio.charset.CharacterCodingException => throw new ParquetReader.Unreadable(
-                    s"Parquet file '$fileLabel' column '${schema.fields(col).name}' row ${batchFirstRow + r + 1} is " +
-                      "not valid UTF-8, which binaryAsString reads the column as", null)
-                }
-              if (internedBytes(col) < ParquetPartitionIterator.InternBudgetBytes) {
-                cache.put(bin, s)
-                internedBytes(col) += bin.length
-              }
-            }
-            v.set(r, s)
-          }
-          cr.consume(); r += 1
-        }
-      case ParquetColumns.Decoding.Bytes =>
-        val v = vec.asInstanceOf[BinaryVector]
-        var r = 0
-        while (r < rowCount) {
-          if (cr.getCurrentDefinitionLevel < maxDef) v.setNull(r)
-          else v.set(r, cr.getBinary.getBytes)
-          cr.consume(); r += 1
-        }
-      case ParquetColumns.Decoding.IntDecimals(_, scale) =>
-        val v = vec.asInstanceOf[DecimalVector]
-        var r = 0
-        while (r < rowCount) {
-          if (cr.getCurrentDefinitionLevel < maxDef) v.setNull(r)
-          else v.set(r, java.math.BigDecimal.valueOf(cr.getInteger.toLong, scale))
-          cr.consume(); r += 1
-        }
-      case ParquetColumns.Decoding.LongDecimals(_, scale) =>
-        val v = vec.asInstanceOf[DecimalVector]
-        var r = 0
-        while (r < rowCount) {
-          if (cr.getCurrentDefinitionLevel < maxDef) v.setNull(r)
-          else v.set(r, java.math.BigDecimal.valueOf(cr.getLong, scale))
-          cr.consume(); r += 1
-        }
-      case ParquetColumns.Decoding.ByteDecimals(_, scale) =>
-        val v = vec.asInstanceOf[DecimalVector]
-        var r = 0
-        while (r < rowCount) {
-          if (cr.getCurrentDefinitionLevel < maxDef) v.setNull(r)
-          else {
-            // BigInteger reads big-endian two's complement and copies what
-            // it keeps, so the page's own bytes can be handed over.
-            val unscaled = cr.getBinary.getBytesUnsafe
-            if (unscaled.length == 0) throw new ParquetReader.Unreadable(
-              s"Parquet file '$fileLabel' column '${schema.fields(col).name}' holds a DECIMAL with no bytes", null)
-            v.set(r, new java.math.BigDecimal(new java.math.BigInteger(unscaled), scale))
-          }
-          cr.consume(); r += 1
-        }
-    }
-  }
 }
 
 object ParquetPartitionIterator {
-  // ColumnReadStoreImpl requires a GroupConverter (it'd use it to assemble
-  // records if anyone called `getRecordReader`). We never do, so an
-  // empty-everything converter is plenty.
-  private[parquet] val NoopGroupConverter: GroupConverter = new GroupConverter {
-    private val sink: PrimitiveConverter = new PrimitiveConverter {}
-    override def getConverter(fieldIndex: Int): Converter = sink
-    override def start(): Unit = ()
-    override def end(): Unit = ()
-  }
-
   // Added to a negative INT64's value, its value read as unsigned.
   private[parquet] val TwoTo64: java.math.BigInteger = java.math.BigInteger.ONE.shiftLeft(64)
-
-  /** The bytes of values a string column interns a row group: past them, a
-    * value not yet cached is decoded each time it is read. A foreign key's
-    * distinct values in a row group fit many times over. */
-  private[parquet] val InternBudgetBytes: Long = 4L * 1024 * 1024
 
   // The TIMESTAMP(MILLIS) values that have a microsecond value: times 1000,
   // anything past these overflows a long.

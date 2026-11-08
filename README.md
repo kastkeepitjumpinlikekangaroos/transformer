@@ -1050,9 +1050,12 @@ InputFilePath("data.csv",
 
 ### Parquet
 
-- Read: vectorized — `parquet-hadoop` open + `ColumnReadStoreImpl` decode
-  straight into `ColumnarBatch` primitive vectors. No `Group`/`SimpleGroup`
-  objects allocated per row. Row groups are packed into ~256MB partitions so a
+- Read: vectorized — `parquet-hadoop` reads each row group's pages, and the
+  reader decodes them itself, in bulk, straight into `ColumnarBatch` vectors:
+  definition levels and dictionary indices a run at a time, PLAIN values a
+  range at a time, and each dictionary's values once, so a dictionary-encoded
+  string column is one shared string per distinct value. No
+  `Group`/`SimpleGroup` objects allocated per row. Row groups are packed into ~256MB partitions so a
   multi-GB single file still saturates worker threads. A row group counts as
   the larger of its footer's uncompressed and compressed sizes, so one whose
   writer left its size 0 is read too (it was skipped, and its rows lost).

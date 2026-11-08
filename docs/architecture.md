@@ -844,13 +844,32 @@ pointing at this flag (see `oomHint` in `DataJob.scala`).
 Both directions skip the `Group`/`SimpleGroup` row-object model that
 `parquet-mr`'s example readers use.
 
-- Read: `ParquetPartitionIterator` opens one `ColumnReader` per output column
-  per row group (via `ColumnReadStoreImpl`) and decodes column-at-a-time
-  straight into `ColumnarBatch` primitive vectors. The per-row cost is one
-  definition-level check + one typed copy. On the polymarket orderbook scan
-  (2.7B rows × ~12 columns) this is the dominant speedup over the old
-  `RecordReader[Group]` path — billions of `SimpleGroup` allocations + cell-
-  level `Integer`/`Long` boxing were the bottleneck.
+- Read: parquet-mr reads each row group's column chunks (`readNextRowGroup`)
+  and hands over their pages, decompressed and checked against their CRCs;
+  from there `ColumnChunkReader` decodes them itself, one per output column
+  per row group, in bulk and a batch at a time, straight into the
+  `ColumnarBatch`'s typed vectors. A page's definition levels and a
+  dictionary page's indices are Parquet's RLE / bit-packing hybrid, read a
+  run at a time (`RleHybrid`: an RLE run is one `Arrays.fill`, a bit-packed
+  one parquet-mr's generated unpackers, 32 values a call), and a batch whose
+  levels are one run of non-NULL values skips them altogether. PLAIN
+  fixed-width values are copied out of the page's bytes a range at a time
+  (a little-endian `ByteBuffer` view's bulk `get`), and a dictionary page is
+  decoded once a chunk into a typed array, so a dictionary-encoded value is
+  an array read by index; a byte-array dictionary converts each value on its
+  first use (`ChunkDictionary.converted`), so a dictionary-encoded string
+  column is one shared `String` for each distinct value a chunk, gathered by
+  index, with no `String` and no hash a row. A segment of rows with NULLs
+  decodes its values packed together and spreads them over the non-NULL
+  rows. The encodings few writers use (`DELTA_BINARY_PACKED`,
+  `DELTA_LENGTH_BYTE_ARRAY`, `DELTA_BYTE_ARRAY`, `BYTE_STREAM_SPLIT`, and
+  old `BIT_PACKED` levels) go through parquet-mr's own value readers a value
+  at a time. parquet-mr's `ColumnReader`, a virtual call or three for each
+  value's level, value and advance and the dictionary index decoded one at a
+  time, took three quarters of a polymarket scan's CPU, and a `HashMap` the
+  reader kept to intern strings hashed every value of a string column; with
+  them gone a scan of three FLOAT columns of a 326M-row file ran 2x faster
+  and a `GROUP BY` of its `market_id` 2.5x.
 - Which loop a column gets is decided per file. `ParquetColumns.resolve`
   finds the view's columns in the file by name and gives each a `Decoding`
   from that file's own physical type and annotation, and the iterator asks
@@ -902,8 +921,11 @@ Both directions skip the `Group`/`SimpleGroup` row-object model that
   footer that is not valid metadata. Reading a row group
   (`readNextRowGroup`, which reads each chunk's page headers): the column at
   fault is found by reading each chunk alone. Decoding a column (its
-  dictionary page as its reader is made, its data pages in `decodeColumn`):
-  the column is the one being read. `ParquetReader.libraryFailure` says what
+  dictionary page as its `ColumnChunkReader` is made, its data pages as each
+  batch is read): the column is the one being read, and anything the decoder
+  throws on a page that does not decode (its bytes ending before its values,
+  a run or a length past them, a dictionary index past the dictionary) is the
+  page's refusal. `ParquetReader.libraryFailure` says what
   is the library's to wrap: not the reader's own refusals, not a fatal error
   or an interruption, but a missing codec library's `LinkageError`. A codec
   the classpath cannot decompress (`ParquetReader.decompresses`, a
@@ -929,26 +951,17 @@ JVM from the `transformer.batch_capacity` system property (or the
 (`--config=batch1`, `batch2`) so that every batch boundary inside an operator
 is crossed on a test's few rows ([testing.md](testing.md#whole-suite-configurations)).
 
-**Per-row-group String intern cache.** `ParquetPartitionIterator` holds a
-per-output-column `HashMap[Binary, String]` that's lazily allocated on the
-first String-typed column it decodes and reset at every row-group
-boundary (because the underlying `Binary` references point into the
-just-freed page buffers). On any column with significant duplication —
-the typical case for foreign-key columns like `market_id`, status flags,
-side enums — the cache collapses the per-row `Binary.toStringUsingUTF8()`
-allocation down to one `String` per unique value per row group. On the
-polymarket orderbook scan that's ~13K String objects instead of ~210M,
-which eliminates the dominant young-gen allocation source AND lets
-downstream `ObjectArrayCodec`-keyed group-bys hit identity-equality
-fast paths on the cached `String`'s cached `hashCode`. A key is the
-decoder's own `Binary` (a dictionary value, found by reference), so a key
-from a plain page keeps that page alive; a column therefore caches at most
-`InternBudgetBytes` (4 MB) of values a row group, past which a new value is
-decoded each time. Unbounded, a column of values that never repeat (polymarket
-snapshots' JSON `data`, 317 MB a row group decompressed) kept all of them and
-their pages, about 600 MB a row group on each thread reading one, and a scan
-of it ran out of a 4 GB heap; bounded, it reads in 2 GB, and a foreign key's
-distinct values fit many times over.
+**Strings are shared through the dictionary, not interned.** A string read
+from a dictionary-encoded page is the one `String` its chunk's dictionary
+converted that value to, so a foreign-key column like `market_id` holds one
+`String` per distinct value a row group (some 24K a row group of the
+polymarket orderbook, not 1M), and a `GROUP BY` or a join on it compares
+those `String`s, whose hash each caches. A string from a PLAIN page (what a
+writer falls back to once a chunk's dictionary is full, the common case for
+values that rarely repeat) is a `String` of its own, decoded from the page's
+bytes and holding none of them, so a column of values that never repeat
+(polymarket snapshots' JSON `data`, 317 MB a row group decompressed) keeps
+nothing of its pages beyond the batch being read.
 
 ### 3d. Parquet predicate pushdown
 
