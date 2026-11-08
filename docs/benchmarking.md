@@ -105,7 +105,7 @@ In-memory counters:
 | `unmatchedRows` | Rows emitted null-padded by outer-join preservation — unmatched probe rows and unmatched build rows both count. |
 | `buildNanos` | Time spent building the keymap: once for a broadcast join (in the pre-materialization pass) or a join in waves, once a shard for a sharded one. |
 | `probeNanos` | Time spent in the probe loop, summed over every partition and wave task that probed, whichever thread it ran on. A join's output is made as it is pulled, so the time a consumer spends between pulls is not in it; with partitions probed at once it can exceed the query's wall time. |
-| `keyCodecPath` | 0 = LongHashMap fast path, 1 = `PackedBytesCodec`, 2 = `ObjectArrayCodec`, 3 = `SingleObjectKeyCodec` (single non-packable column — e.g. `GROUP BY market_id`). |
+| `keyCodecPath` | 0 = one key a long holds, in a `LongHashMap`; any other key's build rows are grouped by `KeyedRows` (hashed a column at a time, no key object), the value naming the key's shape as the aggregate's does: 1 every column fixed-width, 2 several with a string, binary or decimal, 3 one such column. |
 
 Grace-hash spill counters:
 

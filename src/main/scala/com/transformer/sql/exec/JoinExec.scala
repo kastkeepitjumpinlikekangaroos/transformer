@@ -118,12 +118,12 @@ final case class HashJoinExec(
   private val probeOut: Int = if (probeIsLeft) 0 else nLeftCols
   private val buildOut: Int = if (probeIsLeft) nLeftCols else 0
 
-  // Key encoding. Both sides share one codec layout (its bit/byte layout
-  // depends only on key TYPES, not column positions): `keyCodec` is bound to
-  // the probe side's key columns ([[KeyCodec.encodeFromBatch]] reads them), and
-  // `buildCodec` to the build side's, which the build side's keys are encoded
-  // with from its columnar batch. Computed keys (non-ColRef) are evaluated a
-  // batch at a time and encoded from their values ([[KeyCodec.encodeBoxed]]).
+  // The keys. Both sides' have one list of types; a ColRef key is read from
+  // its side's columns as they are, any other evaluated a batch at a time.
+  // The build rows are grouped by key ([[KeyedRows]], or [[LongHashMap]] for
+  // one key a long holds), and a probe batch's keys hashed at once
+  // ([[JoinKeys.hashes]]) and compared column by column, so no row makes a key
+  // object.
   private val nKeys: Int = buildKeys.length
   private val keyTypes: Array[DataType] = buildKeys.iterator.map(_.dataType).toArray
   private val buildKeyExprs: Array[Expr] = buildKeys.toArray
@@ -134,14 +134,6 @@ final case class HashJoinExec(
     if (buildKeysAreColRefs) buildKeyExprs.map(_.asInstanceOf[ColRefExpr].index) else null
   private val probeKeyColIndices: Array[Int] =
     if (probeKeysAreColRefs) probeKeyExprs.map(_.asInstanceOf[ColRefExpr].index) else null
-  private val keyCodec: KeyCodec = {
-    val indices =
-      if (probeKeysAreColRefs) probeKeyColIndices
-      else new Array[Int](nKeys)
-    KeyCodec.forColumns(indices, keyTypes)
-  }
-  private val buildCodec: KeyCodec =
-    if (buildKeysAreColRefs) KeyCodec.forColumns(buildKeyColIndices, keyTypes) else keyCodec
 
   // Fast path: single fixed-width-numeric-fittable ColRef join key on BOTH
   // sides → swap out the AnyRef keymap for [[LongHashMap]]. Both sides read
@@ -202,7 +194,8 @@ final case class HashJoinExec(
   }
 
   // Stamp the constant key-codec path code into the metrics node once at
-  // construction. See [[HashJoinExec]] companion for the path codes.
+  // construction. See [[HashJoinExec]] companion for the path codes: 0 the
+  // one-long fast path; any other a key `KeyedRows` groups, named by its shape.
   private val keyCodecPathCode: Long = {
     if (useJoinLongKey) HashJoinExec.KeyPathLong
     else if (nKeys == 0) HashJoinExec.KeyPathObject // pairing: no codec
@@ -367,22 +360,16 @@ final case class HashJoinExec(
     buildSide(Scheduler.submitAndAwaitAll(tasks))
   }
 
-  /** One build partition's batches, as read, and for computed keys each
-    * row's key. */
+  /** One build partition's batches, as read. */
   private def collectBuildPartition(p: Int): CollectedBuildPartition = {
     val it = buildPlan.execute(p)
     try collectBuild(it) finally Closing.close(it)
   }
 
-  /** Every batch of `it`, kept as read (a batch is not changed once read),
-    * and when the build keys are computed (non-ColRef) each row's key,
-    * evaluated once a batch via `evalVec` and encoded from its values: null
-    * where one is NULL, which matches nothing. Shared by the build
-    * collection and the grace-hash bucket reload. */
+  /** Every batch of `it`, kept as read (a batch is not changed once read).
+    * Shared by the build collection and the grace-hash bucket reload. */
   private def collectBuild(it: Iterator[ColumnarBatch]): CollectedBuildPartition = {
     val batches = mutable.ArrayBuffer.empty[ColumnarBatch]
-    val keys: mutable.ArrayBuffer[AnyRef] = if (buildKeysAreColRefs) null else mutable.ArrayBuffer.empty[AnyRef]
-    val keyBuf: Array[Any] = if (keys != null) new Array[Any](nKeys) else null
     var rows = 0L
     while (it.hasNext) {
       val b = it.next()
@@ -390,24 +377,9 @@ final case class HashJoinExec(
       if (n > 0) {
         batches += b
         rows += n
-        if (keys != null) {
-          val keyVecs = Array.tabulate(nKeys)(i => buildKeyExprs(i).evalVec(b))
-          var r = 0
-          while (r < n) {
-            var anyNull = false
-            var k = 0
-            while (k < nKeys) {
-              val kv = keyVecs(k)
-              if (kv.isNull(r)) { anyNull = true; keyBuf(k) = null } else keyBuf(k) = kv.getBoxed(r)
-              k += 1
-            }
-            keys += (if (anyNull) null else keyCodec.encodeBoxed(keyBuf))
-            r += 1
-          }
-        }
       }
     }
-    CollectedBuildPartition(batches, rows, keys)
+    CollectedBuildPartition(batches, rows)
   }
 
   /** The build side of `parts`' rows, in order: compacted into one batch,
@@ -450,24 +422,12 @@ final case class HashJoinExec(
       }
       BuildSide(batch, n, null, keyMap)
     } else {
-      val keyMap = new util.HashMap[AnyRef, IntList]()
-      def put(key: AnyRef, i: Int): Unit =
-        if (key != null) {
-          var list = keyMap.get(key)
-          if (list == null) {
-            list = new IntList
-            keyMap.put(key, list)
-          }
-          list.add(i)
-        }
-      if (buildKeysAreColRefs) {
-        var i = 0
-        while (i < n) { put(buildCodec.encodeFromBatchSkipIfAnyNull(batch, i), i); i += 1 }
-      } else {
-        var i = 0
-        parts.foreach(_.keys.foreach { key => put(key, i); i += 1 })
-      }
-      BuildSide(batch, n, keyMap, null)
+      // The keys' columns: the batch's own for ColRef keys, else each key
+      // evaluated once over the whole build side.
+      val keyVecs =
+        if (buildKeysAreColRefs) Array.tabulate(nKeys)(k => batch.column(buildKeyColIndices(k)))
+        else Array.tabulate(nKeys)(k => buildKeyExprs(k).evalVec(batch))
+      BuildSide(batch, n, KeyedRows(keyVecs, keyTypes, n), null)
     }
   }
 
@@ -541,15 +501,20 @@ final case class HashJoinExec(
   private final class ProbeCursor(open: () => Iterator[ColumnarBatch], val build: BuildSide, val matched: util.BitSet) {
     private var batches: Iterator[ColumnarBatch] = null
     private var batch: ColumnarBatch = null
+    // The batch's key columns, their hashes and the rows with a NULL key,
+    // for a key the build side groups in `KeyedRows`.
     private var keyVecs: Array[ColumnVector] = null
-    private val keyBuf: Array[Any] = if (probeKeysAreColRefs) null else new Array[Any](nKeys)
+    private var keyHashes: Array[Long] = new Array[Long](0)
+    private val keyNulls: util.BitSet = new util.BitSet()
     private var row = 0
-    // The row being matched, when `inRow`: its candidates (null for none) and
-    // the next to examine. `kept`: whether a candidate of the row whose pairs
+    // The row being matched, when `inRow`: its candidates, the build rows
+    // `candidates(next)` until `candidates(end)` (null for none), `next` the
+    // next to examine. `kept`: whether a candidate of the row whose pairs
     // were last checked passed the condition, until that row is finished.
     private var inRow = false
-    private var candidates: IntList = null
+    private var candidates: Array[Int] = null
     private var next = 0
+    private var end = 0
     private var kept = false
     private var finished = false
     // `extra`'s candidate pairs and the batch they are gathered into.
@@ -581,12 +546,12 @@ final case class HashJoinExec(
       var spent = 0L
       while (!finished && !out.full && spent < work) {
         if (inRow) {
-          if (candidates != null && next < candidates.size) {
-            val n = math.min(math.min(candidates.size - next, out.room).toLong, work - spent).toInt
-            out.addRun(row, candidates.values, next, n)
+          if (candidates != null && next < end) {
+            val n = math.min(math.min(end - next, out.room).toLong, work - spent).toInt
+            out.addRun(row, candidates, next, n)
             if (matched != null) {
               var i = next
-              while (i < next + n) { matched.set(candidates.values(i)); i += 1 }
+              while (i < next + n) { matched.set(candidates(i)); i += 1 }
             }
             next += n
             spent += n
@@ -642,8 +607,8 @@ final case class HashJoinExec(
         if (!inRow) {
           startRow(tallies)
           spent += 1L
-        } else if (candidates != null && next < candidates.size) {
-          val b = candidates.values(next)
+        } else if (candidates != null && next < end) {
+          val b = candidates(next)
           chunkProbe(n) = row
           chunkBuild(n) = b
           pairProbe(m) = row
@@ -716,8 +681,7 @@ final case class HashJoinExec(
     /** Start probe row `row` of the batch: its candidates looked up. */
     private def startRow(tallies: ProbeTallies): Unit = {
       tallies.inputRows += 1L
-      candidates = lookup(row)
-      next = 0
+      lookup(row)
       inRow = true
     }
 
@@ -736,36 +700,46 @@ final case class HashJoinExec(
       if (batches.hasNext) {
         batch = batches.next()
         row = 0
-        // For computed probe keys, evaluate each key once a batch; ColRef
-        // keys are read straight from the batch's columns.
-        keyVecs = if (keyBuf == null) null else Array.tabulate(nKeys)(i => probeKeyExprs(i).evalVec(batch))
+        if (!useJoinLongKey) {
+          // The batch's keys, a ColRef's column as it is and any other key
+          // evaluated once, and every row's key hashed at once.
+          keyVecs =
+            if (probeKeysAreColRefs) Array.tabulate(nKeys)(k => batch.column(probeKeyColIndices(k)))
+            else Array.tabulate(nKeys)(k => probeKeyExprs(k).evalVec(batch))
+          val n = batch.numRows
+          if (keyHashes.length < n) keyHashes = new Array[Long](n)
+          keyNulls.clear()
+          JoinKeys.hashes(keyVecs, keyTypes, n, keyHashes, keyNulls)
+        }
       } else close()
     }
 
-    /** The build rows probe row `r` of the batch can match: none for a NULL
-      * key, which matches nothing (three-valued logic). */
-    private def lookup(r: Int): IntList =
+    /** The build rows probe row `r` of the batch can match, into
+      * `candidates`, `next` and `end`: none for a NULL key, which matches
+      * nothing (three-valued logic). */
+    private def lookup(r: Int): Unit = {
+      candidates = null
+      next = 0
+      end = 0
       if (useJoinLongKey) {
         val col = batch.column(probeKeyLongIdx)
-        if (col.isNull(r)) null
-        else build.keyMapLong.get(KeyCodec.readAsLong(col, r))
-      } else {
-        val key: AnyRef =
-          if (probeKeysAreColRefs) keyCodec.encodeFromBatchSkipIfAnyNull(batch, r)
-          else {
-            var k = 0
-            var anyNull = false
-            while (k < nKeys) {
-              val kv = keyVecs(k)
-              val v: Any = if (kv.isNull(r)) null else kv.getBoxed(r)
-              if (v == null) anyNull = true
-              keyBuf(k) = v
-              k += 1
-            }
-            if (anyNull) null else keyCodec.encodeBoxed(keyBuf)
+        if (!col.isNull(r)) {
+          val list = build.keyMapLong.get(KeyCodec.readAsLong(col, r))
+          if (list != null) {
+            candidates = list.values
+            end = list.size
           }
-        if (key == null) null else build.keyMap.get(key)
+        }
+      } else if (!keyNulls.get(r)) {
+        val keyed = build.keyed
+        val g = keyed.find(keyHashes(r), keyVecs, r)
+        if (g >= 0) {
+          candidates = keyed.rows
+          next = keyed.offsets(g)
+          end = keyed.offsets(g + 1)
+        }
       }
+    }
 
     /** Stop reading: the stream is closed, read to its end or not. */
     def close(): Unit = {
@@ -1241,14 +1215,14 @@ object HashJoinExec {
 /** A build side: every build row compacted into one batch, and the rows
   * under each key, by index, a row with a NULL key under none (it matches
   * nothing, but a join that keeps unmatched build rows still emits it).
-  * Exactly one of `keyMap` / `keyMapLong` is non-null — `keyMapLong` when
-  * the equi-join key is a single fixed-width-numeric ColRef on both sides,
-  * `keyMap` otherwise. Read-only once built: a broadcast join's is read by
+  * Exactly one of `keyed` / `keyMapLong` is non-null: `keyMapLong` when the
+  * equi-join key is a single fixed-width-numeric ColRef on both sides,
+  * `keyed` otherwise. Read-only once built: a broadcast join's is read by
   * every partition's probe at once. */
 private[exec] final case class BuildSide(
     batch: ColumnarBatch,
     rows: Int,
-    keyMap: util.HashMap[AnyRef, IntList],
+    keyed: KeyedRows,
     keyMapLong: LongHashMap[IntList])
 
 /** The build rows under one key: their indices, in the order the rows were
@@ -1263,14 +1237,10 @@ private[exec] final class IntList {
   }
 }
 
-/** One build partition's batches, as read, their row count, and the
-  * pre-encoded key of each row when build keys are computed expressions
-  * (`keys` is null for ColRef keys, which are encoded from the compacted
-  * batch). */
+/** One build partition's batches, as read, and their row count. */
 private[exec] final case class CollectedBuildPartition(
     batches: mutable.ArrayBuffer[ColumnarBatch],
-    rows: Long,
-    keys: mutable.ArrayBuffer[AnyRef])
+    rows: Long)
 
 /** Probe-side row counts a [[HashJoinExec]] cursor accumulates over one fill
   * and surfaces through the `probeSideRows` / `matchedRows` /

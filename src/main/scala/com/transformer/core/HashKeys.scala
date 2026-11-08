@@ -36,9 +36,6 @@ package com.transformer.core
   *
   * NULL semantics: GROUP BY / DISTINCT / PARTITION BY group NULLs together —
   * the codec assigns a deterministic, single bucket to NULL values per column.
-  * [[encodeFromBatchSkipIfAnyNull]] returns the Java `null` sentinel instead
-  * of a key when any key column is NULL — for hash-join probes where SQL
-  * three-valued logic says a NULL key can never match.
   *
   * Decoding [[decode]] writes a previously-encoded key back into the requested
   * output columns. The aggregate emit path uses this to materialize group keys
@@ -60,11 +57,6 @@ sealed trait KeyCodec {
   /** Encode a key by reading primitives directly out of `batch`'s columns at
     * the indices bound at construction. */
   def encodeFromBatch(batch: ColumnarBatch, row: Int): AnyRef
-
-  /** Variant of [[encodeFromBatch]] that returns `null` (the Java null) when
-    * any key column is NULL at `row`. Used by hash-join probe — a NULL key
-    * can never match under SQL three-valued equi-join semantics. */
-  def encodeFromBatchSkipIfAnyNull(batch: ColumnarBatch, row: Int): AnyRef
 
   /** Write the key back into `out`'s columns `[baseCol, baseCol + numKeys)`
     * at row `outRow`. The target columns must have the same [[DataType]]s as
@@ -367,7 +359,6 @@ object EmptyKeyCodec extends KeyCodec {
   def numKeys: Int = 0
   def encodeBoxed(values: Array[Any]): AnyRef = SENTINEL
   def encodeFromBatch(batch: ColumnarBatch, row: Int): AnyRef = SENTINEL
-  def encodeFromBatchSkipIfAnyNull(batch: ColumnarBatch, row: Int): AnyRef = SENTINEL
   def decode(key: AnyRef, out: ColumnarBatch, baseCol: Int, outRow: Int): Unit = ()
   def newScratch(): AnyRef = SENTINEL
   def encodeIntoScratch(scratch: AnyRef, batch: ColumnarBatch, row: Int): Unit = ()
@@ -424,15 +415,6 @@ final class PackedBytesCodec private[core] (
       i += 1
     }
     new BytesKey(bytes)
-  }
-
-  def encodeFromBatchSkipIfAnyNull(batch: ColumnarBatch, row: Int): AnyRef = {
-    var i = 0
-    while (i < numKeys) {
-      if (batch.column(columnIndices(i)).isNull(row)) return null
-      i += 1
-    }
-    encodeFromBatch(batch, row)
   }
 
   def encodeBoxed(values: Array[Any]): AnyRef = {
@@ -810,18 +792,6 @@ final class ObjectArrayCodec private[core] (
     new ObjectArrayKey(arr)
   }
 
-  def encodeFromBatchSkipIfAnyNull(batch: ColumnarBatch, row: Int): AnyRef = {
-    val arr = new Array[AnyRef](numKeys)
-    var i = 0
-    while (i < numKeys) {
-      val col = batch.column(columnIndices(i))
-      if (col.isNull(row)) return null
-      arr(i) = KeyCodec.keyValue(col.getBoxed(row).asInstanceOf[AnyRef], decimalScales(i))
-      i += 1
-    }
-    new ObjectArrayKey(arr)
-  }
-
   def encodeBoxed(values: Array[Any]): AnyRef = {
     val arr = new Array[AnyRef](numKeys)
     var i = 0
@@ -958,12 +928,6 @@ final class SingleObjectKeyCodec private[core] (
       if (col.isNull(row)) null
       else KeyCodec.keyValue(col.getBoxed(row).asInstanceOf[AnyRef], decimalScale)
     new SingleObjectKey(v)
-  }
-
-  def encodeFromBatchSkipIfAnyNull(batch: ColumnarBatch, row: Int): AnyRef = {
-    val col = batch.column(columnIndex)
-    if (col.isNull(row)) return null
-    new SingleObjectKey(KeyCodec.keyValue(col.getBoxed(row).asInstanceOf[AnyRef], decimalScale))
   }
 
   def encodeBoxed(values: Array[Any]): AnyRef =

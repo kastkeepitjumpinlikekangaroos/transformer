@@ -61,10 +61,8 @@ class HashKeysTest {
     val k1 = c.encodeFromBatch(b, 0)
     val k2 = c.encodeFromBatch(b, 0)
     val k3 = c.encodeBoxed(new Array[Any](0))
-    val k4 = c.encodeFromBatchSkipIfAnyNull(b, 0)
     assertSame(k1, k2)
     assertSame(k1, k3)
-    assertSame(k1, k4)
   }
 
   // ---------------------------------------------------------------------------
@@ -209,19 +207,6 @@ class HashKeysTest {
     assertEquals(k0, k1)
     assertEquals(k0.hashCode(), k1.hashCode())
     assertNotEquals(k0, k2) // NULL distinct from 0
-  }
-
-  @Test def packedSkipIfAnyNullReturnsJavaNull(): Unit = {
-    val schema = Schema(Field("x", DataType.LongType), Field("y", DataType.IntType))
-    val codec = KeyCodec.forColumns(Array(0, 1), Array[DataType](DataType.LongType, DataType.IntType))
-    val b = new ColumnarBatch(schema, 2)
-    val xs = b.column(0).asInstanceOf[LongVector]
-    val ys = b.column(1).asInstanceOf[IntVector]
-    xs.set(0, 1L); ys.setNull(0)
-    xs.set(1, 1L); ys.set(1, 2)
-    b.setNumRows(2)
-    assertNull(codec.encodeFromBatchSkipIfAnyNull(b, 0))
-    assertNotNull(codec.encodeFromBatchSkipIfAnyNull(b, 1))
   }
 
   @Test def packedBoxedAndDirectAgree(): Unit = {
@@ -386,19 +371,6 @@ class HashKeysTest {
       }
       assertEquals(s"$codec keeps distinct values apart", classes.length, representatives.distinct.length)
     }
-  }
-
-  @Test def objectArraySkipIfAnyNullReturnsJavaNull(): Unit = {
-    val schema = Schema(Field("s", DataType.StringType), Field("l", DataType.LongType))
-    val codec = KeyCodec.forColumns(Array(0, 1), Array[DataType](DataType.StringType, DataType.LongType))
-    val b = new ColumnarBatch(schema, 2)
-    b.column(0).asInstanceOf[StringVector].setNull(0)
-    b.column(1).asInstanceOf[LongVector].set(0, 1L)
-    b.column(0).asInstanceOf[StringVector].set(1, "x")
-    b.column(1).asInstanceOf[LongVector].set(1, 2L)
-    b.setNumRows(2)
-    assertNull(codec.encodeFromBatchSkipIfAnyNull(b, 0))
-    assertNotNull(codec.encodeFromBatchSkipIfAnyNull(b, 1))
   }
 
   @Test def objectArrayBoxedAndDirectAgree(): Unit = {

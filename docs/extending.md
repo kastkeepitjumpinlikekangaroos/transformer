@@ -651,15 +651,18 @@ list it as inert with the reason. Check the reason against real parser output �
 every plain table.
 
 **If the operator hashes per-row keys (group-by, set semantics, partition
-keys, join keys), use `core/HashKeys.scala`'s `KeyCodec` rather than
+keys), use `core/HashKeys.scala`'s `KeyCodec` rather than
 building a `Seq[Any]` per row.** Construct it via
 `KeyCodec.forColumns(indices, types)` with the column indices and types of
 the key columns; for keys that are pure `ColRefExpr` use `encodeFromBatch`
 (skips per-row boxing on fixed-width columns), for computed expressions
 eval into a reusable `Array[Any]` and call `encodeBoxed`. The codec exposes
 `decode` for re-materializing keys into output columns (used by
-`HashAggregateExec`'s emit path), and `encodeFromBatchSkipIfAnyNull` for
-join-probe NULL short-circuiting. See
+`HashAggregateExec`'s emit path). A join's keys go through
+`sql/exec/KeyedRows.scala`'s `JoinKeys` instead (hashed a key column at a
+time, no key object, a NULL key in no group), which keys every type as the
+codecs do; a type the codecs key a new way needs the same case there and a
+place among `keyed_rows_test`'s types, which holds the two to one answer. See
 [architecture.md §2a](architecture.md#2a-keycodec--packed-keys-for-pipeline-breakers).
 A hash outside a codec — a route to a shard or a spill bucket, a `java.util`
 set of values — has to call the same values equal the codec does: a byte array

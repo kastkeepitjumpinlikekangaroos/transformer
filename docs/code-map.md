@@ -134,6 +134,11 @@ navigation hint, not a comprehensive directory listing.
   and `RowGroupEncoder`, which encodes a row group's pages from the vectors a
   column at a time: writing a new `DataType` is a case in its `writeColumn`
   and in `ParquetSchema.toMessageType`.
+- `sql/exec/KeyedRows.scala` (~250 LOC): a hash join's build rows grouped
+  by a key a long does not hold, and `JoinKeys`, the key hash a column at a
+  time and the key equality, one case a type. A new `DataType` a join can
+  key on needs a case in `JoinKeys` and a place among `keyed_rows_test`'s
+  types, which holds `JoinKeys` to `KeyCodec`.
 - `core/ColumnarBatch.scala` (~860 LOC) — defines ten `ColumnVector`
   subclasses, each with its typed copies (`copyTo` a cell, `copyRange` a run
   of rows, `gather` by a selection and `gatherChunks` from a sort's chunks),

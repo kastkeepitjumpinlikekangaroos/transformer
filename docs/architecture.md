@@ -177,8 +177,8 @@ filter keeps (`Filter: a > 1; keeps no column`).
 
 ### 2a. KeyCodec — packed keys for pipeline breakers
 
-`HashAggregate`, `HashJoin`, `Distinct`, and `WindowExec.processSpec` all
-key into a `HashMap` per row. The old implementation built a `Seq[Any]` per
+`HashAggregate`, `Distinct`, and `WindowExec.processSpec` all
+key into a `HashMap` per row (`HashJoin` keys by `KeyedRows`, below). The old implementation built a `Seq[Any]` per
 row (allocation + boxed-element walk on every `hashCode`/`equals`), which
 dominated CPU once group cardinality climbed into the millions.
 `core/HashKeys.scala` replaces that with a small codec hierarchy:
@@ -219,9 +219,10 @@ column types. Operators detect when every key expression is a pure
 references) and use `encodeFromBatch` for the boxing-free fast path;
 otherwise they eval the expressions into a reusable `Array[Any]` and call
 `encodeBoxed`. NULL keys group together (GROUP BY semantics) via dedicated
-null bits / null elements; for hash-join probes that need NULL to short-
-circuit a non-match, the codec exposes `encodeFromBatchSkipIfAnyNull`,
-which returns the Java `null` sentinel instead of a key.
+null bits / null elements. A join, where a NULL key matches nothing, keys by
+`JoinKeys` instead (`KeyedRows`, under "Running a join"), which keeps a row
+with a NULL key out of every group and calls two keys equal exactly when the
+codecs do.
 
 **A `NaN` or `-0.0` key.** A float key agrees with `Ops.eq`, whose floats
 follow `Ops.floatCompare`: every `NaN` is one value and `-0.0` is `0.0`.
@@ -2095,8 +2096,19 @@ to write each row into the correct half of the output array, so callers
 never observe the swap.
 
 **Running a join.** `HashJoinExec` builds one side into one columnar batch
-(its partitions' batches compacted, `ColumnVector.gather`) and a multi-map
-from key to the indices of its rows (`IntList`s, unboxed), and reads the
+(its partitions' batches compacted, `ColumnVector.gather`) and groups its
+rows by key: one key a long holds in a `LongHashMap` of `IntList`s, any other
+in `KeyedRows` (`sql/exec/KeyedRows.scala`), each key's rows contiguous in
+one array, in the order read. A key's 64-bit hash (`JoinKeys.hashes`, a key
+column at a time, the same for the build side and each probe batch) finds
+its group in an open-addressing table of longs, one a group: the hash's
+high half beside the group's number, the low half choosing the slot, so a
+probe reads one slot and then the group's rows, whose first it compares the
+key's columns with to tell a collision apart (`JoinKeys.same`, the equality
+every key codec keys by: a float's key bits, a decimal by value). No build
+or probe row makes a key object: a `HashMap` of `ObjectArrayKey`s (an
+`Object[]` with a boxed `Long`) was 45% of a 5.6M-row self-join's CPU and
+some 150 bytes a key. The join reads the
 other through a probe cursor (`ProbeCursor`), which every path shares, so
 match semantics live in one place: it holds a probe stream (opened by its
 first fill), the batch it is in and that batch's computed key vectors, the

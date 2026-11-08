@@ -1653,10 +1653,9 @@ class SqlEngineTest {
     assertEquals(Seq(100, 80), rows.map(_("score")))
   }
 
-  @Test def joinOnTwoLongKeysHitsPackedCodec(): Unit = {
-    // Both join columns are integers, multi-column → PackedBytesCodec on the
-    // probe-side encodeFromBatchSkipIfAnyNull fast path (not LongHashMap —
-    // that needs a single column).
+  @Test def joinOnTwoIntegerKeysGroupsBuildRowsByBoth(): Unit = {
+    // Both join columns are integers, two of them: the build rows are grouped
+    // by KeyedRows (a LongHashMap needs a single column).
     val left = tmpCsv("l.csv", "a,b,n\n1,10,one\n2,20,two\n3,30,three\n")
     val right = tmpCsv("r.csv", "a,b,m\n1,10,X\n2,20,Y\n2,21,Z\n")
     val cat = new Catalog
