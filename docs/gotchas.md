@@ -2201,8 +2201,9 @@ ship a fix or move something from "not done" to "done".
 - **A parquet string column's intern cache had no bound.** Its keys are slices
   of page buffers, so a column whose values never repeat (a JSON document per
   row) kept every value of a row group and every page of it: polymarket's
-  snapshots ran out of a 4 GB heap on a three-group aggregate. It now caches 4
-  MB of values a row group (architecture §3c).
+  snapshots ran out of a 4 GB heap on a three-group aggregate. The reader now
+  caches nothing: a dictionary's values are converted once a chunk, and a
+  PLAIN page's strings are each their own (architecture §3c).
 - **A stopped query finishes the work that holds its rows.** Ctrl-C in
   `transformer query`'s shell sets `ExecutionOptions.stopped`, which every scan
   asks before each batch (architecture §3g); a sort merging what it read, or a

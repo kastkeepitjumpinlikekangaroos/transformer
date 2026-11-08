@@ -940,10 +940,10 @@ final class SingleObjectKeyScratch
   * column's type is not [[KeyCodec.isPackable]] (i.e. String / Binary /
   * Decimal / NullType). The dominant target shape in the polymarket
   * pipeline is `GROUP BY market_id` over an aggregation of 100M+ rows,
-  * where `market_id` is a fixed-width hex string the parquet decoder has
-  * already interned per row group — so `encodeFromBatch` returns a stable
-  * reference into the intern cache and the wrapper carries it through the
-  * map without copying. */
+  * where `market_id` is a fixed-width hex string the parquet reader decodes
+  * to one `String` per distinct value of a row group's dictionary — so
+  * `encodeFromBatch` returns that shared reference and the wrapper carries
+  * it through the map without copying. */
 final class SingleObjectKeyCodec private[core] (
     private val columnIndex: Int,
     private val columnType: DataType) extends KeyCodec {
