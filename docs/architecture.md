@@ -869,7 +869,15 @@ Both directions skip the `Group`/`SimpleGroup` row-object model that
 
 - Read: parquet-mr reads each row group's column chunks (`readNextRowGroup`)
   and hands over their pages, decompressed and checked against their CRCs;
-  from there `ColumnChunkReader` decodes them itself, one per output column
+  the decompressors are the reader's own for `SNAPPY` and `ZSTD`
+  (`PageCodecs`, given to parquet-mr as its codec factory): aircompressor's,
+  in Java, for `SNAPPY`, and for `ZSTD` zstd-jni's byte-array call once its
+  library has loaded, which the first `ZSTD` reader starts on a thread of its
+  own, aircompressor's until then. zstd-jni and snappy-java load a native
+  library from a temporary copy they make every run, which macOS checks
+  before it loads (170 ms before a query's first page); both decoders give a
+  page the same bytes, so which decodes a page changes no result. A page's
+  bytes then go to `ColumnChunkReader`, which decodes them itself, one per output column
   per row group, in bulk and a batch at a time, straight into the
   `ColumnarBatch`'s typed vectors. A page's definition levels and a
   dictionary page's indices are Parquet's RLE / bit-packing hybrid, read a

@@ -10,6 +10,10 @@ scala_library(
         # sql/plan supplies Expr — needed by ParquetFilterTranslator to lower a
         # bound transformer predicate into parquet-mr's FilterApi.
         "//src/main/scala/com/transformer/sql/plan",
+        # The ZSTD and SNAPPY decoders PageCodecs decompresses pages with,
+        # which parquet-hadoop already depends on.
+        "@maven//:com_github_luben_zstd_jni",
+        "@maven//:io_airlift_aircompressor",
         "@maven//:org_apache_hadoop_hadoop_common",
         "@maven//:org_apache_parquet_parquet_column",
         "@maven//:org_apache_parquet_parquet_common",

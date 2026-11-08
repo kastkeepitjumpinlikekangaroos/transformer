@@ -10,7 +10,7 @@ import org.apache.parquet.column.ColumnDescriptor
 import org.apache.parquet.column.page.PageReadStore
 import org.apache.parquet.filter2.predicate.FilterPredicate
 import org.apache.parquet.filter2.statisticslevel.StatisticsFilter
-import org.apache.parquet.HadoopReadOptions
+import org.apache.parquet.{HadoopReadOptions, ParquetReadOptions}
 import org.apache.parquet.hadoop.{CodecFactory, ParquetFileReader}
 import org.apache.parquet.hadoop.metadata.{BlockMetaData, ColumnChunkMetaData, CompressionCodecName, FileMetaData,
   ParquetMetadata}
@@ -218,14 +218,20 @@ object ParquetReader {
     * carry them: Arrow writes none unless asked, parquet-mr one on every page.
     * Only a refusal's diagnosis reads with them unchecked. */
   private[parquet] def open(hif: HadoopInputFile, verifyChecksums: Boolean = true): ParquetFileReader =
-    ParquetFileReader.open(hif,
-      HadoopReadOptions.builder(hif.getConfiguration).usePageChecksumVerification(verifyChecksums).build())
+    ParquetFileReader.open(hif, readOptions(hif, verifyChecksums))
 
   /** `hif` opened as [[open]] opens it, over `footer`, the one its view read
     * when it opened, which is not read again. */
   private[parquet] def open(hif: HadoopInputFile, footer: ParquetMetadata): ParquetFileReader =
-    new ParquetFileReader(hif.getConfiguration, hif.getPath, footer,
-      HadoopReadOptions.builder(hif.getConfiguration).usePageChecksumVerification(true).build())
+    new ParquetFileReader(hif.getConfiguration, hif.getPath, footer, readOptions(hif, verifyChecksums = true))
+
+  /** A reader's options: its pages checked against their CRCs when asked,
+    * and decompressed by [[PageCodecs]]. */
+  private def readOptions(hif: HadoopInputFile, verifyChecksums: Boolean): ParquetReadOptions =
+    HadoopReadOptions.builder(hif.getConfiguration)
+      .usePageChecksumVerification(verifyChecksums)
+      .withCodecFactory(new PageCodecs(hif.getConfiguration))
+      .build()
 
   /** A parquet file the reader refuses, in its own words: the message names
     * the file, and the column and row group where the reader knows them, and
@@ -260,12 +266,13 @@ object ParquetReader {
 
   private val codecsDecompressed = new java.util.concurrent.ConcurrentHashMap[CompressionCodecName, java.lang.Boolean]()
 
-  /** Whether parquet-mr can decompress `codec` on this classpath: it makes a
-    * decompressor for it, once a codec. `BROTLI` and `LZO` need codec classes
-    * nothing here ships, and Hadoop's `LZ4` needs the lz4 library. */
+  /** Whether a page of `codec` can be decompressed on this classpath: ZSTD
+    * and SNAPPY by [[PageCodecs]], any other if parquet-mr makes a
+    * decompressor for it, asked once a codec. `BROTLI` and `LZO` need codec
+    * classes nothing here ships, and Hadoop's `LZ4` needs the lz4 library. */
   private[parquet] def decompresses(codec: CompressionCodecName): Boolean =
     codecsDecompressed.computeIfAbsent(codec, c => java.lang.Boolean.valueOf(
-      c == CompressionCodecName.UNCOMPRESSED || {
+      c == CompressionCodecName.UNCOMPRESSED || PageCodecs.decodes(c) || {
         val factory = new CodecFactory(defaultConf, 0)
         try { factory.getDecompressor(c); true }
         catch { case e: Throwable if NonFatal(e) || e.isInstanceOf[LinkageError] => false }

@@ -3,6 +3,7 @@ package com.transformer.write.parquet
 import com.transformer.core._
 
 import org.apache.hadoop.conf.Configuration
+import org.apache.parquet.bytes.BytesInput
 import org.apache.parquet.column.{ColumnWriteStore, ColumnWriter, ParquetProperties}
 import org.apache.parquet.compression.CompressionCodecFactory
 import org.apache.parquet.hadoop.{CodecFactory, ColumnChunkPageWriteStore, ParquetFileWriter}
@@ -522,12 +523,16 @@ object ParquetWriter {
   * string that is the very `String` the row before it held is written as the
   * same `Binary`, its UTF-8 encoded once for the run.
   *
-  * Has a codec factory of its own: parquet-mr's compressors are not safe to
-  * share between threads. */
+  * Has a compressor of its own: parquet-mr's are not safe to share between
+  * threads. SNAPPY pages are compressed by aircompressor, written in Java
+  * ([[RowGroupEncoder.SnappyPages]]), any other codec by parquet-mr's codec
+  * factory. */
 private[parquet] final class RowGroupEncoder(schema: Schema, messageType: MessageType, codec: CompressionCodecName) {
   private val props = ParquetWriter.Properties
-  private val codecs = new CodecFactory(ParquetWriter.baseConf, props.getPageSizeThreshold)
-  private val compressor: CompressionCodecFactory.BytesInputCompressor = codecs.getCompressor(codec)
+  private val codecs: CodecFactory =
+    if (codec == CompressionCodecName.SNAPPY) null else new CodecFactory(ParquetWriter.baseConf, props.getPageSizeThreshold)
+  private val compressor: CompressionCodecFactory.BytesInputCompressor =
+    if (codecs == null) new RowGroupEncoder.SnappyPages else codecs.getCompressor(codec)
   private val pages = new ColumnChunkPageWriteStore(compressor, messageType, props.getAllocator,
     props.getColumnIndexTruncateLength, props.getPageWriteChecksumEnabled)
   private val columns: ColumnWriteStore = props.newColumnWriteStore(messageType, pages, pages)
@@ -599,7 +604,7 @@ private[parquet] final class RowGroupEncoder(schema: Schema, messageType: Messag
       try columns.close()
       finally {
         try pages.close()
-        finally codecs.release()
+        finally if (codecs != null) codecs.release()
       }
     }
 
@@ -704,5 +709,35 @@ private[parquet] final class RowGroupEncoder(schema: Schema, messageType: Messag
       System.arraycopy(minimal, 0, out, length - minimal.length, minimal.length)
       out
     }
+  }
+}
+
+private[parquet] object RowGroupEncoder {
+
+  /** SNAPPY pages, compressed by aircompressor, which ships with parquet-mr.
+    * parquet-mr's SNAPPY codec is snappy-java, which copies its native library
+    * out of its jar to a temporary file the first time a JVM compresses,
+    * deletes it as the JVM exits, and loads it, which macOS checks as it would
+    * any new library: 180 ms of the first SNAPPY page every run writes. A
+    * page compresses to the same bytes on every run, as a sliced write needs
+    * ([[ParquetWriter.writeSliced]]). */
+  final class SnappyPages extends CompressionCodecFactory.BytesInputCompressor {
+    private val snappy = new io.airlift.compress.snappy.SnappyCompressor
+
+    def compress(bytes: BytesInput): BytesInput = {
+      // The page's bytes where they lie, when they lie in one array.
+      val stream = bytes.toInputStream
+      val n = stream.available
+      val in = stream.slice(n)
+      val (array, from) =
+        if (in.hasArray) (in.array, in.arrayOffset + in.position)
+        else { val a = new Array[Byte](n); in.duplicate.get(a); (a, 0) }
+      val out = new Array[Byte](snappy.maxCompressedLength(n))
+      BytesInput.from(out, 0, snappy.compress(array, from, n, out, 0, out.length))
+    }
+
+    def getCodecName: CompressionCodecName = CompressionCodecName.SNAPPY
+
+    def release(): Unit = ()
   }
 }

@@ -6,6 +6,9 @@ scala_library(
     visibility = ["//visibility:public"],
     deps = [
         "//src/main/scala/com/transformer/core",
+        # The SNAPPY compressor RowGroupEncoder writes pages with, which
+        # parquet-hadoop already depends on.
+        "@maven//:io_airlift_aircompressor",
         "@maven//:org_apache_hadoop_hadoop_common",
         "@maven//:org_apache_parquet_parquet_column",
         "@maven//:org_apache_parquet_parquet_common",

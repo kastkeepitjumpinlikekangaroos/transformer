@@ -1103,7 +1103,8 @@ class ParquetExternalFormatTest {
       ExternalParquet.Layout(pageRowLimit = 101, codec = CompressionCodecName.SNAPPY),
       ExternalParquet.Layout(writerVersion = ParquetProperties.WriterVersion.PARQUET_2_0, pageRowLimit = 211),
       ExternalParquet.Layout(writerVersion = ParquetProperties.WriterVersion.PARQUET_2_0, dictionary = false),
-      ExternalParquet.Layout(byteStreamSplit = true, dictionary = false, pageRowLimit = 500))
+      ExternalParquet.Layout(byteStreamSplit = true, dictionary = false, pageRowLimit = 500),
+      ExternalParquet.Layout(pageRowLimit = 300, codec = CompressionCodecName.ZSTD))
     for (layout <- layouts) {
       val file = newDir().resolve("layout.parquet")
       ExternalParquet.write(file, schema, stored, layout)

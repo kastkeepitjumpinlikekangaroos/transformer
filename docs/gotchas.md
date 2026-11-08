@@ -922,6 +922,23 @@ ship a fix or move something from "not done" to "done".
   length bounded by the bytes left. A row group that fails is pinned to its
   column by reading each chunk alone: parquet-mr reads a group's chunks
   together, and its error names none.
+- **A native codec library costs a query 170 ms before its first page.**
+  zstd-jni and snappy-java each copy their library out of the jar to a new
+  temporary file the first time a JVM uses them, delete it as the JVM exits,
+  and load it, and macOS checks a library it has not seen before it loads:
+  0.17 s of every query over a `ZSTD` file (all of the polymarket dataset)
+  and 0.18 s of the first `SNAPPY` page a run wrote. `PageCodecs` decodes
+  `SNAPPY` in Java and `ZSTD` in Java until zstd-jni has loaded on a thread
+  of its own; the writer compresses `SNAPPY` in Java
+  (`RowGroupEncoder.SnappyPages`), so a page compresses to the same bytes on
+  every run. aircompressor's `ZSTD` decodes slower than zstd-jni's (a top-n
+  over three orderbook columns 0.6 s slower in Java alone), which is why a
+  long scan still switches to the library. Loading the library from a fixed
+  copy kept between runs would skip the check after the first, but a fixed
+  path in a shared temporary directory is one another user can plant a
+  library at. An empty `SNAPPY` or `ZSTD` input decompressing to no bytes is
+  no block or frame, which a data page v2 of no values holds and parquet-mr's
+  codecs read as nothing; `PageCodecs` reads it so too.
 - **parquet's `LZ4` is Hadoop's codec, which needs the lz4 library; `BROTLI`
   and `LZO` have no codec here.** parquet-mr decompresses `LZ4` through
   Hadoop's `Lz4Codec`, which calls `net.jpountz.lz4` (lz4-java), a dependency

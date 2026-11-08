@@ -1105,7 +1105,12 @@ InputFilePath("data.csv",
   early parquet-cpp wrote one, fails as a page that does not decode. A column
   compressed with a codec the reader does not have (`BROTLI`, `LZO`) fails the
   view as it opens, naming the file, the column and the codec, rather than at
-  its first page partway through a scan. An encrypted file is refused as one,
+  its first page partway through a scan. `SNAPPY` pages are decompressed, and
+  written, in Java (aircompressor), and `ZSTD` pages in Java until zstd-jni's
+  native library has loaded on a thread of its own, then by it: each native
+  library loads from a temporary copy of itself every run, which macOS checks
+  first, 0.17 s of every query over the polymarket files, all `ZSTD`, that a
+  small query no longer waits for. An encrypted file is refused as one,
   whether its footer is encrypted or only its columns: the reader holds no
   keys.
 - A page whose header carries a CRC is checked against it, and one whose

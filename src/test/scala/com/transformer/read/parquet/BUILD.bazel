@@ -14,6 +14,10 @@ scala_junit_test(
         # ParquetReader.withPushdownFilter in the pushdown test.
         "//src/main/scala/com/transformer/sql/plan",
         "//src/main/scala/com/transformer/write/parquet",
+        # The libraries whose frames a page decodes alike from either decoder.
+        "@maven//:com_github_luben_zstd_jni",
+        "@maven//:org_apache_parquet_parquet_common",
+        "@maven//:org_xerial_snappy_snappy_java",
         "@maven//:junit_junit",
     ],
 )

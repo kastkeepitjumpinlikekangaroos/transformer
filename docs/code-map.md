@@ -124,7 +124,8 @@ navigation hint, not a comprehensive directory listing.
   of parquet column is a `Decoding` case in `ParquetColumns.scala` plus its
   case in `decodeValues`. Why a footer parquet-mr refused does not read is
   `ParquetFooter.scala` (~310 LOC), with the lenient Thrift walker
-  `CompactThrift`.
+  `CompactThrift`. `PageCodecs.scala` (~110 LOC) decompresses `SNAPPY` and
+  `ZSTD` pages without waiting for a native library.
 - `write/parquet/ParquetWriter.scala` (~710 LOC) — `ParquetWriter` (one file,
   staged under a temp name and committed: `write` encodes on the calling
   thread, `writeSliced` a slice of rows at a time on the pool, appended in

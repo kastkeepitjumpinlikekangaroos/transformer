@@ -455,4 +455,55 @@ class ParquetRoundtripTest {
     val back = collectRows(ParquetReader.fromPath(target.toString)).sortBy(_("i").asInstanceOf[Int])
     assertEquals(rows.map(_(1)), back.map(_("s")))
   }
+
+  /** A page decodes to the same bytes whichever decoder reads it
+    * (`PageCodecs`): ZSTD frames zstd-jni made at three levels, through
+    * aircompressor and through zstd-jni, and SNAPPY blocks snappy-java made,
+    * through aircompressor, for an empty page, a byte, runs, random bytes
+    * and repetitive text. A page whose header gives a size it does not
+    * decompress to fails, naming its codec. */
+  @Test def aPageDecodesToTheSameBytesWhicheverDecoderReadsIt(): Unit = {
+    val rnd = new java.util.Random(11)
+    val random = new Array[Byte](300000)
+    rnd.nextBytes(random)
+    val text = ("market_id 0x1234 BUY 0.5;" * 20000).getBytes(java.nio.charset.StandardCharsets.US_ASCII)
+    val pages = Seq(Array.emptyByteArray, Array[Byte](42), Array.fill[Byte](70000)(7), random, text)
+    com.github.luben.zstd.util.Native.load()
+    def decoded(d: org.apache.parquet.compression.CompressionCodecFactory.BytesInputDecompressor,
+                frame: Array[Byte], size: Int): Array[Byte] = {
+      val stream = d.decompress(org.apache.parquet.bytes.BytesInput.from(frame), size).toInputStream
+      val out = new Array[Byte](stream.available)
+      stream.read(out)
+      out
+    }
+    for (page <- pages) {
+      for (level <- Seq(1, 3, 19); jni <- Seq(false, true))
+        assertArrayEquals(s"ZSTD level $level, zstd-jni $jni, ${page.length} bytes", page,
+          decoded(PageCodecs.zstd(() => jni), com.github.luben.zstd.Zstd.compress(page, level), page.length))
+      assertArrayEquals(s"SNAPPY, ${page.length} bytes", page,
+        decoded(PageCodecs.snappy, org.xerial.snappy.Snappy.compress(page), page.length))
+    }
+    val e = assertThrows(classOf[java.io.IOException], () =>
+      PageCodecs.snappy.decompress(org.apache.parquet.bytes.BytesInput.from(org.xerial.snappy.Snappy.compress(text)),
+        text.length + 1))
+    assertTrue(e.getMessage, e.getMessage.contains("a SNAPPY page decompresses to"))
+  }
+
+  /** Our writer compresses SNAPPY pages in Java (aircompressor), which
+    * parquet-mr's own reader, through snappy-java, reads as it wrote them:
+    * strings that repeat and strings that do not, numbers and NULLs, over
+    * several pages and row groups. */
+  @Test def ourSnappyPagesReadAsParquetMrReadsThem(): Unit = {
+    val schema = Schema(Field("i", DataType.LongType), Field("s", DataType.StringType), Field("d", DataType.DoubleType))
+    val rows = (0 until 30000).map { i =>
+      Seq[Any](i.toLong, if (i % 13 == 0) null else if (i % 2 == 0) s"side-${i % 3}" else s"text-$i-${"x" * (i % 50)}",
+        if (i % 17 == 0) null else i * 0.25)
+    }
+    val target = Files.createTempFile("pq-snappy-", ".parquet")
+    Files.delete(target)
+    TParquetWriter.writeAll(target, schema, rows.grouped(1000).map(makeBatch(schema, _)),
+      Map("parquet_row_group_size" -> "200000"))
+    assertTrue(ExternalParquet.rowGroupSizes(target).length > 1)
+    assertEquals(rows.map(_.map(v => if (v == null) null else v.toString)), ExternalParquet.read(target))
+  }
 }
