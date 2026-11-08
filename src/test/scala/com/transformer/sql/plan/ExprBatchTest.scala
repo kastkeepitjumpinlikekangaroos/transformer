@@ -2151,4 +2151,56 @@ class ExprBatchTest {
       assertParity(BinOpExpr(op, s, LitExpr("BUY", DataType.StringType), DataType.BooleanType), b)
     for (p <- Seq("BUY%", "%E%", "_UY")) assertParity(LikeExpr(s, LitExpr(p, DataType.StringType), negated = false), b)
   }
+
+  /** `Ops.floatCompare` is one total order: numbers in their IEEE order, the
+    * two zeros equal, and NaN, whatever its bits, equal to itself and above
+    * every number, the infinities included. Held against ranks written out
+    * here, since every other test compares two paths that both call it. */
+  @Test def floatCompareIsOneTotalOrder(): Unit = {
+    val otherNaN = java.lang.Double.longBitsToDouble(0x7ff0000000000001L)
+    val ranked: Seq[(Double, Int)] = Seq(
+      Double.NegativeInfinity -> 0, -Double.MaxValue -> 1, -1.5 -> 2, -Double.MinPositiveValue -> 3,
+      -0.0 -> 4, 0.0 -> 4, Double.MinPositiveValue -> 5, 1.5 -> 6, Double.MaxValue -> 7,
+      Double.PositiveInfinity -> 8, Double.NaN -> 9, otherNaN -> 9)
+    for ((a, ra) <- ranked; (b, rb) <- ranked)
+      assertEquals(s"floatCompare($a, $b)", Integer.signum(ra - rb), Ops.floatCompare(a, b))
+  }
+
+  /** A cast of an INT, BIGINT or FLOAT column to DOUBLE compared with a
+    * constant reads the column in place (`VecOps.compareWidenedScalar`),
+    * widening each value as the cast does: past 2^53 a BIGINT rounds to the
+    * double its neighbours round to, and NaN, the zeros and NULLs compare as
+    * the row path has them, the constant on either side. */
+  @Test def aWidenedColumnComparesAsItsCastDoes(): Unit = {
+    val b = batch(
+      "i" -> intCol(i => i - 32, i => i % 9 == 0),
+      "big" -> longCol(i => (1L << 53) + (i - 32), i => i % 7 == 0),
+      "f" -> floatCol(i => SpecialFloats(i % 8), i => i % 10 == 0))
+    val cols = Seq(ColRefExpr(0, "i", DataType.IntType), ColRefExpr(1, "big", DataType.LongType),
+      ColRefExpr(2, "f", DataType.FloatType))
+    val constants = Seq(-0.5, 0.0, -0.0, 3.0, 9.007199254740992e15, 9.007199254740994e15, Double.NaN,
+      Double.PositiveInfinity)
+    for (col <- cols; c <- constants; op <- Seq("=", "<>", "<", "<=", ">", ">=")) {
+      val cast = CastExpr(col, DataType.DoubleType)
+      assertEquals(Some(col), VecOps.widenedOperand(cast))
+      val lit = LitExpr(c, DataType.DoubleType)
+      assertParity(BinOpExpr(op, cast, lit, DataType.BooleanType), b)
+      assertParity(BinOpExpr(op, lit, cast, DataType.BooleanType), b)
+    }
+  }
+
+  /** A string compared with a constant, or matched by a literal LIKE, is
+    * answered once for each of the last four distinct `String`s the batch
+    * held (`VecOps.answerByInstance`): six values interleaved, two of them
+    * the same text in distinct instances, so instances leave the four and
+    * come back, answer as the row path does. */
+  @Test def stringsInterleavedPastFourInstancesAnswerAsTheRowPathDoes(): Unit = {
+    val pool = Vector("BUY", "SELL", "BUYER", "", new String("BUY".toCharArray), "XBUY")
+    val b = batch("s" -> stringCol(i => pool((i * 7 + i / 5) % pool.length), i => i % 11 == 10))
+    val s = ColRefExpr(0, "s", DataType.StringType)
+    for (op <- Seq("=", "<>", "<", ">="))
+      assertParity(BinOpExpr(op, s, LitExpr("BUY", DataType.StringType), DataType.BooleanType), b)
+    for (p <- Seq("BUY%", "%UY%", "_UY"); negated <- Seq(false, true))
+      assertParity(LikeExpr(s, LitExpr(p, DataType.StringType), negated), b)
+  }
 }

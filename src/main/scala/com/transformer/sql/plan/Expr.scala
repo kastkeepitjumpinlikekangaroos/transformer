@@ -305,10 +305,18 @@ final case class BinOpExpr(op: String, left: Expr, right: Expr, dataType: DataTy
       case "=" | "==" | "<>" | "!=" | "<" | "<=" | ">" | ">=" =>
         Expr.constant(right) match {
           case Some(c) if VecOps.comparesScalar(left.dataType, right.dataType, c) =>
-            VecOps.compareScalar(op, left.evalVec(batch), left.dataType, c, right.dataType, n)
+            VecOps.widenedOperand(left) match {
+              case Some(inner) => VecOps.compareWidenedScalar(op, inner.evalVec(batch), c.asInstanceOf[Number].doubleValue, n)
+              case None => VecOps.compareScalar(op, left.evalVec(batch), left.dataType, c, right.dataType, n)
+            }
           case _ => Expr.constant(left) match {
             case Some(c) if VecOps.comparesScalar(right.dataType, left.dataType, c) =>
-              VecOps.compareScalar(VecOps.flipped(op), right.evalVec(batch), right.dataType, c, left.dataType, n)
+              VecOps.widenedOperand(right) match {
+                case Some(inner) =>
+                  VecOps.compareWidenedScalar(VecOps.flipped(op), inner.evalVec(batch), c.asInstanceOf[Number].doubleValue, n)
+                case None =>
+                  VecOps.compareScalar(VecOps.flipped(op), right.evalVec(batch), right.dataType, c, left.dataType, n)
+              }
             case _ => VecOps.compare(op, left.evalVec(batch), right.evalVec(batch), left.dataType, right.dataType, n)
           }
         }
@@ -799,42 +807,23 @@ final case class LikeExpr(
         var i = 0
         while (i < n) { nulls.set(i); i += 1 }
       case LitExpr(p, _) =>
-        LikeExpr.segments(p.toString, syntax) match {
-          case Some(seg) =>
-            // Literal text between `%`s: `String` searches, no regex. A row
-            // holding the very `String` the row before it held answers as
-            // that row did, as a parquet dictionary's runs make common.
-            var prev: String = null
-            var m = false
-            var i = 0
-            while (i < n) {
-              if (cv.isNull(i)) nulls.set(i)
-              else {
-                val s = cv.getBoxed(i).toString
-                if (s ne prev) { m = seg.matches(s); prev = s }
-                values(i) = if (negated) !m else m
-              }
-              i += 1
-            }
+        // Literal text between `%`s is `String` searches, no regex; any
+        // other pattern is compiled at the first row that has a string to
+        // match, as the row path compiles it: a pattern that is no pattern
+        // (one ending in its escape) answers NULL on NULL rows rather than
+        // failing the batch. Each distinct `String` is matched once
+        // (`VecOps.answerByInstance`).
+        val matches: String => Boolean = LikeExpr.segments(p.toString, syntax) match {
+          case Some(seg) => s => seg.matches(s)
           case None =>
-            // Compiled at the first row that has a string to match, as the
-            // row path compiles it: a pattern that is no pattern (one ending
-            // in its escape) answers NULL on NULL rows rather than failing
-            // the batch.
             lazy val matcher = LikeExpr.toRegex(p.toString, syntax).matcher("")
-            var prev: String = null
-            var m = false
-            var i = 0
-            while (i < n) {
-              if (cv.isNull(i)) nulls.set(i)
-              else {
-                val s = cv.getBoxed(i).toString
-                if (s ne prev) { matcher.reset(s); m = matcher.matches(); prev = s }
-                values(i) = if (negated) !m else m
-              }
-              i += 1
-            }
+            s => { matcher.reset(s); matcher.matches() }
         }
+        val texts = cv match {
+          case sv: StringVector => sv.values
+          case _ => Array.tabulate(n)(i => if (cv.isNull(i)) null else cv.getBoxed(i).toString)
+        }
+        VecOps.answerByInstance(texts, n, values, nulls, if (negated) s => !matches(s) else matches)
       case _ =>
         val pv = pattern.evalVec(batch)
         var i = 0

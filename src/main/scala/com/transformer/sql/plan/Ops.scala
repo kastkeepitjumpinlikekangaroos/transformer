@@ -90,13 +90,17 @@ object Ops {
     * and every key all follow it, so no two operators disagree on two floats.
     * (IEEE `==` makes NaN unequal to itself and `java.lang.Double.compare`
     * puts -0.0 below 0.0, which is how the engine once had three float
-    * equalities.) */
-  def floatCompare(a: Double, b: Double): Int =
-    if (a < b) -1
-    else if (a > b) 1
-    else if (a == b) 0
-    else if (a.isNaN) { if (b.isNaN) 0 else 1 }
-    else -1
+    * equalities.)
+    *
+    * Each test is a value, the tests joined by `|` and `&`, which do not
+    * short-circuit, so the JIT makes no branch on the operands: a chain of
+    * `if`s mispredicted at half the rows of a filter over random data, 47% of
+    * a two-FLOAT filter's CPU. */
+  def floatCompare(a: Double, b: Double): Int = {
+    val below = (a < b) | ((a == a) & (b != b))
+    val above = (a > b) | ((a != a) & (b == b))
+    (if (above) 1 else 0) - (if (below) 1 else 0)
+  }
 
   /** The boxes of INT and BIGINT, whose values a long holds exactly; past
     * 2^53 a double does not, and 2^53 + 1 would equal 2^53. */
@@ -709,6 +713,42 @@ object VecOps {
     new BooleanVector(values, nulls, cap)
   }
 
+  /** The operand a comparison with a constant can read in place of `e`: a
+    * cast of an INT, BIGINT or FLOAT column to DOUBLE, which the binder puts
+    * on a column compared with a number of another type, is its own operand,
+    * read by [[compareWidenedScalar]]. */
+  def widenedOperand(e: Expr): Option[Expr] = e match {
+    case CastExpr(inner, DataType.DoubleType)
+        if inner.dataType == DataType.IntType || inner.dataType == DataType.LongType ||
+          inner.dataType == DataType.FloatType => Some(inner)
+    case _ => None
+  }
+
+  /** `CAST(v AS DOUBLE) op c`, `v` an INT, BIGINT or FLOAT column, as
+    * [[compareScalar]] compares the cast: each value widened as it is read,
+    * as the cast widens it, rather than into a column of its own, which cost
+    * a scan of two FLOAT columns compared with numbers 128 KB a batch. */
+  def compareWidenedScalar(op: String, v: ColumnVector, c: Double, n: Int): BooleanVector = {
+    val cap = math.max(1, n)
+    val values = new Array[Boolean](cap)
+    val nulls = new util.BitSet(cap)
+    val code = compareCode(op)
+    v match {
+      case fv: FloatVector => floatsCompareScalar(code, fv.values, c, values, n)
+      case lv: LongVector =>
+        val a = lv.values
+        var i = 0
+        while (i < n) { values(i) = holds(code, Ops.floatCompare(a(i).toDouble, c)); i += 1 }
+      case iv: IntVector =>
+        val a = iv.values
+        var i = 0
+        while (i < n) { values(i) = holds(code, Ops.floatCompare(a(i).toDouble, c)); i += 1 }
+      case other => doublesCompareScalar(code, asDoubles(other, n), c, values, n)
+    }
+    nullWhere(v, values, nulls, n)
+    new BooleanVector(values, nulls, cap)
+  }
+
   /** The comparison `c op v` is as `v flipped(op) c`. */
   def flipped(op: String): String = op match {
     case "<" => ">"
@@ -828,6 +868,19 @@ object VecOps {
     }
   }
 
+  /** [[doublesCompareScalar]] of FLOATs, each widened as it is read. */
+  private def floatsCompareScalar(code: Int, a: Array[Float], b: Double, out: Array[Boolean], n: Int): Unit = {
+    var i = 0
+    code match {
+      case CmpEq => while (i < n) { out(i) = Ops.floatCompare(a(i).toDouble, b) == 0; i += 1 }
+      case CmpNe => while (i < n) { out(i) = Ops.floatCompare(a(i).toDouble, b) != 0; i += 1 }
+      case CmpLt => while (i < n) { out(i) = Ops.floatCompare(a(i).toDouble, b) < 0; i += 1 }
+      case CmpLe => while (i < n) { out(i) = Ops.floatCompare(a(i).toDouble, b) <= 0; i += 1 }
+      case CmpGt => while (i < n) { out(i) = Ops.floatCompare(a(i).toDouble, b) > 0; i += 1 }
+      case _ => while (i < n) { out(i) = Ops.floatCompare(a(i).toDouble, b) >= 0; i += 1 }
+    }
+  }
+
   /** Strings in [[Ops.stringCompare]]'s order, equal as `String.equals` has
     * them; a NULL, held as `null`, makes its row NULL. */
   private def stringsCompare(
@@ -849,22 +902,45 @@ object VecOps {
     * the row before it held answers as that row did, with no comparison: a
     * parquet dictionary gives a column runs of one `String`. */
   private def stringsCompareScalar(
-      code: Int, a: Array[String], b: String, out: Array[Boolean], nulls: util.BitSet, n: Int): Unit = {
-    var prev: String = null
-    var answer = false
+      code: Int, a: Array[String], b: String, out: Array[Boolean], nulls: util.BitSet, n: Int): Unit =
+    answerByInstance(a, n, out, nulls, x =>
+      if (code == CmpEq) x.equals(b)
+      else if (code == CmpNe) !x.equals(b)
+      else holds(code, Ops.stringCompare(x, b)))
+
+  /** `f` of each of the first `n` strings of `a` into `out`, a null one
+    * marked in `nulls` instead. `f` is asked once for each of the last four
+    * distinct `String` instances the batch held, and their answers reused:
+    * a parquet dictionary gives every row of a value its one `String`, so a
+    * column of few values asks `f` once a value a batch, whether its rows run
+    * or interleave, where a test of the row before alone asked again at
+    * every other row of a column alternating BUY and SELL. The instances are
+    * compared without a branch on which one matched, so a row costs four
+    * reference compares, and a string seen for the first time no hashing:
+    * a column of values that never repeat pays those compares a row more. */
+  def answerByInstance(a: Array[String], n: Int, out: Array[Boolean], nulls: util.BitSet,
+                       f: String => Boolean): Unit = {
+    var s0: String = null; var s1: String = null; var s2: String = null; var s3: String = null
+    var a0 = false; var a1 = false; var a2 = false; var a3 = false
+    var next = 0
     var i = 0
     while (i < n) {
       val x = a(i)
       if (x == null) nulls.set(i)
       else {
-        if (x ne prev) {
-          answer =
-            if (code == CmpEq) x.equals(b)
-            else if (code == CmpNe) !x.equals(b)
-            else holds(code, Ops.stringCompare(x, b))
-          prev = x
+        val k0 = x eq s0; val k1 = x eq s1; val k2 = x eq s2; val k3 = x eq s3
+        if (k0 | k1 | k2 | k3) out(i) = (k0 & a0) | (k1 & a1) | (k2 & a2) | (k3 & a3)
+        else {
+          val r = f(x)
+          next match {
+            case 0 => s0 = x; a0 = r
+            case 1 => s1 = x; a1 = r
+            case 2 => s2 = x; a2 = r
+            case _ => s3 = x; a3 = r
+          }
+          next = (next + 1) & 3
+          out(i) = r
         }
-        out(i) = answer
       }
       i += 1
     }
@@ -1002,7 +1078,8 @@ object VecOps {
     val bn = addend.nulls
     var i = 0
     if (an.isEmpty && bn.isEmpty) {
-      while (i < n) { av(i) = av(i) && bv(i); i += 1 }
+      // `&`, not `&&`: no branch on the row's value.
+      while (i < n) { av(i) = av(i) & bv(i); i += 1 }
       return
     }
     while (i < n) {
@@ -1033,7 +1110,7 @@ object VecOps {
     val bn = addend.nulls
     var i = 0
     if (an.isEmpty && bn.isEmpty) {
-      while (i < n) { av(i) = av(i) || bv(i); i += 1 }
+      while (i < n) { av(i) = av(i) | bv(i); i += 1 }
       return
     }
     while (i < n) {

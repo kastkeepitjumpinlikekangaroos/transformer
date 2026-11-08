@@ -567,7 +567,7 @@ class JoinSwapTest {
     def hashKeys(p: PhysicalPlan): Seq[Int] = p match {
       case j: HashJoinExec => Seq(j.leftKeys.size)
       case ProjectExec(c, _) => hashKeys(c)
-      case FilterExec(c, _) => hashKeys(c)
+      case FilterExec(c, _, _) => hashKeys(c)
       case w: PlanWrapper => hashKeys(w.underlying)
       case _ => Nil
     }

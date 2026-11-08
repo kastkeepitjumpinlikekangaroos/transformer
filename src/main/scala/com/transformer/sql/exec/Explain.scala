@@ -138,7 +138,11 @@ object Explain {
           (s"Scan $name: ${view.schema.fieldNames.map(PlanSql.identifier).mkString(", ")}", Nil)
         case CountStarMetadataExec(count, column) =>
           (s"Count from the view's metadata: $count AS ${PlanSql.identifier(column)}", Nil)
-        case FilterExec(c, predicate) => (s"Filter: ${expr(predicate, c)}", Seq(c))
+        case f @ FilterExec(c, predicate, keep) =>
+          val kept = keep.fold("") { k =>
+            if (k.isEmpty) "; keeps no column" else "; keeps " + f.outputSchema.fieldNames.map(PlanSql.identifier).mkString(", ")
+          }
+          (s"Filter: ${expr(predicate, c)}$kept", Seq(c))
         case ProjectExec(c, projections) =>
           val list = projections.map { case (e, n) =>
             val text = expr(e, c)

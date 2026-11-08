@@ -173,10 +173,20 @@ object ColumnProjectionPushdown {
   /** Names of every [[ColRefExpr]] reached by walking `e`. Used to figure out
     * which child output columns this expression depends on.
     */
-  private def colRefNames(e: Expr): Set[String] = {
-    val b = Set.newBuilder[String]
+  private def colRefNames(e: Expr): Set[String] = colRefs(e).iterator.map(_.name).toSet
+
+  /** Positions of every [[ColRefExpr]] reached by walking `e`: the columns of
+    * its input it reads. The physical planner's filter fusion keeps those. */
+  private[sql] def colRefIndices(e: Expr): Set[Int] = colRefs(e).iterator.map(_.index).toSet
+
+  /** The positions every argument of `a` reads. */
+  private[sql] def aggColRefIndices(a: AggExpr): Set[Int] = a.args.iterator.flatMap(colRefIndices).toSet
+
+  /** Every [[ColRefExpr]] reached by walking `e`. */
+  private def colRefs(e: Expr): Vector[ColRefExpr] = {
+    val b = Vector.newBuilder[ColRefExpr]
     def go(e: Expr): Unit = e match {
-      case ColRefExpr(_, n, _) => b += n
+      case c: ColRefExpr => b += c
       case LitExpr(_, _) => ()
       case CastExpr(c, _) => go(c)
       case DecimalCastExpr(c, _) => go(c)
@@ -202,7 +212,7 @@ object ColumnProjectionPushdown {
     * map pass through unchanged — Project / Aggregate emit identity-remapped
     * outputs, so the same expression tree threads through cleanly.
     */
-  private def rewriteExpr(e: Expr, remap: Map[Int, Int]): Expr = e match {
+  private[sql] def rewriteExpr(e: Expr, remap: Map[Int, Int]): Expr = e match {
     case ColRefExpr(i, n, dt) => ColRefExpr(remap.getOrElse(i, i), n, dt)
     case c: LitExpr => c
     case CastExpr(c, t) => CastExpr(rewriteExpr(c, remap), t)
@@ -224,7 +234,7 @@ object ColumnProjectionPushdown {
       BetweenExpr(rewriteExpr(c, remap), rewriteExpr(low, remap), rewriteExpr(high, remap))
   }
 
-  private def rewriteAgg(a: AggExpr, remap: Map[Int, Int]): AggExpr = a match {
+  private[sql] def rewriteAgg(a: AggExpr, remap: Map[Int, Int]): AggExpr = a match {
     case _: AggExprCountStar => a
     case AggExprCount(c, d) => AggExprCount(rewriteExpr(c, remap), d)
     case AggExprSum(c) => AggExprSum(rewriteExpr(c, remap))

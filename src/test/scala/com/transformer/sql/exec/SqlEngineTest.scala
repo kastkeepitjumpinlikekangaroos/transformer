@@ -5469,4 +5469,24 @@ class SqlEngineTest {
       assertEquals(byShifted, grouped("SELECT k + 10 AS g, COUNT(*) AS n, SUM(v) AS total FROM t GROUP BY k + 10"))
     }
   }
+
+  /** A filter under a projection or an aggregate gathers only the columns
+    * those read (`PhysicalPlanner.keptBy`), and their references move to
+    * where the columns land: a COUNT(*) reads none, a GROUP BY reads columns
+    * after the one only the predicate reads, a projection reorders them, and
+    * a literal reads none, over two partitions. */
+  @Test def aFilterUnderAProjectionOrAnAggregateKeepsOnlyWhatItReads(): Unit = {
+    val schema = Schema(Vector(Field("a", DataType.IntType), Field("b", DataType.StringType),
+      Field("c", DataType.LongType), Field("d", DataType.DoubleType)))
+    val rows = Seq(Array[Any](1, "x", 10L, 0.5), Array[Any](2, "y", 20L, 1.5), Array[Any](3, "x", 30L, 2.5),
+      Array[Any](4, "y", 40L, 3.5), Array[Any](5, "x", 50L, 4.5), Array[Any](6, "z", 60L, 5.5))
+    val cat = catalogWith("t" -> memView(schema, Seq(rows.take(3), rows.drop(3))))
+    assertEquals(Seq(Seq(4L)), rowsOf("SELECT COUNT(*) AS n FROM t WHERE a > 2", cat))
+    assertEquals(Seq(Seq("x", 80L, 4.5), Seq("y", 40L, 3.5), Seq("z", 60L, 5.5)),
+      rowsOf("SELECT b, SUM(c) AS s, MAX(d) AS m FROM t WHERE a > 2 GROUP BY b ORDER BY b", cat))
+    assertEquals(Seq(Seq(1.5, "y"), Seq(3.5, "y"), Seq(5.5, "z")),
+      rowsOf("SELECT d, b FROM t WHERE a % 2 = 0 ORDER BY d", cat))
+    assertEquals(Seq(Seq(1), Seq(1)), rowsOf("SELECT 1 AS one FROM t WHERE a > 4", cat))
+    assertEquals(Seq(Seq(2L, 80L)), rowsOf("SELECT COUNT(*) AS n, SUM(c) AS s FROM t WHERE b = 'x' AND d > 1.0", cat))
+  }
 }

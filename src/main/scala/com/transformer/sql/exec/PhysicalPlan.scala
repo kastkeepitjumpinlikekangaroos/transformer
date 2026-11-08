@@ -101,20 +101,27 @@ final case class CountStarMetadataExec(count: Long, columnName: String) extends 
   }
 }
 
-final case class FilterExec(child: PhysicalPlan, predicate: Expr) extends PhysicalPlan {
-  def outputSchema: Schema = child.outputSchema
+/** The rows of `child` `predicate` holds for. With `keep`, only those of the
+  * child's columns, in that order: what the operator above reads, when that
+  * is fewer than all of them (the planner fuses a filter with the projection
+  * or the aggregate above it, `PhysicalPlanner.keptBy`), so a column only the
+  * predicate reads is not gathered, and a `COUNT(*)` gathers none. */
+final case class FilterExec(child: PhysicalPlan, predicate: Expr, keep: Option[IndexedSeq[Int]] = None)
+    extends PhysicalPlan {
+  val outputSchema: Schema =
+    keep.fold(child.outputSchema)(k => Schema(k.iterator.map(child.outputSchema.fields).toVector))
+  private val keptColumns: Array[Int] = keep.map(_.toArray).orNull
   def numPartitions: Int = child.numPartitions
   def execute(partition: Int): Iterator[ColumnarBatch] = {
     val input = child.execute(partition)
     Closing.over(input.flatMap { batch =>
-      // One vectorized predicate eval per batch — primitive bool array, no
-      // per-row Expr dispatch. We pass the BooleanVector straight to
-      // `selectByBoolean` so the intermediate `Array[Boolean]` the old path
-      // allocated as a bridge is gone, and the pass-through fast path inside
-      // `selectByBoolean` returns the original batch when every row passes
-      // (no per-column copy).
+      // One vectorized predicate eval per batch (a primitive bool array, no
+      // per-row Expr dispatch), handed straight to `selectByBoolean`, which
+      // returns the batch's own columns when every row passes (no copy).
       val resultCol = predicate.evalVec(batch).asInstanceOf[BooleanVector]
-      val filtered = batch.selectByBoolean(resultCol)
+      val filtered =
+        if (keptColumns == null) batch.selectByBoolean(resultCol)
+        else batch.selectByBoolean(resultCol, keptColumns, outputSchema)
       if (filtered.numRows == 0) Iterator.empty else Iterator.single(filtered)
     }, input)
   }

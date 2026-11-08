@@ -157,7 +157,23 @@ row-group skip has already discarded the non-matching rows at the stats
 level. `FilterExec.execute` evaluates the predicate via `Expr.evalVec`
 and hands the resulting `BooleanVector` straight to `selectByBoolean`,
 which removes the intermediate `Array[Boolean]` mask the older path
-allocated as a bridge.
+allocated as a bridge. The kept rows' indices are collected without a
+branch on the mask (`ColumnarBatch.keptRows`: each index written, the count
+moved on only for a kept row), since a filter keeping rows at random
+mispredicted a branch at half of them.
+
+A filter passes its input's every column on, and the projection pushdown
+keeps the ones its predicate reads, so a column only the predicate read was
+gathered at every batch for nothing: every column a `COUNT(*)` with a WHERE
+reads. When the operator above a filter is a projection or an aggregate, the
+physical planner gives the filter the columns that operator reads
+(`PhysicalPlanner.keptBy`, `FilterExec.keep`, in the order of its input) and
+moves the operator's column references to where they land
+(`ColumnProjectionPushdown.rewriteExpr`); the filter then gathers only those
+(`selectByBoolean(mask, cols, schema)`), and a `COUNT(*)`'s filter counts its
+rows and gathers none, its batches of no column. The logical plan, and so
+`EXPLAIN`, is unchanged; `EXPLAIN VERBOSE`'s physical section says what a
+filter keeps (`Filter: a > 1; keeps no column`).
 
 ### 2a. KeyCodec — packed keys for pipeline breakers
 
@@ -1594,7 +1610,17 @@ of the box. Hot nodes override for primitive-array speed:
   the binary ops. A comparison with a constant (`Expr.constant`: a literal, or
   a cast of one) on either side compares the column against it
   (`VecOps.compareScalar`, the operator flipped when the constant is on the
-  left) with no column made of the constant. `AND` / `OR` chains take a fold path: the operator
+  left) with no column made of the constant. When the column side is the
+  binder's cast of an INT, BIGINT or FLOAT column to DOUBLE (what a FLOAT
+  column compared with a number gets), the cast's own operand is read and each
+  value widened as it is read, as the cast widens it
+  (`VecOps.widenedOperand`, `compareWidenedScalar`), rather than made a
+  DOUBLE column of its own a batch. A string compared with a constant, and a
+  literal LIKE, is answered once for each of the last four distinct `String`
+  instances the batch held (`VecOps.answerByInstance`, the instances compared
+  without a branch on which matched): a parquet dictionary gives every row of
+  a value its one `String`, so a column of few values is answered once a
+  value a batch, whether its rows run or interleave. `AND` / `OR` chains take a fold path: the operator
   flattens the left-deep `AND`/`OR` tree, allocates ONE intermediate
   `BooleanVector` from the first conjunct, and folds every subsequent
   conjunct in via `VecOps.andInto` / `VecOps.orInto` mutating in place.
@@ -1711,7 +1737,12 @@ with a constant on one side (a date only when it is one a DATE column holds,
 the raw primitive operator just because the operands are `double`. Equality
 (`= <>`) and ordering (`< <= > >=`) both go through `Ops.floatCompare`, in
 *both* paths: `NaN` equals `NaN` and sorts above every other number, and
-`-0.0` equals `0.0`. It is a total preorder, which a sort needs (IEEE
+`-0.0` equals `0.0`. `floatCompare` computes its answer from IEEE tests
+joined by the non-short-circuit `|` and `&`, with no branch on the operands,
+so a filter over random data does not mispredict at half its rows (a chain of
+`if`s was 47% of a two-FLOAT filter's CPU); a MIN or MAX, whose new extremes
+are rare and so predicted, keeps `MinMaxState.offerDouble`'s branch, which a
+branch-free reduction of each batch made slower. It is a total preorder, which a sort needs (IEEE
 comparison is not one): `SortKey.compare` orders boxed values through `Ops.cmp`,
 and its typed twin, `SortKey.order`, orders each type through the primitive
 `Ops.cmp` calls for it. The same rule reaches `IN`,

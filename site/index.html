@@ -175,13 +175,13 @@ totals match orders. Run it until everything passes.</pre>
     <div class="wrap">
       <div class="section-intro">
         <p class="eyebrow">Performance</p>
-        <h2>166 million rows in 31 seconds on one machine</h2>
+        <h2>166 million rows in 21 seconds on one machine</h2>
         <p class="muted">
           The polymarket example is a 17-table pipeline over the
           <a href="https://www.kaggle.com/datasets/marvingozo/polymarket-tick-level-orderbook-dataset">Polymarket tick-level orderbook dataset</a>
           (39 GB of Parquet). It stages five sources, builds summaries and
           marts, and runs 59 validations. The whole run, JVM startup included,
-          takes 31 seconds on an Apple M4 with 8 cores and 16 GB of RAM.
+          takes 21 seconds on an Apple M4 with 8 cores and 16 GB of RAM.
         </p>
       </div>
 
@@ -193,13 +193,13 @@ totals match orders. Run it until everything passes.</pre>
         </div>
         <div class="stat">
           <div class="label">End-to-end wall time</div>
-          <div class="value">31 s</div>
+          <div class="value">21 s</div>
           <div class="sub">17 tables, 59 validations</div>
         </div>
         <div class="stat">
           <div class="label">Aggregation rate</div>
-          <div class="value">24M/s</div>
-          <div class="sub">105M rows to 13.7K groups in 4.3 s</div>
+          <div class="value">34M/s</div>
+          <div class="sub">105M rows to 13.7K groups in 3.1 s</div>
         </div>
         <div class="stat">
           <div class="label">Input on disk</div>
@@ -216,30 +216,30 @@ totals match orders. Run it until everything passes.</pre>
           <tr><th>Task</th><th></th><th class="n">Rows</th><th class="t">Time</th></tr>
         </thead>
         <tbody>
-          <tr title="stg_orderbook: 105,066,174 rows in 24.8 s">
+          <tr title="stg_orderbook: 105,066,174 rows in 17.0 s">
             <td class="task">stg_orderbook</td>
             <td class="barcell"><div class="bar"><i style="width:100%"></i></div></td>
-            <td class="n">105.1M</td><td class="t">24.8 s</td>
+            <td class="n">105.1M</td><td class="t">17.0 s</td>
           </tr>
-          <tr title="stg_snapshots: 51,674,425 rows in 20.6 s">
+          <tr title="stg_snapshots: 51,674,425 rows in 13.2 s">
             <td class="task">stg_snapshots</td>
             <td class="barcell"><div class="bar"><i style="width:49.2%"></i></div></td>
-            <td class="n">51.7M</td><td class="t">20.6 s</td>
+            <td class="n">51.7M</td><td class="t">13.2 s</td>
           </tr>
-          <tr title="stg_features: 5,587,547 rows in 7.6 s">
+          <tr title="stg_features: 5,587,547 rows in 5.4 s">
             <td class="task">stg_features</td>
             <td class="barcell"><div class="bar"><i style="width:5.3%"></i></div></td>
-            <td class="n">5.6M</td><td class="t">7.6 s</td>
+            <td class="n">5.6M</td><td class="t">5.4 s</td>
           </tr>
-          <tr title="stg_trades: 4,126,076 rows in 11.2 s">
+          <tr title="stg_trades: 4,126,076 rows in 7.2 s">
             <td class="task">stg_trades</td>
             <td class="barcell"><div class="bar"><i style="width:3.9%"></i></div></td>
-            <td class="n">4.1M</td><td class="t">11.2 s</td>
+            <td class="n">4.1M</td><td class="t">7.2 s</td>
           </tr>
-          <tr title="stg_markets: 123,895 rows in 1.6 s">
+          <tr title="stg_markets: 123,895 rows in 1.2 s">
             <td class="task">stg_markets</td>
             <td class="barcell"><div class="bar"><i style="width:0.12%"></i></div></td>
-            <td class="n">124K</td><td class="t">1.6 s</td>
+            <td class="n">124K</td><td class="t">1.2 s</td>
           </tr>
         </tbody>
       </table>

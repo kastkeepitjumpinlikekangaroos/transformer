@@ -1919,8 +1919,9 @@ as a scan in the tree and its own plan after it. `EXPLAIN VERBOSE <query>` also
 shows the plan as bound, before the optimizer, as a tree and as SQL, and the
 physical operators that run it: which side of a join is hashed, a join with no
 equality that pairs rows in a nested loop, the exchanges that shard a
-pipeline, and the partitions each operator runs in, which depend on the
-tables' sizes and the sharding settings. `ANALYZE`, `FORMAT`, `COSTS` and `PLAN
+pipeline, the columns a filter keeps for what reads it (`Filter: a > 1; keeps
+no column` under a `COUNT(*)`), and the partitions each operator runs in,
+which depend on the tables' sizes and the sharding settings. `ANALYZE`, `FORMAT`, `COSTS` and `PLAN
 FOR` are refused, and a query the engine refuses is refused under `EXPLAIN` in
 its own words. An `EXPLAIN` runs wherever a query does: the GUI's query console,
 the data viewer, a task's SQL.
@@ -2022,7 +2023,7 @@ Skipped` scheduler path.
 - The staging tables produce 166.6M rows in total: 105.1M orderbook updates,
   51.7M snapshots, 5.6M feature rows, 4.1M trades, and 124K markets. They
   feed intermediate summaries (one aggregates the 105M orderbook rows into
-  13.7K market groups in 4.3 s), then marts and a final report. All 17
+  13.7K market groups in 3.1 s), then marts and a final report. All 17
   outputs are Parquet partitioned by `day={{ today }}`, with a `_run.json`
   per task and a `job.json` for the run.
 - Carries 59 validations across the 17 tables, all in the "this query should
@@ -2036,12 +2037,12 @@ Skipped` scheduler path.
   against `int_markets_categorized` lets through. The other mart branches
   succeed. The launcher exits 0 only if exactly this pattern holds.
 
-**Measured:** 31 s wall-clock end to end, JVM startup included, at
+**Measured:** 21 s wall-clock end to end, JVM startup included, at
 `-Xmx12g` on an Apple M4 (8 cores, 16 GB RAM), JDK 21, 2026-11-08 (90 s on
-2026-10-30, before the parquet decoder, the typed kernels and the column
-writer of plans/perf/16). The slowest tasks were `stg_orderbook` (105.1M
-rows, 24.8 s) and `stg_snapshots` (51.7M rows, 20.6 s), which run
-concurrently.
+2026-10-30, before the parquet decoder, the typed kernels, the column writer
+and the filter's kept columns of plans/perf/16). The slowest tasks were
+`stg_orderbook` (105.1M rows, 17.0 s) and `stg_snapshots` (51.7M rows,
+13.2 s), which run concurrently.
 
 **Prerequisite:** unpack the Kaggle dataset into `~/Downloads/archive/` so
 the input paths in `job/inputs/raw_*/config.json` resolve. The configs

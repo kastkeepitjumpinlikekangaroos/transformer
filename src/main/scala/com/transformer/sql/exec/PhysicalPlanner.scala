@@ -104,6 +104,31 @@ object PhysicalPlanner {
     walk(plan)
   }
 
+  /** `pred` over `child`, keeping only the columns at `keep` when given. The
+    * predicate is also offered to a scan below it: the FilterExec stays in
+    * place, since a view's pushdown only skips row groups its statistics
+    * prove hold no match, never proves a row matches. */
+  private def planFilter(child: LogicalPlan, pred: Expr, keep: Option[IndexedSeq[Int]],
+                         opts: ExecutionOptions): FilterExec = child match {
+    case LogicalScan(_, view, _) =>
+      FilterExec(ScanExec(tryPushdown(view, pred).getOrElse(view), stopped = opts.stopped), pred, keep)
+    case _ => FilterExec(planInner(child, opts), pred, keep)
+  }
+
+  /** The columns of `filtered`'s output a filter over it keeps when what
+    * reads the filter reads only the positions in `read`, with where each
+    * lands among them; None when it reads every column. A filter passes its
+    * input's every column on, and the projection pushdown keeps the ones its
+    * predicate reads, so without this a column only the predicate read was
+    * gathered at every batch for nothing: all the columns a `COUNT(*)` with a
+    * WHERE reads. */
+  private def keptBy(filtered: LogicalPlan, read: Set[Int]): Option[(IndexedSeq[Int], Map[Int, Int])] =
+    if (read.size >= filtered.outputSchema.length) None
+    else {
+      val keep = read.toIndexedSeq.sorted
+      Some((keep, keep.iterator.zipWithIndex.toMap))
+    }
+
   /** Immediate children of a physical operator, for [[preMaterialize]]'s
     * walk. Mirrors [[wrapChildren]]'s arity knowledge — a new operator with
     * children needs a branch in BOTH places (here, a missed branch means a
@@ -129,13 +154,14 @@ object PhysicalPlanner {
 
   private def planInner(logical: LogicalPlan, opts: ExecutionOptions): PhysicalPlan = logical match {
     case LogicalScan(_, view, _) => ScanExec(view, stopped = opts.stopped)
-    case LogicalFilter(LogicalScan(_, view, _), pred) =>
-      // Best-effort: try to push the predicate into the scan view. The original
-      // FilterExec stays in place — pushdown only enables row-group skipping
-      // (stats can prove non-matching groups, never prove matching ones).
-      val pushed = tryPushdown(view, pred)
-      FilterExec(ScanExec(pushed.getOrElse(view), stopped = opts.stopped), pred)
-    case LogicalFilter(child, pred) => FilterExec(planInner(child, opts), pred)
+    case LogicalFilter(child, pred) => planFilter(child, pred, None, opts)
+    case LogicalProject(LogicalFilter(child, pred), projs) =>
+      keptBy(child, projs.iterator.flatMap(p => ColumnProjectionPushdown.colRefIndices(p._1)).toSet) match {
+        case Some((keep, remap)) =>
+          ProjectExec(planFilter(child, pred, Some(keep), opts),
+            projs.map { case (e, n) => (ColumnProjectionPushdown.rewriteExpr(e, remap), n) })
+        case None => ProjectExec(planFilter(child, pred, None, opts), projs)
+      }
     case LogicalProject(child, projs) => ProjectExec(planInner(child, opts), projs)
     // Fast path: `SELECT COUNT(*) FROM <view>` with no WHERE, no GROUP BY, no HAVING.
     // The view can answer from metadata (parquet footer, in-memory row count) so
@@ -143,8 +169,20 @@ object PhysicalPlanner {
     case LogicalAggregate(LogicalScan(_, view, _), Seq(), Seq((AggExprCountStar(), name)))
         if view.exactRowCount.isDefined =>
       CountStarMetadataExec(view.exactRowCount.get, name)
-    case LogicalAggregate(child, gks, aggs) =>
-      val physChild = planInner(child, opts)
+    case LogicalAggregate(child, groupKeys, aggregates) =>
+      val (physChild, gks, aggs) = child match {
+        case LogicalFilter(filtered, pred) =>
+          val read = groupKeys.iterator.flatMap(k => ColumnProjectionPushdown.colRefIndices(k._1)).toSet ++
+            aggregates.iterator.flatMap(a => ColumnProjectionPushdown.aggColRefIndices(a._1))
+          keptBy(filtered, read) match {
+            case Some((keep, remap)) =>
+              (planFilter(filtered, pred, Some(keep), opts),
+                groupKeys.map { case (e, n) => (ColumnProjectionPushdown.rewriteExpr(e, remap), n) },
+                aggregates.map { case (a, n) => (ColumnProjectionPushdown.rewriteAgg(a, remap), n) })
+            case None => (planFilter(filtered, pred, None, opts), groupKeys, aggregates)
+          }
+        case _ => (planInner(child, opts), groupKeys, aggregates)
+      }
       if (gks.isEmpty || !shouldShardForSize(child) || gks.exists(k => Expr.readsRandom(k._1))) {
         // No GROUP BY, OR the estimated input is small enough that the
         // exchange-shard overhead would dominate the per-shard parallelism,
@@ -592,9 +630,9 @@ object PhysicalPlanner {
         (ScanExec(s.view, node, s.stopped), Vector.empty)
       case _: CountStarMetadataExec =>
         (plan, Vector.empty)
-      case FilterExec(child, pred) =>
+      case FilterExec(child, pred, keep) =>
         val (wc, cn) = apply(child)
-        (FilterExec(wc, pred), Vector(cn))
+        (FilterExec(wc, pred, keep), Vector(cn))
       case ProjectExec(child, projs) =>
         val (wc, cn) = apply(child)
         (ProjectExec(wc, projs), Vector(cn))

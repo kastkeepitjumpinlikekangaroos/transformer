@@ -78,16 +78,9 @@ final class ColumnarBatch private (
     * Saves the intermediate `Array[Boolean]` allocation [[FilterExec]] would
     * otherwise build to bridge between [[Expr.evalVec]] and [[select]]. */
   def selectByBoolean(mask: BooleanVector): ColumnarBatch = {
-    val maskValues = mask.values
-    val maskNulls = mask.nulls
-    val n = _numRows
-    // The kept rows, in order, then each column gathered by them at once.
-    val kept = new Array[Int](math.max(1, n))
-    var count = 0
-    var i = 0
-    if (maskNulls.isEmpty) while (i < n) { if (maskValues(i)) { kept(count) = i; count += 1 }; i += 1 }
-    else while (i < n) { if (maskValues(i) && !maskNulls.get(i)) { kept(count) = i; count += 1 }; i += 1 }
-    if (count == n) return this
+    val kept = new Array[Int](math.max(1, _numRows))
+    val count = ColumnarBatch.keptRows(mask, _numRows, kept)
+    if (count == _numRows) return this
     val out = new ColumnarBatch(schema, math.max(1, count))
     var c = 0
     while (c < schema.length) {
@@ -97,9 +90,49 @@ final class ColumnarBatch private (
     out.setNumRows(count)
     out
   }
+
+  /** The rows `mask` holds true for (not NULL), of the columns at `cols`
+    * only, as `outSchema` names them: a filter's rows when what reads them
+    * needs fewer columns than the filter is given. Every row kept copies no
+    * column; no column kept only counts the rows. */
+  def selectByBoolean(mask: BooleanVector, cols: Array[Int], outSchema: Schema): ColumnarBatch = {
+    val n = _numRows
+    if (cols.length == 0) return ColumnarBatch.fromColumns(outSchema, Array.empty, ColumnarBatch.keptRows(mask, n, null))
+    val kept = new Array[Int](math.max(1, n))
+    val count = ColumnarBatch.keptRows(mask, n, kept)
+    val out =
+      if (count == n) cols.map(columns(_))
+      else cols.map { c =>
+        val v = ColumnVector.allocate(schema.fields(c).dataType, math.max(1, count))
+        v.gather(columns(c), kept, 0, count, 0)
+        v
+      }
+    ColumnarBatch.fromColumns(outSchema, out, count)
+  }
 }
 
 object ColumnarBatch {
+
+  /** How many of the first `n` rows `mask` holds true for (not NULL), and,
+    * when `kept` is given, their indices in order at its start. Each row's
+    * index is written and the count moves on only for a kept row, so the loop
+    * has no branch on the mask for the processor to guess: a filter that
+    * keeps rows at random, half of them, cost a mispredicted branch every
+    * other row. */
+  def keptRows(mask: BooleanVector, n: Int, kept: Array[Int]): Int = {
+    val values = mask.values
+    val nulls = mask.nulls
+    var count = 0
+    var i = 0
+    if (nulls.isEmpty) {
+      if (kept == null) while (i < n) { count += (if (values(i)) 1 else 0); i += 1 }
+      else while (i < n) { kept(count) = i; count += (if (values(i)) 1 else 0); i += 1 }
+    } else {
+      if (kept == null) while (i < n) { count += (if (values(i) && !nulls.get(i)) 1 else 0); i += 1 }
+      else while (i < n) { kept(count) = i; count += (if (values(i) && !nulls.get(i)) 1 else 0); i += 1 }
+    }
+    count
+  }
   /** Capacity of one batch in rows: every reader and operator emits batches
     * of at most this many rows. Larger batches amortize per-batch overhead
     * (operator dispatch, writer flush boundaries, iterator hasNext checks) at

@@ -104,4 +104,18 @@ class ExplainTest {
   /** The job runner reads an EXPLAIN's views from its query. */
   @Test def anExplainReadsItsQuerysViews(): Unit =
     assertEquals(Set("t"), TaskDag.viewsRead("EXPLAIN WITH c AS (SELECT * FROM t) SELECT * FROM c"))
+
+  /** A filter whose consumer reads fewer of its columns than it is given
+    * gathers only those (`PhysicalPlanner.keptBy`): a COUNT(*) none, a
+    * projection or a GROUP BY the ones it reads, which EXPLAIN VERBOSE says;
+    * a consumer of every column leaves the filter as it was. */
+  @Test def aFilterKeepsOnlyTheColumnsItsConsumerReads(): Unit = {
+    def physical(sql: String): Vector[String] = rows("EXPLAIN VERBOSE " + sql).dropWhile(_ != "== Physical Plan ==").tail
+    def filterLine(sql: String): String = physical(sql).find(_.contains("Filter:")).get.trim
+    assertEquals("Filter: a > 1; keeps no column [1 partition]", filterLine("SELECT COUNT(*) AS n FROM t WHERE a > 1"))
+    assertEquals("Filter: a > 1; keeps s [1 partition]", filterLine("SELECT s FROM t WHERE a > 1"))
+    assertEquals("Filter: a > 1; keeps s [1 partition]",
+      filterLine("SELECT s, COUNT(*) AS n FROM t WHERE a > 1 GROUP BY s"))
+    assertEquals("Filter: a > 1 [1 partition]", filterLine("SELECT a, s FROM t WHERE a > 1"))
+  }
 }

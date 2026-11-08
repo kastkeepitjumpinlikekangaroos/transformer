@@ -60,7 +60,7 @@ class MetricsPlanWrapTest {
 
   private def childrenOf(p: PhysicalPlan): Seq[PhysicalPlan] = p match {
     case _: ScanExec | _: CountStarMetadataExec => Nil
-    case FilterExec(c, _) => Seq(c)
+    case FilterExec(c, _, _) => Seq(c)
     case ProjectExec(c, _) => Seq(c)
     case LocalLimitExec(c, _) => Seq(c)
     case GlobalLimitExec(c, _) => Seq(c)

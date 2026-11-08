@@ -373,7 +373,7 @@ class CteMaterializationTest {
     case _: CountStarMetadataExec => 1
     case UnionExec(l, r)          => countMetadataFastPaths(l) + countMetadataFastPaths(r)
     case ProjectExec(c, _)        => countMetadataFastPaths(c)
-    case FilterExec(c, _)         => countMetadataFastPaths(c)
+    case FilterExec(c, _, _)      => countMetadataFastPaths(c)
     case LocalLimitExec(c, _)     => countMetadataFastPaths(c)
     case GlobalLimitExec(c, _)    => countMetadataFastPaths(c)
     // Under `--config=verify` every operator is wrapped in a check.
