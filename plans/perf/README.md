@@ -1,6 +1,6 @@
 # Performance plans — index and status
 
-Fifteen plans covering transformer's performance workstream. Each plan is
+Sixteen plans covering transformer's performance workstream. Each plan is
 self-contained: read the file, and if it still has open work, the launch
 prompt at the bottom of that file says how to pick it up.
 
@@ -41,8 +41,17 @@ Verified against `src/main` on 2026-09-06; rows 01 and 08 rechecked, and
 | [13](13-stream-hash-join-output.md) | Stream a hash join's output | done | `JoinExec`'s four paths (broadcast in the probe side's partitions, its build side a `SharedResult` the pass publishes; in waves; per shard; grace hash) all probe through `ProbeCursor` and stream, gathering output a column at a time (`ColumnVector.gather`); `sql/exec/SharedResult.scala` (`SharedOnce`, the claim and latch `ExchangeExec` shares); `PhysicalPlanner.preMaterialize`; `WindowExec` over a whole input reads partitions through `ParallelDrain.eachPartition`; `sql/exec:streaming_join_test`; the 120M-row polymarket join runs in 6.8 s at 0.7 GB in a 2 GB heap |
 | [14](14-parallel-result-drain.md) | Read a printed result's partitions in parallel | done, but CSV part files (held) | `core/ParallelDrain.scala` (`eachPartition`, `inOrder`, no queue); `ResultPrinter.print(io, q, ...)` reads a table and markdown through `eachPartition` (`TableSlices`) and every other format, `COPY` and `--output` through `inOrder`; `QueryConsole.runQuery` through `eachPartition`; `COPY ... (FORMAT parquet, PER_PARTITION_OUTPUT true)`; `core:parallel_drain_test`, `parallel_drain_serial_test` |
 | [15](15-typed-sort-keys.md) | Sorts compare typed keys, not boxed rows | done, Phases 0-5; Phase 6 left out, its gate not met | `SortKey.order` (`sql/plan/KeyOrder.scala`), `core/IndexSort.scala`, `ColumnVector.copyRange` / `gatherChunks`; `SortExec`'s `SortLayout`, `SortRun` (typed chunks, `heldBytes`), `LoserTree` (a stable merge); `TopNExec`'s typed slots; `fuzz:sort_key_order_test`, `fuzz:sort_parity_fuzz_test`, `core:index_sort_test`, `sql/exec:sort_memory_test` |
+| [16](16-close-the-duckdb-gap.md) | Close the gap to DuckDB | in progress (2026-11-08) | `benchmarks/duckdb/compare.py`; `read/parquet/ColumnChunkReader.scala`; `VecOps`' typed kernels and `AggState.updateRows`; `read/csv/CsvByteParser.scala`, `CsvSplit.scala`; `ParquetFilterTranslator.likePrefix`; `write/parquet` `RowGroupEncoder` and `ParquetWriter.writeSliced` |
 
 ## What's actually left
+
+**In progress, plan 16** (started 2026-11-08): `transformer query` against
+the DuckDB CLI on the polymarket files. Its file has the harness, the numbers
+before and after each of its commits, the visible changes made without
+asking (a large CSV read as several partitions, more and smaller row groups
+in a one-file parquet write), and what is left with the evidence for it:
+starting the JVM, a top-n's statistics, the per-row cost of a scan, joins
+and windows, and the writer's dictionary hashing.
 
 **Held for the user, from plan 15** (landed 2026-11-03 in an overnight run;
 its file's "What landed" has the measurements and every call taken):

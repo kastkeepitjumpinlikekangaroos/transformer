@@ -393,7 +393,50 @@ because the dataset checkout at `~/Downloads/archive/` isn't part of the
 repo and machine timings vary widely with disk speed. The
 `polymarket.json.example` template documents the expected shape.
 
-## 6. Limitations
+## 6. Against DuckDB
+
+[`benchmarks/duckdb/compare.py`](../benchmarks/duckdb/compare.py) runs the
+same SQL through `transformer query` and the DuckDB CLI over the same files,
+each a fresh process per query, as a user at the command line runs them: wall
+time from launch to exit and peak RSS, runs alternating between the engines,
+and every result checked against DuckDB's (rows sorted, numbers to six
+significant digits; `DIFF` in the last column says one differs). It reads the
+polymarket dataset (`~/Downloads/archive/`, or `POLYMARKET_ARCHIVE`) and the
+files `prepare` derives from it with DuckDB: two CSV exports (727 MB of trades,
+983 MB of feature rows), a parquet of the features with the minute as a
+BIGINT, and a directory of three orderbook days. They go to
+`$TMPDIR/transformer-duckdb-bench` (or `TRANSFORMER_BENCH_DATA`).
+
+```bash
+bazel build //:transformer_deploy.jar
+export JAVA=$(bazel info output_base)/external/rules_java~~toolchains~remotejdk21_macos_aarch64/bin/java
+python3 benchmarks/duckdb/compare.py prepare
+python3 benchmarks/duckdb/compare.py run --runs 3                  # ob, small, sn, csv
+python3 benchmarks/duckdb/compare.py run --only ob_topn,ob_like \
+    --tf base=/tmp/base.jar --tf new=bazel-bin/transformer_deploy.jar
+python3 benchmarks/duckdb/compare.py profile ob_summary              # JFR's hottest frames
+```
+
+The JVM's flags default to the `bazel-bin/transformer` launcher's
+(`-XX:MaxRAMPercentage=75.0`); DuckDB runs with its defaults. The suites:
+`ob`, aggregates, filters, a top-n, a join and a COPY over one orderbook day
+(326M rows, 2.1 GB, 324 row groups); `small`, the 4.1M trades and 5.6M
+feature rows (a GROUP BY, a window, a sort written out, a join, a self-join);
+`sn`, a GROUP BY over the 21 snapshot files' JSON text (51M rows, 3.8 GB);
+`csv`, aggregates over the two CSV exports; `big`, three orderbook days. Each
+`--tf` is a jar measured beside DuckDB, so an A/B of two builds is two `--tf`s;
+the ratio is the last jar's median over DuckDB's. A run of every suite takes
+about ten minutes. The numbers move with the page cache: the first run of a
+file after a reboot reads it from disk, and DuckDB's and transformer's
+memory compete with the cache for the 16 GB of the machine the plans measured
+on; `--runs 3` and the spread printed beside each median show how much.
+`profile` runs one query under JFR (`settings=profile`) and prints the frames
+the most CPU samples are in, by the frame itself and anywhere on the stack.
+
+[plans/perf/16](../plans/perf/16-close-the-duckdb-gap.md) holds the
+numbers, what each change bought, and what is left.
+
+## 7. Limitations
 
 - **ThreadMXBean allocation accounting is HotSpot-specific.**
   `com.sun.management.ThreadMXBean.getThreadAllocatedBytes` works on
