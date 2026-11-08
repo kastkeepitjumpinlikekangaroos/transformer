@@ -1063,7 +1063,10 @@ InputFilePath("data.csv",
   `Group`/`SimpleGroup` objects allocated per row. Row groups are packed into ~256MB partitions so a
   multi-GB single file still saturates worker threads. A row group counts as
   the larger of its footer's uncompressed and compressed sizes, so one whose
-  writer left its size 0 is read too (it was skipped, and its rows lost).
+  writer left its size 0 is read too (it was skipped, and its rows lost). A
+  file is read through `java.nio`, with no Hadoop file system, whose making
+  (every file system on the classpath, a login, an XML configuration) was
+  0.12 s of every query over a parquet file.
 - A glob of parquet files is one view whose schema is the first file's. Every
   other file's columns are found **by name** and decoded as that file declares
   them, so the files may order their columns differently, add columns of their

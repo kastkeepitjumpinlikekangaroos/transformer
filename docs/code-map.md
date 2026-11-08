@@ -112,11 +112,12 @@ navigation hint, not a comprehensive directory listing.
   `VimText.scala` (~540 LOC: words, paragraphs, objects, vim regex). A new
   command is an `Action` there and a case in `execute` here; see
   [extending.md](extending.md#extend-the-gui).
-- `read/parquet/ParquetReader.scala` (~740 LOC) — `ParquetReader` (the footer
+- `read/parquet/ParquetReader.scala` (~830 LOC) — `ParquetReader` (the footer
   pass that packs row groups into partitions and checks every file of a glob
   against the first, the reader's own exceptions and what of parquet-mr's it
-  wraps), and `ParquetPartitionIterator`, which reads a partition's row groups
-  and refuses what does not read. Its pages are decoded by
+  wraps), `ParquetPartitionIterator`, which reads a partition's row groups
+  and refuses what does not read, and `LocalParquetFile`, the `java.nio`
+  `InputFile` parquet-mr reads through. Its pages are decoded by
   `ColumnChunkReader.scala` (~850 LOC): a page's definition levels and
   values in bulk (`RleHybrid`, `PlainValues`, `DictionaryValues` over a
   `ChunkDictionary`, parquet-mr's own readers for the rare encodings), and

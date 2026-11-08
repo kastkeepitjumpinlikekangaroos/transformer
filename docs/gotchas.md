@@ -479,10 +479,31 @@ ship a fix or move something from "not done" to "done".
   in 3.3.x/3.4.0/.1/.2 calls `Subject.getSubject(AccessControlContext)`, which
   throws `UnsupportedOperationException` once JEP 486 (Security Manager
   permanently disabled) lands — default in JDK 24+, hard-fails in JDK 25.
-  3.4.3 switches to `SubjectUtil.current()` via HADOOP-18583. Every parquet
-  read/write goes through `Path.getFileSystem` → `FileSystem.Cache.Key` → UGI,
-  so the whole parquet path blows up on older Hadoop + new JDKs. If you need
-  to pin Hadoop lower than 3.4.3, hold the runtime to JDK 23.
+  3.4.3 switches to `SubjectUtil.current()` via HADOOP-18583. Any use of
+  Hadoop's file systems goes through UGI (`FileSystem.get` makes every file
+  system on the classpath, and `ViewFileSystem`'s constructor logs the user
+  in), so a reader on one would blow up on older Hadoop + new JDKs. Parquet
+  reads go through `java.nio` (`LocalParquetFile`) and writes through
+  `LocalOutputFile`, so neither makes one today; if one comes back and you
+  need to pin Hadoop lower than 3.4.3, hold the runtime to JDK 23.
+- **A Hadoop file system costs a query 0.12 s, and parquet-mr reads a
+  footer it is given only through one.** `FileSystem.get` makes every file
+  system on the classpath (`ViewFileSystem`'s constructor logs the user in
+  through JAAS and Kerberos's classes), and Hadoop's `Configuration` loads an
+  XML parser in its static initializer: 1,270 classes before a query's first
+  footer. `ParquetReader` reads a file through `java.nio`
+  (`LocalParquetFile`) and parquet-mr's plain read options, and a partition's
+  reader decodes the footer again, filtered to its own row groups
+  (`openGroups`), since the only constructor that takes a footer takes a
+  Hadoop `Path`. parquet-mr's range filter places a group by the middle of
+  its bytes, from its first column chunk's offset, which takes a dictionary
+  page offset of 0 as the group's start; so the reader is checked to hold
+  just the partition's groups, and a file that fails the check is opened
+  whole and its first groups skipped. A partition opens its file only at
+  the first group its statistics do not rule out; opened eagerly, the
+  polymarket job's 360 ruled-out orderbook partitions each decoded a 495 KB
+  footer, 1.5 s of CPU on a 21-file scan. Only a codec other than SNAPPY and
+  ZSTD still makes a Hadoop `Configuration`.
 - **Hadoop's `LocalFileSystem` writes hidden `.crc` sidecars** alongside any
   Parquet temp file; the atomic rename leaves them stranded inside the output
   directory. A task's own re-read names its part files and never sees them;

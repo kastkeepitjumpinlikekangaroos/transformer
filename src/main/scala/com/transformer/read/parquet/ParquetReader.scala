@@ -5,20 +5,22 @@ import com.transformer.read.csv.PathGlob
 import com.transformer.sql.plan.Expr
 
 import org.apache.hadoop.conf.Configuration
-import org.apache.hadoop.fs.{Path => HPath}
 import org.apache.parquet.column.ColumnDescriptor
 import org.apache.parquet.column.page.PageReadStore
+import org.apache.parquet.conf.PlainParquetConfiguration
 import org.apache.parquet.filter2.predicate.FilterPredicate
 import org.apache.parquet.filter2.statisticslevel.StatisticsFilter
-import org.apache.parquet.{HadoopReadOptions, ParquetReadOptions}
+import org.apache.parquet.ParquetReadOptions
 import org.apache.parquet.hadoop.{CodecFactory, ParquetFileReader}
 import org.apache.parquet.hadoop.metadata.{BlockMetaData, ColumnChunkMetaData, CompressionCodecName, FileMetaData,
   ParquetMetadata}
-import org.apache.parquet.hadoop.util.HadoopInputFile
+import org.apache.parquet.io.{InputFile, SeekableInputStream}
 import org.apache.parquet.schema.MessageType
 
-import java.nio.channels.ClosedByInterruptException
-import java.nio.file.Path
+import java.io.EOFException
+import java.nio.ByteBuffer
+import java.nio.channels.{ClosedByInterruptException, FileChannel}
+import java.nio.file.{Files, Path, StandardOpenOption}
 import java.util.concurrent.Callable
 import scala.collection.mutable
 import scala.jdk.CollectionConverters._
@@ -34,11 +36,12 @@ import scala.util.control.NonFatal
   * per file" rule meant a one-file glob was single-threaded regardless of how
   * many row groups were inside.
   *
-  * Seeking is metadata-only: each partition opens its own
-  * [[ParquetFileReader]] and calls `skipNextRowGroup()` to advance to its first
-  * assigned group, then reads the row groups in its range via
-  * `readNextRowGroup()`. Skipping is O(1) per group (just a metadata pointer
-  * advance) — no column data is read or decoded for skipped groups.
+  * Each partition opens its own [[ParquetFileReader]], through `java.nio`
+  * ([[LocalParquetFile]]) rather than a Hadoop file system, for just the row
+  * groups in its range ([[ParquetReader.openGroups]]), and reads them via
+  * `readNextRowGroup()`; a file whose footer places a group where that
+  * filter misses it is opened whole and its first groups skipped with
+  * `skipNextRowGroup()`, a metadata pointer's advance a group.
   *
   * Decode is vectorized: parquet-mr reads each row group's pages, and
   * [[ColumnChunkReader]] decodes them a column at a time, in bulk, straight
@@ -83,7 +86,7 @@ final class ParquetReader private (
 
   def readPartition(p: Int): Iterator[ColumnarBatch] = {
     val m = partitions(p)
-    new ParquetPartitionIterator(m.hif, schema, batchSize,
+    new ParquetPartitionIterator(m.file, schema, batchSize,
       m.startRowGroup, m.endRowGroup, pushdownFilter, null, binaryAsString, m.label, m.footer)
   }
 
@@ -100,7 +103,7 @@ final class ParquetReader private (
     // The check fires once per partition; the per-row-group skip counting
     // happens inside ParquetPartitionIterator's loadNextGroup.
     if (pushdownFilter.isDefined) recorder.addPredicatePushedDown(1L)
-    new ParquetPartitionIterator(m.hif, schema, batchSize,
+    new ParquetPartitionIterator(m.file, schema, batchSize,
       m.startRowGroup, m.endRowGroup, pushdownFilter, recorder, binaryAsString, m.label, m.footer)
   }
 
@@ -183,33 +186,18 @@ object ParquetReader {
     def addPredicatePushedDown(n: Long): Unit
   }
 
-  /** The Hadoop configuration every reader starts from, built once: a
-    * `new Configuration()` parses Hadoop's default resources the first time
-    * it is read, a millisecond or two, which every spill file read paid. */
-  private lazy val baseConf: Configuration = {
-    val c = new Configuration()
-    // Pin local FS — no HDFS, no Hadoop runtime.
-    c.set("fs.defaultFS", "file:///")
-    // Use RawLocalFileSystem to match the writer's choice. Hadoop's default
-    // ChecksumFileSystem would verify a sibling `.<name>.crc` file on every
-    // open; the writer no longer emits those, so verifying them would either
-    // fail or fall back silently. Skipping the wrapper also avoids the small
-    // open()/lookup() cost of the checksum-file probe on each parquet open.
-    c.set("fs.file.impl", "org.apache.hadoop.fs.RawLocalFileSystem")
-    c
-  }
+  /** The Hadoop configuration parquet-mr's codecs other than SNAPPY and
+    * ZSTD are made with, built once: a `new Configuration()` parses Hadoop's
+    * default resources the first time it is read. */
+  private lazy val baseConf: Configuration = new Configuration()
 
-  /** A reader's configuration: a copy of [[baseConf]], which clones its
-    * properties rather than parsing them again. */
+  /** A copy of [[baseConf]], which clones its properties rather than parsing
+    * them again: what parquet-mr's codecs other than SNAPPY and ZSTD are made
+    * with (`PageCodecs`). A read touches no Hadoop file system. */
   private[parquet] def defaultConf: Configuration = new Configuration(baseConf)
 
-  /** `hif` opened for reading, with read options of its own built from the
-    * configuration it was opened with. parquet-mr's `open(file)` builds its
-    * options from a fresh `Configuration`, which parses Hadoop's default
-    * resources again: 2.2 ms an open, nearly all of what a small file such as
-    * a spill file cost to read, and a spill file was opened twice. The
-    * options are per reader, since the codec factory they hold is not shared
-    * safely.
+  /** `file` opened for reading, every row group of it, with read options of
+    * its own: they hold a codec factory, which is not shared safely.
     *
     * A page whose header carries a CRC is checked against it as its row
     * group is read (`verifyChecksums`), so a page whose bytes changed after
@@ -217,21 +205,47 @@ object ParquetReader {
     * now say. parquet-mr and pyarrow check none by default. A file need not
     * carry them: Arrow writes none unless asked, parquet-mr one on every page.
     * Only a refusal's diagnosis reads with them unchecked. */
-  private[parquet] def open(hif: HadoopInputFile, verifyChecksums: Boolean = true): ParquetFileReader =
-    ParquetFileReader.open(hif, readOptions(hif, verifyChecksums))
+  private[parquet] def open(file: LocalParquetFile, verifyChecksums: Boolean = true): ParquetFileReader =
+    new ParquetFileReader(file, readOptions(verifyChecksums, range = None))
 
-  /** `hif` opened as [[open]] opens it, over `footer`, the one its view read
-    * when it opened, which is not read again. */
-  private[parquet] def open(hif: HadoopInputFile, footer: ParquetMetadata): ParquetFileReader =
-    new ParquetFileReader(hif.getConfiguration, hif.getPath, footer, readOptions(hif, verifyChecksums = true))
+  /** `file` opened for row groups `[start, end)` of `footer`, the footer its
+    * view read, and where the first of them lies among the reader's groups.
+    * parquet-mr decodes the footer again, but builds its metadata only for
+    * the groups whose middle byte lies in the bytes those groups span
+    * (`withRange`): 5 ms of the polymarket orderbook day's 324-group footer,
+    * whose whole metadata takes 10. The reader is then checked to hold just
+    * those groups, in order; one a writer's offsets placed elsewhere (a
+    * dictionary page at offset 0) fails the check, and the file is opened
+    * whole, its first `start` groups to be skipped. */
+  private[parquet] def openGroups(file: LocalParquetFile, footer: ParquetMetadata, start: Int, end: Int): (ParquetFileReader, Int) = {
+    val blocks = footer.getBlocks
+    if (start < 0 || start >= end || end > blocks.size) return (open(file), start)
+    val until = if (end < blocks.size) blocks.get(end).getStartingPos else file.getLength
+    val reader = new ParquetFileReader(file, readOptions(verifyChecksums = true, range = Some((blocks.get(start).getStartingPos, until))))
+    val held = reader.getRowGroups
+    val same = held.size == end - start && (0 until held.size).forall { i =>
+      val a = held.get(i)
+      val b = blocks.get(start + i)
+      a.getStartingPos == b.getStartingPos && a.getRowCount == b.getRowCount && a.getColumns.size == b.getColumns.size
+    }
+    if (same) (reader, 0)
+    else {
+      reader.close()
+      (open(file), start)
+    }
+  }
 
   /** A reader's options: its pages checked against their CRCs when asked,
-    * and decompressed by [[PageCodecs]]. */
-  private def readOptions(hif: HadoopInputFile, verifyChecksums: Boolean): ParquetReadOptions =
-    HadoopReadOptions.builder(hif.getConfiguration)
+    * decompressed by [[PageCodecs]], and, given a `range`, only the row
+    * groups whose middle byte lies in it. Built over parquet-mr's plain
+    * configuration, which reads no Hadoop resource. */
+  private def readOptions(verifyChecksums: Boolean, range: Option[(Long, Long)]): ParquetReadOptions = {
+    val b = new ParquetReadOptions.Builder(new PlainParquetConfiguration())
       .usePageChecksumVerification(verifyChecksums)
-      .withCodecFactory(new PageCodecs(hif.getConfiguration))
-      .build()
+      .withCodecFactory(new PageCodecs)
+    range.foreach { case (from, until) => b.withRange(from, until) }
+    b.build()
+  }
 
   /** A parquet file the reader refuses, in its own words: the message names
     * the file, and the column and row group where the reader knows them, and
@@ -293,7 +307,7 @@ object ParquetReader {
   val DefaultTargetBytesPerPartition: Long = 256L * 1024L * 1024L
 
   /** One reader partition: a half-open row-group range [startRowGroup, endRowGroup)
-    * inside `hif`, with the total `rowCount` pre-computed for fast COUNT(*),
+    * inside `file`, with the total `rowCount` pre-computed for fast COUNT(*),
     * and the file as messages name it, the path it was given by.
     *
     * Most partitions cover several row groups (packed up to
@@ -301,7 +315,7 @@ object ParquetReader {
     * fits in one target becomes one partition spanning all of its row groups.
     */
   private[parquet] final case class PartitionMeta(
-      hif: HadoopInputFile,
+      file: LocalParquetFile,
       rowCount: Long,
       startRowGroup: Int,
       endRowGroup: Int,
@@ -365,13 +379,12 @@ object ParquetReader {
       targetBytesPerPartition: Long,
       binaryAsString: Boolean
   ): Footers = {
-    val conf = defaultConf
     val tasks: Seq[Callable[FileFooter]] = files.map { f =>
       new Callable[FileFooter] {
         def call(): FileFooter = {
-          val hif = HadoopInputFile.fromPath(new HPath(f.toUri), conf)
+          val file = new LocalParquetFile(f)
           val reader =
-            try ParquetReader.open(hif)
+            try ParquetReader.open(file)
             catch { case e: Throwable if libraryFailure(e) => throw ParquetFooter.refusal(f.toString, f, e) }
           try {
             // A file whose footer is plain text but whose columns are not
@@ -381,12 +394,12 @@ object ParquetReader {
             val blocks = reader.getRowGroups
             val codecs = blocks.asScala.iterator.flatMap(_.getColumns.asScala.map(c => c.getPath.toDotString -> c.getCodec))
               .toVector.distinct
-            // Each partition opens the file over this footer, read once here,
-            // rather than reading and decoding it again: some 40 ms of CPU for
-            // a footer of 324 row groups, which each of 18 partitions paid.
+            // Each partition judges its row groups by this footer's
+            // statistics and opens the file for just its own groups
+            // (`openGroups`).
             val footer = reader.getFooter
             FileFooter(footer.getFileMetaData.getSchema,
-              packRowGroups(hif, f.toString, blocks, targetBytesPerPartition).map(_.copy(footer = footer)), codecs)
+              packRowGroups(file, f.toString, blocks, targetBytesPerPartition).map(_.copy(footer = footer)), codecs)
           } finally reader.close()
         }
       }
@@ -433,7 +446,7 @@ object ParquetReader {
     * zero-byte group after a full partition was dropped the same way.
     */
   private[parquet] def packRowGroups(
-      hif: HadoopInputFile,
+      file: LocalParquetFile,
       label: String,
       blocks: java.util.List[BlockMetaData],
       target: Long
@@ -450,7 +463,7 @@ object ParquetReader {
       // If adding this group would push us past target AND we already have at
       // least one group in the partition, close out the current partition first.
       if (i > startGroup && accBytes + groupBytes > target) {
-        out += PartitionMeta(hif, accRows, startGroup, i, label)
+        out += PartitionMeta(file, accRows, startGroup, i, label)
         startGroup = i
         accBytes = 0L
         accRows = 0L
@@ -459,7 +472,7 @@ object ParquetReader {
       accRows += b.getRowCount
       i += 1
     }
-    if (startGroup < n) out += PartitionMeta(hif, accRows, startGroup, n, label)
+    if (startGroup < n) out += PartitionMeta(file, accRows, startGroup, n, label)
     out.toIndexedSeq
   }
 }
@@ -467,10 +480,10 @@ object ParquetReader {
 /** Iterator that reads a half-open row-group range `[startRowGroup, endRowGroup)`
   * from one parquet file as batches of `batchSize`.
   *
-  * Uses the low-level [[ParquetFileReader]] so it can skip past row groups
-  * before its first assigned one without paying the O(rows²) row-by-row discard
-  * cost a high-level `HParquetReader` approach would incur. `skipNextRowGroup`
-  * only advances the metadata pointer — no column data is read or decoded.
+  * Uses the low-level [[ParquetFileReader]], opened for just its range of row
+  * groups (or the whole file, the groups before its range skipped by
+  * `skipNextRowGroup`, which reads no column data), rather than parquet-mr's
+  * row-at-a-time reader.
   *
   * Decode is column-at-a-time. For each loaded row group we open one
   * [[ColumnChunkReader]] per output column over its chunk's pages, then per
@@ -492,7 +505,7 @@ object ParquetReader {
   * [[close]] is called, whichever comes first ([[Closing]]).
   */
 final class ParquetPartitionIterator(
-    hif: org.apache.parquet.hadoop.util.HadoopInputFile,
+    file: LocalParquetFile,
     schema: Schema,
     batchSize: Int,
     startRowGroup: Int = 0,
@@ -504,43 +517,78 @@ final class ParquetPartitionIterator(
     footer: ParquetMetadata = null
 ) extends Iterator[ColumnarBatch] with AutoCloseable {
 
-  // The file as messages name it: the path its view was given, else hif's.
-  private val fileLabel: String = if (label != null) label else hif.getPath.toUri.getPath
-  // Open once: same handle drives schema lookup, the column request,
-  // skipNextRowGroup seeks, and the eventual readNextRowGroup loop.
-  private val reader: ParquetFileReader =
-    try if (footer != null) ParquetReader.open(hif, footer) else ParquetReader.open(hif)
-    catch {
-      case e: Throwable if ParquetReader.libraryFailure(e) =>
-        throw ParquetFooter.refusal(fileLabel, java.nio.file.Paths.get(hif.getPath.toUri), e)
-    }
-  LeakAudit.opened(this, s"the parquet file '$fileLabel'")
-  private val columns: ParquetColumns.FileColumns =
-    try ParquetColumns.resolve(schema, reader.getFooter.getFileMetaData.getSchema, fileLabel, binaryAsString)
-    catch { case e: Throwable => reader.close(); LeakAudit.closed(this); throw e }
-  // `setRequestedSchema` must come before any read/skip — it tells parquet-mr
-  // which column chunks to actually fetch. The skip loop then advances the
-  // row-group cursor without reading data (O(1) metadata advance per call) so
-  // we can land on `startRowGroup` without paying the full read cost the old
-  // `HParquetReader` approach incurred.
-  locally {
+  // The file as messages name it: the path its view was given, else its own.
+  private val fileLabel: String = if (label != null) label else file.path.toString
+
+  // The file, open from the first row group read to the last. Over the view's
+  // footer it opens for just this partition's row groups (`openGroups`), and
+  // only at the first group the pushdown filter does not rule out, so a
+  // partition whose every group the statistics rule out never opens it: the
+  // polymarket job's scan of 21 orderbook days, 20 of them ruled out, opened
+  // some 360 partitions for nothing, each decoding its day's footer again.
+  // Without the view's footer it opens here, for the whole file.
+  private var reader: ParquetFileReader = _
+  // The row group, by its place in the file, the reader reads or skips next.
+  private var readerAt: Int = 0
+
+  /** Open the file for this partition's groups and request its columns,
+    * the reader then at `startRowGroup`. */
+  private def openReader(): Unit = {
+    val (r, skip) =
+      try if (footer != null) ParquetReader.openGroups(file, footer, startRowGroup, endRowGroup)
+        else (ParquetReader.open(file), startRowGroup)
+      catch {
+        case e: Throwable if ParquetReader.libraryFailure(e) => throw ParquetFooter.refusal(fileLabel, file.path, e)
+      }
+    reader = r
+    LeakAudit.opened(this, s"the parquet file '$fileLabel'")
+    // `setRequestedSchema` must come before any read/skip: it tells parquet-mr
+    // which column chunks to fetch. A reader of the whole file then skips to
+    // `startRowGroup`, a metadata pointer's advance a group, no data read.
     try {
       reader.setRequestedSchema(columns.requested)
       var i = 0
-      while (i < startRowGroup) { reader.skipNextRowGroup(); i += 1 }
+      while (i < skip) { reader.skipNextRowGroup(); i += 1 }
+      readerAt = startRowGroup
     } catch {
       case e: Throwable =>
-        reader.close()
-        LeakAudit.closed(this)
+        closeQuietly()
         if (!ParquetReader.libraryFailure(e)) throw e
         throw new ParquetReader.Unreadable(s"Parquet file '$fileLabel' row group $startRowGroup cannot be read", e)
     }
   }
 
-  // Cached for the stats-level pushdown check — `getRowGroups` returns the
-  // FULL block list (read from the footer once at open), so we can index into
-  // it by absolute row-group position without touching column data.
-  private val allBlocks: java.util.List[BlockMetaData] = reader.getRowGroups
+  if (footer == null) {
+    val r =
+      try ParquetReader.open(file)
+      catch {
+        case e: Throwable if ParquetReader.libraryFailure(e) => throw ParquetFooter.refusal(fileLabel, file.path, e)
+      }
+    reader = r
+    LeakAudit.opened(this, s"the parquet file '$fileLabel'")
+  }
+  private val columns: ParquetColumns.FileColumns =
+    try ParquetColumns.resolve(schema, (if (footer != null) footer else reader.getFooter).getFileMetaData.getSchema,
+      fileLabel, binaryAsString)
+    catch { case e: Throwable => closeQuietly(); throw e }
+  if (footer == null) {
+    try {
+      reader.setRequestedSchema(columns.requested)
+      var i = 0
+      while (i < startRowGroup) { reader.skipNextRowGroup(); i += 1 }
+      readerAt = startRowGroup
+    } catch {
+      case e: Throwable =>
+        closeQuietly()
+        if (!ParquetReader.libraryFailure(e)) throw e
+        throw new ParquetReader.Unreadable(s"Parquet file '$fileLabel' row group $startRowGroup cannot be read", e)
+    }
+  }
+
+  // Every row group of the file, for the stats-level pushdown check and the
+  // rows before each, indexed by a group's place in the file: the view's
+  // footer's, since a reader over it holds only this partition's groups.
+  private val allBlocks: java.util.List[BlockMetaData] = if (footer != null) footer.getBlocks else reader.getRowGroups
 
   // Column descriptors of the requested columns, indexed in the same order as
   // the output ColumnarBatch's vectors.
@@ -571,11 +619,13 @@ final class ParquetPartitionIterator(
   private def closeQuietly(): Unit = {
     if (!closed) {
       closed = true
-      try reader.close() catch { case _: Throwable => () }
+      if (reader != null) {
+        try reader.close() catch { case _: Throwable => () }
+        LeakAudit.closed(this)
+      }
       // The row group being read is let go with the file.
       chunks = null
       currentRowsRemaining = 0L
-      LeakAudit.closed(this)
     }
   }
 
@@ -601,14 +651,24 @@ final class ParquetPartitionIterator(
         try StatisticsFilter.canDrop(fp, cols) catch { case _: Throwable => false }
       }
       if (canDrop) {
-        // Skip this group's column data without decoding.
-        try reader.skipNextRowGroup() catch { case _: Throwable => () }
+        // Skip this group's column data without decoding: a reader not open
+        // yet skips it as it opens.
+        if (reader != null) {
+          try reader.skipNextRowGroup() catch { case _: Throwable => () }
+          readerAt += 1
+        }
         if (metricsRecorder != null) metricsRecorder.addRowGroupsSkipped(1L)
       } else {
         currentGroup = absoluteIdx
+        if (reader == null) openReader()
+        while (readerAt < absoluteIdx) {
+          try reader.skipNextRowGroup() catch { case _: Throwable => () }
+          readerAt += 1
+        }
         val pages: PageReadStore =
           try reader.readNextRowGroup()
           catch { case e: Throwable if ParquetReader.libraryFailure(e) => throw groupRefusal(absoluteIdx, e) }
+        readerAt += 1
         if (pages == null) {
           closeQuietly()
           return false
@@ -701,7 +761,7 @@ final class ParquetPartitionIterator(
     * included, reads when it is the only column read. */
   private def readsAlone(c: Int, group: Int, verifyChecksums: Boolean): Boolean = {
     val alone =
-      try ParquetReader.open(hif, verifyChecksums)
+      try ParquetReader.open(file, verifyChecksums)
       catch { case e: Throwable if ParquetReader.libraryFailure(e) => return false }
     try {
       alone.setRequestedSchema(new MessageType(columns.requested.getName, columns.requested.getType(c)))
@@ -753,5 +813,71 @@ object ParquetPartitionIterator {
       case _: ArithmeticException =>
         throw new ArithmeticException(s"INT96 timestamp of Julian day $julianDay and $nanos nanoseconds")
     }
+  }
+}
+
+/** A local parquet file, read through `java.nio`, for parquet-mr to read
+  * from without a Hadoop file system: Hadoop's `FileSystem.get` makes every
+  * file system on the classpath (`ViewFileSystem`'s logging the user in
+  * through JAAS among them) and parses its XML configuration, 0.12 s before
+  * the first footer of every query was read. A stream reads its channel at a
+  * position of its own. */
+private[parquet] final class LocalParquetFile(val path: Path) extends InputFile {
+  private lazy val size: Long = Files.size(path)
+
+  def getLength: Long = size
+
+  def newStream(): SeekableInputStream = new LocalParquetFile.Stream(FileChannel.open(path, StandardOpenOption.READ), path)
+
+  override def toString: String = path.toString
+}
+
+private[parquet] object LocalParquetFile {
+
+  private final class Stream(channel: FileChannel, path: Path) extends SeekableInputStream {
+    private var pos: Long = 0L
+
+    def getPos: Long = pos
+
+    def seek(newPos: Long): Unit = pos = newPos
+
+    override def read(): Int = {
+      val one = ByteBuffer.allocate(1)
+      if (channel.read(one, pos) <= 0) -1
+      else {
+        pos += 1
+        one.get(0) & 0xff
+      }
+    }
+
+    override def read(b: Array[Byte], off: Int, len: Int): Int =
+      if (len == 0) 0 else read(ByteBuffer.wrap(b, off, len))
+
+    def read(buf: ByteBuffer): Int = {
+      val n = channel.read(buf, pos)
+      if (n > 0) pos += n
+      n
+    }
+
+    def readFully(bytes: Array[Byte]): Unit = readFully(ByteBuffer.wrap(bytes))
+
+    def readFully(bytes: Array[Byte], start: Int, len: Int): Unit = readFully(ByteBuffer.wrap(bytes, start, len))
+
+    def readFully(buf: ByteBuffer): Unit =
+      while (buf.hasRemaining) {
+        val n = channel.read(buf, pos)
+        if (n < 0) throw new EOFException(s"$path ends at byte $pos, ${buf.remaining} bytes before what was asked of it")
+        pos += n
+      }
+
+    override def skip(n: Long): Long = {
+      val skipped = math.max(0L, math.min(n, channel.size - pos))
+      pos += skipped
+      skipped
+    }
+
+    override def available(): Int = math.min(Int.MaxValue.toLong, math.max(0L, channel.size - pos)).toInt
+
+    override def close(): Unit = channel.close()
   }
 }

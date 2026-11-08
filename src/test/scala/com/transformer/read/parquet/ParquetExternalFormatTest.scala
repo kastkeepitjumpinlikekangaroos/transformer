@@ -1005,6 +1005,27 @@ class ParquetExternalFormatTest {
     }
   }
 
+  /** A partition opens the file for just its own row groups
+    * (`ParquetReader.openGroups`), which parquet-mr picks by where the middle
+    * of each group's bytes lies. A footer that places a group elsewhere, as a
+    * writer that sets each column chunk's dictionary page offset to 0 for a
+    * column with no dictionary page does (parquet-mr then takes 0 for the
+    * group's start), fails the check that the reader holds the partition's
+    * groups, and the file is opened whole: every row is read once, in order,
+    * a group a partition or all in one. */
+  @Test def aRowGroupItsFooterPlacesElsewhereIsReadOnce(): Unit = {
+    val target = newDir().resolve("offsets.parquet")
+    ExternalParquet.writeRowGroups(target, ExternalParquet.schema("message m { required int32 v; }"),
+      (0 until 6).map(g => ((0 until 100).map(i => Seq[Any](g * 100 + i)), ExternalParquet.Layout(dictionary = false))))
+    ExternalParquet.rewriteFooter(target) { fm =>
+      fm.getRow_groups.asScala.foreach(_.getColumns.asScala.foreach(_.getMeta_data.setDictionary_page_offset(0L)))
+    }
+    for (bytes <- Seq(1L, ParquetReader.DefaultTargetBytesPerPartition)) {
+      val view = ParquetReader.fromPath(target.toString, ColumnarBatch.DefaultCapacity, bytes)
+      assertEquals(s"a target of $bytes bytes", (0 until 600).toVector, rows(view).map(_.head).toVector)
+    }
+  }
+
   /** The packing itself: every group lands in exactly one partition, the
     * partitions in order and each holding a group at least, whatever the
     * groups' bytes, none at all, a negative count, or more than the target. */

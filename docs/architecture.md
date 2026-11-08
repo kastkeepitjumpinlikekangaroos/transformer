@@ -44,7 +44,7 @@ keys a type at a time (§2e). See
 | `core/` | Shared types crossed by every module. Zero deps. | `DataType.scala` (`sqlName`, the one spelling every grid and listing shows a type in: `BIGINT`, `DECIMAL(10,2)`), `ExecutionOptions.scala` (per-query knobs: spill, metrics, and `stopped`, §3g), `Schema.scala`, `ColumnarBatch.scala` (with each vector's `copyRange`, `gather` and `gatherChunks`, the typed copies a sort and a join move rows with), `IndexSort.scala` (the stable sort of the `Int`s naming a sort's rows, by an `IntComparator`, §2e), `Row.scala`, `Catalog.scala`, `NumberText.scala` (the one grammar text becomes a number by, for a CSV field and a CAST alike), `Scheduler.scala` (the shared `ForkJoinPool` every parallel call site funnels through), `ParallelDrain.scala` (a whole result's partitions read on that pool, each partition's result in partition order (`eachPartition`) or every batch in order with a bounded read-ahead (`inOrder`), with no queue and no pool task waiting for the consumer, §3), `SqlExecutor.scala` (`SqlExecutorRegistry`; `ExecutedQuery`, whose `claim` gives a partition to a reader on several threads), `WrittenParts.scala` (the part files a partitioned write committed, which a run record names), `Settings.scala` (every setting the engine reads from outside the program, a `transformer.*` system property or its `TRANSFORMER_*` environment twin, each with its default and how it parses: the one place that reads a property or the environment, rule R8), `Faults.scala` (the fault points every disk change of a run calls, armed by a test or `-Dtransformer.fault`, §3a) |
 | `temporal/` | Date/time template variables. No deps. | `TemporalVariables.scala`, `TemplateRenderer.scala` |
 | `read/csv/` | CSV input. Stdlib only. | `CsvOptions.scala` (also `forWrittenFile`, the options a job reads back its own CSV output with, and `checkSeparators`, which the writer shares), `CsvRowParser.scala` (state machine: an unquoted null string is NULL, a blank line is flagged rather than skipped, an unclosed quote fails), `CsvByteParser.scala` (the same rows read straight off a UTF-8 file's bytes, a range of it or the whole: plain fields decoded where they lie, and a range's first line counted only when a failing row asks for it; `CsvRows`, what both parsers give), `CsvSplit.scala` (a large UTF-8 file cut into ranges where rows start, each chunk scanned in parallel from every state the parser could be in at its start), `CsvValues.scala` (the text of each type's values: what the writer prints, what the reader parses strictly, and what inference recognizes and joins), `CsvSchemaInferer.scala`, `PathGlob.scala`, `CsvReader.scala` (inference over the first rows of the glob's files in order, each later file read by its header's names, row width, blank lines as rows in a one-column file, typed parse errors naming file, line and column) |
-| `read/parquet/` | Parquet input. Depends on `parquet-hadoop` + minimal Hadoop. | `ParquetReader.scala` (each partition opens its file over the footer the view read once), `ColumnChunkReader.scala` (a column chunk's pages decoded in bulk, §3c), `ParquetColumns.scala` (the type each parquet column reads as and how its values decode, decided per file from that file's footer; matches a view's columns to each file's by name), `ParquetFooter.scala` (why a footer parquet-mr refused does not read, in the reader's words, from its Thrift walked leniently by `CompactThrift`), `ParquetFilterTranslator.scala` |
+| `read/parquet/` | Parquet input. Depends on `parquet-hadoop` + minimal Hadoop. | `ParquetReader.scala` (each partition opens its file, through `java.nio` (`LocalParquetFile`), for just its own row groups, checked against the footer the view read once), `ColumnChunkReader.scala` (a column chunk's pages decoded in bulk, §3c), `ParquetColumns.scala` (the type each parquet column reads as and how its values decode, decided per file from that file's footer; matches a view's columns to each file's by name), `ParquetFooter.scala` (why a footer parquet-mr refused does not read, in the reader's words, from its Thrift walked leniently by `CompactThrift`), `ParquetFilterTranslator.scala` |
 | `write/csv/` | CSV output. Stdlib only; uses `read/csv`'s `CsvValues`, so the writer and reader share one text per type. | `CsvWriter.scala` (`CsvWriter`, one file staged under a hidden temp name and committed by a rename, and `writePartitioned`, which commits every part together once all are written; `CsvRowWriter`, the header and rows' text on any `Writer`, which `transformer query` prints CSV through, so its stdout reads back as a file does) |
 | `write/parquet/` | Parquet output. | `ParquetSchema.scala` (the parquet schema transformer writes for a `Schema`), `ParquetWriter.scala` (staged and committed as `CsvWriter` is) |
 | `sql/parse/` | JSqlParser façade: one statement, none of its text lost on the way to the AST, and no tree too deep to walk. | `SqlParser.scala` (refuses text after the statement's `;` and a repeated tail clause JSqlParser overwrites — see §10; refuses parentheses that do not balance and a tree deeper than `MaxNesting`, 256 levels, once AND / OR chains are regrouped balanced; `unquote` / `quote`, the one rule for the name a quoted identifier names; `escapeLiteralText`, the text a JDBC `{d '...'}` escape was written with, which its node does not keep) |
@@ -736,9 +736,11 @@ chained in file order). Parquet → one partition per ~256MB of row groups, each
 larger of its footer's uncompressed and compressed bytes and one byte at
 least, so a group whose footer gives it none is still read: a small file with
 a few row groups packs into one partition, a multi-GB file splits into
-several. The split uses the low-level `ParquetFileReader.skipNextRowGroup`
-to seek (metadata-only — no decoding), so a partition that starts at row group
-50 pays O(50 metadata ticks) instead of O(rows-before-50) for the seek. Tune
+several. Each partition opens the file for just its own row groups
+(`ParquetReader.openGroups`: parquet-mr keeps a group whose middle byte lies
+in the bytes the partition's groups span), checks that the reader holds
+exactly them, and otherwise opens the file whole and seeks with the low-level
+`ParquetFileReader.skipNextRowGroup` (metadata-only, no decoding). Tune
 per-input via `options("read_partition_size_bytes")` (e.g. drop it for highly
 contested input where you want even more parallelism, raise it to consolidate
 small files; for CSV, the bytes of text a range holds). Plan output cap (`OutputFilePath.maxPartitions`) accordingly —
@@ -900,10 +902,25 @@ Both directions skip the `Group`/`SimpleGroup` row-object model that
   time, took three quarters of a polymarket scan's CPU, and a `HashMap` the
   reader kept to intern strings hashed every value of a string column; with
   them gone a scan of three FLOAT columns of a 326M-row file ran 2x faster
-  and a `GROUP BY` of its `market_id` 2.5x. Each partition opens its file
-  over the footer the view read when it opened (`PartitionMeta.footer`)
-  rather than reading and decoding it again, which a footer of 324 row groups
-  cost each of 18 partitions some 40 ms of CPU.
+  and a `GROUP BY` of its `market_id` 2.5x. The file is read through
+  `java.nio` (`LocalParquetFile`, an `InputFile` whose streams read a
+  `FileChannel` at positions of their own) with parquet-mr's plain read
+  options, so no Hadoop file system is made: Hadoop's `FileSystem.get` made
+  every file system on the classpath, `ViewFileSystem` logging the user in
+  through JAAS among them, and parsed Hadoop's XML configuration, 1,270
+  classes and 0.12 s before a query's first footer. parquet-mr builds a
+  reader over a given footer only through a Hadoop `Path`, so a partition's
+  reader decodes the footer again, its metadata built only for the
+  partition's row groups (`openGroups`, `withRange`): 5 ms of the orderbook
+  day's 324-group footer, whose whole metadata takes 10. The view's own
+  footer (`PartitionMeta.footer`) still gives a partition its groups'
+  statistics and rows, and checks that the reader holds just those groups;
+  a footer whose offsets place a group elsewhere fails the check and the
+  file is opened whole. A partition opens its file only at the first group
+  the pushdown filter does not rule out, so one whose every group the
+  statistics rule out never opens it: the polymarket job's scan of 21
+  orderbook days, 20 ruled out, would otherwise decode a day's footer in
+  each of some 360 partitions for nothing.
 - Which loop a column gets is decided per file. `ParquetColumns.resolve`
   finds the view's columns in the file by name and gives each a `Decoding`
   from that file's own physical type and annotation, and the iterator asks

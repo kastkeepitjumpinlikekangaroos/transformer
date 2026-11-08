@@ -4,7 +4,6 @@ import com.github.luben.zstd.Zstd
 import io.airlift.compress.Decompressor
 import io.airlift.compress.snappy.SnappyDecompressor
 import io.airlift.compress.zstd.ZstdDecompressor
-import org.apache.hadoop.conf.Configuration
 import org.apache.parquet.bytes.BytesInput
 import org.apache.parquet.compression.CompressionCodecFactory
 import org.apache.parquet.hadoop.CodecFactory
@@ -33,12 +32,12 @@ import java.nio.ByteBuffer
   * A reader's own (`ParquetReader.open`): parquet-mr asks it for a
   * decompressor a column chunk, on the reader's thread, and releases it as
   * the reader closes. */
-private[parquet] final class PageCodecs(conf: Configuration) extends CompressionCodecFactory {
+private[parquet] final class PageCodecs extends CompressionCodecFactory {
 
   private var parquetMr: CodecFactory = _
 
   private def library: CodecFactory = {
-    if (parquetMr == null) parquetMr = new CodecFactory(conf, 0)
+    if (parquetMr == null) parquetMr = new CodecFactory(ParquetReader.defaultConf, 0)
     parquetMr
   }
 
