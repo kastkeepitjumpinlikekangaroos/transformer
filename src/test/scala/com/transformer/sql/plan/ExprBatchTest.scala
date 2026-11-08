@@ -2137,4 +2137,18 @@ class ExprBatchTest {
       Array[ColumnVector](new IntVector(new Array[Int](1), new util.BitSet(1), 1)), 0)
     assertEquals(DataType.IntType, bad.evalVec(empty).dataType)
   }
+
+  /** A row holding the very `String` the row before it held answers as that
+    * row did, in a comparison with a constant and in LIKE, as a parquet
+    * dictionary's runs make common: runs of one instance, NULLs between, and
+    * equal strings that are other instances, on both paths. */
+  @Test def aRunOfOneStringAnswersAsItsFirstRowDid(): Unit = {
+    val words = Vector("BUY", "SELL", "BUYER", "")
+    val other = new String("BUY".toCharArray)
+    val b = batch("s" -> stringCol(i => if (i % 9 == 4) other else words((i / 5) % words.length), i => i % 7 == 6))
+    val s = ColRefExpr(0, "s", DataType.StringType)
+    for (op <- Seq("=", "<>", "<", ">="))
+      assertParity(BinOpExpr(op, s, LitExpr("BUY", DataType.StringType), DataType.BooleanType), b)
+    for (p <- Seq("BUY%", "%E%", "_UY")) assertParity(LikeExpr(s, LitExpr(p, DataType.StringType), negated = false), b)
+  }
 }

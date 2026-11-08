@@ -801,12 +801,17 @@ final case class LikeExpr(
       case LitExpr(p, _) =>
         LikeExpr.segments(p.toString, syntax) match {
           case Some(seg) =>
-            // Literal text between `%`s: `String` searches, no regex.
+            // Literal text between `%`s: `String` searches, no regex. A row
+            // holding the very `String` the row before it held answers as
+            // that row did, as a parquet dictionary's runs make common.
+            var prev: String = null
+            var m = false
             var i = 0
             while (i < n) {
               if (cv.isNull(i)) nulls.set(i)
               else {
-                val m = seg.matches(cv.getBoxed(i).toString)
+                val s = cv.getBoxed(i).toString
+                if (s ne prev) { m = seg.matches(s); prev = s }
                 values(i) = if (negated) !m else m
               }
               i += 1
@@ -817,12 +822,14 @@ final case class LikeExpr(
             // in its escape) answers NULL on NULL rows rather than failing
             // the batch.
             lazy val matcher = LikeExpr.toRegex(p.toString, syntax).matcher("")
+            var prev: String = null
+            var m = false
             var i = 0
             while (i < n) {
               if (cv.isNull(i)) nulls.set(i)
               else {
-                matcher.reset(cv.getBoxed(i).toString)
-                val m = matcher.matches()
+                val s = cv.getBoxed(i).toString
+                if (s ne prev) { matcher.reset(s); m = matcher.matches(); prev = s }
                 values(i) = if (negated) !m else m
               }
               i += 1

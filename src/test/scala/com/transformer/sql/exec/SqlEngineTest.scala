@@ -5441,10 +5441,11 @@ class SqlEngineTest {
   }
 
   /** A GROUP BY takes a row whose key is the row before it's into that row's
-    * group without a lookup: a BIGINT key equal to the last, or a string key
-    * that is the very object the last row held, as a reader's dictionary gives
-    * it. Neither may carry a group across a NULL (`0, NULL, 0` is two groups)
-    * nor keep apart equal strings that are different objects. */
+    * group without a lookup: a BIGINT key equal to the last, a column or
+    * computed, or a string key that is the very object the last row held, as a
+    * reader's dictionary gives it. Neither may carry a group across a NULL
+    * (`0, NULL, 0` is two groups) nor keep apart equal strings that are
+    * different objects. */
   @Test def aGroupByKeepsRunsOfOneKeyTogetherAndNoMore(): Unit = {
     val schema = Schema(Vector(Field("k", DataType.LongType), Field("s", DataType.StringType),
       Field("v", DataType.DoubleType)))
@@ -5463,6 +5464,9 @@ class SqlEngineTest {
       assertEquals(byKey, grouped("SELECT k AS g, COUNT(*) AS n, SUM(v) AS total FROM t GROUP BY k"))
       val byStr = strs.zipWithIndex.groupBy(_._1).map { case (k, xs) => k -> (xs.size.toLong, xs.map(_._2 + 1.0).sum) }
       assertEquals(byStr, grouped("SELECT s AS g, COUNT(*) AS n, SUM(v) AS total FROM t GROUP BY s"))
+      // A computed BIGINT key takes the same path, read off its vector.
+      val byShifted = byKey.map { case (k, v) => (if (k == null) null else k.asInstanceOf[Long] + 10L) -> v }
+      assertEquals(byShifted, grouped("SELECT k + 10 AS g, COUNT(*) AS n, SUM(v) AS total FROM t GROUP BY k + 10"))
     }
   }
 }

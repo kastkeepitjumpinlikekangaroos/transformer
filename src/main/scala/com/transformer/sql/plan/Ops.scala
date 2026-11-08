@@ -845,16 +845,28 @@ object VecOps {
     }
   }
 
+  /** A string column against a constant. A row holding the very `String`
+    * the row before it held answers as that row did, with no comparison: a
+    * parquet dictionary gives a column runs of one `String`. */
   private def stringsCompareScalar(
       code: Int, a: Array[String], b: String, out: Array[Boolean], nulls: util.BitSet, n: Int): Unit = {
+    var prev: String = null
+    var answer = false
     var i = 0
-    code match {
-      case CmpEq =>
-        while (i < n) { val x = a(i); if (x == null) nulls.set(i) else out(i) = x.equals(b); i += 1 }
-      case CmpNe =>
-        while (i < n) { val x = a(i); if (x == null) nulls.set(i) else out(i) = !x.equals(b); i += 1 }
-      case _ =>
-        while (i < n) { val x = a(i); if (x == null) nulls.set(i) else out(i) = holds(code, Ops.stringCompare(x, b)); i += 1 }
+    while (i < n) {
+      val x = a(i)
+      if (x == null) nulls.set(i)
+      else {
+        if (x ne prev) {
+          answer =
+            if (code == CmpEq) x.equals(b)
+            else if (code == CmpNe) !x.equals(b)
+            else holds(code, Ops.stringCompare(x, b))
+          prev = x
+        }
+        out(i) = answer
+      }
+      i += 1
     }
   }
 

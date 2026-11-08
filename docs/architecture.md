@@ -44,7 +44,7 @@ keys a type at a time (§2e). See
 | `core/` | Shared types crossed by every module. Zero deps. | `DataType.scala` (`sqlName`, the one spelling every grid and listing shows a type in: `BIGINT`, `DECIMAL(10,2)`), `ExecutionOptions.scala` (per-query knobs: spill, metrics, and `stopped`, §3g), `Schema.scala`, `ColumnarBatch.scala` (with each vector's `copyRange`, `gather` and `gatherChunks`, the typed copies a sort and a join move rows with), `IndexSort.scala` (the stable sort of the `Int`s naming a sort's rows, by an `IntComparator`, §2e), `Row.scala`, `Catalog.scala`, `NumberText.scala` (the one grammar text becomes a number by, for a CSV field and a CAST alike), `Scheduler.scala` (the shared `ForkJoinPool` every parallel call site funnels through), `ParallelDrain.scala` (a whole result's partitions read on that pool, each partition's result in partition order (`eachPartition`) or every batch in order with a bounded read-ahead (`inOrder`), with no queue and no pool task waiting for the consumer, §3), `SqlExecutor.scala` (`SqlExecutorRegistry`; `ExecutedQuery`, whose `claim` gives a partition to a reader on several threads), `WrittenParts.scala` (the part files a partitioned write committed, which a run record names), `Settings.scala` (every setting the engine reads from outside the program, a `transformer.*` system property or its `TRANSFORMER_*` environment twin, each with its default and how it parses: the one place that reads a property or the environment, rule R8), `Faults.scala` (the fault points every disk change of a run calls, armed by a test or `-Dtransformer.fault`, §3a) |
 | `temporal/` | Date/time template variables. No deps. | `TemporalVariables.scala`, `TemplateRenderer.scala` |
 | `read/csv/` | CSV input. Stdlib only. | `CsvOptions.scala` (also `forWrittenFile`, the options a job reads back its own CSV output with, and `checkSeparators`, which the writer shares), `CsvRowParser.scala` (state machine: an unquoted null string is NULL, a blank line is flagged rather than skipped, an unclosed quote fails), `CsvValues.scala` (the text of each type's values: what the writer prints, what the reader parses strictly, and what inference recognizes and joins), `CsvSchemaInferer.scala`, `PathGlob.scala`, `CsvReader.scala` (inference over the first rows of the glob's files in order, each later file read by its header's names, row width, blank lines as rows in a one-column file, typed parse errors naming file, line and column) |
-| `read/parquet/` | Parquet input. Depends on `parquet-hadoop` + minimal Hadoop. | `ParquetReader.scala`, `ParquetColumns.scala` (the type each parquet column reads as and how its values decode, decided per file from that file's footer; matches a view's columns to each file's by name), `ParquetFooter.scala` (why a footer parquet-mr refused does not read, in the reader's words, from its Thrift walked leniently by `CompactThrift`), `ParquetFilterTranslator.scala` |
+| `read/parquet/` | Parquet input. Depends on `parquet-hadoop` + minimal Hadoop. | `ParquetReader.scala` (each partition opens its file over the footer the view read once), `ColumnChunkReader.scala` (a column chunk's pages decoded in bulk, §3c), `ParquetColumns.scala` (the type each parquet column reads as and how its values decode, decided per file from that file's footer; matches a view's columns to each file's by name), `ParquetFooter.scala` (why a footer parquet-mr refused does not read, in the reader's words, from its Thrift walked leniently by `CompactThrift`), `ParquetFilterTranslator.scala` |
 | `write/csv/` | CSV output. Stdlib only; uses `read/csv`'s `CsvValues`, so the writer and reader share one text per type. | `CsvWriter.scala` (`CsvWriter`, one file staged under a hidden temp name and committed by a rename, and `writePartitioned`, which commits every part together once all are written; `CsvRowWriter`, the header and rows' text on any `Writer`, which `transformer query` prints CSV through, so its stdout reads back as a file does) |
 | `write/parquet/` | Parquet output. | `ParquetSchema.scala` (the parquet schema transformer writes for a `Schema`), `ParquetWriter.scala` (staged and committed as `CsvWriter` is) |
 | `sql/parse/` | JSqlParser façade: one statement, none of its text lost on the way to the AST, and no tree too deep to walk. | `SqlParser.scala` (refuses text after the statement's `;` and a repeated tail clause JSqlParser overwrites — see §10; refuses parentheses that do not balance and a tree deeper than `MaxNesting`, 256 levels, once AND / OR chains are regrouped balanced; `unquote` / `quote`, the one rule for the name a quoted identifier names; `escapeLiteralText`, the text a JDBC `{d '...'}` escape was written with, which its node does not keep) |
@@ -259,7 +259,11 @@ short-circuits to no-match. Insertion order is preserved by a parallel
 `(entryKeys, entryValues)` pair indexed alongside the hash table, so
 `HashAggregateExec`'s emit order matches the codec-path `LinkedHashMap`
 order. The single-Long shape is the most common one for foreign-key joins
-and integer-ID group-bys, so the fast path is worth its weight.
+and integer-ID group-bys, so the fast path is worth its weight. A `GROUP BY`
+of one computed key of such a type (`ts - ts % 3600000`, `x > 5`) takes it
+too: the key is evaluated once a batch (`evalVec`) and read off its vector,
+where it went through the boxed codec a row at a time; a `GROUP BY` of an
+hour bucket over 326M rows went from 4.3 s to 2.3 s.
 
 ### 2b. ExchangeExec — hash-partition between pipeline breakers
 
@@ -869,7 +873,10 @@ Both directions skip the `Group`/`SimpleGroup` row-object model that
   time, took three quarters of a polymarket scan's CPU, and a `HashMap` the
   reader kept to intern strings hashed every value of a string column; with
   them gone a scan of three FLOAT columns of a 326M-row file ran 2x faster
-  and a `GROUP BY` of its `market_id` 2.5x.
+  and a `GROUP BY` of its `market_id` 2.5x. Each partition opens its file
+  over the footer the view read when it opened (`PartitionMeta.footer`)
+  rather than reading and decoding it again, which a footer of 324 row groups
+  cost each of 18 partitions some 40 ms of CPU.
 - Which loop a column gets is decided per file. `ParquetColumns.resolve`
   finds the view's columns in the file by name and gives each a `Decoding`
   from that file's own physical type and annotation, and the iterator asks
@@ -1610,7 +1617,10 @@ of the box. Hot nodes override for primitive-array speed:
   search finds a run only where a character starts. Any other literal
   pattern (a `_`, ILIKE, one ending in its escape, which fails at its first
   row) compiles the regex once outside the row loop and re-uses a single
-  `Matcher` via `.reset(input)` per row. Column-pattern path still goes
+  `Matcher` via `.reset(input)` per row. Either way a row holding the very
+  `String` the row before it held answers as that row did, as does a string
+  compared with a constant (`stringsCompareScalar`): a parquet dictionary
+  gives a column runs of one `String`. Column-pattern path still goes
   through the global pattern cache per row (rare; documented slow path).
 
 `VecOps` (in `sql/plan/Ops.scala`) is the column-at-a-time companion to `Ops`;

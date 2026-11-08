@@ -12,7 +12,8 @@ import org.apache.parquet.filter2.predicate.FilterPredicate
 import org.apache.parquet.filter2.statisticslevel.StatisticsFilter
 import org.apache.parquet.HadoopReadOptions
 import org.apache.parquet.hadoop.{CodecFactory, ParquetFileReader}
-import org.apache.parquet.hadoop.metadata.{BlockMetaData, ColumnChunkMetaData, CompressionCodecName, FileMetaData}
+import org.apache.parquet.hadoop.metadata.{BlockMetaData, ColumnChunkMetaData, CompressionCodecName, FileMetaData,
+  ParquetMetadata}
 import org.apache.parquet.hadoop.util.HadoopInputFile
 import org.apache.parquet.schema.MessageType
 
@@ -83,7 +84,7 @@ final class ParquetReader private (
   def readPartition(p: Int): Iterator[ColumnarBatch] = {
     val m = partitions(p)
     new ParquetPartitionIterator(m.hif, schema, batchSize,
-      m.startRowGroup, m.endRowGroup, pushdownFilter, null, binaryAsString, m.label)
+      m.startRowGroup, m.endRowGroup, pushdownFilter, null, binaryAsString, m.label, m.footer)
   }
 
   /** Instrumented partition read — funnels per-partition decode statistics
@@ -100,7 +101,7 @@ final class ParquetReader private (
     // happens inside ParquetPartitionIterator's loadNextGroup.
     if (pushdownFilter.isDefined) recorder.addPredicatePushedDown(1L)
     new ParquetPartitionIterator(m.hif, schema, batchSize,
-      m.startRowGroup, m.endRowGroup, pushdownFilter, recorder, binaryAsString, m.label)
+      m.startRowGroup, m.endRowGroup, pushdownFilter, recorder, binaryAsString, m.label, m.footer)
   }
 
   /** Sum the per-partition row counts already collected from each footer. Used
@@ -220,6 +221,12 @@ object ParquetReader {
     ParquetFileReader.open(hif,
       HadoopReadOptions.builder(hif.getConfiguration).usePageChecksumVerification(verifyChecksums).build())
 
+  /** `hif` opened as [[open]] opens it, over `footer`, the one its view read
+    * when it opened, which is not read again. */
+  private[parquet] def open(hif: HadoopInputFile, footer: ParquetMetadata): ParquetFileReader =
+    new ParquetFileReader(hif.getConfiguration, hif.getPath, footer,
+      HadoopReadOptions.builder(hif.getConfiguration).usePageChecksumVerification(true).build())
+
   /** A parquet file the reader refuses, in its own words: the message names
     * the file, and the column and row group where the reader knows them, and
     * `cause` keeps what parquet-mr threw, which the message never quotes (a
@@ -291,7 +298,8 @@ object ParquetReader {
       rowCount: Long,
       startRowGroup: Int,
       endRowGroup: Int,
-      label: String
+      label: String,
+      footer: ParquetMetadata = null
   )
 
   def fromPath(pathOrGlob: String, batchSize: Int = ColumnarBatch.DefaultCapacity): ParquetReader =
@@ -366,8 +374,12 @@ object ParquetReader {
             val blocks = reader.getRowGroups
             val codecs = blocks.asScala.iterator.flatMap(_.getColumns.asScala.map(c => c.getPath.toDotString -> c.getCodec))
               .toVector.distinct
-            FileFooter(reader.getFooter.getFileMetaData.getSchema, packRowGroups(hif, f.toString, blocks, targetBytesPerPartition),
-              codecs)
+            // Each partition opens the file over this footer, read once here,
+            // rather than reading and decoding it again: some 40 ms of CPU for
+            // a footer of 324 row groups, which each of 18 partitions paid.
+            val footer = reader.getFooter
+            FileFooter(footer.getFileMetaData.getSchema,
+              packRowGroups(hif, f.toString, blocks, targetBytesPerPartition).map(_.copy(footer = footer)), codecs)
           } finally reader.close()
         }
       }
@@ -481,7 +493,8 @@ final class ParquetPartitionIterator(
     pushdownFilter: Option[FilterPredicate] = None,
     metricsRecorder: ParquetReader.MetricsRecorder = null,
     binaryAsString: Boolean = false,
-    label: String = null
+    label: String = null,
+    footer: ParquetMetadata = null
 ) extends Iterator[ColumnarBatch] with AutoCloseable {
 
   // The file as messages name it: the path its view was given, else hif's.
@@ -489,7 +502,7 @@ final class ParquetPartitionIterator(
   // Open once: same handle drives schema lookup, the column request,
   // skipNextRowGroup seeks, and the eventual readNextRowGroup loop.
   private val reader: ParquetFileReader =
-    try ParquetReader.open(hif)
+    try if (footer != null) ParquetReader.open(hif, footer) else ParquetReader.open(hif)
     catch {
       case e: Throwable if ParquetReader.libraryFailure(e) =>
         throw ParquetFooter.refusal(fileLabel, java.nio.file.Paths.get(hif.getPath.toUri), e)

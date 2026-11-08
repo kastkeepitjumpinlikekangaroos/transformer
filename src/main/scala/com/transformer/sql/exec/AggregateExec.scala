@@ -80,13 +80,12 @@ final case class HashAggregateExec(
     KeyCodec.forColumns(indices, keyTypes)
   }
 
-  // Fast path: a single fixed-width-numeric-fittable column read as a primitive
-  // long out of the source [[ColumnVector]]. Skips the codec entirely — keys go
-  // into a [[LongHashMap]] without boxing.
+  // Fast path: a single key of a fixed-width type a long holds (a column, or
+  // an expression such as `ts - ts % 3600000`, evaluated once a batch), read
+  // as a primitive long out of its [[ColumnVector]]. Skips the codec entirely —
+  // keys go into a [[LongHashMap]] without boxing.
   private val useLongKey: Boolean =
-    nKeys == 1 && keysAreColRefs && KeyCodec.isLongFittable(keyTypes(0))
-  private val longKeyColIdx: Int =
-    if (useLongKey) keyExprs(0).asInstanceOf[ColRefExpr].index else -1
+    nKeys == 1 && KeyCodec.isLongFittable(keyTypes(0))
 
   // Encode which key-encoding path runs for this operator. Stable across the
   // whole task: per-shard / collapsing chooses the same codec. Surfaced once
@@ -587,7 +586,7 @@ final case class HashAggregateExec(
     val rowStates = new RowStates
     try while (it.hasNext) {
       val batch = it.next()
-      val col = batch.column(longKeyColIdx)
+      val col = keyExprs(0).evalVec(batch)
       val nrows = batch.numRows
       if (spillDir.isDefined) {
         val est = Spill.estimateBytes(batch)
