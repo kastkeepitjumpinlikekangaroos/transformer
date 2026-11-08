@@ -517,7 +517,7 @@ STDDEV_SAMP(x)                                 BIGINT           all NULL        
 STDDEV_SAMP(x)                                 BIGINT           one value              -> DOUBLE NULL (fewer than two values)
 STDDEV_SAMP(x)                                 BIGINT           duplicates             -> DOUBLE 1.7320508075688772
 STDDEV_SAMP(x)                                 BIGINT           a sum past BIGINT      -> DOUBLE 6.521908912666392E18
-STDDEV_SAMP(x)                                 BIGINT           a sum past BIGINT and back -> DOUBLE 5.325116328314172E18
+STDDEV_SAMP(x)                                 BIGINT           a sum past BIGINT and back -> DOUBLE 5.325116328314171E18
 STDDEV_SAMP(x)                                 FLOAT            none                   -> DOUBLE NULL (NULLs are skipped; NULL when none is left)
 STDDEV_SAMP(x)                                 FLOAT            all NULL               -> DOUBLE NULL (NULLs are skipped; NULL when none is left)
 STDDEV_SAMP(x)                                 FLOAT            one value              -> DOUBLE NULL (fewer than two values)
@@ -550,7 +550,7 @@ STDDEV_POP(x)                                  INT              none            
 STDDEV_POP(x)                                  INT              all NULL               -> DOUBLE NULL (NULLs are skipped; NULL when none is left)
 STDDEV_POP(x)                                  INT              one value              -> DOUBLE 0.0
 STDDEV_POP(x)                                  INT              duplicates             -> DOUBLE 1.4142135623730951
-STDDEV_POP(x)                                  INT              INT's edges            -> DOUBLE 2.0246669995126288E9
+STDDEV_POP(x)                                  INT              INT's edges            -> DOUBLE 2.0246669995126286E9
 STDDEV_POP(x)                                  BIGINT           none                   -> DOUBLE NULL (NULLs are skipped; NULL when none is left)
 STDDEV_POP(x)                                  BIGINT           all NULL               -> DOUBLE NULL (NULLs are skipped; NULL when none is left)
 STDDEV_POP(x)                                  BIGINT           one value              -> DOUBLE 0.0
@@ -578,7 +578,7 @@ STDDEV_POP(x)                                  DECIMAL(38,10)   all NULL        
 STDDEV_POP(x)                                  DECIMAL(38,10)   one value              -> DOUBLE 0.0
 STDDEV_POP(x)                                  DECIMAL(38,10)   duplicates             -> DOUBLE 1.6499158227686108
 STDDEV_POP(x)                                  DECIMAL(38,10)   a sum past DECIMAL(38,s) -> DOUBLE 0.0
-STDDEV_POP(x)                                  DECIMAL(38,10)   a sum past DECIMAL(38,s) and back -> DOUBLE 9.428090415820635E27
+STDDEV_POP(x)                                  DECIMAL(38,10)   a sum past DECIMAL(38,s) and back -> DOUBLE 9.428090415820633E27
 STDDEV_POP(x)                                  BOOLEAN          (any)                  -> bind error: STDDEV_POP on BOOLEAN is not supported; CAST it to INT for 1 and 0
 STDDEV_POP(x)                                  STRING           (any)                  -> bind error: STDDEV_POP on STRING is not supported; CAST it to a number
 STDDEV_POP(x)                                  DATE             (any)                  -> bind error: STDDEV_POP on DATE is not supported; a date is not a number
@@ -595,7 +595,7 @@ VAR_SAMP(x)                                    BIGINT           all NULL        
 VAR_SAMP(x)                                    BIGINT           one value              -> DOUBLE NULL (fewer than two values)
 VAR_SAMP(x)                                    BIGINT           duplicates             -> DOUBLE 3.0
 VAR_SAMP(x)                                    BIGINT           a sum past BIGINT      -> DOUBLE 4.253529586511731E37
-VAR_SAMP(x)                                    BIGINT           a sum past BIGINT and back -> DOUBLE 2.835686391007821E37
+VAR_SAMP(x)                                    BIGINT           a sum past BIGINT and back -> DOUBLE 2.8356863910078204E37
 VAR_SAMP(x)                                    FLOAT            none                   -> DOUBLE NULL (NULLs are skipped; NULL when none is left)
 VAR_SAMP(x)                                    FLOAT            all NULL               -> DOUBLE NULL (NULLs are skipped; NULL when none is left)
 VAR_SAMP(x)                                    FLOAT            one value              -> DOUBLE NULL (fewer than two values)
@@ -617,7 +617,7 @@ VAR_SAMP(x)                                    DECIMAL(38,10)   all NULL        
 VAR_SAMP(x)                                    DECIMAL(38,10)   one value              -> DOUBLE NULL (fewer than two values)
 VAR_SAMP(x)                                    DECIMAL(38,10)   duplicates             -> DOUBLE 4.083333333333333
 VAR_SAMP(x)                                    DECIMAL(38,10)   a sum past DECIMAL(38,s) -> DOUBLE 0.0
-VAR_SAMP(x)                                    DECIMAL(38,10)   a sum past DECIMAL(38,s) and back -> DOUBLE 1.3333333333333335E56
+VAR_SAMP(x)                                    DECIMAL(38,10)   a sum past DECIMAL(38,s) and back -> DOUBLE 1.3333333333333332E56
 VAR_SAMP(x)                                    BOOLEAN          (any)                  -> bind error: VAR_SAMP on BOOLEAN is not supported; CAST it to INT for 1 and 0
 VAR_SAMP(x)                                    STRING           (any)                  -> bind error: VAR_SAMP on STRING is not supported; CAST it to a number
 VAR_SAMP(x)                                    DATE             (any)                  -> bind error: VAR_SAMP on DATE is not supported; a date is not a number
@@ -628,13 +628,13 @@ VAR_POP(x)                                     INT              none            
 VAR_POP(x)                                     INT              all NULL               -> DOUBLE NULL (NULLs are skipped; NULL when none is left)
 VAR_POP(x)                                     INT              one value              -> DOUBLE 0.0
 VAR_POP(x)                                     INT              duplicates             -> DOUBLE 2.0
-VAR_POP(x)                                     INT              INT's edges            -> DOUBLE 4.099276458915471E18
+VAR_POP(x)                                     INT              INT's edges            -> DOUBLE 4.0992764589154703E18
 VAR_POP(x)                                     BIGINT           none                   -> DOUBLE NULL (NULLs are skipped; NULL when none is left)
 VAR_POP(x)                                     BIGINT           all NULL               -> DOUBLE NULL (NULLs are skipped; NULL when none is left)
 VAR_POP(x)                                     BIGINT           one value              -> DOUBLE 0.0
 VAR_POP(x)                                     BIGINT           duplicates             -> DOUBLE 2.0
 VAR_POP(x)                                     BIGINT           a sum past BIGINT      -> DOUBLE 2.1267647932558654E37
-VAR_POP(x)                                     BIGINT           a sum past BIGINT and back -> DOUBLE 1.8904575940052138E37
+VAR_POP(x)                                     BIGINT           a sum past BIGINT and back -> DOUBLE 1.8904575940052136E37
 VAR_POP(x)                                     FLOAT            none                   -> DOUBLE NULL (NULLs are skipped; NULL when none is left)
 VAR_POP(x)                                     FLOAT            all NULL               -> DOUBLE NULL (NULLs are skipped; NULL when none is left)
 VAR_POP(x)                                     FLOAT            one value              -> DOUBLE 0.0
@@ -650,13 +650,13 @@ VAR_POP(x)                                     DOUBLE           both zeros      
 VAR_POP(x)                                     DECIMAL(5,2)     none                   -> DOUBLE NULL (NULLs are skipped; NULL when none is left)
 VAR_POP(x)                                     DECIMAL(5,2)     all NULL               -> DOUBLE NULL (NULLs are skipped; NULL when none is left)
 VAR_POP(x)                                     DECIMAL(5,2)     one value              -> DOUBLE 0.0
-VAR_POP(x)                                     DECIMAL(5,2)     duplicates             -> DOUBLE 2.722222222222222
+VAR_POP(x)                                     DECIMAL(5,2)     duplicates             -> DOUBLE 2.7222222222222223
 VAR_POP(x)                                     DECIMAL(38,10)   none                   -> DOUBLE NULL (NULLs are skipped; NULL when none is left)
 VAR_POP(x)                                     DECIMAL(38,10)   all NULL               -> DOUBLE NULL (NULLs are skipped; NULL when none is left)
 VAR_POP(x)                                     DECIMAL(38,10)   one value              -> DOUBLE 0.0
-VAR_POP(x)                                     DECIMAL(38,10)   duplicates             -> DOUBLE 2.722222222222222
+VAR_POP(x)                                     DECIMAL(38,10)   duplicates             -> DOUBLE 2.7222222222222223
 VAR_POP(x)                                     DECIMAL(38,10)   a sum past DECIMAL(38,s) -> DOUBLE 0.0
-VAR_POP(x)                                     DECIMAL(38,10)   a sum past DECIMAL(38,s) and back -> DOUBLE 8.88888888888889E55
+VAR_POP(x)                                     DECIMAL(38,10)   a sum past DECIMAL(38,s) and back -> DOUBLE 8.888888888888889E55
 VAR_POP(x)                                     BOOLEAN          (any)                  -> bind error: VAR_POP on BOOLEAN is not supported; CAST it to INT for 1 and 0
 VAR_POP(x)                                     STRING           (any)                  -> bind error: VAR_POP on STRING is not supported; CAST it to a number
 VAR_POP(x)                                     DATE             (any)                  -> bind error: VAR_POP on DATE is not supported; a date is not a number

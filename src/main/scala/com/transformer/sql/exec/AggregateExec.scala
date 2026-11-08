@@ -1785,62 +1785,189 @@ object MinMaxState {
   }
 }
 
-/** Univariate variance / standard deviation via Welford + Chan's parallel
-  * merge. Numerically stable vs. the naive sum-of-squares formula and works
-  * across partial-aggregation boundaries. */
+/** Univariate variance / standard deviation.
+  *
+  * A FLOAT or DOUBLE argument by Welford's update and Chan's parallel merge:
+  * numerically stable, and, as in every engine, its last bit moves with the
+  * order the rows arrive in. An INT, BIGINT or DECIMAL argument exactly: its
+  * count, sum and sum of squares, an INT's or BIGINT's in longs (a 128-bit
+  * sum and a 192-bit sum of squares, so no value overflows them) and a
+  * DECIMAL's in `BigDecimal`, the variance `(n * sum(x^2) - sum(x)^2) /
+  * (n * (n - 1))` (or `n * n`) worked out once, at the end. No plan, shard,
+  * spill or row order changes it: a forced join order fed a UNION's
+  * VAR_SAMP of integers its rows in another order, Welford's last bit came
+  * out apart, and the UNION's DISTINCT kept both answers. */
 final class MomentState(sample: Boolean, stddev: Boolean) extends AggState {
+  import MomentState._
+
   private var n: Long = 0L
+  // What the rows were: none yet, or one kind for all, the argument's type.
+  private var kind: Int = KindNone
+  // KindDouble: Welford's running mean and sum of squared deviations.
   private var mean: Double = 0.0
   private var m2: Double = 0.0
+  // KindInteger: the sum as a signed 128-bit number, the sum of squares as an
+  // unsigned 192-bit one, a long a word, most significant first.
+  private var sumHi: Long = 0L
+  private var sumLo: Long = 0L
+  private var sq2: Long = 0L
+  private var sq1: Long = 0L
+  private var sq0: Long = 0L
+  // KindDecimal: the sum and the sum of squares.
+  private var decSum: java.math.BigDecimal = java.math.BigDecimal.ZERO
+  private var decSq: java.math.BigDecimal = java.math.BigDecimal.ZERO
+
   def updateAt(argVecs: Array[ColumnVector], r: Int): Unit = argVecs(0) match {
     case dv: DoubleVector =>
       if (!dv.isNull(r)) ingest(dv.values(r))
     case fv: FloatVector =>
       if (!fv.isNull(r)) ingest(fv.values(r).toDouble)
     case lv: LongVector =>
-      if (!lv.isNull(r)) ingest(lv.values(r).toDouble)
+      if (!lv.isNull(r)) ingestLong(lv.values(r))
     case iv: IntVector =>
-      if (!iv.isNull(r)) ingest(iv.values(r).toDouble)
+      if (!iv.isNull(r)) ingestLong(iv.values(r).toLong)
     case other =>
-      if (!other.isNull(r)) ingest(other.getBoxed(r).asInstanceOf[Number].doubleValue)
+      if (!other.isNull(r)) other.getBoxed(r) match {
+        case d: java.math.BigDecimal => ingestDecimal(d)
+        case x: java.lang.Long => ingestLong(x.longValue)
+        case x: java.lang.Integer => ingestLong(x.longValue)
+        case x => ingest(x.asInstanceOf[Number].doubleValue)
+      }
   }
+
   private def ingest(x: Double): Unit = {
+    kind = KindDouble
     n += 1
     val delta = x - mean
     mean += delta / n
     m2 += delta * (x - mean)
   }
+
+  private def ingestLong(x: Long): Unit = {
+    kind = KindInteger
+    n += 1
+    addToSum(x >> 63, x)
+    addToSquares(0L, Math.multiplyHigh(x, x), x * x)
+  }
+
+  private def ingestDecimal(x: java.math.BigDecimal): Unit = {
+    kind = KindDecimal
+    n += 1
+    decSum = decSum.add(x)
+    decSq = decSq.add(x.multiply(x))
+  }
+
+  /** Add the signed 128-bit `(hi, lo)` to the sum. */
+  private def addToSum(hi: Long, lo: Long): Unit = {
+    val l = sumLo + lo
+    sumHi = sumHi + hi + (if (java.lang.Long.compareUnsigned(l, sumLo) < 0) 1L else 0L)
+    sumLo = l
+  }
+
+  /** Add the unsigned 192-bit `(w2, w1, w0)` to the sum of squares. */
+  private def addToSquares(w2: Long, w1: Long, w0: Long): Unit = {
+    val a0 = sq0 + w0
+    val c0 = if (java.lang.Long.compareUnsigned(a0, sq0) < 0) 1L else 0L
+    val b1 = sq1 + w1
+    val c1 = if (java.lang.Long.compareUnsigned(b1, sq1) < 0) 1L else 0L
+    val a1 = b1 + c0
+    val c2 = if (java.lang.Long.compareUnsigned(a1, b1) < 0) 1L else 0L
+    sq2 = sq2 + w2 + c1 + c2
+    sq1 = a1
+    sq0 = a0
+  }
+
   def merge(o: AggState): Unit = {
     val that = o.asInstanceOf[MomentState]
     if (that.n == 0L) return
     if (n == 0L) {
-      n = that.n; mean = that.mean; m2 = that.m2
-    } else {
+      kind = that.kind
+      n = that.n
+      mean = that.mean; m2 = that.m2
+      sumHi = that.sumHi; sumLo = that.sumLo
+      sq2 = that.sq2; sq1 = that.sq1; sq0 = that.sq0
+      decSum = that.decSum; decSq = that.decSq
+    } else if (kind != that.kind) {
+      throw new IllegalStateException(s"A variance of kind $kind merged with one of kind ${that.kind}")
+    } else if (kind == KindDouble) {
       val newN = n + that.n
       val delta = that.mean - mean
       m2 = m2 + that.m2 + delta * delta * n.toDouble * that.n.toDouble / newN.toDouble
       mean = mean + delta * that.n.toDouble / newN.toDouble
       n = newN
+    } else if (kind == KindInteger) {
+      n += that.n
+      addToSum(that.sumHi, that.sumLo)
+      addToSquares(that.sq2, that.sq1, that.sq0)
+    } else {
+      n += that.n
+      decSum = decSum.add(that.decSum)
+      decSq = decSq.add(that.decSq)
     }
   }
+
   def finish(): Any = {
-    val varianceOpt: Option[Double] =
-      if (sample) { if (n < 2L) None else Some(m2 / (n - 1).toDouble) }
-      else { if (n < 1L) None else Some(m2 / n.toDouble) }
-    varianceOpt match {
-      case None => null
-      case Some(v) => if (stddev) math.sqrt(v) else v
+    if (n < (if (sample) 2L else 1L)) return null
+    val variance = kind match {
+      case KindDouble => m2 / (if (sample) n - 1 else n).toDouble
+      case KindInteger => exactVariance(new java.math.BigDecimal(signed128(sumHi, sumLo)),
+        new java.math.BigDecimal(unsigned192(sq2, sq1, sq0)))
+      case _ => exactVariance(decSum, decSq)
     }
+    if (stddev) math.sqrt(variance) else variance
+  }
+
+  /** `(n * sq - sum^2) / (n * (n - 1))`, or over `n * n` for the population,
+    * worked out exactly and then to the double nearest its first 34 digits. */
+  private def exactVariance(sum: java.math.BigDecimal, sq: java.math.BigDecimal): Double = {
+    val count = java.math.BigDecimal.valueOf(n)
+    val numerator = count.multiply(sq).subtract(sum.multiply(sum))
+    val denominator = count.multiply(if (sample) java.math.BigDecimal.valueOf(n - 1) else count)
+    numerator.divide(denominator, java.math.MathContext.DECIMAL128).doubleValue
   }
 
   // `sample` / `stddev` flags come from the AggExpr at construction time
   // (AggState.init) and never change — no need to round-trip them.
   override private[exec] def writeSelf(out: DataOutput): Unit = {
-    out.writeLong(n); out.writeDouble(mean); out.writeDouble(m2)
+    out.writeByte(kind)
+    out.writeLong(n)
+    kind match {
+      case KindDouble => out.writeDouble(mean); out.writeDouble(m2)
+      case KindInteger =>
+        out.writeLong(sumHi); out.writeLong(sumLo); out.writeLong(sq2); out.writeLong(sq1); out.writeLong(sq0)
+      case KindDecimal => AggStateSerde.writeDecimal(out, decSum); AggStateSerde.writeDecimal(out, decSq)
+      case _ => ()
+    }
   }
   override private[exec] def readSelf(in: DataInput): Unit = {
-    n = in.readLong(); mean = in.readDouble(); m2 = in.readDouble()
+    kind = in.readByte().toInt
+    n = in.readLong()
+    kind match {
+      case KindDouble => mean = in.readDouble(); m2 = in.readDouble()
+      case KindInteger =>
+        sumHi = in.readLong(); sumLo = in.readLong(); sq2 = in.readLong(); sq1 = in.readLong(); sq0 = in.readLong()
+      case KindDecimal => decSum = AggStateSerde.readDecimal(in); decSq = AggStateSerde.readDecimal(in)
+      case _ => ()
+    }
   }
+}
+
+object MomentState {
+  private final val KindNone = 0
+  private final val KindDouble = 1
+  private final val KindInteger = 2
+  private final val KindDecimal = 3
+
+  /** The signed 128-bit number of words `hi`, `lo`. */
+  private[exec] def signed128(hi: Long, lo: Long): java.math.BigInteger =
+    java.math.BigInteger.valueOf(hi).shiftLeft(64).add(unsigned64(lo))
+
+  /** The unsigned 192-bit number of words `w2`, `w1`, `w0`. */
+  private[exec] def unsigned192(w2: Long, w1: Long, w0: Long): java.math.BigInteger =
+    unsigned64(w2).shiftLeft(128).add(unsigned64(w1).shiftLeft(64)).add(unsigned64(w0))
+
+  private def unsigned64(w: Long): java.math.BigInteger =
+    if (w >= 0) java.math.BigInteger.valueOf(w) else java.math.BigInteger.valueOf(w & Long.MaxValue).setBit(63)
 }
 
 /** Bivariate covariance via the parallel Welford / Pébay update. Pairs are

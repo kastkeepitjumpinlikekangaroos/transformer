@@ -2263,17 +2263,10 @@ query BOOLEAN,BOOLEAN,BIGINT rowsort
 SELECT DISTINCT t0.c2 AS o0, t1.c3 AS o1, t1.c1 AS o2 FROM r2 AS t0 RIGHT JOIN r0 AS t1 ON (t0.c0 = t1.c1) AND t0.c2 WHERE TRUE AND ((CAST(-1.0 AS REAL)) > CAST(1.0 AS REAL))
 ----
 
-skipif transformer double-precision
 query BIGINT,DOUBLE rowsort
 WITH w0 AS (SELECT t0.c1 AS o0, t0.c0 AS o1 FROM r2 AS t0) SELECT t0.o1 AS o0, STDDEV_SAMP(t0.o0) AS o1 FROM w0 AS t0 LEFT JOIN r2 AS t1 ON t0.o1 = t1.c1 GROUP BY t0.o1
 ----
 10 values hashing to ec5e13e282910185a7af5cac37fcd3e8
-
-onlyif transformer double-precision
-query BIGINT,T rowsort
-WITH w0 AS (SELECT t0.c1 AS o0, t0.c0 AS o1 FROM r2 AS t0) SELECT t0.o1 AS o0, STDDEV_SAMP(t0.o0) AS o1 FROM w0 AS t0 LEFT JOIN r2 AS t1 ON t0.o1 = t1.c1 GROUP BY t0.o1
-----
-10 values hashing to a5a4108661c9b204466c30b3f80c11a5
 
 query BIGINT,TIMESTAMP rowsort
 WITH w0 AS (SELECT t0.c0 AS o0, t0.c1 AS o1 FROM r0 AS t0 WHERE (t0.c0 = CAST(NULL AS REAL)) AND (CAST(0 AS DECIMAL(1,0)) IS NULL)) SELECT t2.o1 AS o0, CAST(NULL AS TIMESTAMP) AS o1 FROM r2 AS t0 INNER JOIN r2 AS t1 ON t0.c0 = t1.c0 LEFT JOIN w0 AS t2 ON (t0.c0 = t2.o1) AND TRUE WHERE 1 <= CAST(NULL AS REAL)

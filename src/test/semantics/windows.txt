@@ -774,7 +774,7 @@ STDDEV_SAMP(x) OVER ()                         BIGINT           all NULL        
 STDDEV_SAMP(x) OVER ()                         BIGINT           one value              -> DOUBLE [NULL]
 STDDEV_SAMP(x) OVER ()                         BIGINT           duplicates             -> DOUBLE [1.7320508075688772, 1.7320508075688772, 1.7320508075688772, 1.7320508075688772]
 STDDEV_SAMP(x) OVER ()                         BIGINT           a sum past BIGINT      -> DOUBLE [6.521908912666392E18, 6.521908912666392E18]
-STDDEV_SAMP(x) OVER ()                         BIGINT           a sum past BIGINT and back -> DOUBLE [5.325116328314172E18, 5.325116328314172E18, 5.325116328314172E18]
+STDDEV_SAMP(x) OVER ()                         BIGINT           a sum past BIGINT and back -> DOUBLE [5.325116328314171E18, 5.325116328314171E18, 5.325116328314171E18]
 STDDEV_SAMP(x) OVER ()                         FLOAT            none                   -> DOUBLE []
 STDDEV_SAMP(x) OVER ()                         FLOAT            all NULL               -> DOUBLE [NULL, NULL, NULL]
 STDDEV_SAMP(x) OVER ()                         FLOAT            one value              -> DOUBLE [NULL]
@@ -834,7 +834,7 @@ STDDEV_SAMP(x) OVER (ORDER BY k ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMA
 STDDEV_SAMP(x) OVER (ORDER BY k ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   one value              -> DOUBLE [NULL]
 STDDEV_SAMP(x) OVER (ORDER BY k ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   duplicates             -> DOUBLE [NULL, NULL, NULL, 2.4748737341529163]
 STDDEV_SAMP(x) OVER (ORDER BY k ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   a sum past DECIMAL(38,s) -> DOUBLE [NULL, 0.0]
-STDDEV_SAMP(x) OVER (ORDER BY k ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   a sum past DECIMAL(38,s) and back -> DOUBLE [NULL, 0.0, 1.414213562373095E28]
+STDDEV_SAMP(x) OVER (ORDER BY k ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   a sum past DECIMAL(38,s) and back -> DOUBLE [NULL, 0.0, 1.4142135623730951E28]
 STDDEV_SAMP(x) OVER (ORDER BY k ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) BOOLEAN          (any)                  -> bind error: STDDEV_SAMP on BOOLEAN is not supported; CAST it to INT for 1 and 0
 STDDEV_SAMP(x) OVER (ORDER BY k ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) STRING           (any)                  -> bind error: STDDEV_SAMP on STRING is not supported; CAST it to a number
 STDDEV_SAMP(x) OVER (ORDER BY k ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) DATE             (any)                  -> bind error: STDDEV_SAMP on DATE is not supported; a date is not a number
@@ -872,7 +872,7 @@ STDDEV_SAMP(x) OVER (ORDER BY k RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) DECIM
 STDDEV_SAMP(x) OVER (ORDER BY k RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   one value              -> DOUBLE [NULL]
 STDDEV_SAMP(x) OVER (ORDER BY k RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   duplicates             -> DOUBLE [NULL, NULL, NULL, 2.4748737341529163]
 STDDEV_SAMP(x) OVER (ORDER BY k RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   a sum past DECIMAL(38,s) -> DOUBLE [NULL, 0.0]
-STDDEV_SAMP(x) OVER (ORDER BY k RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   a sum past DECIMAL(38,s) and back -> DOUBLE [NULL, 0.0, 1.414213562373095E28]
+STDDEV_SAMP(x) OVER (ORDER BY k RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   a sum past DECIMAL(38,s) and back -> DOUBLE [NULL, 0.0, 1.4142135623730951E28]
 STDDEV_SAMP(x) OVER (ORDER BY k RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) BOOLEAN          (any)                  -> bind error: STDDEV_SAMP on BOOLEAN is not supported; CAST it to INT for 1 and 0
 STDDEV_SAMP(x) OVER (ORDER BY k RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) STRING           (any)                  -> bind error: STDDEV_SAMP on STRING is not supported; CAST it to a number
 STDDEV_SAMP(x) OVER (ORDER BY k RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) DATE             (any)                  -> bind error: STDDEV_SAMP on DATE is not supported; a date is not a number
@@ -882,7 +882,7 @@ STDDEV_POP(x) OVER ()                          INT              none            
 STDDEV_POP(x) OVER ()                          INT              all NULL               -> DOUBLE [NULL, NULL, NULL]
 STDDEV_POP(x) OVER ()                          INT              one value              -> DOUBLE [0.0]
 STDDEV_POP(x) OVER ()                          INT              duplicates             -> DOUBLE [1.4142135623730951, 1.4142135623730951, 1.4142135623730951, 1.4142135623730951]
-STDDEV_POP(x) OVER ()                          INT              INT's edges            -> DOUBLE [2.0246669995126288E9, 2.0246669995126288E9, 2.0246669995126288E9]
+STDDEV_POP(x) OVER ()                          INT              INT's edges            -> DOUBLE [2.0246669995126286E9, 2.0246669995126286E9, 2.0246669995126286E9]
 STDDEV_POP(x) OVER ()                          BIGINT           none                   -> DOUBLE []
 STDDEV_POP(x) OVER ()                          BIGINT           all NULL               -> DOUBLE [NULL, NULL, NULL]
 STDDEV_POP(x) OVER ()                          BIGINT           one value              -> DOUBLE [0.0]
@@ -910,7 +910,7 @@ STDDEV_POP(x) OVER ()                          DECIMAL(38,10)   all NULL        
 STDDEV_POP(x) OVER ()                          DECIMAL(38,10)   one value              -> DOUBLE [0.0]
 STDDEV_POP(x) OVER ()                          DECIMAL(38,10)   duplicates             -> DOUBLE [1.6499158227686108, 1.6499158227686108, 1.6499158227686108, 1.6499158227686108]
 STDDEV_POP(x) OVER ()                          DECIMAL(38,10)   a sum past DECIMAL(38,s) -> DOUBLE [0.0, 0.0]
-STDDEV_POP(x) OVER ()                          DECIMAL(38,10)   a sum past DECIMAL(38,s) and back -> DOUBLE [9.428090415820635E27, 9.428090415820635E27, 9.428090415820635E27]
+STDDEV_POP(x) OVER ()                          DECIMAL(38,10)   a sum past DECIMAL(38,s) and back -> DOUBLE [9.428090415820633E27, 9.428090415820633E27, 9.428090415820633E27]
 STDDEV_POP(x) OVER ()                          BOOLEAN          (any)                  -> bind error: STDDEV_POP on BOOLEAN is not supported; CAST it to INT for 1 and 0
 STDDEV_POP(x) OVER ()                          STRING           (any)                  -> bind error: STDDEV_POP on STRING is not supported; CAST it to a number
 STDDEV_POP(x) OVER ()                          DATE             (any)                  -> bind error: STDDEV_POP on DATE is not supported; a date is not a number
@@ -1002,7 +1002,7 @@ VAR_SAMP(x) OVER ()                            BIGINT           all NULL        
 VAR_SAMP(x) OVER ()                            BIGINT           one value              -> DOUBLE [NULL]
 VAR_SAMP(x) OVER ()                            BIGINT           duplicates             -> DOUBLE [3.0, 3.0, 3.0, 3.0]
 VAR_SAMP(x) OVER ()                            BIGINT           a sum past BIGINT      -> DOUBLE [4.253529586511731E37, 4.253529586511731E37]
-VAR_SAMP(x) OVER ()                            BIGINT           a sum past BIGINT and back -> DOUBLE [2.835686391007821E37, 2.835686391007821E37, 2.835686391007821E37]
+VAR_SAMP(x) OVER ()                            BIGINT           a sum past BIGINT and back -> DOUBLE [2.8356863910078204E37, 2.8356863910078204E37, 2.8356863910078204E37]
 VAR_SAMP(x) OVER ()                            FLOAT            none                   -> DOUBLE []
 VAR_SAMP(x) OVER ()                            FLOAT            all NULL               -> DOUBLE [NULL, NULL, NULL]
 VAR_SAMP(x) OVER ()                            FLOAT            one value              -> DOUBLE [NULL]
@@ -1024,7 +1024,7 @@ VAR_SAMP(x) OVER ()                            DECIMAL(38,10)   all NULL        
 VAR_SAMP(x) OVER ()                            DECIMAL(38,10)   one value              -> DOUBLE [NULL]
 VAR_SAMP(x) OVER ()                            DECIMAL(38,10)   duplicates             -> DOUBLE [4.083333333333333, 4.083333333333333, 4.083333333333333, 4.083333333333333]
 VAR_SAMP(x) OVER ()                            DECIMAL(38,10)   a sum past DECIMAL(38,s) -> DOUBLE [0.0, 0.0]
-VAR_SAMP(x) OVER ()                            DECIMAL(38,10)   a sum past DECIMAL(38,s) and back -> DOUBLE [1.3333333333333335E56, 1.3333333333333335E56, 1.3333333333333335E56]
+VAR_SAMP(x) OVER ()                            DECIMAL(38,10)   a sum past DECIMAL(38,s) and back -> DOUBLE [1.3333333333333332E56, 1.3333333333333332E56, 1.3333333333333332E56]
 VAR_SAMP(x) OVER ()                            BOOLEAN          (any)                  -> bind error: VAR_SAMP on BOOLEAN is not supported; CAST it to INT for 1 and 0
 VAR_SAMP(x) OVER ()                            STRING           (any)                  -> bind error: VAR_SAMP on STRING is not supported; CAST it to a number
 VAR_SAMP(x) OVER ()                            DATE             (any)                  -> bind error: VAR_SAMP on DATE is not supported; a date is not a number
@@ -1062,7 +1062,7 @@ VAR_SAMP(x) OVER (ORDER BY k ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(3
 VAR_SAMP(x) OVER (ORDER BY k ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   one value              -> DOUBLE [NULL]
 VAR_SAMP(x) OVER (ORDER BY k ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   duplicates             -> DOUBLE [NULL, NULL, NULL, 6.125]
 VAR_SAMP(x) OVER (ORDER BY k ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   a sum past DECIMAL(38,s) -> DOUBLE [NULL, 0.0]
-VAR_SAMP(x) OVER (ORDER BY k ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   a sum past DECIMAL(38,s) and back -> DOUBLE [NULL, 0.0, 1.9999999999999997E56]
+VAR_SAMP(x) OVER (ORDER BY k ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   a sum past DECIMAL(38,s) and back -> DOUBLE [NULL, 0.0, 2.0E56]
 VAR_SAMP(x) OVER (ORDER BY k ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) BOOLEAN          (any)                  -> bind error: VAR_SAMP on BOOLEAN is not supported; CAST it to INT for 1 and 0
 VAR_SAMP(x) OVER (ORDER BY k ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) STRING           (any)                  -> bind error: VAR_SAMP on STRING is not supported; CAST it to a number
 VAR_SAMP(x) OVER (ORDER BY k ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) DATE             (any)                  -> bind error: VAR_SAMP on DATE is not supported; a date is not a number
@@ -1100,7 +1100,7 @@ VAR_SAMP(x) OVER (ORDER BY k RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(
 VAR_SAMP(x) OVER (ORDER BY k RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   one value              -> DOUBLE [NULL]
 VAR_SAMP(x) OVER (ORDER BY k RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   duplicates             -> DOUBLE [NULL, NULL, NULL, 6.125]
 VAR_SAMP(x) OVER (ORDER BY k RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   a sum past DECIMAL(38,s) -> DOUBLE [NULL, 0.0]
-VAR_SAMP(x) OVER (ORDER BY k RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   a sum past DECIMAL(38,s) and back -> DOUBLE [NULL, 0.0, 1.9999999999999997E56]
+VAR_SAMP(x) OVER (ORDER BY k RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   a sum past DECIMAL(38,s) and back -> DOUBLE [NULL, 0.0, 2.0E56]
 VAR_SAMP(x) OVER (ORDER BY k RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) BOOLEAN          (any)                  -> bind error: VAR_SAMP on BOOLEAN is not supported; CAST it to INT for 1 and 0
 VAR_SAMP(x) OVER (ORDER BY k RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) STRING           (any)                  -> bind error: VAR_SAMP on STRING is not supported; CAST it to a number
 VAR_SAMP(x) OVER (ORDER BY k RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) DATE             (any)                  -> bind error: VAR_SAMP on DATE is not supported; a date is not a number
@@ -1110,13 +1110,13 @@ VAR_POP(x) OVER ()                             INT              none            
 VAR_POP(x) OVER ()                             INT              all NULL               -> DOUBLE [NULL, NULL, NULL]
 VAR_POP(x) OVER ()                             INT              one value              -> DOUBLE [0.0]
 VAR_POP(x) OVER ()                             INT              duplicates             -> DOUBLE [2.0, 2.0, 2.0, 2.0]
-VAR_POP(x) OVER ()                             INT              INT's edges            -> DOUBLE [4.099276458915471E18, 4.099276458915471E18, 4.099276458915471E18]
+VAR_POP(x) OVER ()                             INT              INT's edges            -> DOUBLE [4.0992764589154703E18, 4.0992764589154703E18, 4.0992764589154703E18]
 VAR_POP(x) OVER ()                             BIGINT           none                   -> DOUBLE []
 VAR_POP(x) OVER ()                             BIGINT           all NULL               -> DOUBLE [NULL, NULL, NULL]
 VAR_POP(x) OVER ()                             BIGINT           one value              -> DOUBLE [0.0]
 VAR_POP(x) OVER ()                             BIGINT           duplicates             -> DOUBLE [2.0, 2.0, 2.0, 2.0]
 VAR_POP(x) OVER ()                             BIGINT           a sum past BIGINT      -> DOUBLE [2.1267647932558654E37, 2.1267647932558654E37]
-VAR_POP(x) OVER ()                             BIGINT           a sum past BIGINT and back -> DOUBLE [1.8904575940052138E37, 1.8904575940052138E37, 1.8904575940052138E37]
+VAR_POP(x) OVER ()                             BIGINT           a sum past BIGINT and back -> DOUBLE [1.8904575940052136E37, 1.8904575940052136E37, 1.8904575940052136E37]
 VAR_POP(x) OVER ()                             FLOAT            none                   -> DOUBLE []
 VAR_POP(x) OVER ()                             FLOAT            all NULL               -> DOUBLE [NULL, NULL, NULL]
 VAR_POP(x) OVER ()                             FLOAT            one value              -> DOUBLE [0.0]
@@ -1132,13 +1132,13 @@ VAR_POP(x) OVER ()                             DOUBLE           both zeros      
 VAR_POP(x) OVER ()                             DECIMAL(5,2)     none                   -> DOUBLE []
 VAR_POP(x) OVER ()                             DECIMAL(5,2)     all NULL               -> DOUBLE [NULL, NULL, NULL]
 VAR_POP(x) OVER ()                             DECIMAL(5,2)     one value              -> DOUBLE [0.0]
-VAR_POP(x) OVER ()                             DECIMAL(5,2)     duplicates             -> DOUBLE [2.722222222222222, 2.722222222222222, 2.722222222222222, 2.722222222222222]
+VAR_POP(x) OVER ()                             DECIMAL(5,2)     duplicates             -> DOUBLE [2.7222222222222223, 2.7222222222222223, 2.7222222222222223, 2.7222222222222223]
 VAR_POP(x) OVER ()                             DECIMAL(38,10)   none                   -> DOUBLE []
 VAR_POP(x) OVER ()                             DECIMAL(38,10)   all NULL               -> DOUBLE [NULL, NULL, NULL]
 VAR_POP(x) OVER ()                             DECIMAL(38,10)   one value              -> DOUBLE [0.0]
-VAR_POP(x) OVER ()                             DECIMAL(38,10)   duplicates             -> DOUBLE [2.722222222222222, 2.722222222222222, 2.722222222222222, 2.722222222222222]
+VAR_POP(x) OVER ()                             DECIMAL(38,10)   duplicates             -> DOUBLE [2.7222222222222223, 2.7222222222222223, 2.7222222222222223, 2.7222222222222223]
 VAR_POP(x) OVER ()                             DECIMAL(38,10)   a sum past DECIMAL(38,s) -> DOUBLE [0.0, 0.0]
-VAR_POP(x) OVER ()                             DECIMAL(38,10)   a sum past DECIMAL(38,s) and back -> DOUBLE [8.88888888888889E55, 8.88888888888889E55, 8.88888888888889E55]
+VAR_POP(x) OVER ()                             DECIMAL(38,10)   a sum past DECIMAL(38,s) and back -> DOUBLE [8.888888888888889E55, 8.888888888888889E55, 8.888888888888889E55]
 VAR_POP(x) OVER ()                             BOOLEAN          (any)                  -> bind error: VAR_POP on BOOLEAN is not supported; CAST it to INT for 1 and 0
 VAR_POP(x) OVER ()                             STRING           (any)                  -> bind error: VAR_POP on STRING is not supported; CAST it to a number
 VAR_POP(x) OVER ()                             DATE             (any)                  -> bind error: VAR_POP on DATE is not supported; a date is not a number
@@ -1176,7 +1176,7 @@ VAR_POP(x) OVER (ORDER BY k ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38
 VAR_POP(x) OVER (ORDER BY k ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   one value              -> DOUBLE [0.0]
 VAR_POP(x) OVER (ORDER BY k ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   duplicates             -> DOUBLE [0.0, 0.0, 0.0, 3.0625]
 VAR_POP(x) OVER (ORDER BY k ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   a sum past DECIMAL(38,s) -> DOUBLE [0.0, 0.0]
-VAR_POP(x) OVER (ORDER BY k ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   a sum past DECIMAL(38,s) and back -> DOUBLE [0.0, 0.0, 9.999999999999999E55]
+VAR_POP(x) OVER (ORDER BY k ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   a sum past DECIMAL(38,s) and back -> DOUBLE [0.0, 0.0, 1.0E56]
 VAR_POP(x) OVER (ORDER BY k ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) BOOLEAN          (any)                  -> bind error: VAR_POP on BOOLEAN is not supported; CAST it to INT for 1 and 0
 VAR_POP(x) OVER (ORDER BY k ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) STRING           (any)                  -> bind error: VAR_POP on STRING is not supported; CAST it to a number
 VAR_POP(x) OVER (ORDER BY k ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) DATE             (any)                  -> bind error: VAR_POP on DATE is not supported; a date is not a number
@@ -1214,7 +1214,7 @@ VAR_POP(x) OVER (ORDER BY k RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(3
 VAR_POP(x) OVER (ORDER BY k RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   one value              -> DOUBLE [0.0]
 VAR_POP(x) OVER (ORDER BY k RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   duplicates             -> DOUBLE [0.0, 0.0, 0.0, 3.0625]
 VAR_POP(x) OVER (ORDER BY k RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   a sum past DECIMAL(38,s) -> DOUBLE [0.0, 0.0]
-VAR_POP(x) OVER (ORDER BY k RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   a sum past DECIMAL(38,s) and back -> DOUBLE [0.0, 0.0, 9.999999999999999E55]
+VAR_POP(x) OVER (ORDER BY k RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) DECIMAL(38,10)   a sum past DECIMAL(38,s) and back -> DOUBLE [0.0, 0.0, 1.0E56]
 VAR_POP(x) OVER (ORDER BY k RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) BOOLEAN          (any)                  -> bind error: VAR_POP on BOOLEAN is not supported; CAST it to INT for 1 and 0
 VAR_POP(x) OVER (ORDER BY k RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) STRING           (any)                  -> bind error: VAR_POP on STRING is not supported; CAST it to a number
 VAR_POP(x) OVER (ORDER BY k RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) DATE             (any)                  -> bind error: VAR_POP on DATE is not supported; a date is not a number

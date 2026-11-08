@@ -486,6 +486,17 @@ ship a fix or move something from "not done" to "done".
   reads go through `java.nio` (`LocalParquetFile`) and writes through
   `LocalOutputFile`, so neither makes one today; if one comes back and you
   need to pin Hadoop lower than 3.4.3, hold the runtime to JDK 23.
+- **Welford's variance moves with row order, so integers sum exactly.**
+  `VAR` and `STDDEV` kept a running mean and sum of squared deviations in
+  doubles, whose last bit depends on the order rows arrive in: a forced join
+  order fed a `UNION`'s `VAR_SAMP` of integers its rows in another order, the
+  two arms' answers came out a bit apart, and DISTINCT kept both rows
+  (`forced_plan_fuzz_campaign` seed 601791). `MomentState` now keeps an
+  integer argument's sum and sum of squares exactly (a 128-bit sum and a
+  192-bit sum of squares, in longs) and a decimal's in `BigDecimal`, and
+  divides once at the end, so no plan, shard, spill or order changes the
+  answer, which is the double nearest the exact one. A `FLOAT` or `DOUBLE`
+  argument keeps Welford's update, as every engine does.
 - **A Hadoop file system costs a query 0.12 s, and parquet-mr reads a
   footer it is given only through one.** `FileSystem.get` makes every file
   system on the classpath (`ViewFileSystem`'s constructor logs the user in
@@ -1537,7 +1548,8 @@ ship a fix or move something from "not done" to "done".
     result).
   - **Floating-point (`Double` and `Float`) columns use a `NaN`-aware tolerant
     comparator; every other column compares exactly.** The order-dependent
-    aggregates (`SUM`/`AVG`/`STDDEV`/`VAR`/`COVAR`/`CORR`) accumulate in `double`,
+    aggregates (`SUM`/`AVG`/`COVAR`/`CORR`, and `STDDEV`/`VAR` of a `FLOAT` or
+    `DOUBLE`; of an integer or a decimal they are exact) accumulate in `double`,
     so a different reduction order (a different layout or spill flush order)
     yields a `Double` result that differs by rounding — those columns compare
     within a small relative+absolute tolerance. `Float` columns do NOT reorder (a
@@ -2941,9 +2953,9 @@ decision covers, held as `onlyif datafusion # held: finding D<n>`:
   is to keep it, with a ledger row.
 - **D6. A sliding window's `VAR` and `STDDEV` agree with DataFusion's to 11
   digits** (`window`, 1), not the 15 a DOUBLE is compared at: the engine's
-  `46721.333333333234` is nearer the exact 46721⅓ than DataFusion's
-  `46721.33333333174`. No change is recommended; the record stays held, as one
-  engine's less exact answer.
+  answer over the integer column is exact, the double nearest 46721⅓, and
+  DataFusion's `46721.33333333174` is not. No change is recommended; the
+  record stays held, as one engine's less exact answer.
 - **D7. Records both engines refuse, for different reasons** (27): the engine
   refuses by a rule of its own first (a NOT of an integer, a string condition,
   a `LIMIT` that is no literal, `HAVING` or `GROUP BY` an output name, a LAG
@@ -3273,8 +3285,9 @@ choose it, and "since v1" one the engine has had from the start.
   `FLOOR` and `CEIL` are exact over a `DECIMAL` and an integer and keep the
   type (`Rounding` in `Funcs.scala`, plans/robustness/19; they computed in
   `DOUBLE`, so `ROUND` of a `DECIMAL` 1.005 to two places was 1.0). `SQRT`,
-  `POWER` and the rest, and `STDDEV` / `VARIANCE`, take a decimal's
-  `doubleValue` and return a `DOUBLE`, so their type says what they kept. There
+  `POWER` and the rest take a decimal's `doubleValue` and return a `DOUBLE`,
+  so their type says what they kept; `STDDEV` / `VARIANCE` sum a decimal
+  exactly and return the `DOUBLE` nearest the exact answer. There
   is no `CAST` to a `DECIMAL` either (`parseTypeName` reads no `DECIMAL(p,s)`),
   so a query cannot choose a decimal result's type; `Decimals.resultType`
   chooses it.

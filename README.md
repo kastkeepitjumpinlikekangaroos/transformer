@@ -1395,8 +1395,12 @@ on, which aggregates each distinct non-NULL value once),
 `STDDEV`/`STDDEV_SAMP`/`STDEV`, `STDDEV_POP`/`STDEVP`, `VARIANCE`/`VAR_SAMP`/`VAR`,
 `VAR_POP`/`VARP`, `COVAR_SAMP`/`COVAR_POP`, `CORR`. Univariate variance/stddev (and `COUNT_IF`)
 are also available as window aggregates with `OVER (...)`. Variance and stddev
-use Welford + Chan's parallel merge for numerical stability; `*_SAMP` returns
-NULL when fewer than two non-NULL inputs are present. `SUM`, `AVG` and the
+of an `INT`, `BIGINT` or `DECIMAL` are exact: the count, sum and sum of
+squares are kept exactly and divided once, at the end, so a query gives the
+same answer whatever its plan, its partitions or the order its rows arrive
+in. Of a `FLOAT` or `DOUBLE` they use Welford + Chan's parallel merge for
+numerical stability, whose last digit, as in every engine, can move with that
+order. `*_SAMP` returns NULL when fewer than two non-NULL inputs are present. `SUM`, `AVG` and the
 statistics take a number, and `MIN`, `MAX` and `COUNT` any type (see the
 argument types below). `COUNT()` with no argument is an error naming
 `COUNT(*)`, which counts the rows (SQLite and DuckDB read it as that, Postgres
@@ -2380,11 +2384,12 @@ JDK 21 or newer (tested through JDK 25).
   parse error naming the line and column of the one at fault, at once. The
   parser can still take seconds over some balanced nesting: 25 nested `CAST`s
   run it past its time limit, a parse error that says so.
-- **`DECIMAL` math functions and statistics compute in `DOUBLE`.** Comparison,
-  arithmetic, `ABS`, `SUM`, `AVG` and the rounding functions (`ROUND`,
-  `FLOOR`, `CEIL`, `TRUNC`) keep a `DECIMAL` exact, but `SQRT`, `POWER` and the
-  other math functions, and `STDDEV` / `VARIANCE`, read a decimal as a
-  `DOUBLE` and return one, which holds 15 to 17 significant digits.
+- **`DECIMAL` math functions compute in `DOUBLE`.** Comparison, arithmetic,
+  `ABS`, `SUM`, `AVG` and the rounding functions (`ROUND`, `FLOOR`, `CEIL`,
+  `TRUNC`) keep a `DECIMAL` exact, but `SQRT`, `POWER` and the other math
+  functions read a decimal as a `DOUBLE` and return one, which holds 15 to
+  17 significant digits. `STDDEV` / `VARIANCE` sum a decimal exactly and
+  return the `DOUBLE` nearest the exact answer's first 34 digits.
 
 ## Performance instrumentation
 

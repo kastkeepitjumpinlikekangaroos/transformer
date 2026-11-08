@@ -388,4 +388,55 @@ class AggStateSerdeTest {
     assertTrue(AggStateSerde.allSpillable(Seq(ok)))
     assertFalse(AggStateSerde.allSpillable(Seq(ok, notOk)))
   }
+
+  /** VAR and STDDEV of integers and decimals are exact (`MomentState`): the
+    * same double whatever order the rows come in and however they are split
+    * between partial states and merged, and the one an exact computation
+    * written out here gives. BIGINTs near 2^62 and -2^63 square past 64 bits
+    * and sum past 128, carrying through every word of the sums; a spilled
+    * state reads back the same. */
+  @Test def anExactVarianceIsTheSameWhateverOrderItsRowsCome(): Unit = {
+    val rnd = new scala.util.Random(13)
+    val longs: Seq[Long] = Seq(Long.MinValue, Long.MaxValue, Long.MaxValue - 1, -(1L << 62), (1L << 62) + 7,
+      3037000500L, -3037000500L, 0L, 1L, -1L) ++ Seq.fill(40)(rnd.nextLong()) ++ Seq.fill(40)(rnd.nextInt(1000).toLong - 500)
+    val ints: Seq[Long] = Seq.fill(60)((rnd.nextInt() / 3).toLong) ++ Seq(Int.MaxValue.toLong, Int.MinValue.toLong)
+    val decimals: Seq[java.math.BigDecimal] = Seq.fill(50)(java.math.BigDecimal.valueOf(rnd.nextLong() % 100000000L, rnd.nextInt(6)))
+    def exact(xs: Seq[java.math.BigDecimal], sample: Boolean): Double = {
+      val n = java.math.BigDecimal.valueOf(xs.size.toLong)
+      val sum = xs.foldLeft(java.math.BigDecimal.ZERO)(_ add _)
+      val sq = xs.foldLeft(java.math.BigDecimal.ZERO)((a, x) => a.add(x.multiply(x)))
+      val den = n.multiply(if (sample) java.math.BigDecimal.valueOf(xs.size - 1L) else n)
+      n.multiply(sq).subtract(sum.multiply(sum)).divide(den, java.math.MathContext.DECIMAL128).doubleValue
+    }
+    def vector(dt: DataType, xs: Seq[Any]): ColumnVector = {
+      val v = ColumnVector.allocate(dt, xs.size)
+      xs.zipWithIndex.foreach { case (x, r) => v.setBoxed(r, x) }
+      v
+    }
+    val cases: Seq[(DataType, Seq[Any], Seq[java.math.BigDecimal])] = Seq(
+      (DataType.LongType, longs, longs.map(java.math.BigDecimal.valueOf)),
+      (DataType.IntType, ints.map(_.toInt), ints.map(java.math.BigDecimal.valueOf)),
+      (DataType.DecimalType(20, 5), decimals, decimals))
+    for ((dt, values, asDecimals) <- cases; sample <- Seq(true, false); stddev <- Seq(false, true)) {
+      val agg = if (stddev) AggExprStddev(colRef(0, dt), sample) else AggExprVariance(colRef(0, dt), sample)
+      val want = { val v = exact(asDecimals, sample); if (stddev) math.sqrt(v) else v }
+      for (round <- 0 until 6) {
+        val order = if (round == 0) values.indices else rnd.shuffle(values.indices.toVector)
+        // Split into partial states at random cuts, merge them in a random
+        // order, and spill every other one through the serde.
+        val cuts = (0 +: Seq.fill(round)(rnd.nextInt(values.size + 1)).sorted :+ values.size).toVector
+        val parts = cuts.indices.dropRight(1).map { k =>
+          val a = cuts(k)
+          val b = cuts(k + 1)
+          val st = AggState.init(agg)
+          val v = vector(dt, order.slice(a, b).map(values))
+          updateAll(st, Array(v), b - a)
+          if (k % 2 == 1) AggStateSerde.deserializeBytes(agg, AggStateSerde.serializeBytes(st)) else st
+        }.toVector
+        val total = AggState.init(agg)
+        rnd.shuffle(parts).foreach(total.merge)
+        assertEquals(s"$agg over $dt, round $round", want, total.finish().asInstanceOf[Double], 0.0)
+      }
+    }
+  }
 }
