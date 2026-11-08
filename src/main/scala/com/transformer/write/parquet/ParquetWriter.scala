@@ -3,17 +3,19 @@ package com.transformer.write.parquet
 import com.transformer.core._
 
 import org.apache.hadoop.conf.Configuration
+import org.apache.parquet.column.{ColumnWriteStore, ColumnWriter, ParquetProperties}
+import org.apache.parquet.compression.CompressionCodecFactory
+import org.apache.parquet.hadoop.{CodecFactory, ColumnChunkPageWriteStore, ParquetFileWriter}
 import org.apache.parquet.hadoop.ParquetWriter.DEFAULT_PAGE_SIZE
-import org.apache.parquet.hadoop.api.WriteSupport
-import org.apache.parquet.hadoop.api.WriteSupport.WriteContext
 import org.apache.parquet.hadoop.metadata.CompressionCodecName
 import org.apache.parquet.io.LocalOutputFile
-import org.apache.parquet.io.api.{Binary, RecordConsumer}
+import org.apache.parquet.io.api.Binary
 import org.apache.parquet.schema.MessageType
 
 import java.nio.file.{Files, Path, StandardCopyOption}
 import java.util.Locale
 import java.util.concurrent.Callable
+import scala.collection.mutable.ArrayBuffer
 
 /** Writes a stream of [[ColumnarBatch]]es to a single Parquet file.
   *
@@ -25,12 +27,18 @@ import java.util.concurrent.Callable
   * SNAPPY; override per call site (or per table via
   * `output.json -> options.compression`).
   *
-  * Encode is vectorized at the column-batch level: each batch flows row-by-row
-  * to parquet-mr's [[RecordConsumer]] without allocating an intermediate
-  * [[org.apache.parquet.example.data.simple.SimpleGroup]] per row. That alone
-  * removes one boxed `Integer`/`Long` per cell plus an outer record object,
-  * which is the dominant overhead on wide-primitive schemas like the polymarket
-  * orderbook.
+  * Encode is column-at-a-time ([[RowGroupEncoder]]): each batch's vectors
+  * go straight to parquet-mr's column writers, a column at a time, and a row
+  * group's pages, once it is full, to parquet-mr's file writer, which writes
+  * the pages, their indexes and the footer as its own writer does. parquet-mr's
+  * record API (a `RecordConsumer` a row, `startField` and `endField` a cell)
+  * took most of a write's CPU before.
+  *
+  * [[write]] encodes on the calling thread, as a part file of a partitioned
+  * write or a spill file is written, several at once. [[writeSliced]] encodes
+  * one file on several threads: its rows are cut into slices, each slice is
+  * encoded into row groups on the pool while the next fills, and the row
+  * groups go to the file in order.
   */
 final class ParquetWriter(target: Path, schema: Schema, options: Map[String, String]) {
 
@@ -43,57 +51,171 @@ final class ParquetWriter(target: Path, schema: Schema, options: Map[String, Str
 
   private val messageType: MessageType = ParquetSchema.toMessageType(schema)
 
-  private val conf: Configuration = new Configuration(ParquetWriter.baseConf)
-
   // Default SNAPPY — matches Spark / pyarrow / DuckDB. Dictionary encoding is
-  // already enabled (`.withDictionaryEncoding(true)` below), and on high-
-  // cardinality string columns (the `market_id`-style 66-char hex columns
-  // common in this library's workloads) the dictionary pages themselves
-  // dominate the on-disk bytes — SNAPPY compresses those dictionary pages
-  // 30-50% so the write actually finishes faster despite the compression CPU
-  // (less disk I/O wins on SSD too). UNCOMPRESSED is the right opt-in for
-  // pure-narrow-numeric tables where dictionaries don't help much; override
-  // per-table via `output.json` -> `options.compression`. Accepts `SNAPPY`,
-  // `GZIP`, `UNCOMPRESSED` / `NONE` (the legacy alias is kept for symmetry
-  // with Spark's option strings).
+  // on (`ParquetWriter.Properties`), and on high-cardinality string columns
+  // (the `market_id`-style 66-char hex columns common in this library's
+  // workloads) the dictionary pages themselves dominate the on-disk bytes:
+  // SNAPPY compresses those dictionary pages 30-50% so the write actually
+  // finishes faster despite the compression CPU (less disk I/O wins on SSD
+  // too). UNCOMPRESSED is the right opt-in for pure-narrow-numeric tables
+  // where dictionaries don't help much; override per-table via `output.json`
+  // -> `options.compression`. Accepts `SNAPPY`, `GZIP`, `UNCOMPRESSED` /
+  // `NONE` (the legacy alias is kept for symmetry with Spark's option
+  // strings).
   private val codec: CompressionCodecName = ParquetWriter.codecOf(options)
 
-  // Row group size = peak heap held per writer (uncompressed buffer waiting to flush).
-  // parquet-mr's 128MB default × N parallel partition writers blows past modest heaps
-  // in writePartitioned. 32MB is a healthy compromise: still good IO patterns and
-  // compression ratios, but bounded enough that 10 in-flight writers fit in <1GB.
-  // Override via options("parquet_row_group_size") (bytes).
+  // Row group size = peak heap held per writer (the encoded pages waiting to
+  // flush). parquet-mr's 128MB default times N parallel partition writers blows
+  // past modest heaps in writePartitioned. 32MB is a healthy compromise:
+  // still good IO patterns and compression ratios, but bounded enough that 10
+  // in-flight writers fit in <1GB. Override via
+  // options("parquet_row_group_size") (bytes).
   private val rowGroupSize: Long = ParquetWriter.rowGroupSizeOf(options)
 
-  private val writer: org.apache.parquet.hadoop.ParquetWriter[BatchRowRef] =
-    new BatchParquetWriterBuilder(new LocalOutputFile(tmp), schema, messageType)
-      .withConf(conf)
-      .withCompressionCodec(codec)
-      .withRowGroupSize(rowGroupSize)
-      .withPageSize(DEFAULT_PAGE_SIZE)
-      .withDictionaryEncoding(true)
-      .build()
+  private val file: ParquetFileWriter = {
+    val f = new ParquetFileWriter(new LocalOutputFile(tmp), messageType, ParquetFileWriter.Mode.CREATE, rowGroupSize,
+      org.apache.parquet.hadoop.ParquetWriter.MAX_PADDING_SIZE_DEFAULT, null, ParquetWriter.Properties)
+    try f.start() catch { case e: Throwable => try f.close() catch { case _: Throwable => () }; throw e }
+    f
+  }
   LeakAudit.opened(this, s"the parquet file '$tmp', being written")
 
-  // Reusable per-row handle. parquet-mr's `ParquetWriter.write(T)` increments
-  // its internal `recordCount` by 1 per call (used to decide when to flush row
-  // groups), so we must call `writer.write` once per logical row. The handle
-  // lets us do that without allocating a wrapper object per row — we mutate
-  // its two fields in the row loop and the WriteSupport reads them inside its
-  // `write` callback.
-  private val rowHandle = new BatchRowRef
+  // The row group being encoded, made by the first batch that has rows.
+  private var group: RowGroupEncoder = _
   private var rowsWritten: Long = 0L
+  private var ended = false
 
+  /** Encode `batch` into the row group being filled, which goes to the file
+    * once it holds about the row group size. */
   def write(batch: ColumnarBatch): Unit = {
-    rowHandle.batch = batch
-    val nrows = batch.numRows
-    var r = 0
-    while (r < nrows) {
-      rowHandle.row = r
-      writer.write(rowHandle)
-      r += 1
+    if (batch.numRows == 0) return
+    if (group == null) group = new RowGroupEncoder(schema, messageType, codec)
+    group.add(batch)
+    rowsWritten += batch.numRows
+    if (group.reached(rowGroupSize)) endGroup()
+  }
+
+  /** Send the row group being filled, if any, to the file. */
+  private def endGroup(): Unit =
+    if (group != null) {
+      val g = group
+      group = null
+      g.appendTo(file)
     }
-    rowsWritten += nrows
+
+  /** Write every batch of `batches` a slice at a time. A slice ends after
+    * the batch that brings it to [[ParquetWriter.SliceGroups]] times the row
+    * group size, as the engine holds batches ([[Spill.estimateBytes]]); it is
+    * encoded on the pool into row groups of about the row group size each
+    * ([[encodeSlice]]) while the next slice fills, and its row groups go to
+    * the file here, in order. At most `inFlight` slices are held, encoding or
+    * waiting to be appended, besides the one filling; with none, each batch
+    * is encoded here as it comes, into the same row groups.
+    *
+    * The slices are cut by their rows alone, never by when a thread gets to
+    * them, so the file is the same, byte for byte, on any number of threads.
+    * A row group never spans two slices: one written by [[write]] instead
+    * ends only when its pages reach the row group size. */
+  private[parquet] def writeSliced(batches: Iterator[ColumnarBatch], inFlight: Int): Unit = {
+    val sliceBytes = ParquetWriter.sliceBytesOf(rowGroupSize)
+    if (inFlight < 1) {
+      var held = 0L
+      while (batches.hasNext) {
+        val b = batches.next()
+        if (b.numRows > 0) {
+          write(b)
+          held += Spill.estimateBytes(b)
+          if (held >= sliceBytes) {
+            endGroup()
+            held = 0L
+          }
+        }
+      }
+      return
+    }
+    val encoding = new java.util.ArrayDeque[Scheduler.Submitted[Array[RowGroupEncoder]]]()
+    var slice = new ArrayBuffer[ColumnarBatch]
+    var held = 0L
+    def submit(): Unit = {
+      val of = slice.toArray
+      slice = new ArrayBuffer[ColumnarBatch]
+      held = 0L
+      encoding.add(Scheduler.submit(new Callable[Array[RowGroupEncoder]] {
+        def call(): Array[RowGroupEncoder] = encodeSlice(of)
+      }))
+    }
+    try {
+      while (batches.hasNext) {
+        val b = batches.next()
+        if (b.numRows > 0) {
+          slice += b
+          rowsWritten += b.numRows
+          held += Spill.estimateBytes(b)
+          if (held >= sliceBytes) {
+            submit()
+            while (encoding.size > inFlight) appendGroups(encoding.poll().await())
+          }
+        }
+      }
+      if (slice.nonEmpty) submit()
+      while (!encoding.isEmpty) appendGroups(encoding.poll().await())
+    } catch {
+      case t: Throwable =>
+        // Every slice still encoding is waited for, so none is left running,
+        // and its row groups let go.
+        while (!encoding.isEmpty) {
+          try encoding.poll().await().foreach(_.release()) catch { case _: Throwable => () }
+        }
+        throw t
+    }
+  }
+
+  /** `batches`, one slice, encoded into row groups: a group ends after the
+    * batch that brings its pages to the row group size, and at the slice's
+    * end. Each batch is let go once encoded. */
+  private def encodeSlice(batches: Array[ColumnarBatch]): Array[RowGroupEncoder] = {
+    val groups = new ArrayBuffer[RowGroupEncoder]
+    try {
+      var group: RowGroupEncoder = null
+      var i = 0
+      while (i < batches.length) {
+        if (group == null) {
+          group = new RowGroupEncoder(schema, messageType, codec)
+          groups += group
+        }
+        group.add(batches(i))
+        batches(i) = null
+        if (group.reached(rowGroupSize)) {
+          group.seal()
+          group = null
+        }
+        i += 1
+      }
+      if (group != null) group.seal()
+      groups.toArray
+    } catch {
+      case t: Throwable =>
+        groups.foreach(g => try g.release() catch { case _: Throwable => () })
+        throw t
+    }
+  }
+
+  /** Append `groups` to the file in order, letting go of any not appended
+    * if one fails. */
+  private def appendGroups(groups: Array[RowGroupEncoder]): Unit = {
+    var i = 0
+    try {
+      while (i < groups.length) {
+        val g = groups(i)
+        i += 1
+        g.appendTo(file)
+      }
+    } finally {
+      while (i < groups.length) {
+        try groups(i).release() catch { case _: Throwable => () }
+        i += 1
+      }
+    }
   }
 
   private var committed = false
@@ -101,7 +223,9 @@ final class ParquetWriter(target: Path, schema: Schema, options: Map[String, Str
   /** Write the footer and close the staged file, still under its temp name.
     * Returns the rows written. */
   def finish(): Long = {
-    writer.close()
+    endGroup()
+    file.end(new java.util.HashMap[String, String]())
+    ended = true
     LeakAudit.closed(this)
     rowsWritten
   }
@@ -121,7 +245,8 @@ final class ParquetWriter(target: Path, schema: Schema, options: Map[String, Str
 
   /** Discard the file: the staged one, or the target once it is committed. */
   def abort(): Unit = {
-    try writer.close() catch { case _: Throwable => () }
+    if (group != null) { try group.release() catch { case _: Throwable => () }; group = null }
+    if (!ended) { try file.close() catch { case _: Throwable => () }; ended = true }
     LeakAudit.closed(this)
     try Files.deleteIfExists(tmp) catch { case _: Throwable => () }
     if (committed) try Files.deleteIfExists(target) catch { case _: Throwable => () }
@@ -131,13 +256,22 @@ final class ParquetWriter(target: Path, schema: Schema, options: Map[String, Str
 
 object ParquetWriter {
 
+  /** The encoding every file is written with: parquet-mr's defaults (data
+    * pages v1, a CRC on each page, column and offset indexes, dictionary
+    * pages of 1 MB at most) with dictionary encoding on and pages of 1 MB. */
+  private[parquet] val Properties: ParquetProperties = ParquetProperties.builder()
+    .withPageSize(DEFAULT_PAGE_SIZE)
+    .withDictionaryEncoding(true)
+    .build()
+
   /** The Hadoop configuration every writer starts from, which parquet-mr
     * reads its codec settings from. Built once: a writer copies it, which
     * clones its properties rather than parsing Hadoop's default resources
     * again, a millisecond or two a file. Files are written through `java.nio`
-    * ([[BatchParquetWriterBuilder]]), so no Hadoop file system is involved,
-    * and none writes a `.crc` sidecar beside the file. */
-  private lazy val baseConf: Configuration = {
+    * (parquet-mr's `LocalOutputFile`), so no Hadoop file system is involved,
+    * and none writes a `.crc` sidecar beside the file: Hadoop's local file
+    * system made one, and set its permissions, some 2.5 ms a file. */
+  private[parquet] lazy val baseConf: Configuration = {
     val c = new Configuration()
     c.set("fs.defaultFS", "file:///")
     c
@@ -205,7 +339,9 @@ object ParquetWriter {
     math.min(cores, byHeap)
   }
 
-  /** Drain an iterator of batches into a single Parquet file. Returns rows written. */
+  /** Drain an iterator of batches into a single Parquet file, encoded on the
+    * calling thread: a spill file, written from an operator's partition
+    * while others write theirs. Returns rows written. */
   def writeAll(target: Path, schema: Schema, batches: Iterator[ColumnarBatch],
                options: Map[String, String] = Map.empty): Long = {
     val w = new ParquetWriter(target, schema, options)
@@ -217,6 +353,48 @@ object ParquetWriter {
         w.abort()
         throw e
     }
+  }
+
+  /** Drain an iterator of batches into a single Parquet file, encoded on the
+    * pool a slice of rows at a time ([[ParquetWriter.writeSliced]] says how),
+    * at most `inFlight` slices at once (by default as many as
+    * [[slicesInFlight]] says; 0 encodes them on this thread): a query's
+    * result written to one file. Returns rows written. */
+  def writeSliced(target: Path, schema: Schema, batches: Iterator[ColumnarBatch],
+                  options: Map[String, String] = Map.empty, inFlight: Int = -1): Long = {
+    val w = new ParquetWriter(target, schema, options)
+    try {
+      w.writeSliced(batches, if (inFlight >= 0) inFlight else slicesInFlight(rowGroupSizeOf(options)))
+      w.close()
+    } catch {
+      case e: Throwable =>
+        w.abort()
+        throw e
+    }
+  }
+
+  /** A slice of a sliced write is this many row groups' worth of rows, as
+    * the engine holds them. Smaller slices spread a file over more threads
+    * but repeat each column's dictionary in more, smaller row groups: at 4,
+    * the 20M rows of polymarket's orderbook a `LIKE '0x1%'` keeps are 68 row
+    * groups, 7% larger a file than as 6 row groups, and at 2 they are 133,
+    * 15% larger, with no faster a write. */
+  val SliceGroups: Long = 4L
+
+  /** The bytes of a slice, as the engine holds them, of a write of row groups
+    * of `rowGroupSize` bytes. */
+  private[parquet] def sliceBytesOf(rowGroupSize: Long): Long =
+    if (rowGroupSize > Long.MaxValue / SliceGroups) Long.MaxValue else SliceGroups * rowGroupSize
+
+  /** How many slices a sliced write holds at once: one a core, as long as
+    * they, their row groups and the slice filling fit in a quarter of the
+    * JVM's heap, taking a slice's row groups to be as large as its rows; and
+    * none, each batch encoded on the calling thread as it comes, when two
+    * would not. */
+  private[parquet] def slicesInFlight(rowGroupSize: Long): Int = {
+    val cores = math.max(1, Runtime.getRuntime.availableProcessors)
+    val slices = Runtime.getRuntime.maxMemory / 4L / sliceBytesOf(rowGroupSize)
+    math.max(0L, math.min(cores.toLong, (slices - 1L) / 2L)).toInt
   }
 
   /** Write a sequence of partition iterators into `targetDir` as
@@ -333,36 +511,39 @@ object ParquetWriter {
   }
 }
 
-/** Mutable handle pointing at one row inside a [[ColumnarBatch]]. Reused across
-  * the row loop so per-row writer dispatch costs nothing in allocation — the
-  * fields are simple references, and the WriteSupport pulls (batch, row) out
-  * each time parquet-mr invokes `write`. */
-private final class BatchRowRef {
-  var batch: ColumnarBatch = _
-  var row: Int = 0
-}
-
-/** Custom parquet-mr WriteSupport that drives `RecordConsumer` straight from a
-  * [[ColumnarBatch]]'s primitive vectors — no intermediate `Group` object, no
-  * `Integer`/`Long`/etc. boxing per cell. Called once per logical row by
-  * parquet-mr (which needs `recordCount` to advance per call so its row-group
-  * flush bookkeeping stays correct); the row index travels via a reusable
-  * [[BatchRowRef]] so there's no per-row allocation.
+/** One row group's pages, encoded from [[ColumnarBatch]]es a column at a
+  * time and held in memory, compressed, until [[appendTo]] writes them to
+  * the file: what parquet-mr's own record writer keeps under its record API
+  * (a page store and a column store of the same properties), driven
+  * straight from the vectors. Each batch writes every row of one column, then
+  * the next, through the column's writer (`write(value, 0, level)`, or
+  * `writeNull` for a NULL), and then ends its rows, so the column store's
+  * page-size checks run as a record writer's would, a batch later at most. A
+  * string that is the very `String` the row before it held is written as the
+  * same `Binary`, its UTF-8 encoded once for the run.
   *
-  * Column names + field indices come from the [[Schema]] supplied at
-  * construction; the same schema must drive the writer's [[MessageType]] so
-  * `startField(name, idx)` aligns with parquet-mr's column dictionary.
-  */
-private final class BatchWriteSupport(schema: Schema, messageType: MessageType)
-    extends WriteSupport[BatchRowRef] {
-
-  private var rc: RecordConsumer = _
-  // Pre-cached so the inner write loop doesn't index into Schema.fields per
-  // cell. `fieldNames` is referenced by `startField` (parquet-mr matches by
-  // name) and `dataTypes` drives the typed value emitter.
+  * Has a codec factory of its own: parquet-mr's compressors are not safe to
+  * share between threads. */
+private[parquet] final class RowGroupEncoder(schema: Schema, messageType: MessageType, codec: CompressionCodecName) {
+  private val props = ParquetWriter.Properties
+  private val codecs = new CodecFactory(ParquetWriter.baseConf, props.getPageSizeThreshold)
+  private val compressor: CompressionCodecFactory.BytesInputCompressor = codecs.getCompressor(codec)
+  private val pages = new ColumnChunkPageWriteStore(compressor, messageType, props.getAllocator,
+    props.getColumnIndexTruncateLength, props.getPageWriteChecksumEnabled)
+  private val columns: ColumnWriteStore = props.newColumnWriteStore(messageType, pages, pages)
   private val ncols = schema.length
-  private val fieldNames: Array[String] = Array.tabulate(ncols)(i => schema.fields(i).name)
+  private val names: Array[String] = Array.tabulate(ncols)(i => schema.fields(i).name)
   private val dataTypes: Array[DataType] = Array.tabulate(ncols)(i => schema.fields(i).dataType)
+  private val writers: Array[ColumnWriter] = {
+    val descriptors = messageType.getColumns
+    Array.tabulate(ncols)(i => columns.getColumnWriter(descriptors.get(i)))
+  }
+  // A column's definition level for a value: 1 when it is OPTIONAL, 0 when
+  // REQUIRED, which holds no NULL.
+  private val levels: Array[Int] = {
+    val descriptors = messageType.getColumns
+    Array.tabulate(ncols)(i => descriptors.get(i).getMaxDefinitionLevel)
+  }
   // The FIXED_LEN_BYTE_ARRAY length of each DECIMAL too wide for an INT64
   // (ParquetSchema decides the layout), and 0 for every other column.
   private val decimalLengths: Array[Int] = dataTypes.map {
@@ -371,47 +552,128 @@ private final class BatchWriteSupport(schema: Schema, messageType: MessageType)
     case _ => 0
   }
 
-  override def init(configuration: Configuration): WriteSupport.WriteContext = {
-    val md = new java.util.HashMap[String, String]()
-    new WriteContext(messageType, md)
-  }
+  /** The rows encoded. */
+  var rows: Long = 0L
 
-  override def prepareForWrite(recordConsumer: RecordConsumer): Unit = {
-    rc = recordConsumer
-  }
-
-  override def write(ref: BatchRowRef): Unit = {
-    val batch = ref.batch
-    val r = ref.row
-    rc.startMessage()
+  def add(batch: ColumnarBatch): Unit = {
+    val n = batch.numRows
     var c = 0
-    while (c < ncols) {
-      val v = batch.column(c)
-      if (!v.isNull(r)) {
-        val name = fieldNames(c)
-        rc.startField(name, c)
-        dataTypes(c) match {
-          case DataType.BooleanType   => rc.addBoolean(v.asInstanceOf[BooleanVector].get(r))
-          case DataType.IntType       => rc.addInteger(v.asInstanceOf[IntVector].get(r))
-          case DataType.LongType      => rc.addLong(v.asInstanceOf[LongVector].get(r))
-          case DataType.FloatType     => rc.addFloat(v.asInstanceOf[FloatVector].get(r))
-          case DataType.DoubleType    => rc.addDouble(v.asInstanceOf[DoubleVector].get(r))
-          case DataType.StringType    => rc.addBinary(Binary.fromString(v.asInstanceOf[StringVector].get(r)))
-          case DataType.BinaryType    => rc.addBinary(Binary.fromConstantByteArray(v.asInstanceOf[BinaryVector].get(r)))
-          case DataType.DateType      => rc.addInteger(v.asInstanceOf[DateVector].get(r))
-          case DataType.TimestampType => rc.addLong(v.asInstanceOf[TimestampVector].get(r))
-          case d: DataType.DecimalType =>
-            val unscaled = unscaledAtScale(v.asInstanceOf[DecimalVector].get(r), d, name)
-            if (d.precision <= ParquetSchema.MaxIntDecimalDigits) rc.addInteger(unscaled.intValue)
-            else if (d.precision <= ParquetSchema.MaxLongDecimalDigits) rc.addLong(unscaled.longValue)
-            else rc.addBinary(Binary.fromConstantByteArray(signExtended(unscaled, decimalLengths(c))))
-          case other => throw new UnsupportedOperationException(s"Writing $other to Parquet not supported")
-        }
-        rc.endField(name, c)
-      }
-      c += 1
+    while (c < ncols) { writeColumn(c, batch.column(c), n); c += 1 }
+    var r = 0
+    while (r < n) { columns.endRecord(); r += 1 }
+    rows += n
+  }
+
+  /** Whether the pages held reach `threshold` bytes, or come within two rows
+    * of it, as parquet-mr's record writer judges a row group full. */
+  def reached(threshold: Long): Boolean = {
+    val held = columns.getBufferedSize
+    held > threshold - 2 * (held / math.max(1L, rows))
+  }
+
+  private var ready = false
+  private var released = false
+
+  /** Encode the rows' last pages and each column's dictionary page: all the
+    * CPU work of the row group, which then only needs writing. */
+  def seal(): Unit =
+    if (!ready) {
+      columns.flush()
+      ready = true
     }
-    rc.endMessage()
+
+  /** Write the row group to `file`, sealed first if it is not yet, and let
+    * go of everything it held. */
+  def appendTo(file: ParquetFileWriter): Unit =
+    try {
+      seal()
+      file.startBlock(rows)
+      pages.flushToFileWriter(file)
+      file.endBlock()
+    } finally release()
+
+  /** Let go of the pages and the compressors, once. */
+  def release(): Unit =
+    if (!released) {
+      released = true
+      try columns.close()
+      finally {
+        try pages.close()
+        finally codecs.release()
+      }
+    }
+
+  private def nullAt(c: Int): Unit =
+    if (levels(c) == 0) throw new IllegalStateException(s"Parquet column '${names(c)}' holds no NULL, and a row of it is NULL")
+    else writers(c).writeNull(0, 0)
+
+  private def writeColumn(c: Int, v: ColumnVector, n: Int): Unit = {
+    val w = writers(c)
+    val level = levels(c)
+    var r = 0
+    // A NULL-typed column, which a spill file stores as an all-NULL BOOLEAN
+    // (`Spill.positionalSchema`), is a NULL a row whatever its declared type.
+    if (v.isInstanceOf[NullVectorImpl]) {
+      while (r < n) { nullAt(c); r += 1 }
+      return
+    }
+    dataTypes(c) match {
+      case DataType.BooleanType =>
+        val x = v.asInstanceOf[BooleanVector]; val vals = x.values; val none = x.nulls.isEmpty
+        while (r < n) { if (none || !x.nulls.get(r)) w.write(vals(r), 0, level) else nullAt(c); r += 1 }
+      case DataType.IntType =>
+        val x = v.asInstanceOf[IntVector]; val vals = x.values; val none = x.nulls.isEmpty
+        while (r < n) { if (none || !x.nulls.get(r)) w.write(vals(r), 0, level) else nullAt(c); r += 1 }
+      case DataType.LongType =>
+        val x = v.asInstanceOf[LongVector]; val vals = x.values; val none = x.nulls.isEmpty
+        while (r < n) { if (none || !x.nulls.get(r)) w.write(vals(r), 0, level) else nullAt(c); r += 1 }
+      case DataType.FloatType =>
+        val x = v.asInstanceOf[FloatVector]; val vals = x.values; val none = x.nulls.isEmpty
+        while (r < n) { if (none || !x.nulls.get(r)) w.write(vals(r), 0, level) else nullAt(c); r += 1 }
+      case DataType.DoubleType =>
+        val x = v.asInstanceOf[DoubleVector]; val vals = x.values; val none = x.nulls.isEmpty
+        while (r < n) { if (none || !x.nulls.get(r)) w.write(vals(r), 0, level) else nullAt(c); r += 1 }
+      case DataType.DateType =>
+        val x = v.asInstanceOf[DateVector]; val vals = x.values; val none = x.nulls.isEmpty
+        while (r < n) { if (none || !x.nulls.get(r)) w.write(vals(r), 0, level) else nullAt(c); r += 1 }
+      case DataType.TimestampType =>
+        val x = v.asInstanceOf[TimestampVector]; val vals = x.values; val none = x.nulls.isEmpty
+        while (r < n) { if (none || !x.nulls.get(r)) w.write(vals(r), 0, level) else nullAt(c); r += 1 }
+      case DataType.StringType =>
+        val vals = v.asInstanceOf[StringVector].values
+        var last: String = null
+        var lastBytes: Binary = null
+        while (r < n) {
+          val s = vals(r)
+          if (s == null) nullAt(c)
+          else {
+            if (s ne last) { lastBytes = Binary.fromString(s); last = s }
+            w.write(lastBytes, 0, level)
+          }
+          r += 1
+        }
+      case DataType.BinaryType =>
+        val vals = v.asInstanceOf[BinaryVector].values
+        while (r < n) {
+          val b = vals(r)
+          if (b == null) nullAt(c) else w.write(Binary.fromConstantByteArray(b), 0, level)
+          r += 1
+        }
+      case d: DataType.DecimalType =>
+        val vals = v.asInstanceOf[DecimalVector].values
+        while (r < n) {
+          val x = vals(r)
+          if (x == null) nullAt(c)
+          else {
+            val unscaled = unscaledAtScale(x, d, names(c))
+            if (d.precision <= ParquetSchema.MaxIntDecimalDigits) w.write(unscaled.intValue, 0, level)
+            else if (d.precision <= ParquetSchema.MaxLongDecimalDigits) w.write(unscaled.longValue, 0, level)
+            else w.write(Binary.fromConstantByteArray(signExtended(unscaled, decimalLengths(c))), 0, level)
+          }
+          r += 1
+        }
+      case other => throw new UnsupportedOperationException(s"Writing $other to Parquet not supported")
+    }
   }
 
   /** `v`'s unscaled value at the column's declared scale. A column does not
@@ -443,20 +705,4 @@ private final class BatchWriteSupport(schema: Schema, messageType: MessageType)
       out
     }
   }
-}
-
-/** Tiny builder so we can plug [[BatchWriteSupport]] into parquet-mr's
-  * ParquetWriter.Builder pattern. Mirrors `ExampleParquetWriter.Builder` —
-  * abstract base does the heavy lifting; we just hand it a `WriteSupport`. */
-/** Writes through `java.nio` ([[LocalOutputFile]]), not Hadoop's local file
-  * system, which sets a new file's permissions by running `chmod` in a
-  * process of its own when Hadoop's native library is not loaded (it never
-  * is here): 2.5 ms a file, nearly all of what a small file such as a spill
-  * file cost to write. */
-private final class BatchParquetWriterBuilder(file: LocalOutputFile, schema: Schema, messageType: MessageType)
-    extends org.apache.parquet.hadoop.ParquetWriter.Builder[BatchRowRef, BatchParquetWriterBuilder](file) {
-
-  override def self(): BatchParquetWriterBuilder = this
-  override def getWriteSupport(conf: Configuration): WriteSupport[BatchRowRef] =
-    new BatchWriteSupport(schema, messageType)
 }

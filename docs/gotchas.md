@@ -687,7 +687,7 @@ ship a fix or move something from "not done" to "done".
   annotation that selects it in `ParquetColumns.decoding`, and its case in
   `ColumnChunkReader.decodeValues` (which reads the page's values as their
   physical type and converts them); to write a new `DataType`, extend
-  `ParquetSchema.toMessageType` and `BatchWriteSupport.write`. The decode match
+  `ParquetSchema.toMessageType` and `RowGroupEncoder.writeColumn`. The decode match
   is over a sealed type, so a missing case is a compiler warning; a missing
   write case is a runtime `UnsupportedOperationException`. A new value
   encoding needs nothing to read correctly (an encoding the decoder does not

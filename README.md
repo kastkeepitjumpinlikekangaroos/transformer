@@ -1159,9 +1159,21 @@ InputFilePath("data.csv",
   since a file orders `-0.0` below the `0.0` the engine calls equal to it and
   may leave `NaN` out of its statistics) drop through as residual filtering.
   `IS NULL` pushes on any column but a decimal.
-- Write: vectorized — custom `WriteSupport[BatchRowRef]` drives parquet-mr's
-  `RecordConsumer` straight from `ColumnarBatch` vectors. No `SimpleGroup` per
-  row, no `Integer`/`Long` boxing per cell. Compression defaults to `snappy`
+- Write: vectorized. Each batch's vectors go to parquet-mr's column writers
+  a column at a time, and a full row group's pages to its file writer: no
+  record call per row, no `SimpleGroup`, no boxing per cell. A row group ends
+  once its pages reach `parquet_row_group_size` (32 MB). A part file is
+  encoded on the thread that writes it, several at once. One file (`COPY ...
+  TO 'x.parquet'`, `--output`) is encoded on several threads: its rows are
+  cut into slices of four row groups' worth, as the engine holds them, each
+  encoded on the pool while the next fills, and the row groups go to the file
+  in order. So a row group also ends with its slice (68 row groups of 300K
+  rows for the 20M rows of a polymarket orderbook day a `LIKE '0x1%'` keeps,
+  where they would be 6, a file 7% larger), the file is the same on any
+  number of threads, and as many slices are held at once as there are cores,
+  while they fit in a quarter of the heap, counting each string in full (8 at
+  `-Xmx12g`, 1 at `-Xmx2g`; none below 1.5 GB, each batch then encoded as it
+  comes, into the same row groups). Compression defaults to `snappy`
   (see the options table above); override per-table via `output.json`'s
   `options.compression` — `uncompressed` is the right opt-in for pure
   narrow-numeric tables where dictionary encoding alone is enough.
@@ -2010,7 +2022,7 @@ Skipped` scheduler path.
 - The staging tables produce 166.6M rows in total: 105.1M orderbook updates,
   51.7M snapshots, 5.6M feature rows, 4.1M trades, and 124K markets. They
   feed intermediate summaries (one aggregates the 105M orderbook rows into
-  13.7K market groups in 10.6 s), then marts and a final report. All 17
+  13.7K market groups in 4.3 s), then marts and a final report. All 17
   outputs are Parquet partitioned by `day={{ today }}`, with a `_run.json`
   per task and a `job.json` for the run.
 - Carries 59 validations across the 17 tables, all in the "this query should
@@ -2024,10 +2036,12 @@ Skipped` scheduler path.
   against `int_markets_categorized` lets through. The other mart branches
   succeed. The launcher exits 0 only if exactly this pattern holds.
 
-**Measured:** 90 s wall-clock end to end, JVM startup included, at
-`-Xmx12g` on an Apple M4 (8 cores, 16 GB RAM), JDK 21, 2026-10-30. The
-slowest tasks were `stg_orderbook` (105.1M rows, 77.4 s) and `stg_snapshots`
-(51.7M rows, 58.0 s), which run concurrently.
+**Measured:** 31 s wall-clock end to end, JVM startup included, at
+`-Xmx12g` on an Apple M4 (8 cores, 16 GB RAM), JDK 21, 2026-11-08 (90 s on
+2026-10-30, before the parquet decoder, the typed kernels and the column
+writer of plans/perf/16). The slowest tasks were `stg_orderbook` (105.1M
+rows, 24.8 s) and `stg_snapshots` (51.7M rows, 20.6 s), which run
+concurrently.
 
 **Prerequisite:** unpack the Kaggle dataset into `~/Downloads/archive/` so
 the input paths in `job/inputs/raw_*/config.json` resolve. The configs
@@ -2301,9 +2315,15 @@ JDK 21 or newer (tested through JDK 25).
   read one partition after another. Every other format, `COPY` and `--output`
   read ahead on the pool, a bounded number of batches, but print or write the
   rows in order on one thread, which bounds them: CSV of that day takes about
-  3.5 minutes (4.5 before), and `COPY` to one parquet file about as long,
-  where `COPY ... (FORMAT parquet, PER_PARTITION_OUTPUT true)` writes its 18
-  files in parallel in about 70 s. Its queries spill only with `--spill`.
+  3.5 minutes (4.5 before). A parquet file is the exception: the thread hands
+  its rows to the pool to encode a slice at a time, as many slices at once as
+  the heap allows (see the parquet notes under
+  [Supported file formats](#supported-file-formats)), so `COPY` of that day to
+  one parquet file takes 72 s at `-Xmx2g` (3.5 minutes before) and 37 s at
+  the launcher's default heap of three quarters of the machine's memory, as
+  long as `COPY ... (FORMAT parquet, PER_PARTITION_OUTPUT true)` takes to
+  write its 18 files in parallel (35 s at `-Xmx2g`, 70 s before). Its queries
+  spill only with `--spill`.
 - **A join holds its build side, not its result.** A hash join holds the
   side it builds in memory (which side, "Join planning" under
   [SQL features](#sql-features) says; one under

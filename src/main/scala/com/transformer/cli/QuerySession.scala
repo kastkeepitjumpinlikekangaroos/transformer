@@ -404,15 +404,16 @@ final class QuerySession {
   }
 
   /** `executed` written to the one file `target`, its partitions read ahead
-    * on the pool and written in order on this thread. Returns the rows
-    * written. */
+    * on the pool and taken in order on this thread, which writes a CSV file
+    * itself and hands a parquet file's rows to the pool to encode a slice at
+    * a time (`ParquetWriter.writeSliced`). Returns the rows written. */
   private def writeOne(target: Path, executed: ExecutedQuery, stop: Cancel, io: Io, to: CopyTarget): Long = {
     val ordered = ParallelDrain.inOrder(executed, ParallelDrain.inFlight(executed.numPartitions),
       ParallelDrain.ChunkBatches, stop.drainStop)
     try {
       val batches = io.cancel.watch(ordered)
       if (to.format == "csv") CsvWriter.writeAll(target, executed.schema, batches, CsvWriteOptions.fromMap(to.options))
-      else ParquetWriter.writeAll(target, executed.schema, batches, to.options)
+      else ParquetWriter.writeSliced(target, executed.schema, batches, to.options)
     } finally ordered.close()
   }
 

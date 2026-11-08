@@ -168,6 +168,66 @@ class ParquetRoundtripTest {
     assertEquals(Seq("part-00000.parquet"), files(empty))
   }
 
+  private def filesIn(dir: Path): Seq[String] = {
+    val stream = Files.list(dir)
+    try stream.iterator().asScala.map(_.getFileName.toString).toVector.sorted finally stream.close()
+  }
+
+  @Test def aSlicedWriteIsTheSameFileOnAnyNumberOfThreads(): Unit = {
+    // Row groups of 8 KB and slices of four times that, as the engine holds
+    // the rows: a file of many slices. Encoded on this thread, on the pool a
+    // slice at a time and three at a time, and as many as the heap allows,
+    // it is the same bytes, and it reads back every row in order.
+    val schema = Schema(Field("i", DataType.IntType), Field("s", DataType.StringType),
+      Field("d", DataType.DoubleType), Field("x", DataType.DecimalType(20, 2)))
+    val rows = (0 until 20000).map { i =>
+      Seq[Any](i, if (i % 7 == 0) null else s"v${i % 13}", i * 0.5,
+        if (i % 11 == 0) null else new java.math.BigDecimal(java.math.BigInteger.valueOf(i.toLong * 1000003L), 2))
+    }
+    val opts = Map("parquet_row_group_size" -> "8192")
+    def written(inFlight: Int): Path = {
+      val target = Files.createTempFile("pq-sliced-", ".parquet")
+      Files.delete(target)
+      assertEquals(20000L,
+        TParquetWriter.writeSliced(target, schema, rows.grouped(100).map(makeBatch(schema, _)), opts, inFlight))
+      target
+    }
+    val here = written(0)
+    val groups = ExternalParquet.rowGroupSizes(here)
+    assertTrue(s"expected several row groups, got $groups", groups.length >= 8)
+    for (n <- Seq(1, 3, -1))
+      assertArrayEquals(s"$n slices in flight", Files.readAllBytes(here), Files.readAllBytes(written(n)))
+    val back = collectRows(ParquetReader.fromPath(here.toString))
+    assertEquals(rows, back.map(r => schema.fieldNames.map(r)))
+  }
+
+  @Test def aSlicedWriteThatFailsLeavesNoFile(): Unit = {
+    // A value no DECIMAL(5,2) holds without rounding, in a slice while others
+    // encode, and an input that throws partway: either fails the write with
+    // its own error, and leaves the directory as it was.
+    val schema = Schema(Field("i", DataType.IntType), Field("x", DataType.DecimalType(5, 2)))
+    def batch(k: Int, bad: Boolean): ColumnarBatch = makeBatch(schema, (k * 100 until k * 100 + 100).map { i =>
+      Seq[Any](i, if (bad && i % 100 == 50) new java.math.BigDecimal("1.234")
+        else java.math.BigDecimal.valueOf((i % 1000).toLong, 2))
+    })
+    val opts = Map("parquet_row_group_size" -> "1024")
+    val dir = Files.createTempDirectory("pq-sliced-failed-")
+    val target = dir.resolve("out.parquet")
+    val unwritable =
+      try { TParquetWriter.writeSliced(target, schema, (0 until 40).iterator.map(k => batch(k, k == 25)), opts, 3); null }
+      catch { case e: ArithmeticException => e }
+    assertNotNull("the write of 1.234 to a DECIMAL(5,2) succeeded", unwritable)
+    assertTrue(unwritable.getMessage, unwritable.getMessage.contains("1.234"))
+    assertEquals(Seq.empty, filesIn(dir))
+    val failing = (0 until 20).iterator.map(k => batch(k, bad = false)) ++
+      Iterator.continually[ColumnarBatch](throw new IllegalStateException("boom")).take(1)
+    val thrown =
+      try { TParquetWriter.writeSliced(target, schema, failing, opts, 3); null }
+      catch { case e: IllegalStateException => e }
+    assertEquals("boom", thrown.getMessage)
+    assertEquals(Seq.empty, filesIn(dir))
+  }
+
   @Test def parquetMultiPartitionInputProducesMultipleOutputFiles(): Unit = {
     val schema = Schema(Field("v", DataType.IntType))
 

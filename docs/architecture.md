@@ -941,12 +941,31 @@ Both directions skip the `Group`/`SimpleGroup` row-object model that
   the classpath cannot decompress (`ParquetReader.decompresses`, a
   decompressor made once a codec) fails the view as it opens, as an engine
   type the file's column has none of does.
-- Write: a custom `BatchWriteSupport` drives parquet-mr's `RecordConsumer`
-  directly from the `ColumnarBatch` vectors. Each batch row maps to one
-  `writer.write()` call (parquet-mr needs that 1:1 mapping so its
-  `recordCount`-driven row-group flush bookkeeping stays correct) but the
-  per-row dispatch is via a reusable `BatchRowRef` — no `SimpleGroup` per
-  row, no `Integer`/`Long` boxing per cell. `ParquetSchema.toMessageType`
+- Write: `RowGroupEncoder` holds one row group being encoded, what
+  parquet-mr's own record writer keeps under its record API (a
+  `ColumnChunkPageWriteStore` of compressed pages and the column store over
+  it), driven from the vectors instead: a batch writes every row of one
+  column through that column's `ColumnWriter`, then the next column, then
+  ends its rows, so the store's page-size checks run as a record writer's
+  would, a batch later at most. A string the row before it held, the same
+  `String`, is written as the same `Binary`. Once its pages reach the row
+  group size, `seal` encodes the last pages and the dictionary pages (all the
+  CPU work) and `appendTo` hands them to parquet-mr's `ParquetFileWriter`,
+  which writes them, their column and offset indexes and the footer. The
+  record API (a `RecordConsumer` call a row and two a cell) took most of a
+  write's CPU. `ParquetWriter.write` encodes on the calling thread: a part
+  file of `writePartitioned`, several written at once, and a spill file.
+  `writeSliced` encodes one file on several threads: the calling thread cuts
+  the rows into slices of `SliceGroups` (4) row groups' worth as
+  `Spill.estimateBytes` counts them, each slice is encoded into row groups on
+  the pool while the next fills, and the calling thread appends them in
+  order, holding at most `slicesInFlight` slices (a core each, while (2n + 1)
+  slices fit in a quarter of the heap; 0 encodes each batch as it comes, into
+  the same row groups). The cut depends on the rows alone, so the file is
+  the same on any number of threads (`ParquetRoundtripTest`); a row group
+  never spans two slices, which costs a dictionary-heavy file a few percent
+  in size. A `COPY` of 20M polymarket rows to one file took 9.5 s on one
+  thread and takes 3.8 s. `ParquetSchema.toMessageType`
   picks each column's layout; a `DECIMAL(p,s)` is the spec's (`INT32` to 9
   digits, `INT64` to 18, else the narrowest `FIXED_LEN_BYTE_ARRAY`, its length
   from `ParquetSchema.decimalBytes`), written at the declared scale or not at
