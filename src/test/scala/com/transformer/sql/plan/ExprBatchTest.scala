@@ -1995,4 +1995,146 @@ class ExprBatchTest {
       "Integer overflow: 9223372036854775808.50 does not fit BIGINT")
     assertEquals(-2L, CastExpr(ColRefExpr(0, "m", DataType.DecimalType(20, 2)), DataType.LongType).eval(decs, 0))
   }
+
+  // ===========================================================================
+  // The vector path's fast kernels against the row path
+  // ===========================================================================
+
+  /** A case-sensitive pattern with no `_` is matched by `String` searches
+    * (`LikeExpr.Segments`), not its regex: every pattern shape, overlapping
+    * prefix and suffix, runs that repeat, escapes of `%` and `_` and an
+    * escape that is `%`, characters past the BMP and line breaks, on both
+    * paths. */
+  @Test def likeLiteralSegmentsMatchAsTheirRegexDoes(): Unit = {
+    val emoji = new String(Character.toChars(0x1F600))
+    val texts = Seq("", "a", "aa", "aba", "abab", "ab", "ba", "a%b", "a_b", "50%", "x\ny", "line\nbreak",
+      emoji, "x" + emoji + "y", emoji + emoji, "abcabc", "cab", "aXbXc", "aXc")
+    val b = batch("s" -> stringCol(i => texts(i % texts.length), i => i % 23 == 22))
+    val s = ColRefExpr(0, "s", DataType.StringType)
+    val patterns = Seq("", "%", "%%", "a", "a%", "%a", "%a%", "a%a", "a%b%a", "ab%ab", "%b%", "a%%b", "%ab%ab%",
+      "a\\%b", "50\\%", "a\\_b", "%\\%", emoji + "%", "%" + emoji, "%" + emoji + "%", "x%y", "%c", "aX%Xc",
+      "a%b%b", "%b%b", "%a%a")
+    for (p <- patterns; negated <- Seq(false, true)) {
+      assertTrue(s"'$p' takes the segments path", LikeExpr.segments(p, LikeSyntax.Default).isDefined)
+      assertParity(LikeExpr(s, LitExpr(p, DataType.StringType), negated), b)
+    }
+    val percentEscape = LikeSyntax(escape = Some('%'))
+    for (p <- Seq("a%%b", "%%", "50%%"))
+      assertParity(LikeExpr(s, LitExpr(p, DataType.StringType), negated = false, percentEscape), b)
+    // A `_`, ILIKE and a trailing escape keep the regex.
+    assertEquals(None, LikeExpr.segments("a_b", LikeSyntax.Default))
+    assertEquals(None, LikeExpr.segments("a%", LikeSyntax(caseInsensitive = true)))
+    assertEquals(None, LikeExpr.segments("ab\\", LikeSyntax.Default))
+  }
+
+  /** A comparison with a literal, or with the binder's cast of one, on either
+    * side, reads the column against the constant (`VecOps.compareScalar`):
+    * every operator over every type it takes, NaN and the zeros among the
+    * floats, NULLs in the column. */
+  @Test def comparisonWithAConstantOnEitherSide(): Unit = {
+    val ops = Seq("=", "<>", "<", "<=", ">", ">=")
+    val b = batch(
+      "i" -> intCol(i => i - 32, EveryOther),
+      "l" -> longCol(i => (i - 32).toLong * 1000000000000L, i => i % 7 == 0),
+      "f" -> floatCol(i => SpecialFloats(i % 8), i => i % 9 == 0),
+      "d" -> doubleCol(i => SpecialDoubles(i % 8), i => i % 10 == 0),
+      "s" -> stringCol(i => Seq("BUY", "SELL", "", "buy", "BUYS")(i % 5), i => i % 11 == 0),
+      "day" -> dateCol(i => (i - 32) * 400, i => i % 6 == 0))
+    val i = ColRefExpr(0, "i", DataType.IntType)
+    val l = ColRefExpr(1, "l", DataType.LongType)
+    val f = ColRefExpr(2, "f", DataType.FloatType)
+    val d = ColRefExpr(3, "d", DataType.DoubleType)
+    val s = ColRefExpr(4, "s", DataType.StringType)
+    val day = ColRefExpr(5, "day", DataType.DateType)
+    val cases: Seq[(Expr, Expr)] = Seq(
+      i -> LitExpr(3, DataType.IntType),
+      CastExpr(i, DataType.LongType) -> LitExpr(-5L, DataType.LongType),
+      l -> CastExpr(LitExpr(0, DataType.IntType), DataType.LongType),
+      CastExpr(f, DataType.DoubleType) -> CastExpr(LitExpr(0, DataType.IntType), DataType.DoubleType),
+      CastExpr(f, DataType.DoubleType) -> LitExpr(-0.0, DataType.DoubleType),
+      CastExpr(f, DataType.DoubleType) -> LitExpr(Double.NaN, DataType.DoubleType),
+      d -> LitExpr(1.0, DataType.DoubleType),
+      d -> LitExpr(Double.NegativeInfinity, DataType.DoubleType),
+      s -> LitExpr("BUY", DataType.StringType),
+      s -> LitExpr("", DataType.StringType),
+      day -> LitExpr(java.time.LocalDate.of(1970, 2, 1), DataType.DateType))
+    for ((col, constant) <- cases; op <- ops) {
+      assertParity(BinOpExpr(op, col, constant, DataType.BooleanType), b)
+      assertParity(BinOpExpr(op, constant, col, DataType.BooleanType), b)
+    }
+    // A NULL literal compares to NULL on every row.
+    assertParity(BinOpExpr("=", i, LitExpr(null, DataType.IntType), DataType.BooleanType), b)
+  }
+
+  private def dateCol(days: Int => Int, nullAt: Int => Boolean): DateVector = {
+    val arr = new Array[Int](N)
+    val nulls = new util.BitSet(N)
+    var i = 0
+    while (i < N) { if (nullAt(i)) nulls.set(i) else arr(i) = days(i); i += 1 }
+    new DateVector(arr, nulls, N)
+  }
+
+  /** Each numeric cast the vector path converts in one loop gives what the
+    * row path's `Casts.cast` gives, and a value a narrowing cannot hold fails
+    * both paths with the same message. */
+  @Test def numericCastKernelsAgreeWithTheRowPath(): Unit = {
+    val b = batch(
+      "i" -> intCol(i => (i - 32) * 70000000, EveryOther),
+      "l" -> longCol(i => (i - 32).toLong * 100000, i => i % 5 == 0),
+      "f" -> floatCol(i => Seq(0.0f, -0.0f, 1.5f, -2.25f, Float.PositiveInfinity, Float.NegativeInfinity, 3.5f,
+        1e-30f)(i % 8) * (i + 1), i => i % 9 == 0),
+      "d" -> doubleCol(i => (i - 32) * 1.25e3, i => i % 4 == 0))
+    val i = ColRefExpr(0, "i", DataType.IntType)
+    val l = ColRefExpr(1, "l", DataType.LongType)
+    val f = ColRefExpr(2, "f", DataType.FloatType)
+    val d = ColRefExpr(3, "d", DataType.DoubleType)
+    for (t <- Seq(DataType.LongType, DataType.FloatType, DataType.DoubleType, DataType.DecimalType(20, 2)))
+      assertParity(CastExpr(i, t), b)
+    for (t <- Seq(DataType.IntType, DataType.FloatType, DataType.DoubleType, DataType.DecimalType(30, 3)))
+      assertParity(CastExpr(l, t), b)
+    assertParity(CastExpr(f, DataType.DoubleType), b)
+    for (t <- Seq(DataType.FloatType, DataType.LongType)) assertParity(CastExpr(d, t), b)
+    // Values a narrowing cannot hold: the vector path fails on the row the
+    // row path fails on, in its words.
+    val wide = batch(
+      "l" -> longCol(i => if (i == 3) 3000000000L else i.toLong),
+      "d" -> doubleCol(i => if (i == 4) 1e300 else if (i == 5) 1e-300 else i.toDouble),
+      "n" -> doubleCol(i => if (i == 6) Double.NaN else if (i == 7) 1e19 else i.toDouble),
+      "g" -> floatCol(i => if (i == 8) Float.PositiveInfinity else i.toFloat))
+    def sameFailure(e: Expr, row: Int): Unit = {
+      val byRow = assertThrows(scala.Predef.classOf[ArithmeticException], () => e.eval(wide, row))
+      val byVec = assertThrows(scala.Predef.classOf[ArithmeticException], () => e.evalVec(wide))
+      assertEquals(s"$e", byRow.getMessage, byVec.getMessage)
+    }
+    sameFailure(CastExpr(ColRefExpr(0, "l", DataType.LongType), DataType.IntType), 3)
+    sameFailure(CastExpr(ColRefExpr(1, "d", DataType.DoubleType), DataType.FloatType), 4)
+    val tiny = batch("d" -> doubleCol(i => if (i == 5) 1e-300 else i.toDouble))
+    val underflow = CastExpr(ColRefExpr(0, "d", DataType.DoubleType), DataType.FloatType)
+    assertEquals(
+      assertThrows(scala.Predef.classOf[ArithmeticException], () => underflow.eval(tiny, 5)).getMessage,
+      assertThrows(scala.Predef.classOf[ArithmeticException], () => underflow.evalVec(tiny)).getMessage)
+    sameFailure(CastExpr(ColRefExpr(2, "n", DataType.DoubleType), DataType.LongType), 6)
+    val big = batch("n" -> doubleCol(i => if (i == 7) 1e19 else i.toDouble))
+    val pastLong = CastExpr(ColRefExpr(0, "n", DataType.DoubleType), DataType.LongType)
+    assertEquals(
+      assertThrows(scala.Predef.classOf[ArithmeticException], () => pastLong.eval(big, 7)).getMessage,
+      assertThrows(scala.Predef.classOf[ArithmeticException], () => pastLong.evalVec(big)).getMessage)
+    sameFailure(CastExpr(ColRefExpr(3, "g", DataType.FloatType), DataType.LongType), 8)
+  }
+
+  /** A cast of a literal is worked out once and spread over the batch; a
+    * cast of one that fails still fails only where a row reads it, and not
+    * at all on a batch with no rows. */
+  @Test def aCastOfALiteralIsWorkedOutOnce(): Unit = {
+    val b = batch("x" -> intCol(i => i))
+    assertParity(CastExpr(LitExpr(7, DataType.IntType), DataType.DoubleType), b)
+    assertParity(CastExpr(LitExpr(null, DataType.IntType), DataType.LongType), b)
+    assertParity(CastExpr(CastExpr(LitExpr(3, DataType.IntType), DataType.LongType), DataType.DoubleType), b)
+    val bad = CastExpr(LitExpr("abc", DataType.StringType), DataType.IntType)
+    assertEquals(None, bad.folded)
+    assertThrows(scala.Predef.classOf[IllegalArgumentException], () => bad.evalVec(b))
+    val empty = ColumnarBatch.fromColumns(Schema(Vector(Field("x", DataType.IntType))),
+      Array[ColumnVector](new IntVector(new Array[Int](1), new util.BitSet(1), 1)), 0)
+    assertEquals(DataType.IntType, bad.evalVec(empty).dataType)
+  }
 }

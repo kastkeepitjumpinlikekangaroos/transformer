@@ -71,6 +71,17 @@ object Expr {
     case BetweenExpr(c, low, high) => readsRandom(c) || readsRandom(low) || readsRandom(high)
   }
 
+  /** The value `e` has on every row, when it is a literal or a cast of one
+    * that casts without failing: `Some(null)` for a NULL. A cast of a literal
+    * is worked out once ([[CastExpr.folded]]). The binder casts a literal to
+    * the type it meets (`CAST(0 AS DOUBLE)` beside a DOUBLE), and every batch
+    * made a column of the literal and cast it a row at a time. */
+  def constant(e: Expr): Option[Any] = e match {
+    case LitExpr(v, _) => Some(v)
+    case c: CastExpr => c.folded
+    case _ => None
+  }
+
   /** `batch` with `column` beside its own columns, sharing them: how a node
     * that reads an operand once hands its value to the expressions that
     * compare it. */
@@ -118,10 +129,13 @@ private[plan] object Operand {
 final case class LitExpr(value: Any, dataType: DataType) extends Expr {
   def eval(batch: ColumnarBatch, row: Int): Any = value
 
-  /** Broadcast the constant across the batch. Specialized for primitive types
-    * so the fill is one `Arrays.fill` instead of N `setBoxed` calls. */
-  override def evalVec(batch: ColumnarBatch): ColumnVector = {
-    val n = batch.numRows
+  override def evalVec(batch: ColumnarBatch): ColumnVector = LitExpr.broadcast(value, dataType, batch.numRows)
+}
+
+object LitExpr {
+  /** `value`, of `dataType`, on each of `n` rows. Specialized for primitive
+    * types so the fill is one `Arrays.fill` instead of N `setBoxed` calls. */
+  def broadcast(value: Any, dataType: DataType, n: Int): ColumnVector = {
     val cap = math.max(1, n)
     if (value == null) {
       val out = ColumnVector.allocate(dataType, cap)
@@ -180,9 +194,19 @@ final case class CastExpr(child: Expr, target: DataType) extends Expr {
     if (v == null) null else Casts.cast(v, child.dataType, target)
   }
 
-  override def evalVec(batch: ColumnarBatch): ColumnVector = {
-    val c = child.evalVec(batch)
-    VecOps.cast(c, child.dataType, target, batch.numRows)
+  /** The cast's value when its operand is a constant ([[Expr.constant]]),
+    * worked out once: the same on every row, since a cast reads nothing but
+    * its operand. None when the operand is no constant, or when the cast
+    * fails, which is left to fail where it did, on the rows that read it. */
+  private[plan] lazy val folded: Option[Any] =
+    Expr.constant(child).flatMap { v =>
+      if (v == null) Some(null)
+      else try Some(Casts.cast(v, child.dataType, target)) catch { case NonFatal(_) => None }
+    }
+
+  override def evalVec(batch: ColumnarBatch): ColumnVector = folded match {
+    case Some(v) => LitExpr.broadcast(v, target, batch.numRows)
+    case None => VecOps.cast(child.evalVec(batch), child.dataType, target, batch.numRows)
   }
 }
 
@@ -279,7 +303,15 @@ final case class BinOpExpr(op: String, left: Expr, right: Expr, dataType: DataTy
       case "OR" => evalOrChain(batch, n)
       case "||" => VecOps.concat(left.evalVec(batch), right.evalVec(batch), n)
       case "=" | "==" | "<>" | "!=" | "<" | "<=" | ">" | ">=" =>
-        VecOps.compare(op, left.evalVec(batch), right.evalVec(batch), left.dataType, right.dataType, n)
+        Expr.constant(right) match {
+          case Some(c) if VecOps.comparesScalar(left.dataType, right.dataType, c) =>
+            VecOps.compareScalar(op, left.evalVec(batch), left.dataType, c, right.dataType, n)
+          case _ => Expr.constant(left) match {
+            case Some(c) if VecOps.comparesScalar(right.dataType, left.dataType, c) =>
+              VecOps.compareScalar(VecOps.flipped(op), right.evalVec(batch), right.dataType, c, left.dataType, n)
+            case _ => VecOps.compare(op, left.evalVec(batch), right.evalVec(batch), left.dataType, right.dataType, n)
+          }
+        }
       case "+" | "-" | "*" | "/" | "%" =>
         VecOps.arith(op, left.evalVec(batch), right.evalVec(batch), dataType, n)
       case other => throw new IllegalStateException(s"Unknown binary op '$other'")
@@ -439,8 +471,7 @@ final case class CaseExpr(branches: Seq[(Expr, Expr)], elseExpr: Option[Expr], d
         val valueVec = Operand.evalVec(value, batch, claimed.get)
         i = claimed.nextSetBit(0)
         while (i >= 0 && i < n) {
-          if (valueVec.isNull(i)) out.setNull(i)
-          else out.setBoxed(i, valueVec.getBoxed(i))
+          valueVec.copyTo(i, out, i)
           taken.set(i)
           remaining -= 1
           i = claimed.nextSetBit(i + 1)
@@ -451,13 +482,10 @@ final case class CaseExpr(branches: Seq[(Expr, Expr)], elseExpr: Option[Expr], d
       elseExpr match {
         case Some(e) =>
           val elseVec = Operand.evalVec(e, batch, i => !taken.get(i))
-          var i = 0
+          var i = taken.nextClearBit(0)
           while (i < n) {
-            if (!taken.get(i)) {
-              if (elseVec.isNull(i)) out.setNull(i)
-              else out.setBoxed(i, elseVec.getBoxed(i))
-            }
-            i += 1
+            elseVec.copyTo(i, out, i)
+            i = taken.nextClearBit(i + 1)
           }
         case None =>
           var i = 0
@@ -771,19 +799,34 @@ final case class LikeExpr(
         var i = 0
         while (i < n) { nulls.set(i); i += 1 }
       case LitExpr(p, _) =>
-        // Compiled at the first row that has a string to match, as the row
-        // path compiles it: a pattern that is no pattern (one ending in its
-        // escape) answers NULL on NULL rows rather than failing the batch.
-        lazy val matcher = LikeExpr.toRegex(p.toString, syntax).matcher("")
-        var i = 0
-        while (i < n) {
-          if (cv.isNull(i)) nulls.set(i)
-          else {
-            matcher.reset(cv.getBoxed(i).toString)
-            val m = matcher.matches()
-            values(i) = if (negated) !m else m
-          }
-          i += 1
+        LikeExpr.segments(p.toString, syntax) match {
+          case Some(seg) =>
+            // Literal text between `%`s: `String` searches, no regex.
+            var i = 0
+            while (i < n) {
+              if (cv.isNull(i)) nulls.set(i)
+              else {
+                val m = seg.matches(cv.getBoxed(i).toString)
+                values(i) = if (negated) !m else m
+              }
+              i += 1
+            }
+          case None =>
+            // Compiled at the first row that has a string to match, as the
+            // row path compiles it: a pattern that is no pattern (one ending
+            // in its escape) answers NULL on NULL rows rather than failing
+            // the batch.
+            lazy val matcher = LikeExpr.toRegex(p.toString, syntax).matcher("")
+            var i = 0
+            while (i < n) {
+              if (cv.isNull(i)) nulls.set(i)
+              else {
+                matcher.reset(cv.getBoxed(i).toString)
+                val m = matcher.matches()
+                values(i) = if (negated) !m else m
+              }
+              i += 1
+            }
         }
       case _ =>
         val pv = pattern.evalVec(batch)
@@ -802,6 +845,75 @@ final case class LikeExpr(
 }
 
 object LikeExpr {
+  /** A case-sensitive LIKE pattern with no `_`: literal text between `%`s
+    * (`prefix`, the `middle` runs in order, `suffix`), or exactly `prefix`
+    * when it has no `%`. It matches what its regex ([[toRegex]]) matches:
+    * a `%` is any run of characters, so the text must start with `prefix`,
+    * end with `suffix` after it, and hold each middle run in order between
+    * them, and the leftmost place for each run leaves the most room for the
+    * rest. A search finds a run only where a character starts, since a
+    * string never holds half a surrogate pair. */
+  final class Segments(prefix: String, middle: Array[String], suffix: String, exact: Boolean) {
+    def matches(s: String): Boolean =
+      if (exact) s == prefix
+      else {
+        val end = s.length - suffix.length
+        if (end < prefix.length || !s.startsWith(prefix) || !s.endsWith(suffix)) false
+        else {
+          var pos = prefix.length
+          var j = 0
+          var ok = true
+          while (ok && j < middle.length) {
+            val run = middle(j)
+            val at = s.indexOf(run, pos)
+            if (at < 0 || at + run.length > end) ok = false
+            else pos = at + run.length
+            j += 1
+          }
+          ok
+        }
+      }
+  }
+
+  /** `like` as [[Segments]], when it is one: ILIKE, a `_` and a pattern
+    * ending in its escape character (which [[toRegex]] refuses, at the first
+    * row it reads) are not. */
+  def segments(like: String, syntax: LikeSyntax): Option[Segments] =
+    if (syntax.caseInsensitive) None
+    else {
+      val runs = scala.collection.mutable.ArrayBuffer.empty[String]
+      val run = new java.lang.StringBuilder
+      var wild = false
+      var i = 0
+      var plain = true
+      while (plain && i < like.length) {
+        val c = like.charAt(i)
+        if (syntax.escape.contains(c)) {
+          if (i + 1 == like.length) plain = false
+          else {
+            val cp = like.codePointAt(i + 1)
+            run.appendCodePoint(cp)
+            i += 1 + Character.charCount(cp)
+          }
+        } else if (c == '%') {
+          runs += run.toString
+          run.setLength(0)
+          wild = true
+          i += 1
+        } else if (c == '_') plain = false
+        else {
+          run.append(c)
+          i += 1
+        }
+      }
+      if (!plain) None
+      else {
+        runs += run.toString
+        if (!wild) Some(new Segments(runs.head, Array.empty, "", exact = true))
+        else Some(new Segments(runs.head, runs.slice(1, runs.length - 1).filter(_.nonEmpty).toArray, runs.last, exact = false))
+      }
+    }
+
   /** Compiled patterns, a column of patterns among them, so it is emptied
     * once it holds [[CacheLimit]]: a pattern per row of a long-lived session
     * otherwise held every one it had ever read. */

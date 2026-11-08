@@ -180,11 +180,10 @@ object BytecodeRules {
     allowed = Seq(
       Allow("com.transformer.sql.plan.Ops$", "floatCompare",
         "the one total order on a primitive float or double, the comparison every other site makes"),
-      Allow("com.transformer.sql.exec.MinMaxState", "updateAt",
+      Allow("com.transformer.sql.exec.MinMaxState", "offerDouble",
         "decided: of two zeros Ops.cmp calls equal, Double.compare orders -0.0 below 0.0, so MIN and MAX of " +
-          "equal zeros do not move with row order (docs/conventions.md)"),
-      Allow("com.transformer.sql.exec.MinMaxState", "updateBatchAt", "the same tie-break, a batch at a time"),
-      Allow("com.transformer.sql.exec.MinMaxState", "merge", "the same tie-break, merging two partitions' states"),
+          "equal zeros do not move with row order (docs/conventions.md); every update and merge of the state " +
+          "goes through it"),
       Allow("com.transformer.sql.plan.Funcs$", "pickByOrdering",
         "decided: GREATEST and LEAST break a tie between two zeros as MAX and MIN do, by Double.compare and " +
           "Float.compare, once Ops.cmp has called them equal"),

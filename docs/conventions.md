@@ -409,14 +409,15 @@ specific traps.
   paths, so a vectorized helper may not reach for the raw `<` or `==` just
   because the operands are `double` (rule R2, below). Two integers
   compare as longs and a decimal exactly, in both paths, so neither may be
-  read through `readDouble`. The
+  read as a double (`asDoubles`). The
   property-based `ExprParityFuzzTest` is the generative net over that gate;
   keep `ExprGen` in sync when you add an `Expr` node (see
   [extending.md](extending.md#add-a-property--generator)).
   See
   [architecture.md §5a](architecture.md#5a-vectorized-expression-evaluation-evalvec).
-  The same pattern applies to `AggState.updateBatch`: primitive states
-  override; everything else loops the default per-row `update`. See
+  The same pattern applies to `AggState.updateBatchAt` and `updateRows`
+  (a GROUP BY's batch, one aggregate at a time): primitive states override;
+  everything else loops the default per-row `updateAt`. See
   [architecture.md §5c](architecture.md#5c-vectorized-aggregate-state-updates-no-group-by-fast-path).
 - **Anything that ORDERS values compares through the one total order,
   wherever it lives.** Boxed: `Ops.cmp`. Primitive `double` slot:

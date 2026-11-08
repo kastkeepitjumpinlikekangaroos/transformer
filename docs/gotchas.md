@@ -1259,12 +1259,12 @@ ship a fix or move something from "not done" to "done".
 
   - **Ordering.** The row path (`Ops.cmp`) uses `java.lang.Double.compare` — a
     total order, `NaN` above everything and equal to itself, `-0.0 < 0.0` —
-    while `VecOps.numericCompare` compared raw IEEE (`NaN` false everywhere,
+    while the vector path's numeric comparison compared raw IEEE (`NaN` false everywhere,
     `-0.0 == 0.0`). The vector path now goes through `Double.compare` too. The
     direction was forced: `Ops.cmp` also backs the sort comparators, and IEEE
     comparison is not a total order, so it cannot satisfy the `Comparator`
     contract. `Double.compare` takes primitive `double`s, so this costs no
-    boxing. `Float` has no branch of its own — `VecOps.readDouble` widens it
+    boxing. `Float` has no branch of its own — `VecOps.asDoubles` widens it
     exactly as `Number.doubleValue` does on the row side.
   - **`IN`-list membership.** The row path calls `Ops.eq` (primitive `==`:
     `NaN` matches nothing, `-0.0 == 0.0`), while `InListExpr.evalVec`'s
@@ -1397,8 +1397,8 @@ ship a fix or move something from "not done" to "done".
   decimal against any number with `compareTo` (exact, scale-blind) and byte
   arrays with `Arrays.equals` / `Arrays.compareUnsigned`; pairs with a `FLOAT`
   or `DOUBLE` in them are untouched, NaN rules included. The vectorized twin
-  moves with it: `VecOps.compare` sends two integers to `integralCompare`
-  (`readLong`) and any pair with a decimal to the generic path, and
+  moves with it: `VecOps.compare` compares two integers as longs
+  (`asLongs`) and sends any pair with a decimal to the generic path, and
   `InListExpr`'s hoisted literal set keys integers on `longValue` and leaves a
   decimal to the `Ops.eq` scan (its old `Double` set held `10000000000000000002`
   for `10000000000000000001`). Every hash agrees: the codecs store a decimal as

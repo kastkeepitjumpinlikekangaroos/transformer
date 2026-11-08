@@ -80,30 +80,21 @@ final class ColumnarBatch private (
   def selectByBoolean(mask: BooleanVector): ColumnarBatch = {
     val maskValues = mask.values
     val maskNulls = mask.nulls
-    var kept = 0
+    val n = _numRows
+    // The kept rows, in order, then each column gathered by them at once.
+    val kept = new Array[Int](math.max(1, n))
+    var count = 0
     var i = 0
-    while (i < _numRows) {
-      if (!maskNulls.get(i) && maskValues(i)) kept += 1
-      i += 1
-    }
-    if (kept == _numRows) return this
-    val out = new ColumnarBatch(schema, math.max(1, kept))
+    if (maskNulls.isEmpty) while (i < n) { if (maskValues(i)) { kept(count) = i; count += 1 }; i += 1 }
+    else while (i < n) { if (maskValues(i) && !maskNulls.get(i)) { kept(count) = i; count += 1 }; i += 1 }
+    if (count == n) return this
+    val out = new ColumnarBatch(schema, math.max(1, count))
     var c = 0
     while (c < schema.length) {
-      val src = columns(c)
-      val dst = out.columns(c)
-      var srcRow = 0
-      var dstRow = 0
-      while (srcRow < _numRows) {
-        if (!maskNulls.get(srcRow) && maskValues(srcRow)) {
-          src.copyTo(srcRow, dst, dstRow)
-          dstRow += 1
-        }
-        srcRow += 1
-      }
+      out.columns(c).gather(columns(c), kept, 0, count, 0)
       c += 1
     }
-    out.setNumRows(kept)
+    out.setNumRows(count)
     out
   }
 }
@@ -189,6 +180,28 @@ sealed trait ColumnVector {
 }
 
 object ColumnVector {
+  /** The NULL bits of a vector that keeps its NULLs in a `BitSet` (a number,
+    * a boolean, a date, a timestamp), or null for one that holds them inline
+    * (a string, a byte array, a decimal) or has none of its own. A loop that
+    * finds them empty reads every row's value without asking each row. */
+  def nullBits(v: ColumnVector): util.BitSet = v match {
+    case x: IntVector => x.nulls
+    case x: LongVector => x.nulls
+    case x: FloatVector => x.nulls
+    case x: DoubleVector => x.nulls
+    case x: BooleanVector => x.nulls
+    case x: DateVector => x.nulls
+    case x: TimestampVector => x.nulls
+    case _ => null
+  }
+
+  /** Whether `v`'s NULL bits are empty: no row of it is NULL. False for a
+    * vector with its NULLs inline, which only a scan would tell. */
+  def noNullBits(v: ColumnVector): Boolean = {
+    val bits = nullBits(v)
+    bits != null && bits.isEmpty
+  }
+
   /** [[ColumnVector.gather]] a cell at a time: `src` of another class than
     * `dst`. */
   private[core] def gatherCells(src: ColumnVector, dst: ColumnVector, sel: Array[Int], from: Int, until: Int, at: Int): Unit = {
@@ -266,7 +279,16 @@ final class IntVector(val values: Array[Int], val nulls: util.BitSet, val capaci
       val sn = s.nulls
       var i = from
       var d = at
-      while (i < until) {
+      if (sn.isEmpty && nulls.isEmpty) {
+        // Neither side has a NULL: a row of the selection is its value, and
+        // only a negative index makes one.
+        while (i < until) {
+          val r = sel(i)
+          if (r < 0) { nulls.set(d); values(d) = 0 } else values(d) = sv(r)
+          i += 1
+          d += 1
+        }
+      } else while (i < until) {
         val r = sel(i)
         if (r < 0 || sn.get(r)) { nulls.set(d); values(d) = 0 }
         else { nulls.clear(d); values(d) = sv(r) }
@@ -325,7 +347,16 @@ final class LongVector(val values: Array[Long], val nulls: util.BitSet, val capa
       val sn = s.nulls
       var i = from
       var d = at
-      while (i < until) {
+      if (sn.isEmpty && nulls.isEmpty) {
+        // Neither side has a NULL: a row of the selection is its value, and
+        // only a negative index makes one.
+        while (i < until) {
+          val r = sel(i)
+          if (r < 0) { nulls.set(d); values(d) = 0L } else values(d) = sv(r)
+          i += 1
+          d += 1
+        }
+      } else while (i < until) {
         val r = sel(i)
         if (r < 0 || sn.get(r)) { nulls.set(d); values(d) = 0L }
         else { nulls.clear(d); values(d) = sv(r) }
@@ -384,7 +415,16 @@ final class FloatVector(val values: Array[Float], val nulls: util.BitSet, val ca
       val sn = s.nulls
       var i = from
       var d = at
-      while (i < until) {
+      if (sn.isEmpty && nulls.isEmpty) {
+        // Neither side has a NULL: a row of the selection is its value, and
+        // only a negative index makes one.
+        while (i < until) {
+          val r = sel(i)
+          if (r < 0) { nulls.set(d); values(d) = 0f } else values(d) = sv(r)
+          i += 1
+          d += 1
+        }
+      } else while (i < until) {
         val r = sel(i)
         if (r < 0 || sn.get(r)) { nulls.set(d); values(d) = 0f }
         else { nulls.clear(d); values(d) = sv(r) }
@@ -443,7 +483,16 @@ final class DoubleVector(val values: Array[Double], val nulls: util.BitSet, val 
       val sn = s.nulls
       var i = from
       var d = at
-      while (i < until) {
+      if (sn.isEmpty && nulls.isEmpty) {
+        // Neither side has a NULL: a row of the selection is its value, and
+        // only a negative index makes one.
+        while (i < until) {
+          val r = sel(i)
+          if (r < 0) { nulls.set(d); values(d) = 0.0 } else values(d) = sv(r)
+          i += 1
+          d += 1
+        }
+      } else while (i < until) {
         val r = sel(i)
         if (r < 0 || sn.get(r)) { nulls.set(d); values(d) = 0.0 }
         else { nulls.clear(d); values(d) = sv(r) }
@@ -501,7 +550,16 @@ final class BooleanVector(val values: Array[Boolean], val nulls: util.BitSet, va
       val sn = s.nulls
       var i = from
       var d = at
-      while (i < until) {
+      if (sn.isEmpty && nulls.isEmpty) {
+        // Neither side has a NULL: a row of the selection is its value, and
+        // only a negative index makes one.
+        while (i < until) {
+          val r = sel(i)
+          if (r < 0) { nulls.set(d); values(d) = false } else values(d) = sv(r)
+          i += 1
+          d += 1
+        }
+      } else while (i < until) {
         val r = sel(i)
         if (r < 0 || sn.get(r)) { nulls.set(d); values(d) = false }
         else { nulls.clear(d); values(d) = sv(r) }
@@ -660,7 +718,16 @@ final class DateVector(val values: Array[Int], val nulls: util.BitSet, val capac
       val sn = s.nulls
       var i = from
       var d = at
-      while (i < until) {
+      if (sn.isEmpty && nulls.isEmpty) {
+        // Neither side has a NULL: a row of the selection is its value, and
+        // only a negative index makes one.
+        while (i < until) {
+          val r = sel(i)
+          if (r < 0) { nulls.set(d); values(d) = 0 } else values(d) = sv(r)
+          i += 1
+          d += 1
+        }
+      } else while (i < until) {
         val r = sel(i)
         if (r < 0 || sn.get(r)) { nulls.set(d); values(d) = 0 }
         else { nulls.clear(d); values(d) = sv(r) }
@@ -737,7 +804,16 @@ final class TimestampVector(val values: Array[Long], val nulls: util.BitSet, val
       val sn = s.nulls
       var i = from
       var d = at
-      while (i < until) {
+      if (sn.isEmpty && nulls.isEmpty) {
+        // Neither side has a NULL: a row of the selection is its value, and
+        // only a negative index makes one.
+        while (i < until) {
+          val r = sel(i)
+          if (r < 0) { nulls.set(d); values(d) = 0L } else values(d) = sv(r)
+          i += 1
+          d += 1
+        }
+      } else while (i < until) {
         val r = sel(i)
         if (r < 0 || sn.get(r)) { nulls.set(d); values(d) = 0L }
         else { nulls.clear(d); values(d) = sv(r) }

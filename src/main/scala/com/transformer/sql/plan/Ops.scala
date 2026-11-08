@@ -635,15 +635,306 @@ object VecOps {
     }
   }
 
-  /** Vectorized comparison. Returns a BooleanVector. */
+  /** Vectorized comparison. Returns a BooleanVector.
+    *
+    * Two integers compare as longs and a pair with a float in it as doubles,
+    * each operand read once into a primitive array ([[asLongs]],
+    * [[asDoubles]]: a column of that type's own array, any other widened
+    * into one), and two strings, dates or timestamps of one kind by their
+    * own arrays; the loop then compares every row without asking whether it
+    * is NULL, and a row either operand has NULL is NULL afterwards
+    * ([[nullWhereEither]]), its value false. Any other pair goes through
+    * [[Ops]] a row at a time ([[genericCompare]]). */
   def compare(op: String, l: ColumnVector, r: ColumnVector, lt: DataType, rt: DataType, n: Int): BooleanVector = {
     val cap = math.max(1, n)
     val values = new Array[Boolean](cap)
     val nulls = new util.BitSet(cap)
-    if (DataType.isIntegral(lt) && DataType.isIntegral(rt)) integralCompare(op, l, r, values, nulls, n)
-    else if (comparesAsDouble(lt) && comparesAsDouble(rt)) numericCompare(op, l, r, values, nulls, n)
-    else genericCompare(op, l, r, values, nulls, n)
+    val code = compareCode(op)
+    if (DataType.isIntegral(lt) && DataType.isIntegral(rt)) {
+      longsCompare(code, asLongs(l, n), asLongs(r, n), values, n)
+      nullWhereEither(l, r, values, nulls, n)
+    } else if (comparesAsDouble(lt) && comparesAsDouble(rt)) {
+      doublesCompare(code, asDoubles(l, n), asDoubles(r, n), values, n)
+      nullWhereEither(l, r, values, nulls, n)
+    } else (l, r) match {
+      case (a: StringVector, b: StringVector) => stringsCompare(code, a.values, b.values, values, nulls, n)
+      case (a: DateVector, b: DateVector) =>
+        intsCompare(code, a.values, b.values, values, n)
+        nullWhereEither(l, r, values, nulls, n)
+      case (a: TimestampVector, b: TimestampVector) =>
+        longsCompare(code, a.values, b.values, values, n)
+        nullWhereEither(l, r, values, nulls, n)
+      case _ => genericCompare(op, l, r, values, nulls, n)
+    }
     new BooleanVector(values, nulls, cap)
+  }
+
+  /** Whether [[compareScalar]] compares a column of type `vt` with the
+    * constant `c` of type `ct`: two integers, a pair with a float in it, a
+    * string with a string or a date with a date. */
+  def comparesScalar(vt: DataType, ct: DataType, c: Any): Boolean =
+    c != null && (
+      (DataType.isIntegral(vt) && DataType.isIntegral(ct)) ||
+      (comparesAsDouble(vt) && comparesAsDouble(ct)) ||
+      (vt == DataType.StringType && ct == DataType.StringType) ||
+      (vt == DataType.DateType && ct == DataType.DateType && storableDate(c)))
+
+  /** Whether `c` is a date a DATE column holds ([[DateVector.epochDay]]); a
+    * literal past that range compares through [[Ops]]. */
+  private def storableDate(c: Any): Boolean = c match {
+    case d: LocalDate => try { val _ = DateVector.epochDay(d); true } catch { case _: IllegalArgumentException => false }
+    case _ => false
+  }
+
+  /** `v op c` for the constant `c` ([[comparesScalar]]), compared as
+    * [[compare]] compares two columns, without making a column of `c`. */
+  def compareScalar(op: String, v: ColumnVector, vt: DataType, c: Any, ct: DataType, n: Int): BooleanVector = {
+    val cap = math.max(1, n)
+    val values = new Array[Boolean](cap)
+    val nulls = new util.BitSet(cap)
+    val code = compareCode(op)
+    if (DataType.isIntegral(vt) && DataType.isIntegral(ct)) {
+      longsCompareScalar(code, asLongs(v, n), c.asInstanceOf[Number].longValue, values, n)
+      nullWhere(v, values, nulls, n)
+    } else if (comparesAsDouble(vt) && comparesAsDouble(ct)) {
+      doublesCompareScalar(code, asDoubles(v, n), c.asInstanceOf[Number].doubleValue, values, n)
+      nullWhere(v, values, nulls, n)
+    } else if (vt == DataType.StringType) {
+      stringsCompareScalar(code, v.asInstanceOf[StringVector].values, c.asInstanceOf[String], values, nulls, n)
+    } else {
+      val days = DateVector.epochDay(c.asInstanceOf[LocalDate])
+      intsCompareScalar(code, v.asInstanceOf[DateVector].values, days, values, n)
+      nullWhere(v, values, nulls, n)
+    }
+    new BooleanVector(values, nulls, cap)
+  }
+
+  /** The comparison `c op v` is as `v flipped(op) c`. */
+  def flipped(op: String): String = op match {
+    case "<" => ">"
+    case "<=" => ">="
+    case ">" => "<"
+    case ">=" => "<="
+    case other => other
+  }
+
+  // A comparison's operator, read once a batch.
+  private final val CmpEq = 0
+  private final val CmpNe = 1
+  private final val CmpLt = 2
+  private final val CmpLe = 3
+  private final val CmpGt = 4
+  private final val CmpGe = 5
+
+  private def compareCode(op: String): Int = op match {
+    case "=" | "==" => CmpEq
+    case "<>" | "!=" => CmpNe
+    case "<" => CmpLt
+    case "<=" => CmpLe
+    case ">" => CmpGt
+    case ">=" => CmpGe
+    case other => throw new IllegalStateException(s"Unknown compare op '$other'")
+  }
+
+  /** Whether `c`, a three-way comparison's result, satisfies `code`. */
+  @inline private def holds(code: Int, c: Int): Boolean = code match {
+    case CmpEq => c == 0
+    case CmpNe => c != 0
+    case CmpLt => c < 0
+    case CmpLe => c <= 0
+    case CmpGt => c > 0
+    case _ => c >= 0
+  }
+
+  private def longsCompare(code: Int, a: Array[Long], b: Array[Long], out: Array[Boolean], n: Int): Unit = {
+    var i = 0
+    code match {
+      case CmpEq => while (i < n) { out(i) = a(i) == b(i); i += 1 }
+      case CmpNe => while (i < n) { out(i) = a(i) != b(i); i += 1 }
+      case CmpLt => while (i < n) { out(i) = a(i) < b(i); i += 1 }
+      case CmpLe => while (i < n) { out(i) = a(i) <= b(i); i += 1 }
+      case CmpGt => while (i < n) { out(i) = a(i) > b(i); i += 1 }
+      case _ => while (i < n) { out(i) = a(i) >= b(i); i += 1 }
+    }
+  }
+
+  private def longsCompareScalar(code: Int, a: Array[Long], b: Long, out: Array[Boolean], n: Int): Unit = {
+    var i = 0
+    code match {
+      case CmpEq => while (i < n) { out(i) = a(i) == b; i += 1 }
+      case CmpNe => while (i < n) { out(i) = a(i) != b; i += 1 }
+      case CmpLt => while (i < n) { out(i) = a(i) < b; i += 1 }
+      case CmpLe => while (i < n) { out(i) = a(i) <= b; i += 1 }
+      case CmpGt => while (i < n) { out(i) = a(i) > b; i += 1 }
+      case _ => while (i < n) { out(i) = a(i) >= b; i += 1 }
+    }
+  }
+
+  private def intsCompareScalar(code: Int, a: Array[Int], b: Int, out: Array[Boolean], n: Int): Unit = {
+    var i = 0
+    code match {
+      case CmpEq => while (i < n) { out(i) = a(i) == b; i += 1 }
+      case CmpNe => while (i < n) { out(i) = a(i) != b; i += 1 }
+      case CmpLt => while (i < n) { out(i) = a(i) < b; i += 1 }
+      case CmpLe => while (i < n) { out(i) = a(i) <= b; i += 1 }
+      case CmpGt => while (i < n) { out(i) = a(i) > b; i += 1 }
+      case _ => while (i < n) { out(i) = a(i) >= b; i += 1 }
+    }
+  }
+
+  private def intsCompare(code: Int, a: Array[Int], b: Array[Int], out: Array[Boolean], n: Int): Unit = {
+    var i = 0
+    code match {
+      case CmpEq => while (i < n) { out(i) = a(i) == b(i); i += 1 }
+      case CmpNe => while (i < n) { out(i) = a(i) != b(i); i += 1 }
+      case CmpLt => while (i < n) { out(i) = a(i) < b(i); i += 1 }
+      case CmpLe => while (i < n) { out(i) = a(i) <= b(i); i += 1 }
+      case CmpGt => while (i < n) { out(i) = a(i) > b(i); i += 1 }
+      case _ => while (i < n) { out(i) = a(i) >= b(i); i += 1 }
+    }
+  }
+
+  /** Comparison via double promotion, for a pair with a FLOAT or DOUBLE in
+    * it — [[Ops.cmp]]'s cross-numeric semantics.
+    *
+    * Equality and ordering both go through [[Ops.floatCompare]], the order
+    * `Ops.eq` and `Ops.cmp` use, so the same `Expr` answers the same on either
+    * path: `NaN` equals itself and sorts above every other value, and `-0.0`
+    * equals `0.0`. It is a total preorder, which a sort's order needs (IEEE
+    * `<` is not), and it takes primitive `double`s, so this costs no boxing.
+    * [[asDoubles]] widens a FLOAT, BIGINT or INT operand to `double` exactly
+    * as `Number.doubleValue` does on the row side. */
+  private def doublesCompare(code: Int, a: Array[Double], b: Array[Double], out: Array[Boolean], n: Int): Unit = {
+    var i = 0
+    code match {
+      case CmpEq => while (i < n) { out(i) = Ops.floatCompare(a(i), b(i)) == 0; i += 1 }
+      case CmpNe => while (i < n) { out(i) = Ops.floatCompare(a(i), b(i)) != 0; i += 1 }
+      case CmpLt => while (i < n) { out(i) = Ops.floatCompare(a(i), b(i)) < 0; i += 1 }
+      case CmpLe => while (i < n) { out(i) = Ops.floatCompare(a(i), b(i)) <= 0; i += 1 }
+      case CmpGt => while (i < n) { out(i) = Ops.floatCompare(a(i), b(i)) > 0; i += 1 }
+      case _ => while (i < n) { out(i) = Ops.floatCompare(a(i), b(i)) >= 0; i += 1 }
+    }
+  }
+
+  private def doublesCompareScalar(code: Int, a: Array[Double], b: Double, out: Array[Boolean], n: Int): Unit = {
+    var i = 0
+    code match {
+      case CmpEq => while (i < n) { out(i) = Ops.floatCompare(a(i), b) == 0; i += 1 }
+      case CmpNe => while (i < n) { out(i) = Ops.floatCompare(a(i), b) != 0; i += 1 }
+      case CmpLt => while (i < n) { out(i) = Ops.floatCompare(a(i), b) < 0; i += 1 }
+      case CmpLe => while (i < n) { out(i) = Ops.floatCompare(a(i), b) <= 0; i += 1 }
+      case CmpGt => while (i < n) { out(i) = Ops.floatCompare(a(i), b) > 0; i += 1 }
+      case _ => while (i < n) { out(i) = Ops.floatCompare(a(i), b) >= 0; i += 1 }
+    }
+  }
+
+  /** Strings in [[Ops.stringCompare]]'s order, equal as `String.equals` has
+    * them; a NULL, held as `null`, makes its row NULL. */
+  private def stringsCompare(
+      code: Int, a: Array[String], b: Array[String], out: Array[Boolean], nulls: util.BitSet, n: Int): Unit = {
+    var i = 0
+    while (i < n) {
+      val x = a(i)
+      val y = b(i)
+      if (x == null || y == null) nulls.set(i)
+      else out(i) =
+        if (code == CmpEq) x.equals(y)
+        else if (code == CmpNe) !x.equals(y)
+        else holds(code, Ops.stringCompare(x, y))
+      i += 1
+    }
+  }
+
+  private def stringsCompareScalar(
+      code: Int, a: Array[String], b: String, out: Array[Boolean], nulls: util.BitSet, n: Int): Unit = {
+    var i = 0
+    code match {
+      case CmpEq =>
+        while (i < n) { val x = a(i); if (x == null) nulls.set(i) else out(i) = x.equals(b); i += 1 }
+      case CmpNe =>
+        while (i < n) { val x = a(i); if (x == null) nulls.set(i) else out(i) = !x.equals(b); i += 1 }
+      case _ =>
+        while (i < n) { val x = a(i); if (x == null) nulls.set(i) else out(i) = holds(code, Ops.stringCompare(x, b)); i += 1 }
+    }
+  }
+
+  private def nullBits(v: ColumnVector): util.BitSet = ColumnVector.nullBits(v)
+
+  /** Mark NULL in `nulls` every row of the first `n` that `v` has NULL. */
+  private def addNulls(v: ColumnVector, nulls: util.BitSet, n: Int): Unit = {
+    val bits = nullBits(v)
+    if (bits == null) {
+      var i = 0
+      while (i < n) { if (v.isNull(i)) nulls.set(i); i += 1 }
+    } else if (!bits.isEmpty) {
+      nulls.or(bits)
+      if (nulls.length > n) nulls.clear(n, nulls.length)
+    }
+  }
+
+  /** A comparison's row is NULL where `l` or `r` is, its value false. */
+  private def nullWhereEither(l: ColumnVector, r: ColumnVector, values: Array[Boolean], nulls: util.BitSet, n: Int): Unit = {
+    addNulls(l, nulls, n)
+    addNulls(r, nulls, n)
+    falseAtNulls(values, nulls, n)
+  }
+
+  /** A comparison's row is NULL where `v` is, its value false. */
+  private def nullWhere(v: ColumnVector, values: Array[Boolean], nulls: util.BitSet, n: Int): Unit = {
+    addNulls(v, nulls, n)
+    falseAtNulls(values, nulls, n)
+  }
+
+  private def falseAtNulls(values: Array[Boolean], nulls: util.BitSet, n: Int): Unit = {
+    var i = nulls.nextSetBit(0)
+    while (i >= 0 && i < n) { values(i) = false; i = nulls.nextSetBit(i + 1) }
+  }
+
+  /** `v`'s first `n` values as longs: a BIGINT column's own array, an INT's
+    * widened into a new one. A NULL row holds whatever its slot does. */
+  private def asLongs(v: ColumnVector, n: Int): Array[Long] = v match {
+    case lv: LongVector => lv.values
+    case iv: IntVector => intsAsLongs(iv.values, n)
+    case other =>
+      val a = new Array[Long](math.max(1, n))
+      var i = 0
+      while (i < n) { if (!other.isNull(i)) a(i) = readLong(other, i); i += 1 }
+      a
+  }
+
+  private def intsAsLongs(src: Array[Int], n: Int): Array[Long] = {
+    val a = new Array[Long](math.max(1, n))
+    var i = 0
+    while (i < n) { a(i) = src(i).toLong; i += 1 }
+    a
+  }
+
+  /** `v`'s first `n` values as doubles: a DOUBLE column's own array, a
+    * FLOAT's, BIGINT's or INT's widened into a new one, as
+    * `Number.doubleValue` widens them. A NULL row holds whatever its slot
+    * does. */
+  private def asDoubles(v: ColumnVector, n: Int): Array[Double] = v match {
+    case dv: DoubleVector => dv.values
+    case fv: FloatVector =>
+      val a = new Array[Double](math.max(1, n)); val src = fv.values
+      var i = 0
+      while (i < n) { a(i) = src(i).toDouble; i += 1 }
+      a
+    case lv: LongVector =>
+      val a = new Array[Double](math.max(1, n)); val src = lv.values
+      var i = 0
+      while (i < n) { a(i) = src(i).toDouble; i += 1 }
+      a
+    case iv: IntVector =>
+      val a = new Array[Double](math.max(1, n)); val src = iv.values
+      var i = 0
+      while (i < n) { a(i) = src(i).toDouble; i += 1 }
+      a
+    case other =>
+      val a = new Array[Double](math.max(1, n))
+      var i = 0
+      while (i < n) { if (!other.isNull(i)) a(i) = readDouble(other, i); i += 1 }
+      a
   }
 
   /** Vectorized string concatenation (`||`). Coerces each non-null operand via
@@ -698,6 +989,10 @@ object VecOps {
     val bv = addend.values
     val bn = addend.nulls
     var i = 0
+    if (an.isEmpty && bn.isEmpty) {
+      while (i < n) { av(i) = av(i) && bv(i); i += 1 }
+      return
+    }
     while (i < n) {
       val aNull = an.get(i)
       val bNull = bn.get(i)
@@ -725,6 +1020,10 @@ object VecOps {
     val bv = addend.values
     val bn = addend.nulls
     var i = 0
+    if (an.isEmpty && bn.isEmpty) {
+      while (i < n) { av(i) = av(i) || bv(i); i += 1 }
+      return
+    }
     while (i < n) {
       val aNull = an.get(i)
       val bNull = bn.get(i)
@@ -857,21 +1156,140 @@ object VecOps {
     new BooleanVector(values, nulls, cap)
   }
 
-  /** Vectorized CAST. Falls back to the per-row [[Casts.cast]] for combinations
-    * not covered by a fast path; the inner loop still avoids per-row Expr
-    * dispatch. */
+  /** Vectorized CAST. A number widened to a wider type (an INT to a BIGINT,
+    * FLOAT or DOUBLE, a BIGINT to a FLOAT or DOUBLE, a FLOAT to a DOUBLE), or
+    * narrowed to a narrower one, and an integer made a DECIMAL, is one loop
+    * over the source's array, each value converted as [[Casts.cast]] converts
+    * it; a value a narrowing cannot hold goes to [[Casts.cast]] itself, which
+    * fails on it in its own words. Every other pair is [[Casts.cast]] a row at
+    * a time. */
   def cast(c: ColumnVector, fromType: DataType, toType: DataType, n: Int): ColumnVector = {
     if (fromType == toType) return c
     val cap = math.max(1, n)
-    val out = ColumnVector.allocate(toType, cap)
-    var i = 0
-    while (i < n) {
-      if (c.isNull(i)) out.setNull(i)
-      else {
-        val v = Casts.cast(c.getBoxed(i), fromType, toType)
-        if (v == null) out.setNull(i) else out.setBoxed(i, v)
-      }
-      i += 1
+    (c, toType) match {
+      case (v: IntVector, DataType.LongType) =>
+        val out = new Array[Long](cap); val src = v.values
+        var i = 0
+        while (i < n) { out(i) = src(i).toLong; i += 1 }
+        new LongVector(out, copiedNulls(v.nulls, cap, n), cap)
+      case (v: IntVector, DataType.FloatType) =>
+        val out = new Array[Float](cap); val src = v.values
+        var i = 0
+        while (i < n) { out(i) = src(i).toFloat; i += 1 }
+        new FloatVector(out, copiedNulls(v.nulls, cap, n), cap)
+      case (v: IntVector, DataType.DoubleType) =>
+        val out = new Array[Double](cap); val src = v.values
+        var i = 0
+        while (i < n) { out(i) = src(i).toDouble; i += 1 }
+        new DoubleVector(out, copiedNulls(v.nulls, cap, n), cap)
+      case (v: LongVector, DataType.FloatType) =>
+        val out = new Array[Float](cap); val src = v.values
+        var i = 0
+        while (i < n) { out(i) = src(i).toFloat; i += 1 }
+        new FloatVector(out, copiedNulls(v.nulls, cap, n), cap)
+      case (v: LongVector, DataType.DoubleType) =>
+        val out = new Array[Double](cap); val src = v.values
+        var i = 0
+        while (i < n) { out(i) = src(i).toDouble; i += 1 }
+        new DoubleVector(out, copiedNulls(v.nulls, cap, n), cap)
+      case (v: FloatVector, DataType.DoubleType) =>
+        val out = new Array[Double](cap); val src = v.values
+        var i = 0
+        while (i < n) { out(i) = src(i).toDouble; i += 1 }
+        new DoubleVector(out, copiedNulls(v.nulls, cap, n), cap)
+      case (v: LongVector, DataType.IntType) =>
+        val out = new Array[Int](cap); val src = v.values; val nulls = v.nulls
+        var i = 0
+        while (i < n) {
+          if (!nulls.get(i)) {
+            val x = src(i)
+            if (x < Int.MinValue || x > Int.MaxValue) Casts.cast(java.lang.Long.valueOf(x), fromType, toType)
+            out(i) = x.toInt
+          }
+          i += 1
+        }
+        new IntVector(out, copiedNulls(nulls, cap, n), cap)
+      case (v: DoubleVector, DataType.FloatType) =>
+        val out = new Array[Float](cap); val src = v.values; val nulls = v.nulls
+        var i = 0
+        while (i < n) {
+          if (!nulls.get(i)) {
+            val d = src(i)
+            val f = d.toFloat
+            if (java.lang.Double.isFinite(d) && (f.isInfinite || (f == 0.0f && d != 0.0)))
+              Casts.cast(java.lang.Double.valueOf(d), fromType, toType)
+            out(i) = f
+          }
+          i += 1
+        }
+        new FloatVector(out, copiedNulls(nulls, cap, n), cap)
+      case (v: DoubleVector, DataType.LongType) =>
+        val out = new Array[Long](cap); val src = v.values; val nulls = v.nulls
+        var i = 0
+        while (i < n) {
+          if (!nulls.get(i)) {
+            val d = src(i)
+            if (!fitsLong(d)) Casts.cast(java.lang.Double.valueOf(d), fromType, toType)
+            out(i) = d.toLong
+          }
+          i += 1
+        }
+        new LongVector(out, copiedNulls(nulls, cap, n), cap)
+      case (v: FloatVector, DataType.LongType) =>
+        val out = new Array[Long](cap); val src = v.values; val nulls = v.nulls
+        var i = 0
+        while (i < n) {
+          if (!nulls.get(i)) {
+            val d = src(i).toDouble
+            if (!fitsLong(d)) Casts.cast(java.lang.Float.valueOf(src(i)), fromType, toType)
+            out(i) = d.toLong
+          }
+          i += 1
+        }
+        new LongVector(out, copiedNulls(nulls, cap, n), cap)
+      case (v: IntVector, t: DataType.DecimalType) =>
+        val out = new Array[java.math.BigDecimal](cap); val src = v.values; val nulls = v.nulls
+        var i = 0
+        while (i < n) {
+          if (!nulls.get(i)) out(i) = java.math.BigDecimal.valueOf(src(i).toLong).setScale(t.scale)
+          i += 1
+        }
+        new DecimalVector(out, t.precision, t.scale, cap)
+      case (v: LongVector, t: DataType.DecimalType) =>
+        val out = new Array[java.math.BigDecimal](cap); val src = v.values; val nulls = v.nulls
+        var i = 0
+        while (i < n) {
+          if (!nulls.get(i)) out(i) = java.math.BigDecimal.valueOf(src(i)).setScale(t.scale)
+          i += 1
+        }
+        new DecimalVector(out, t.precision, t.scale, cap)
+      case _ =>
+        val out = ColumnVector.allocate(toType, cap)
+        var i = 0
+        while (i < n) {
+          if (c.isNull(i)) out.setNull(i)
+          else {
+            val v = Casts.cast(c.getBoxed(i), fromType, toType)
+            if (v == null) out.setNull(i) else out.setBoxed(i, v)
+          }
+          i += 1
+        }
+        out
+    }
+  }
+
+  /** Whether a double has a BIGINT value, as [[Integers.toLong]] judges it:
+    * finite, and within a long's range (every double at or past 2^63 in
+    * magnitude, which is one, is out of it). */
+  private def fitsLong(d: Double): Boolean =
+    !d.isNaN && !d.isInfinite && d < 9.223372036854775807E18 && d >= -9.223372036854775808E18
+
+  /** A copy of `bits`' first `n` bits, for a vector of capacity `cap`. */
+  private def copiedNulls(bits: util.BitSet, cap: Int, n: Int): util.BitSet = {
+    val out = new util.BitSet(cap)
+    if (!bits.isEmpty) {
+      out.or(bits)
+      if (out.length > n) out.clear(n, out.length)
     }
     out
   }
@@ -879,12 +1297,13 @@ object VecOps {
   // ---- helpers ----
 
   /** The types a pair of which [[Ops]] compares as primitives: two integers
-    * (INT, BIGINT) as longs, which [[integralCompare]] reads with `readLong`,
-    * and any other pair of these, which has a FLOAT or DOUBLE in it, as
-    * doubles, which [[numericCompare]] reads with `readDouble`. A decimal is a
-    * number but not one of these: `Ops` compares it exactly, and through
-    * `readDouble` two decimals past double's precision would compare equal.
-    * Any pair with a decimal in it takes the generic path, which asks `Ops`. */
+    * (INT, BIGINT) as longs, which [[compare]] reads with [[asLongs]] (a
+    * double cannot hold every long past 2^53), and any other pair of these,
+    * which has a FLOAT or DOUBLE in it, as doubles, which it reads with
+    * [[asDoubles]] and compares in [[doublesCompare]]. A decimal is a number
+    * but not one of these: `Ops` compares it exactly, and as a double two
+    * decimals past double's precision would compare equal. Any pair with a
+    * decimal in it takes the generic path, which asks `Ops`. */
   private[plan] def comparesAsDouble(t: DataType): Boolean = t match {
     case DataType.IntType | DataType.LongType | DataType.FloatType | DataType.DoubleType => true
     case _ => false
@@ -910,48 +1329,44 @@ object VecOps {
     case other => other.getBoxed(i).asInstanceOf[Number].doubleValue
   }
 
+  // Arithmetic reads each operand once into a primitive array (a column of
+  // the result's type its own array, any other converted as the row path
+  // reads it), and works out every row neither operand has NULL; a row
+  // either has NULL is NULL. With no NULL in either, the loop asks nothing
+  // of a row. Division and % by zero are NULL, as on the row path.
+
   private def longArith(op: String, l: ColumnVector, r: ColumnVector, n: Int, cap: Int): LongVector = {
     val values = new Array[Long](cap)
     val nulls = new util.BitSet(cap)
+    val a = asLongs(l, n)
+    val b = asLongs(r, n)
+    addNulls(l, nulls, n)
+    addNulls(r, nulls, n)
+    val none = nulls.isEmpty
+    var i = 0
     op match {
       case "+" =>
-        var i = 0
-        while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else values(i) = Integers.add(readLong(l, i), readLong(r, i))
-          i += 1
-        }
+        if (none) while (i < n) { values(i) = Integers.add(a(i), b(i)); i += 1 }
+        else while (i < n) { if (!nulls.get(i)) values(i) = Integers.add(a(i), b(i)); i += 1 }
       case "-" =>
-        var i = 0
-        while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else values(i) = Integers.subtract(readLong(l, i), readLong(r, i))
-          i += 1
-        }
+        if (none) while (i < n) { values(i) = Integers.subtract(a(i), b(i)); i += 1 }
+        else while (i < n) { if (!nulls.get(i)) values(i) = Integers.subtract(a(i), b(i)); i += 1 }
       case "*" =>
-        var i = 0
-        while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else values(i) = Integers.multiply(readLong(l, i), readLong(r, i))
-          i += 1
-        }
+        if (none) while (i < n) { values(i) = Integers.multiply(a(i), b(i)); i += 1 }
+        else while (i < n) { if (!nulls.get(i)) values(i) = Integers.multiply(a(i), b(i)); i += 1 }
       case "/" =>
-        var i = 0
         while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else {
-            val rv = readLong(r, i)
-            if (rv == 0L) nulls.set(i) else values(i) = Integers.divide(readLong(l, i), rv)
+          if (none || !nulls.get(i)) {
+            val d = b(i)
+            if (d == 0L) nulls.set(i) else values(i) = Integers.divide(a(i), d)
           }
           i += 1
         }
       case "%" =>
-        var i = 0
         while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else {
-            val rv = readLong(r, i)
-            if (rv == 0L) nulls.set(i) else values(i) = readLong(l, i) % rv
+          if (none || !nulls.get(i)) {
+            val d = b(i)
+            if (d == 0L) nulls.set(i) else values(i) = a(i) % d
           }
           i += 1
         }
@@ -960,48 +1375,49 @@ object VecOps {
     new LongVector(values, nulls, cap)
   }
 
+  /** `v`'s first `n` values as ints: an INT column's own array, a BIGINT's
+    * narrowed as `readInt` narrows one. */
+  private def asInts(v: ColumnVector, n: Int): Array[Int] = v match {
+    case iv: IntVector => iv.values
+    case other =>
+      val a = new Array[Int](math.max(1, n))
+      var i = 0
+      while (i < n) { if (!other.isNull(i)) a(i) = readInt(other, i); i += 1 }
+      a
+  }
+
   private def intArith(op: String, l: ColumnVector, r: ColumnVector, n: Int, cap: Int): IntVector = {
     val values = new Array[Int](cap)
     val nulls = new util.BitSet(cap)
+    val a = asInts(l, n)
+    val b = asInts(r, n)
+    addNulls(l, nulls, n)
+    addNulls(r, nulls, n)
+    val none = nulls.isEmpty
+    var i = 0
     op match {
       case "+" =>
-        var i = 0
-        while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else values(i) = Integers.add(readInt(l, i), readInt(r, i))
-          i += 1
-        }
+        if (none) while (i < n) { values(i) = Integers.add(a(i), b(i)); i += 1 }
+        else while (i < n) { if (!nulls.get(i)) values(i) = Integers.add(a(i), b(i)); i += 1 }
       case "-" =>
-        var i = 0
-        while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else values(i) = Integers.subtract(readInt(l, i), readInt(r, i))
-          i += 1
-        }
+        if (none) while (i < n) { values(i) = Integers.subtract(a(i), b(i)); i += 1 }
+        else while (i < n) { if (!nulls.get(i)) values(i) = Integers.subtract(a(i), b(i)); i += 1 }
       case "*" =>
-        var i = 0
-        while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else values(i) = Integers.multiply(readInt(l, i), readInt(r, i))
-          i += 1
-        }
+        if (none) while (i < n) { values(i) = Integers.multiply(a(i), b(i)); i += 1 }
+        else while (i < n) { if (!nulls.get(i)) values(i) = Integers.multiply(a(i), b(i)); i += 1 }
       case "/" =>
-        var i = 0
         while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else {
-            val rv = readInt(r, i)
-            if (rv == 0) nulls.set(i) else values(i) = Integers.divide(readInt(l, i), rv)
+          if (none || !nulls.get(i)) {
+            val d = b(i)
+            if (d == 0) nulls.set(i) else values(i) = Integers.divide(a(i), d)
           }
           i += 1
         }
       case "%" =>
-        var i = 0
         while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else {
-            val rv = readInt(r, i)
-            if (rv == 0) nulls.set(i) else values(i) = readInt(l, i) % rv
+          if (none || !nulls.get(i)) {
+            val d = b(i)
+            if (d == 0) nulls.set(i) else values(i) = a(i) % d
           }
           i += 1
         }
@@ -1013,46 +1429,35 @@ object VecOps {
   private def doubleArith(op: String, l: ColumnVector, r: ColumnVector, n: Int, cap: Int): DoubleVector = {
     val values = new Array[Double](cap)
     val nulls = new util.BitSet(cap)
+    val a = asDoubles(l, n)
+    val b = asDoubles(r, n)
+    addNulls(l, nulls, n)
+    addNulls(r, nulls, n)
+    val none = nulls.isEmpty
+    var i = 0
     op match {
       case "+" =>
-        var i = 0
-        while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else values(i) = readDouble(l, i) + readDouble(r, i)
-          i += 1
-        }
+        if (none) while (i < n) { values(i) = a(i) + b(i); i += 1 }
+        else while (i < n) { if (!nulls.get(i)) values(i) = a(i) + b(i); i += 1 }
       case "-" =>
-        var i = 0
-        while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else values(i) = readDouble(l, i) - readDouble(r, i)
-          i += 1
-        }
+        if (none) while (i < n) { values(i) = a(i) - b(i); i += 1 }
+        else while (i < n) { if (!nulls.get(i)) values(i) = a(i) - b(i); i += 1 }
       case "*" =>
-        var i = 0
-        while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else values(i) = readDouble(l, i) * readDouble(r, i)
-          i += 1
-        }
-      // Division and % by zero are NULL, as on the row path.
+        if (none) while (i < n) { values(i) = a(i) * b(i); i += 1 }
+        else while (i < n) { if (!nulls.get(i)) values(i) = a(i) * b(i); i += 1 }
       case "/" =>
-        var i = 0
         while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else {
-            val rv = readDouble(r, i)
-            if (rv == 0.0) nulls.set(i) else values(i) = readDouble(l, i) / rv
+          if (none || !nulls.get(i)) {
+            val d = b(i)
+            if (d == 0.0) nulls.set(i) else values(i) = a(i) / d
           }
           i += 1
         }
       case "%" =>
-        var i = 0
         while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else {
-            val rv = readDouble(r, i)
-            if (rv == 0.0) nulls.set(i) else values(i) = readDouble(l, i) % rv
+          if (none || !nulls.get(i)) {
+            val d = b(i)
+            if (d == 0.0) nulls.set(i) else values(i) = a(i) % d
           }
           i += 1
         }
@@ -1067,45 +1472,35 @@ object VecOps {
   private def floatArith(op: String, l: ColumnVector, r: ColumnVector, n: Int, cap: Int): FloatVector = {
     val values = new Array[Float](cap)
     val nulls = new util.BitSet(cap)
+    val a = asDoubles(l, n)
+    val b = asDoubles(r, n)
+    addNulls(l, nulls, n)
+    addNulls(r, nulls, n)
+    val none = nulls.isEmpty
+    var i = 0
     op match {
       case "+" =>
-        var i = 0
-        while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else values(i) = (readDouble(l, i) + readDouble(r, i)).toFloat
-          i += 1
-        }
+        if (none) while (i < n) { values(i) = (a(i) + b(i)).toFloat; i += 1 }
+        else while (i < n) { if (!nulls.get(i)) values(i) = (a(i) + b(i)).toFloat; i += 1 }
       case "-" =>
-        var i = 0
-        while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else values(i) = (readDouble(l, i) - readDouble(r, i)).toFloat
-          i += 1
-        }
+        if (none) while (i < n) { values(i) = (a(i) - b(i)).toFloat; i += 1 }
+        else while (i < n) { if (!nulls.get(i)) values(i) = (a(i) - b(i)).toFloat; i += 1 }
       case "*" =>
-        var i = 0
-        while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else values(i) = (readDouble(l, i) * readDouble(r, i)).toFloat
-          i += 1
-        }
+        if (none) while (i < n) { values(i) = (a(i) * b(i)).toFloat; i += 1 }
+        else while (i < n) { if (!nulls.get(i)) values(i) = (a(i) * b(i)).toFloat; i += 1 }
       case "/" =>
-        var i = 0
         while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else {
-            val rv = readDouble(r, i)
-            if (rv == 0.0) nulls.set(i) else values(i) = (readDouble(l, i) / rv).toFloat
+          if (none || !nulls.get(i)) {
+            val d = b(i)
+            if (d == 0.0) nulls.set(i) else values(i) = (a(i) / d).toFloat
           }
           i += 1
         }
       case "%" =>
-        var i = 0
         while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else {
-            val rv = readDouble(r, i)
-            if (rv == 0.0) nulls.set(i) else values(i) = (readDouble(l, i) % rv).toFloat
+          if (none || !nulls.get(i)) {
+            val d = b(i)
+            if (d == 0.0) nulls.set(i) else values(i) = (a(i) % d).toFloat
           }
           i += 1
         }
@@ -1130,132 +1525,6 @@ object VecOps {
       i += 1
     }
     new DecimalVector(values, t.precision, t.scale, cap)
-  }
-
-  /** Comparison of two integers, read as longs — [[Ops]] compares two INT or
-    * BIGINT values the same way. A double holds every long only up to 2^53,
-    * so [[numericCompare]] would find 2^53 and 2^53 + 1 equal. Longs have no
-    * NaN and no signed zero, so the primitive operators are the total order. */
-  private def integralCompare(
-      op: String,
-      l: ColumnVector,
-      r: ColumnVector,
-      values: Array[Boolean],
-      nulls: util.BitSet,
-      n: Int): Unit = {
-    op match {
-      case "=" | "==" =>
-        var i = 0
-        while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else values(i) = readLong(l, i) == readLong(r, i)
-          i += 1
-        }
-      case "<>" | "!=" =>
-        var i = 0
-        while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else values(i) = readLong(l, i) != readLong(r, i)
-          i += 1
-        }
-      case "<" =>
-        var i = 0
-        while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else values(i) = readLong(l, i) < readLong(r, i)
-          i += 1
-        }
-      case "<=" =>
-        var i = 0
-        while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else values(i) = readLong(l, i) <= readLong(r, i)
-          i += 1
-        }
-      case ">" =>
-        var i = 0
-        while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else values(i) = readLong(l, i) > readLong(r, i)
-          i += 1
-        }
-      case ">=" =>
-        var i = 0
-        while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else values(i) = readLong(l, i) >= readLong(r, i)
-          i += 1
-        }
-      case other => throw new IllegalStateException(s"Unknown integral compare op '$other'")
-    }
-  }
-
-  /** Numeric comparison via double promotion, for a pair with a FLOAT or
-    * DOUBLE in it — matches [[Ops.cmp]]'s cross-numeric semantics.
-    *
-    * Equality and ordering both go through [[Ops.floatCompare]], the order
-    * `Ops.eq` and `Ops.cmp` use, so the same `Expr` answers the same on either
-    * path: `NaN` equals itself and sorts above every other value, and `-0.0`
-    * equals `0.0`. It is a total preorder, which a sort's order needs (IEEE
-    * `<` is not), and it takes primitive `double`s, so this costs no boxing.
-    *
-    * `Float` has no branch of its own: `readDouble` widens `FloatVector` (and
-    * `LongVector` / `IntVector`, beside a float) to `double` exactly as
-    * `Number.doubleValue` does on the row side, so one implementation covers
-    * every such pair.
-    */
-  private def numericCompare(
-      op: String,
-      l: ColumnVector,
-      r: ColumnVector,
-      values: Array[Boolean],
-      nulls: util.BitSet,
-      n: Int): Unit = {
-    op match {
-      case "=" | "==" =>
-        var i = 0
-        while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else values(i) = Ops.floatCompare(readDouble(l, i), readDouble(r, i)) == 0
-          i += 1
-        }
-      case "<>" | "!=" =>
-        var i = 0
-        while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else values(i) = Ops.floatCompare(readDouble(l, i), readDouble(r, i)) != 0
-          i += 1
-        }
-      case "<" =>
-        var i = 0
-        while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else values(i) = Ops.floatCompare(readDouble(l, i), readDouble(r, i)) < 0
-          i += 1
-        }
-      case "<=" =>
-        var i = 0
-        while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else values(i) = Ops.floatCompare(readDouble(l, i), readDouble(r, i)) <= 0
-          i += 1
-        }
-      case ">" =>
-        var i = 0
-        while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else values(i) = Ops.floatCompare(readDouble(l, i), readDouble(r, i)) > 0
-          i += 1
-        }
-      case ">=" =>
-        var i = 0
-        while (i < n) {
-          if (l.isNull(i) || r.isNull(i)) nulls.set(i)
-          else values(i) = Ops.floatCompare(readDouble(l, i), readDouble(r, i)) >= 0
-          i += 1
-        }
-      case other => throw new IllegalStateException(s"Unknown numeric compare op '$other'")
-    }
   }
 
   /** Generic comparison — falls back through [[Ops.cmp]] / [[Ops.eq]] for

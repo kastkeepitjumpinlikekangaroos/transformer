@@ -80,10 +80,11 @@ navigation hint, not a comprehensive directory listing.
   two decimals, and the one function both paths compute and fit a value
   with), and `VecOps` (one specialized loop per (op,
   output type) pair, which is most of the length). The comparison contract
-  both `Expr` paths follow — integers as longs (`integralCompare`), a pair
-  with a float in it as doubles (`numericCompare`, whose doc holds the `NaN` /
-  `-0.0` rules), anything else through `Ops` (`genericCompare`) — is chosen in
-  `VecOps.compare`; see
+  both `Expr` paths follow — integers as longs (`asLongs`), a pair with a
+  float in it as doubles (`doublesCompare`, whose doc holds the `NaN` /
+  `-0.0` rules), two strings, dates or timestamps by their own arrays,
+  anything else through `Ops` (`genericCompare`) — is chosen in
+  `VecOps.compare`, and with a constant on one side in `compareScalar`; see
   [architecture §5a](architecture.md#5a-vectorized-expression-evaluation-evalvec).
 - `sql/plan/FunctionCatalog.scala` (~590 LOC) — every function a query can
   call, one `Entry` each (name, aliases, kind, arities, parameters, result

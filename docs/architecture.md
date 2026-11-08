@@ -1540,13 +1540,25 @@ The trait carries a default implementation that allocates an output vector and
 loops per-row `eval` writing through `setBoxed` — so any `Expr` is correct out
 of the box. Hot nodes override for primitive-array speed:
 
-- `LitExpr.evalVec` — `Arrays.fill` of a single primitive across the batch.
+- `LitExpr.evalVec` — `Arrays.fill` of a single primitive across the batch
+  (`LitExpr.broadcast`).
 - `ColRefExpr.evalVec` — returns `batch.column(index)` zero-copy. The caller
   treats the result as read-only.
-- `CastExpr.evalVec` — delegates to `VecOps.cast`.
+- `CastExpr.evalVec` — delegates to `VecOps.cast`, whose numeric casts are a
+  loop over the source's array each (a widening, a narrowing that hands a
+  value it cannot hold to `Casts.cast` to fail in its words, an integer made a
+  DECIMAL), every other pair `Casts.cast` a row at a time. A cast of a literal
+  is worked out once (`CastExpr.folded`) and spread over the batch: the binder
+  casts a literal to the type it meets, `CAST(0 AS DOUBLE)` beside a DOUBLE
+  column, and every batch made a column of the literal and cast it a row at a
+  time, boxing both ends. A cast of a literal that fails is not folded, so it
+  still fails only on the rows that read it.
 - `UnaryOpExpr.evalVec` — `VecOps.negate` / `VecOps.not`.
 - `BinOpExpr.evalVec` — dispatches to `VecOps.{arith,compare,concat}` for
-  the binary ops. `AND` / `OR` chains take a fold path: the operator
+  the binary ops. A comparison with a constant (`Expr.constant`: a literal, or
+  a cast of one) on either side compares the column against it
+  (`VecOps.compareScalar`, the operator flipped when the constant is on the
+  left) with no column made of the constant. `AND` / `OR` chains take a fold path: the operator
   flattens the left-deep `AND`/`OR` tree, allocates ONE intermediate
   `BooleanVector` from the first conjunct, and folds every subsequent
   conjunct in via `VecOps.andInto` / `VecOps.orInto` mutating in place.
@@ -1589,10 +1601,17 @@ of the box. Hot nodes override for primitive-array speed:
   for decimals, booleans, dates and byte arrays). Non-literal items go through
   one column-eval per item per batch + a per-row linear scan. NULL items are
   tracked for SQL 3VL.
-- `LikeExpr.evalVec` — literal-pattern fast path compiles the regex once
-  outside the row loop and re-uses a single `Matcher` via `.reset(input)`
-  per row. Column-pattern path still goes through the global pattern cache
-  per row (rare; documented slow path).
+- `LikeExpr.evalVec` — a literal, case-sensitive pattern with no `_` is
+  literal text between `%`s (`LikeExpr.Segments`) and matched by `String`
+  searches: `equals` with no `%`, else `startsWith` the prefix, `endsWith`
+  the suffix after it, and each middle run by `indexOf` in order, leftmost
+  first, which leaves the most room for the rest (a regex's `%` is `.*`, so
+  the two answer alike). A string never holds half a surrogate pair, so a
+  search finds a run only where a character starts. Any other literal
+  pattern (a `_`, ILIKE, one ending in its escape, which fails at its first
+  row) compiles the regex once outside the row loop and re-uses a single
+  `Matcher` via `.reset(input)` per row. Column-pattern path still goes
+  through the global pattern cache per row (rare; documented slow path).
 
 `VecOps` (in `sql/plan/Ops.scala`) is the column-at-a-time companion to `Ops`;
 `VecFuncs` (in `sql/plan/Funcs.scala`) is the same idea for scalar functions.
@@ -1602,18 +1621,23 @@ Each helper:
 2. Lifts the op-string match **outside** the inner loop (so the JIT sees a
    monomorphic primitive operation per loop body, not a constant-string match
    per row).
-3. Reads operands via small `readLong` / `readInt` / `readDouble` accessors
-   that pattern-match the operand vector type once per call site — the JIT
-   devirtualizes these after profiling, then inlines the primitive read into
-   the inner loop.
-4. Tracks nulls via a `BitSet` populated alongside the value array.
+3. Reads each operand once into a primitive array (`asLongs`, `asInts`,
+   `asDoubles`): a column of the loop's type is its own array, any other is
+   widened into a new one as `Number`'s accessors widen it, so the loop body
+   reads two arrays and never asks a vector its type.
+4. Tracks nulls via a `BitSet`: a row either operand has NULL is NULL, the
+   union of their bits (`BitSet.or`, a word at a time). A comparison compares
+   every row and then makes the NULL rows false, since comparing whatever a
+   NULL slot holds cannot fail; arithmetic works out only the non-NULL rows,
+   since an overflow check or a division could, and with no NULL in either
+   operand asks nothing of a row at all.
 
-The shape is what HotSpot autovectorizes on AVX, so a `Long + Long` chain
-ends up as a tight SIMD loop without an explicit codegen step. For combinations
-the analyzer didn't normalize through CAST (e.g. `IntVector + LongVector → Long`)
-the typed accessor handles cross-type promotion polymorphically — slower than
-the fully monomorphic case but still one dispatch per Expr node per batch
-instead of per row.
+The shape is what HotSpot autovectorizes, so a `Long + Long` chain ends up as
+a tight SIMD loop without an explicit codegen step. The boolean folds
+(`andInto`, `orInto`), a filter's `selectByBoolean` (which collects the kept
+rows' indices once and `gather`s each column by them) and the primitive
+vectors' `gather` each take a loop with no per-row NULL test when neither side
+has a NULL bit set.
 
 **Aliasing contract.** `ColRefExpr.evalVec` returns the input column directly,
 so the output of `ProjectExec` (assembled via `ColumnarBatch.fromColumns`) may
@@ -1634,11 +1658,15 @@ just its row count — would corrupt every later FROM-less query.
 
 **Numeric comparison contract.** `VecOps.compare` picks its loop from the two
 operand types the way `Ops` picks a branch from the two values: two integers
-go to `integralCompare` (`readLong`, since a double cannot hold every long past
-2^53), a pair with a FLOAT or DOUBLE in it to `numericCompare` (`readDouble`),
-and anything else, a decimal included, to `genericCompare`, which asks `Ops`.
-Reading a decimal through `readDouble` would make two decimals past double's
-precision equal on this path and unequal on the row path.
+compare as longs (`asLongs`, since a double cannot hold every long past 2^53),
+a pair with a FLOAT or DOUBLE in it as doubles (`asDoubles`,
+`doublesCompare`), two strings by `String.equals` and `Ops.stringCompare`, two
+dates or two timestamps by their stored ints or longs, and anything else, a
+decimal included, goes to `genericCompare`, which asks `Ops`. Reading a
+decimal as a double would make two decimals past double's precision equal on
+this path and unequal on the row path. `compareScalar` takes the same pairs
+with a constant on one side (a date only when it is one a DATE column holds,
+`DateVector.epochDay`).
 
 **Floating-point comparison contract.** A vectorized helper may not reach for
 the raw primitive operator just because the operands are `double`. Equality
@@ -1735,7 +1763,14 @@ typed vector for the whole batch instead of N recursive `Expr.eval` calls.
 - **`updateBatchAt(argVecs, n)`** — whole-batch variant used by the
   no-GROUP-BY fast path. The column-type pattern match is hoisted outside
   the row loop so a `SUM(spread)` over a `DoubleVector` ends up as a tight
-  primitive-array sum loop.
+  primitive-array sum loop, which asks no row whether it is NULL when the
+  vector's NULL bits are empty (the test is hoisted, so the JIT unswitches
+  the loop).
+- **`updateRows(rows, a, argVecs, n)`** — a GROUP BY's update of one
+  aggregate over a batch: row `r` goes to `rows(r)(a)`, its group's state for
+  aggregate `a`, every one of the same class. Called on one of those states;
+  the primitive states read the argument's vector through one type dispatch
+  a batch, the rest fall back to `updateAt` a row at a time.
 - **`update(agg, batch, row)`** — legacy row-form, kept only for
   `WindowExec` which feeds 1-row `RowBuf` batches where vectorized pre-eval
   gives nothing back. The default implementation pre-evaluates each arg
@@ -1743,10 +1778,19 @@ typed vector for the whole batch instead of N recursive `Expr.eval` calls.
   RowBuf's underlying column at zero alloc cost.
 
 `HashAggregateExec.partialAggregate` pre-evaluates `argVecsByAgg` once per
-batch, then per-row looks up the state and calls `updateAt` for every
-aggregate. On 100M+ row scales this collapses the per-row work to one map
-lookup + N typed primitive reads, instead of the old N-per-row
-`Expr.eval`-and-box dispatches that dominated young-gen GC.
+batch, then finds every row's states first, a map lookup a row
+(`RowStates`), and then updates one aggregate at a time over the whole batch
+(`updateGroups`, through `updateRows`). A state still sees its rows in the
+order it would a row at a time, so a DOUBLE sum is the same to the bit, and
+no update can fail (an integer sum is exact until `finish`), so no error moves
+either. A row whose key is the row before it's takes that row's states
+without a lookup: a single BIGINT-like key equal to the last row's, both
+non-NULL or both NULL, or a single string, byte-array or decimal key that is
+the very object the last row held, which a parquet reader's dictionary makes
+the common case (`market_id` comes in runs of one `String`). Per-aggregate
+batch updates took a `GROUP BY market_id` of 16 aggregates over 326M rows
+from 12.6 s to 7.5 s, against the old per-row virtual `updateAt` and its
+type match each row.
 
 `MinMaxState` also carries primitive specialization: rather than holding
 the current extremum in a boxed `Any` slot that allocated a fresh

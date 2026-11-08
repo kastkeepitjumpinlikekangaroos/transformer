@@ -357,14 +357,40 @@ final case class HashAggregateExec(
     }
   }
 
-  private def updateStatesAt(
-      states: Array[AggState], argVecsByAgg: Array[Array[ColumnVector]], r: Int): Unit = {
+  /** A GROUP BY's update of a batch's first `n` rows, each of which has its
+    * group's states in `rows`: one aggregate at a time over every row
+    * ([[AggState.updateRows]]), so the argument's type is dispatched on once a
+    * batch rather than once a row. */
+  private def updateGroups(rows: Array[Array[AggState]], argVecsByAgg: Array[Array[ColumnVector]], n: Int): Unit = {
     var a = 0
     while (a < aggCount) {
-      states(a).updateAt(argVecsByAgg(a), r)
+      rows(0)(a).updateRows(rows, a, argVecsByAgg(a), n)
       a += 1
     }
   }
+
+  /** The states of each row of a batch, filled before [[updateGroups]];
+    * grown to the largest batch seen. */
+  private final class RowStates {
+    private var rows: Array[Array[AggState]] = new Array[Array[AggState]](ColumnarBatch.DefaultCapacity)
+    def forBatch(n: Int): Array[Array[AggState]] = {
+      if (rows.length < n) rows = new Array[Array[AggState]](n)
+      rows
+    }
+  }
+
+  /** A batch's single GROUP BY column when it holds its values as objects (a
+    * string, a byte array, a decimal), else null: a row whose value is the
+    * very object the row before it held is in that row's group, which a
+    * reader's dictionary makes common, and needs no lookup. */
+  private def objectKeys(batch: ColumnarBatch): Array[_ <: AnyRef] =
+    if (nKeys != 1 || !keysAreColRefs) null
+    else batch.column(keyExprs(0).asInstanceOf[ColRefExpr].index) match {
+      case v: StringVector => v.values
+      case v: BinaryVector => v.values
+      case v: DecimalVector => v.values
+      case _ => null
+    }
 
   /** Whole-batch update for the no-GROUP-BY fast path. Each state walks the
     * pre-evaluated arg vectors with the column-type pattern match hoisted
@@ -396,6 +422,7 @@ final case class HashAggregateExec(
     // For computed keys we still pay the per-row `encodeBoxed` allocation
     // because the codec's scratch API works off direct ColumnVector reads.
     val scratchKey: AnyRef = if (keysAreColRefs && groupKeys.nonEmpty) keyCodec.newScratch() else null
+    val rowStates = new RowStates
     try while (it.hasNext) {
       val batch = it.next()
       val nrows = batch.numRows
@@ -422,17 +449,23 @@ final case class HashAggregateExec(
           // ColRef + scratch-key fast path: encode in-place into a reusable
           // wrapper, probe the map without allocation. Only on a miss do we
           // clone the bytes/values into an owned key for insertion.
+          val rows = rowStates.forBatch(nrows)
+          val objects = objectKeys(batch)
           var r = 0
           while (r < nrows) {
-            keyCodec.encodeIntoScratch(scratchKey, batch, r)
-            var states = map.get(scratchKey)
-            if (states == null) {
-              states = newStates()
-              map.put(keyCodec.ownFromScratch(scratchKey), states)
+            if (objects != null && r > 0 && (objects(r) eq objects(r - 1))) rows(r) = rows(r - 1)
+            else {
+              keyCodec.encodeIntoScratch(scratchKey, batch, r)
+              var states = map.get(scratchKey)
+              if (states == null) {
+                states = newStates()
+                map.put(keyCodec.ownFromScratch(scratchKey), states)
+              }
+              rows(r) = states
             }
-            updateStatesAt(states, argVecsByAgg, r)
             r += 1
           }
+          updateGroups(rows, argVecsByAgg, nrows)
         } else {
           // GROUP BY computed keys: hoist the per-row `Expr.eval` calls
           // out by computing each key expression's whole-batch vector once
@@ -442,6 +475,7 @@ final case class HashAggregateExec(
           // values) so we still pay the per-row `encodeBoxed` allocation.
           var i = 0
           while (i < nKeys) { keyVecsScratch(i) = keyExprs(i).evalVec(batch); i += 1 }
+          val rows = rowStates.forBatch(nrows)
           var r = 0
           while (r < nrows) {
             var k = 0
@@ -456,9 +490,10 @@ final case class HashAggregateExec(
               states = newStates()
               map.put(key, states)
             }
-            updateStatesAt(states, argVecsByAgg, r)
+            rows(r) = states
             r += 1
           }
+          updateGroups(rows, argVecsByAgg, nrows)
         }
       }
       // Track peak in-memory map size across the whole partition. Reset on
@@ -549,6 +584,7 @@ final case class HashAggregateExec(
     var peakBytes: Long = 0L
     val it = child.execute(p)
     val argVecsCache = new ArgVecsCache()
+    val rowStates = new RowStates
     try while (it.hasNext) {
       val batch = it.next()
       val col = batch.column(longKeyColIdx)
@@ -560,25 +596,38 @@ final case class HashAggregateExec(
       }
       if (nrows > 0) {
         val argVecsByAgg = argVecsCache.populate(batch)
+        val rows = rowStates.forBatch(nrows)
         var r = 0
+        var prevKey = 0L
+        var prevNull = false
         while (r < nrows) {
           // Inline get-then-put pattern — same rationale as the codec path
           // above: avoid the per-row Function0 allocation `getOrInsert` would
-          // create from its by-name parameter.
-          val states: Array[AggState] =
+          // create from its by-name parameter. A row whose key is the row
+          // before it's is in that row's group, with no lookup.
+          rows(r) =
             if (col.isNull(r)) {
-              var s = map.getNull
-              if (s == null) { s = newStates(); val _ = map.putNull(s) }
-              s
+              if (r > 0 && prevNull) rows(r - 1)
+              else {
+                prevNull = true
+                var s = map.getNull
+                if (s == null) { s = newStates(); val _ = map.putNull(s) }
+                s
+              }
             } else {
               val k = KeyCodec.readAsLong(col, r)
-              var s = map.get(k)
-              if (s == null) { s = newStates(); val _ = map.put(k, s) }
-              s
+              if (r > 0 && !prevNull && k == prevKey) rows(r - 1)
+              else {
+                prevNull = false
+                prevKey = k
+                var s = map.get(k)
+                if (s == null) { s = newStates(); val _ = map.put(k, s) }
+                s
+              }
             }
-          updateStatesAt(states, argVecsByAgg, r)
           r += 1
         }
+        updateGroups(rows, argVecsByAgg, nrows)
       }
       val sz = map.size.toLong
       if (sz > peakMapSize) peakMapSize = sz
@@ -706,6 +755,18 @@ sealed trait AggState {
     while (r < n) { updateAt(argVecs, r); r += 1 }
   }
 
+  /** A GROUP BY's update of one aggregate over a batch: row `r` of the first
+    * `n` goes to its group's state for this aggregate, `rows(r)(a)`, every
+    * one of this state's class (this state is one of them). The default is
+    * [[updateAt]] a row at a time. The primitive states override it to read
+    * the argument's vector through one type dispatch a batch, and not to ask
+    * a row whether it is NULL when the vector has no NULLs. A state sees its
+    * rows in the order it would row by row, so its answer is the same. */
+  def updateRows(rows: Array[Array[AggState]], a: Int, argVecs: Array[ColumnVector], n: Int): Unit = {
+    var r = 0
+    while (r < n) { rows(r)(a).updateAt(argVecs, r); r += 1 }
+  }
+
   /** Row-form update used by [[WindowExec]] (1-row RowBuf batches). The
     * state evaluates the aggregate's args itself via `agg.args(i).eval(...)`.
     * Default builds a 1-element argVecs from `agg.args.evalVec(batch)` and
@@ -795,6 +856,10 @@ final class CountStarState extends AggState {
   private var c: Long = 0L
   def updateAt(argVecs: Array[ColumnVector], r: Int): Unit = { c += 1 }
   override def updateBatchAt(argVecs: Array[ColumnVector], n: Int): Unit = { c += n }
+  override def updateRows(rows: Array[Array[AggState]], a: Int, argVecs: Array[ColumnVector], n: Int): Unit = {
+    var r = 0
+    while (r < n) { rows(r)(a).asInstanceOf[CountStarState].c += 1; r += 1 }
+  }
   override def update(agg: AggExpr, b: ColumnarBatch, r: Int): Unit = { c += 1 }
   override def updateBatch(agg: AggExpr, b: ColumnarBatch): Unit = { c += b.numRows }
   def merge(o: AggState): Unit = c += o.asInstanceOf[CountStarState].c
@@ -811,8 +876,17 @@ final class CountState extends AggState {
   }
   override def updateBatchAt(argVecs: Array[ColumnVector], n: Int): Unit = {
     val vec = argVecs(0)
+    if (ColumnVector.noNullBits(vec)) c += n
+    else {
+      var r = 0
+      while (r < n) { if (!vec.isNull(r)) c += 1; r += 1 }
+    }
+  }
+  override def updateRows(rows: Array[Array[AggState]], a: Int, argVecs: Array[ColumnVector], n: Int): Unit = {
+    val vec = argVecs(0)
     var r = 0
-    while (r < n) { if (!vec.isNull(r)) c += 1; r += 1 }
+    if (ColumnVector.noNullBits(vec)) while (r < n) { rows(r)(a).asInstanceOf[CountState].c += 1; r += 1 }
+    else while (r < n) { if (!vec.isNull(r)) rows(r)(a).asInstanceOf[CountState].c += 1; r += 1 }
   }
   def merge(o: AggState): Unit = c += o.asInstanceOf[CountState].c
   def finish(): Any = c
@@ -906,6 +980,16 @@ final class CountIfState extends AggState {
         }
     }
   }
+  override def updateRows(rows: Array[Array[AggState]], a: Int, argVecs: Array[ColumnVector], n: Int): Unit =
+    argVecs(0) match {
+      case bv: BooleanVector =>
+        val vals = bv.values
+        val none = bv.nulls.isEmpty
+        var r = 0
+        if (bv.nulls.isEmpty) while (r < n) { if (vals(r)) rows(r)(a).asInstanceOf[CountIfState].c += 1; r += 1 }
+        else while (r < n) { if (vals(r) && (none || !bv.nulls.get(r))) rows(r)(a).asInstanceOf[CountIfState].c += 1; r += 1 }
+      case _ => super.updateRows(rows, a, argVecs, n)
+    }
   def merge(o: AggState): Unit = c += o.asInstanceOf[CountIfState].c
   def finish(): Any = c
 
@@ -971,15 +1055,17 @@ final class LongSumState extends SumState {
   }
   override def updateBatchAt(argVecs: Array[ColumnVector], n: Int): Unit = argVecs(0) match {
     case lv: LongVector =>
+      val none = lv.nulls.isEmpty
       var r = 0
       while (r < n) {
-        if (!lv.isNull(r)) { add(lv.values(r)); sawAny = true }
+        if (none || !lv.nulls.get(r)) { add(lv.values(r)); sawAny = true }
         r += 1
       }
     case iv: IntVector =>
+      val none = iv.nulls.isEmpty
       var r = 0
       while (r < n) {
-        if (!iv.isNull(r)) { add(iv.values(r).toLong); sawAny = true }
+        if (none || !iv.nulls.get(r)) { add(iv.values(r).toLong); sawAny = true }
         r += 1
       }
     case other =>
@@ -992,6 +1078,26 @@ final class LongSumState extends SumState {
         r += 1
       }
   }
+  override def updateRows(rows: Array[Array[AggState]], a: Int, argVecs: Array[ColumnVector], n: Int): Unit =
+    argVecs(0) match {
+      case lv: LongVector =>
+        val vals = lv.values
+        val none = lv.nulls.isEmpty
+        var r = 0
+        while (r < n) {
+          if (none || !lv.nulls.get(r)) { val s = rows(r)(a).asInstanceOf[LongSumState]; s.add(vals(r)); s.sawAny = true }
+          r += 1
+        }
+      case iv: IntVector =>
+        val vals = iv.values
+        val none = iv.nulls.isEmpty
+        var r = 0
+        while (r < n) {
+          if (none || !iv.nulls.get(r)) { val s = rows(r)(a).asInstanceOf[LongSumState]; s.add(vals(r).toLong); s.sawAny = true }
+          r += 1
+        }
+      case _ => super.updateRows(rows, a, argVecs, n)
+    }
   def merge(o: AggState): Unit = {
     val that = o.asInstanceOf[LongSumState]
     sum.add(that.sum.hi, that.sum.lo)
@@ -1029,27 +1135,31 @@ final class DoubleSumState extends SumState {
   }
   override def updateBatchAt(argVecs: Array[ColumnVector], n: Int): Unit = argVecs(0) match {
     case dv: DoubleVector =>
+      val none = dv.nulls.isEmpty
       var r = 0
       while (r < n) {
-        if (!dv.isNull(r)) { sum += dv.values(r); sawAny = true }
+        if (none || !dv.nulls.get(r)) { sum += dv.values(r); sawAny = true }
         r += 1
       }
     case fv: FloatVector =>
+      val none = fv.nulls.isEmpty
       var r = 0
       while (r < n) {
-        if (!fv.isNull(r)) { sum += fv.values(r).toDouble; sawAny = true }
+        if (none || !fv.nulls.get(r)) { sum += fv.values(r).toDouble; sawAny = true }
         r += 1
       }
     case lv: LongVector =>
+      val none = lv.nulls.isEmpty
       var r = 0
       while (r < n) {
-        if (!lv.isNull(r)) { sum += lv.values(r).toDouble; sawAny = true }
+        if (none || !lv.nulls.get(r)) { sum += lv.values(r).toDouble; sawAny = true }
         r += 1
       }
     case iv: IntVector =>
+      val none = iv.nulls.isEmpty
       var r = 0
       while (r < n) {
-        if (!iv.isNull(r)) { sum += iv.values(r).toDouble; sawAny = true }
+        if (none || !iv.nulls.get(r)) { sum += iv.values(r).toDouble; sawAny = true }
         r += 1
       }
     case other =>
@@ -1062,6 +1172,26 @@ final class DoubleSumState extends SumState {
         r += 1
       }
   }
+  override def updateRows(rows: Array[Array[AggState]], a: Int, argVecs: Array[ColumnVector], n: Int): Unit =
+    argVecs(0) match {
+      case dv: DoubleVector =>
+        val vals = dv.values
+        val none = dv.nulls.isEmpty
+        var r = 0
+        while (r < n) {
+          if (none || !dv.nulls.get(r)) { val s = rows(r)(a).asInstanceOf[DoubleSumState]; s.sum += vals(r); s.sawAny = true }
+          r += 1
+        }
+      case fv: FloatVector =>
+        val vals = fv.values
+        val none = fv.nulls.isEmpty
+        var r = 0
+        while (r < n) {
+          if (none || !fv.nulls.get(r)) { val s = rows(r)(a).asInstanceOf[DoubleSumState]; s.sum += vals(r).toDouble; s.sawAny = true }
+          r += 1
+        }
+      case _ => super.updateRows(rows, a, argVecs, n)
+    }
   def merge(o: AggState): Unit = {
     val that = o.asInstanceOf[DoubleSumState]
     sum += that.sum
@@ -1173,6 +1303,20 @@ final class IntegerAvgState extends AggState {
       var r = 0
       while (r < n) { if (!other.isNull(r)) add(other.getBoxed(r).asInstanceOf[Number].longValue); r += 1 }
   }
+  override def updateRows(rows: Array[Array[AggState]], a: Int, argVecs: Array[ColumnVector], n: Int): Unit =
+    argVecs(0) match {
+      case lv: LongVector =>
+        val vals = lv.values
+        val none = lv.nulls.isEmpty
+        var r = 0
+        while (r < n) { if (none || !lv.nulls.get(r)) rows(r)(a).asInstanceOf[IntegerAvgState].add(vals(r)); r += 1 }
+      case iv: IntVector =>
+        val vals = iv.values
+        val none = iv.nulls.isEmpty
+        var r = 0
+        while (r < n) { if (none || !iv.nulls.get(r)) rows(r)(a).asInstanceOf[IntegerAvgState].add(vals(r).toLong); r += 1 }
+      case _ => super.updateRows(rows, a, argVecs, n)
+    }
   def merge(o: AggState): Unit = {
     val that = o.asInstanceOf[IntegerAvgState]
     sum.add(that.sum.hi, that.sum.lo)
@@ -1215,27 +1359,31 @@ final class AvgState extends AggState {
   }
   override def updateBatchAt(argVecs: Array[ColumnVector], n: Int): Unit = argVecs(0) match {
     case dv: DoubleVector =>
+      val none = dv.nulls.isEmpty
       var r = 0
       while (r < n) {
-        if (!dv.isNull(r)) { sum += dv.values(r); count += 1 }
+        if (none || !dv.nulls.get(r)) { sum += dv.values(r); count += 1 }
         r += 1
       }
     case fv: FloatVector =>
+      val none = fv.nulls.isEmpty
       var r = 0
       while (r < n) {
-        if (!fv.isNull(r)) { sum += fv.values(r).toDouble; count += 1 }
+        if (none || !fv.nulls.get(r)) { sum += fv.values(r).toDouble; count += 1 }
         r += 1
       }
     case lv: LongVector =>
+      val none = lv.nulls.isEmpty
       var r = 0
       while (r < n) {
-        if (!lv.isNull(r)) { sum += lv.values(r).toDouble; count += 1 }
+        if (none || !lv.nulls.get(r)) { sum += lv.values(r).toDouble; count += 1 }
         r += 1
       }
     case iv: IntVector =>
+      val none = iv.nulls.isEmpty
       var r = 0
       while (r < n) {
-        if (!iv.isNull(r)) { sum += iv.values(r).toDouble; count += 1 }
+        if (none || !iv.nulls.get(r)) { sum += iv.values(r).toDouble; count += 1 }
         r += 1
       }
     case other =>
@@ -1248,6 +1396,42 @@ final class AvgState extends AggState {
         r += 1
       }
   }
+  override def updateRows(rows: Array[Array[AggState]], a: Int, argVecs: Array[ColumnVector], n: Int): Unit =
+    argVecs(0) match {
+      case dv: DoubleVector =>
+        val vals = dv.values
+        val none = dv.nulls.isEmpty
+        var r = 0
+        while (r < n) {
+          if (none || !dv.nulls.get(r)) { val s = rows(r)(a).asInstanceOf[AvgState]; s.sum += vals(r); s.count += 1 }
+          r += 1
+        }
+      case fv: FloatVector =>
+        val vals = fv.values
+        val none = fv.nulls.isEmpty
+        var r = 0
+        while (r < n) {
+          if (none || !fv.nulls.get(r)) { val s = rows(r)(a).asInstanceOf[AvgState]; s.sum += vals(r).toDouble; s.count += 1 }
+          r += 1
+        }
+      case lv: LongVector =>
+        val vals = lv.values
+        val none = lv.nulls.isEmpty
+        var r = 0
+        while (r < n) {
+          if (none || !lv.nulls.get(r)) { val s = rows(r)(a).asInstanceOf[AvgState]; s.sum += vals(r).toDouble; s.count += 1 }
+          r += 1
+        }
+      case iv: IntVector =>
+        val vals = iv.values
+        val none = iv.nulls.isEmpty
+        var r = 0
+        while (r < n) {
+          if (none || !iv.nulls.get(r)) { val s = rows(r)(a).asInstanceOf[AvgState]; s.sum += vals(r).toDouble; s.count += 1 }
+          r += 1
+        }
+      case _ => super.updateRows(rows, a, argVecs, n)
+    }
   def merge(o: AggState): Unit = {
     val that = o.asInstanceOf[AvgState]
     sum += that.sum
@@ -1288,54 +1472,92 @@ final class MinMaxState(min: Boolean, dt: DataType) extends AggState {
   private var doubleCur: Double = 0.0
   private var currentBoxed: Any = null
 
+  /** Take `v` into the long slot. */
+  private def offerLong(v: Long): Unit =
+    if (!hasValue) { longCur = v; hasValue = true }
+    else if ((min && v < longCur) || (!min && v > longCur)) longCur = v
+
+  /** Take `v` into the double slot, in `java.lang.Double.compare`'s order:
+    * the one place this state compares two doubles, so every path (a row, a
+    * batch, a GROUP BY's rows and a merge) breaks a tie between two zeros
+    * alike. */
+  private def offerDouble(v: Double): Unit =
+    if (!hasValue) { doubleCur = v; hasValue = true }
+    else {
+      val c = java.lang.Double.compare(v, doubleCur)
+      if ((min && c < 0) || (!min && c > 0)) doubleCur = v
+    }
+
+  override def updateRows(rows: Array[Array[AggState]], a: Int, argVecs: Array[ColumnVector], n: Int): Unit =
+    argVecs(0) match {
+      case lv: LongVector =>
+        val vals = lv.values
+        val none = lv.nulls.isEmpty
+        var r = 0
+        while (r < n) { if (none || !lv.nulls.get(r)) rows(r)(a).asInstanceOf[MinMaxState].offerLong(vals(r)); r += 1 }
+      case iv: IntVector =>
+        val vals = iv.values
+        val none = iv.nulls.isEmpty
+        var r = 0
+        while (r < n) { if (none || !iv.nulls.get(r)) rows(r)(a).asInstanceOf[MinMaxState].offerLong(vals(r).toLong); r += 1 }
+      case dv: DoubleVector =>
+        val vals = dv.values
+        val none = dv.nulls.isEmpty
+        var r = 0
+        while (r < n) { if (none || !dv.nulls.get(r)) rows(r)(a).asInstanceOf[MinMaxState].offerDouble(vals(r)); r += 1 }
+      case fv: FloatVector =>
+        val vals = fv.values
+        val none = fv.nulls.isEmpty
+        var r = 0
+        while (r < n) { if (none || !fv.nulls.get(r)) rows(r)(a).asInstanceOf[MinMaxState].offerDouble(vals(r).toDouble); r += 1 }
+      case tv: TimestampVector =>
+        val vals = tv.values
+        val none = tv.nulls.isEmpty
+        var r = 0
+        while (r < n) { if (none || !tv.nulls.get(r)) rows(r)(a).asInstanceOf[MinMaxState].offerLong(vals(r)); r += 1 }
+      case dv: DateVector =>
+        val vals = dv.values
+        val none = dv.nulls.isEmpty
+        var r = 0
+        while (r < n) { if (none || !dv.nulls.get(r)) rows(r)(a).asInstanceOf[MinMaxState].offerLong(vals(r).toLong); r += 1 }
+      case _ => super.updateRows(rows, a, argVecs, n)
+    }
+
   def updateAt(argVecs: Array[ColumnVector], r: Int): Unit = argVecs(0) match {
     case lv: LongVector =>
       if (!lv.isNull(r)) {
         val v = lv.values(r)
-        if (!hasValue) { longCur = v; hasValue = true }
-        else if ((min && v < longCur) || (!min && v > longCur)) longCur = v
+        offerLong(v)
       }
     case iv: IntVector =>
       if (!iv.isNull(r)) {
         val v = iv.values(r).toLong
-        if (!hasValue) { longCur = v; hasValue = true }
-        else if ((min && v < longCur) || (!min && v > longCur)) longCur = v
+        offerLong(v)
       }
     case dv: DoubleVector =>
       if (!dv.isNull(r)) {
         val v = dv.values(r)
-        if (!hasValue) { doubleCur = v; hasValue = true }
-        else {
-          val c = java.lang.Double.compare(v, doubleCur)
-          if ((min && c < 0) || (!min && c > 0)) doubleCur = v
-        }
+        offerDouble(v)
       }
     case fv: FloatVector =>
       if (!fv.isNull(r)) {
         val v = fv.values(r).toDouble
-        if (!hasValue) { doubleCur = v; hasValue = true }
-        else {
-          val c = java.lang.Double.compare(v, doubleCur)
-          if ((min && c < 0) || (!min && c > 0)) doubleCur = v
-        }
+        offerDouble(v)
       }
     case tv: TimestampVector =>
       if (!tv.isNull(r)) {
         val v = tv.values(r)
-        if (!hasValue) { longCur = v; hasValue = true }
-        else if ((min && v < longCur) || (!min && v > longCur)) longCur = v
+        offerLong(v)
       }
     case dv: DateVector =>
       if (!dv.isNull(r)) {
         val v = dv.values(r).toLong
-        if (!hasValue) { longCur = v; hasValue = true }
-        else if ((min && v < longCur) || (!min && v > longCur)) longCur = v
+        offerLong(v)
       }
     case bv: BooleanVector =>
       if (!bv.isNull(r)) {
         val v = if (bv.values(r)) 1L else 0L
-        if (!hasValue) { longCur = v; hasValue = true }
-        else if ((min && v < longCur) || (!min && v > longCur)) longCur = v
+        offerLong(v)
       }
     case other =>
       if (!other.isNull(r)) {
@@ -1350,78 +1572,72 @@ final class MinMaxState(min: Boolean, dt: DataType) extends AggState {
 
   override def updateBatchAt(argVecs: Array[ColumnVector], n: Int): Unit = argVecs(0) match {
     case lv: LongVector =>
+      val none = lv.nulls.isEmpty
       var r = 0
       while (r < n) {
-        if (!lv.isNull(r)) {
+        if (none || !lv.nulls.get(r)) {
           val v = lv.values(r)
-          if (!hasValue) { longCur = v; hasValue = true }
-          else if ((min && v < longCur) || (!min && v > longCur)) longCur = v
+          offerLong(v)
         }
         r += 1
       }
     case iv: IntVector =>
+      val none = iv.nulls.isEmpty
       var r = 0
       while (r < n) {
-        if (!iv.isNull(r)) {
+        if (none || !iv.nulls.get(r)) {
           val v = iv.values(r).toLong
-          if (!hasValue) { longCur = v; hasValue = true }
-          else if ((min && v < longCur) || (!min && v > longCur)) longCur = v
+          offerLong(v)
         }
         r += 1
       }
     case dv: DoubleVector =>
+      val none = dv.nulls.isEmpty
       var r = 0
       while (r < n) {
-        if (!dv.isNull(r)) {
+        if (none || !dv.nulls.get(r)) {
           val v = dv.values(r)
-          if (!hasValue) { doubleCur = v; hasValue = true }
-          else {
-            val c = java.lang.Double.compare(v, doubleCur)
-            if ((min && c < 0) || (!min && c > 0)) doubleCur = v
-          }
+          offerDouble(v)
         }
         r += 1
       }
     case fv: FloatVector =>
+      val none = fv.nulls.isEmpty
       var r = 0
       while (r < n) {
-        if (!fv.isNull(r)) {
+        if (none || !fv.nulls.get(r)) {
           val v = fv.values(r).toDouble
-          if (!hasValue) { doubleCur = v; hasValue = true }
-          else {
-            val c = java.lang.Double.compare(v, doubleCur)
-            if ((min && c < 0) || (!min && c > 0)) doubleCur = v
-          }
+          offerDouble(v)
         }
         r += 1
       }
     case tv: TimestampVector =>
+      val none = tv.nulls.isEmpty
       var r = 0
       while (r < n) {
-        if (!tv.isNull(r)) {
+        if (none || !tv.nulls.get(r)) {
           val v = tv.values(r)
-          if (!hasValue) { longCur = v; hasValue = true }
-          else if ((min && v < longCur) || (!min && v > longCur)) longCur = v
+          offerLong(v)
         }
         r += 1
       }
     case dv: DateVector =>
+      val none = dv.nulls.isEmpty
       var r = 0
       while (r < n) {
-        if (!dv.isNull(r)) {
+        if (none || !dv.nulls.get(r)) {
           val v = dv.values(r).toLong
-          if (!hasValue) { longCur = v; hasValue = true }
-          else if ((min && v < longCur) || (!min && v > longCur)) longCur = v
+          offerLong(v)
         }
         r += 1
       }
     case bv: BooleanVector =>
+      val none = bv.nulls.isEmpty
       var r = 0
       while (r < n) {
-        if (!bv.isNull(r)) {
+        if (none || !bv.nulls.get(r)) {
           val v = if (bv.values(r)) 1L else 0L
-          if (!hasValue) { longCur = v; hasValue = true }
-          else if ((min && v < longCur) || (!min && v > longCur)) longCur = v
+          offerLong(v)
         }
         r += 1
       }
@@ -1455,12 +1671,9 @@ final class MinMaxState(min: Boolean, dt: DataType) extends AggState {
       dt match {
         case DataType.IntType | DataType.LongType | DataType.DateType
            | DataType.TimestampType | DataType.BooleanType =>
-          val v = that.longCur
-          if ((min && v < longCur) || (!min && v > longCur)) longCur = v
+          offerLong(that.longCur)
         case DataType.FloatType | DataType.DoubleType =>
-          val v = that.doubleCur
-          val c = java.lang.Double.compare(v, doubleCur)
-          if ((min && c < 0) || (!min && c > 0)) doubleCur = v
+          offerDouble(that.doubleCur)
         case _ =>
           val v = that.currentBoxed
           val c = Ops.cmp(v, currentBoxed)

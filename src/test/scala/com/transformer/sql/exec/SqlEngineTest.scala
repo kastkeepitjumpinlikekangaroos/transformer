@@ -5439,5 +5439,30 @@ class SqlEngineTest {
     // Never stopped, it answers.
     assertEquals(Seq(1, 2), collectAllRows(SqlEngine.execute(twice, cat, ExecutionOptions())).map(_("x").asInstanceOf[Int]).sorted)
   }
-}
 
+  /** A GROUP BY takes a row whose key is the row before it's into that row's
+    * group without a lookup: a BIGINT key equal to the last, or a string key
+    * that is the very object the last row held, as a reader's dictionary gives
+    * it. Neither may carry a group across a NULL (`0, NULL, 0` is two groups)
+    * nor keep apart equal strings that are different objects. */
+  @Test def aGroupByKeepsRunsOfOneKeyTogetherAndNoMore(): Unit = {
+    val schema = Schema(Vector(Field("k", DataType.LongType), Field("s", DataType.StringType),
+      Field("v", DataType.DoubleType)))
+    val buy = "BUY"
+    val otherBuy = new String("BUY".toCharArray)
+    val keys: Seq[Any] = Seq(0L, null, 0L, 0L, null, null, 1L, 1L, 0L, null, 2L, 2L)
+    val strs: Seq[Any] = Seq(buy, buy, null, null, otherBuy, buy, null, "SELL", "SELL", otherBuy, null, buy)
+    val rows = keys.indices.map(i => Array[Any](keys(i), strs(i), (i + 1).toDouble))
+    // One batch, and the same rows split across two partitions.
+    for (parts <- Seq(Seq(rows), Seq(rows.take(5), rows.drop(5)))) {
+      val cat = catalogWith("t" -> memView(schema, parts))
+      def grouped(sql: String): Map[Any, (Long, Double)] =
+        collectAllRows(SqlEngine.execute(sql, cat)).map(r =>
+          r("g") -> (r("n").asInstanceOf[Long], r("total").asInstanceOf[Double])).toMap
+      val byKey = keys.zipWithIndex.groupBy(_._1).map { case (k, xs) => k -> (xs.size.toLong, xs.map(_._2 + 1.0).sum) }
+      assertEquals(byKey, grouped("SELECT k AS g, COUNT(*) AS n, SUM(v) AS total FROM t GROUP BY k"))
+      val byStr = strs.zipWithIndex.groupBy(_._1).map { case (k, xs) => k -> (xs.size.toLong, xs.map(_._2 + 1.0).sum) }
+      assertEquals(byStr, grouped("SELECT s AS g, COUNT(*) AS n, SUM(v) AS total FROM t GROUP BY s"))
+    }
+  }
+}
