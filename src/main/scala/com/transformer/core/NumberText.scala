@@ -69,23 +69,112 @@ object NumberText {
     try java.lang.Long.parseLong(s) catch { case _: NumberFormatException => throw NotANumber }
   }
 
-  def double(s: String): Double =
-    if (isSpecialFloat(s)) java.lang.Double.parseDouble(s)
+  def double(s: String): Double = {
+    val small = smallDecimal(s, MaxDoubleDigits, MaxDoubleExponent)
+    if (small != NotSmall) {
+      val w = (small >>> 8).toDouble
+      val e = ((small >> 1) & 0x7f).toInt - 64
+      val v = if (e >= 0) w * DoublePowers(e) else w / DoublePowers(-e)
+      if ((small & 1) != 0) -v else v
+    }
+    else if (isSpecialFloat(s)) java.lang.Double.parseDouble(s)
     else if (!isDecimal(s)) throw NotANumber
     else {
       val d = java.lang.Double.parseDouble(s)
       if (d.isInfinite || (d == 0.0 && hasNonzeroDigit(s))) throw NotANumber
       d
     }
+  }
 
-  def float(s: String): Float =
-    if (isSpecialFloat(s)) java.lang.Float.parseFloat(s)
+  def float(s: String): Float = {
+    val small = smallDecimal(s, MaxFloatDigits, MaxFloatExponent)
+    if (small != NotSmall) {
+      val w = (small >>> 8).toFloat
+      val e = ((small >> 1) & 0x7f).toInt - 64
+      val v = if (e >= 0) w * FloatPowers(e) else w / FloatPowers(-e)
+      if ((small & 1) != 0) -v else v
+    }
+    else if (isSpecialFloat(s)) java.lang.Float.parseFloat(s)
     else if (!isDecimal(s)) throw NotANumber
     else {
       val f = java.lang.Float.parseFloat(s)
       if (f.isInfinite || (f == 0.0f && hasNonzeroDigit(s))) throw NotANumber
       f
     }
+  }
+
+  // Clinger's fast path: a decimal of at most `MaxDoubleDigits` significant
+  // digits is an integer a double holds exactly, as is 10 to the power of at
+  // most `MaxDoubleExponent`, so one multiplication or division of the two,
+  // rounded once as IEEE rounds every operation, is the double nearest the
+  // number, as `Double.parseDouble` reads it; likewise for a float. Any other
+  // number takes the JDK's parse.
+  private val MaxDoubleDigits = 15
+  private val MaxDoubleExponent = 22
+  private val MaxFloatDigits = 7
+  private val MaxFloatExponent = 10
+  private val DoublePowers: Array[Double] = Array.tabulate(MaxDoubleExponent + 1)(k => s"1e$k".toDouble)
+  private val FloatPowers: Array[Float] = Array.tabulate(MaxFloatExponent + 1)(k => s"1e$k".toFloat)
+  private final val NotSmall = -1L
+
+  /** A plain decimal number with at most `maxDigits` significant digits and
+    * a power of ten within `maxExponent` either way, packed as its digits (the
+    * high bits), its power of ten plus 64 (bits 1-7) and its sign (bit 0); or
+    * [[NotSmall]] for any other text, a number this does not read or text no
+    * number at all, which the caller reads the long way. */
+  private def smallDecimal(s: String, maxDigits: Int, maxExponent: Int): Long = {
+    val n = s.length
+    var i = 0
+    var negative = false
+    if (i < n && (s.charAt(i) == '+' || s.charAt(i) == '-')) { negative = s.charAt(i) == '-'; i += 1 }
+    var w = 0L
+    var significant = 0
+    var digits = 0
+    var scale = 0
+    while (i < n && isDigit(s.charAt(i))) {
+      val d = s.charAt(i) - '0'
+      if (w != 0L || d != 0) {
+        if (significant == maxDigits) return NotSmall
+        w = w * 10 + d
+        significant += 1
+      }
+      digits += 1
+      i += 1
+    }
+    if (i < n && s.charAt(i) == '.') {
+      i += 1
+      while (i < n && isDigit(s.charAt(i))) {
+        val d = s.charAt(i) - '0'
+        if (w != 0L || d != 0) {
+          if (significant == maxDigits) return NotSmall
+          w = w * 10 + d
+          significant += 1
+        }
+        digits += 1
+        scale += 1
+        i += 1
+      }
+    }
+    if (digits == 0) return NotSmall
+    var exponent = 0
+    if (i < n && (s.charAt(i) == 'e' || s.charAt(i) == 'E')) {
+      i += 1
+      var negativeExponent = false
+      if (i < n && (s.charAt(i) == '+' || s.charAt(i) == '-')) { negativeExponent = s.charAt(i) == '-'; i += 1 }
+      val start = i
+      while (i < n && isDigit(s.charAt(i))) {
+        if (i - start == 4) return NotSmall
+        exponent = exponent * 10 + (s.charAt(i) - '0')
+        i += 1
+      }
+      if (i == start) return NotSmall
+      if (negativeExponent) exponent = -exponent
+    }
+    if (i != n) return NotSmall
+    val e = exponent - scale
+    if (e < -maxExponent || e > maxExponent) NotSmall
+    else (w << 8) | ((e + 64).toLong << 1) | (if (negative) 1L else 0L)
+  }
 
   def decimal(s: String): java.math.BigDecimal = {
     if (!isDecimal(s)) throw NotANumber

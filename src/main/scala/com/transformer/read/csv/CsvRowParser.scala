@@ -24,7 +24,7 @@ import scala.collection.mutable.ArrayBuffer
   *
   * Allocates one [[StringBuilder]] per field and one [[ArrayBuffer]] per row.
   */
-final class CsvRowParser(in: Reader, opts: CsvOptions, source: String = "<input>") {
+final class CsvRowParser(in: Reader, opts: CsvOptions, source: String = "<input>") extends CsvRows {
   private val reader = new PushbackReader(in, 2)
   private val delim = opts.delimiter
   private val quote = opts.quote

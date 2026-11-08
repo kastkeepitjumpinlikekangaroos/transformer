@@ -16,10 +16,13 @@ object InputResolver {
     }
     input.detectedFormat match {
       case "csv" =>
-        CsvReader.fromPath(input.path, CsvOptions.fromMap(input.options))
+        val target = input.options.get(InputFilePath.PartitionSizeKey)
+          .map(OptionValues.positiveLong(InputFilePath.PartitionSizeKey, _))
+          .getOrElse(CsvOptions.DefaultPartitionBytes)
+        CsvReader.fromPath(input.path, CsvOptions.fromMap(input.options).copy(partitionBytes = target))
       case "parquet" =>
-        val target = input.options.get(InputFilePath.ParquetPartitionSizeKey)
-          .map(OptionValues.positiveLong(InputFilePath.ParquetPartitionSizeKey, _))
+        val target = input.options.get(InputFilePath.PartitionSizeKey)
+          .map(OptionValues.positiveLong(InputFilePath.PartitionSizeKey, _))
           .getOrElse(ParquetReader.DefaultTargetBytesPerPartition)
         val binaryAsString = input.options.get(InputFilePath.ParquetBinaryAsStringKey)
           .exists(OptionValues.bool(InputFilePath.ParquetBinaryAsStringKey, _))

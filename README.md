@@ -285,8 +285,8 @@ java -jar transformer.jar query \
     the result's partitions that has rows, written in parallel as a job writes
     a table: `COPY (SELECT ...) TO 'day=1' (FORMAT parquet,
     PER_PARTITION_OUTPUT true)` writes `day=1/part-00000.parquet`, ..., a file
-    for each CSV file a scan reads or each ~256 MB of a parquet file's row
-    groups, and one for an aggregate. It takes `parquet_write_parallelism`
+    for each CSV file a scan reads (each ~64 MB of a large UTF-8 one) or each
+    ~256 MB of a parquet file's row groups, and one for an aggregate. It takes `parquet_write_parallelism`
     too, and says `Wrote 5958 rows to day=1 (18 files)`. It writes no
     `_run.json`, so `--table` reads the directory as its files in name order,
     which is the result's order. A write that fails or is stopped leaves no
@@ -944,7 +944,12 @@ chosen `job.json` without re-running anything.
   a separate escape character (which escapes itself too), delimiters and line
   breaks inside quotes, `\n`, `\r\n` and lone `\r` line endings, and any
   character as the delimiter, quote or escape. A UTF-8 byte-order mark before
-  the first row is dropped.
+  the first row is dropped. A UTF-8 file whose delimiter, quote and escape are
+  ASCII is parsed straight off its bytes, and one larger than 64 MB
+  (`read_partition_size_bytes`) is read on several threads, a partition for
+  each range of about that many bytes, cut where rows start: a scan of the
+  file first finds where each range's first row starts, whatever quoted line
+  breaks it crosses. Any other file is one partition.
 - **NULL is the null string written unquoted** (the PostgreSQL rule). A quoted
   field is always a value, so `""` is the empty string and `"NULL"` is the text
   `NULL` even when `nullValue` is `NULL`. The writer writes a NULL as the null
@@ -1032,7 +1037,7 @@ Options (passed via `InputFilePath.options` / `OutputFilePath.options`):
 | `nullValue` | `""` | The null string: an unquoted field equal to it is NULL. It cannot hold the delimiter or a line break, or start with the quote |
 | `lineEnding` (output) | `\n` | `\n`, `\r\n` or `\r` |
 | `inferSchema` | `true` | If false, `columns` is required (input) |
-| `read_partition_size_bytes` (input, parquet only) | 256 MB | The bytes of row groups one partition reads, a whole number |
+| `read_partition_size_bytes` (input) | 256 MB of parquet row groups, 64 MB of CSV text | The bytes one partition reads, a whole number: a parquet file's row groups, or a UTF-8 CSV file's text, cut where rows start |
 | `binaryAsString` (input, parquet only) | `false` | Read each `BINARY` column with no annotation as a `STRING` of its UTF-8 bytes (Spark's option of the name), for the text older writers such as Impala and Hive stored unannotated; a value that is not UTF-8 fails the read, naming its column and its row of the file. `BSON`, `FIXED_LEN_BYTE_ARRAY` and annotated columns keep their types |
 | `charset` | `UTF-8` | Bytes it cannot decode, or characters it cannot encode, fail the read or write |
 | `parquet_row_group_size`, `parquet_write_parallelism` (output, parquet only) | 32 MB, by heap | The bytes of a row group, and how many part files are written at once, each a whole number |

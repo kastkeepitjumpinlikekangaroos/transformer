@@ -455,4 +455,40 @@ class CoreTypesTest {
     assertEquals(0, mvs.head.numPartitions)
     assertEquals(0L, mvs.head.totalRows)
   }
+
+  /** `NumberText` reads a decimal of few digits by one exact multiplication
+    * or division (Clinger's fast path) and every other through the JDK: both
+    * must give the very double `Double.parseDouble` gives, and the very float
+    * `Float.parseFloat` gives, bit for bit, signed zeros included, and refuse
+    * what they refused. Decimals drawn around the fast path's edges: 1 to 18
+    * significant digits, leading and trailing zeros, a point anywhere, powers
+    * of ten to 30 either way, either sign. */
+  @Test def aDecimalReadsAsTheJdkReadsItOnEitherPath(): Unit = {
+    val rnd = new scala.util.Random(20261108L)
+    def digits(n: Int): String = Iterator.fill(n)(('0' + rnd.nextInt(10)).toChar).mkString
+    val texts = Iterator.fill(200000) {
+      val whole = digits(rnd.nextInt(10))
+      val fraction = if (rnd.nextBoolean()) "." + digits(rnd.nextInt(10)) else ""
+      val body = if (whole.isEmpty && fraction.length <= 1) "0" + fraction else whole + fraction
+      val exponent = rnd.nextInt(4) match {
+        case 0 => s"e${rnd.nextInt(61) - 30}"
+        case 1 => s"E+${rnd.nextInt(12)}"
+        case _ => ""
+      }
+      Seq("", "-", "+")(rnd.nextInt(3)) + body + exponent
+    }.toVector ++ Seq("0", "-0", "-0.0", "0e5", "1e22", "1e23", "123456789012345", "1234567890123456", "9007199254740993",
+      "0.1", "0.2", "0.30000000000000004", "1e-22", "-1e-23", "3.4028235e38", "1.4e-45", "16777217", "1.1754944e-38")
+    texts.foreach { t =>
+      // A number past the type, or a nonzero one it reads as 0, is refused.
+      val nonzero = t.takeWhile(c => c != 'e' && c != 'E').exists(c => c >= '1' && c <= '9')
+      val d = java.lang.Double.parseDouble(t)
+      if (!d.isInfinite && !(d == 0.0 && nonzero))
+        assertEquals(s"DOUBLE '$t'", java.lang.Double.doubleToRawLongBits(d), java.lang.Double.doubleToRawLongBits(NumberText.double(t)))
+      else assertThrows(classOf[RuntimeException], () => NumberText.double(t))
+      val f = java.lang.Float.parseFloat(t)
+      if (!f.isInfinite && !(f == 0.0f && nonzero))
+        assertEquals(s"FLOAT '$t'", java.lang.Float.floatToRawIntBits(f), java.lang.Float.floatToRawIntBits(NumberText.float(t)))
+      else assertThrows(classOf[RuntimeException], () => NumberText.float(t))
+    }
+  }
 }

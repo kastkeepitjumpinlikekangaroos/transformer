@@ -46,8 +46,9 @@ object InputFilePath {
   /** The formats an input is read as and an output written as. */
   val Formats: Seq[String] = Seq("csv", "parquet")
 
-  /** A parquet input's target bytes per partition. */
-  val ParquetPartitionSizeKey: String = "read_partition_size_bytes"
+  /** An input's target bytes per partition: a parquet file's row groups, or
+    * a UTF-8 CSV file's text. */
+  val PartitionSizeKey: String = "read_partition_size_bytes"
 
   /** A parquet input's: read each `BINARY` column with no annotation as a
     * `STRING` of its UTF-8 bytes, as Spark's option of the name does, for the
@@ -57,7 +58,7 @@ object InputFilePath {
 
   /** The option keys an input of `format` reads. */
   def optionKeys(format: String): Seq[String] =
-    if (format == "parquet") Seq(ParquetPartitionSizeKey, ParquetBinaryAsStringKey) else CsvOptions.Keys
+    if (format == "parquet") Seq(PartitionSizeKey, ParquetBinaryAsStringKey) else CsvOptions.Keys :+ PartitionSizeKey
 
   /** `format`, when it names one of [[Formats]]; `role` says whose. */
   private[job] def checkFormat(format: Option[String], role: String): Unit =
@@ -76,9 +77,9 @@ object InputFilePath {
     checkFormat(in.format, "input")
     val format = in.detectedFormat
     refuseUnknown(in.options, optionKeys(format), s"a $format input")
-    if (format == "parquet") {
-      in.options.get(ParquetPartitionSizeKey).foreach(OptionValues.positiveLong(ParquetPartitionSizeKey, _))
+    in.options.get(PartitionSizeKey).foreach(OptionValues.positiveLong(PartitionSizeKey, _))
+    if (format == "parquet")
       in.options.get(ParquetBinaryAsStringKey).foreach(OptionValues.bool(ParquetBinaryAsStringKey, _))
-    } else { val _ = CsvOptions.fromMap(in.options) }
+    else { val _ = CsvOptions.fromMap(in.options) }
   }
 }

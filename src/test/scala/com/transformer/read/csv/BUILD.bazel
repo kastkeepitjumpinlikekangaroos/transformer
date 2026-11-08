@@ -10,6 +10,19 @@ scala_junit_test(
     ],
 )
 
+# The byte parser against the text parser, and a file cut into ranges at every
+# size against the file read whole.
+scala_junit_test(
+    name = "csv_byte_parser_test",
+    srcs = ["CsvByteParserTest.scala"],
+    suffixes = ["Test"],
+    deps = [
+        "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/read/csv",
+        "@maven//:junit_junit",
+    ],
+)
+
 scala_junit_test(
     name = "csv_reader_test",
     srcs = ["CsvReaderTest.scala"],

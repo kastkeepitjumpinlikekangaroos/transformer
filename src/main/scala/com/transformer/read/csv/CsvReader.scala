@@ -6,8 +6,13 @@ import java.io.{BufferedInputStream, BufferedReader, InputStreamReader, Reader}
 import java.nio.charset.CodingErrorAction
 import java.nio.file.{Files, Path}
 
-/** Reads a folder/glob of CSV files as a single named view. One file is one partition
-  * (the unit of parallelism for the executor).
+/** Reads a folder/glob of CSV files as a single named view. A file is one
+  * partition (the unit of parallelism for the executor), or, when it is UTF-8
+  * with ASCII separators and larger than `options.partitionBytes`, a
+  * partition for each range of about that many bytes, cut where rows start
+  * ([[CsvSplit]]), so one large file is read on several threads. A UTF-8 file
+  * is parsed straight off its bytes ([[CsvByteParser]]), any other through
+  * its decoded text ([[CsvRowParser]]); both read the same rows.
   *
   * Schema is determined once at construction time. If `options.inferSchema` is true,
   * the first `inferenceSampleRows` rows of the files, in glob order, are sampled
@@ -54,15 +59,25 @@ final class CsvReader(val files: IndexedSeq[Path], val options: CsvOptions) exte
     s"its type was inferred from the first ${options.inferenceSampleRows} rows of ${CsvReader.describe(i.sampled)}"
   }
 
-  def numPartitions: Int = files.length
+  /** Each partition's file and, for a file read off its bytes, its range;
+    * null for a file read through its decoded text. */
+  private val partitions: IndexedSeq[(Path, CsvSplit.Range)] =
+    if (!CsvSplit.cuts(options)) files.map(f => (f, null))
+    else files.flatMap { f =>
+      val ranges = CsvSplit.ranges(f, CsvSplit.sizeOf(f), options, options.partitionBytes)
+      CsvReader.withHeader(f, ranges, options).map(r => (f, r))
+    }
+
+  def numPartitions: Int = partitions.length
 
   /** Its strings are decoded text: the decoder refuses half a surrogate pair. */
   override def stringsAreText: Boolean = true
 
   def readPartition(p: Int): Iterator[ColumnarBatch] = {
-    require(p >= 0 && p < files.length, s"partition $p out of range [0,${files.length})")
-    val header = if (p == 0) None else inferred.flatMap(_.header).map(_ -> files.head)
-    new CsvPartitionIterator(files(p), schema, options, typeOrigin, header)
+    require(p >= 0 && p < partitions.length, s"partition $p out of range [0,${partitions.length})")
+    val (file, range) = partitions(p)
+    val header = if (file == files.head) None else inferred.flatMap(_.header).map(_ -> files.head)
+    new CsvPartitionIterator(file, schema, options, typeOrigin, header, range)
   }
 }
 
@@ -244,8 +259,24 @@ object CsvReader {
     } finally channel.close()
   }
 
+  /** `ranges` of `file` with the header row, when the file has one, in the
+    * first: the blank lines before a header are skipped with it, so a range
+    * that starts before the header's row ends joins the first. */
+  private[csv] def withHeader(file: Path, ranges: IndexedSeq[CsvSplit.Range], options: CsvOptions)
+      : IndexedSeq[CsvSplit.Range] =
+    if (!options.header || ranges.length <= 1) ranges
+    else {
+      val headerEnd = naming(file, options) {
+        val parser = new CsvByteParser(file, 0L, CsvSplit.sizeOf(file), atFileStart = true, options, file.toString)
+        try { val _ = nextNonBlank(parser); parser.offset } finally parser.close()
+      }
+      val joined = ranges.takeWhile(_.from < headerEnd)
+      if (joined.length <= 1) ranges
+      else ranges.head.copy(until = joined.last.until) +: ranges.drop(joined.length)
+    }
+
   /** The next row that is not a blank line: a header is never blank. */
-  private[csv] def nextNonBlank(parser: CsvRowParser): Option[Array[String]] = {
+  private[csv] def nextNonBlank(parser: CsvRows): Option[Array[String]] = {
     var r = parser.readRow()
     while (r.isDefined && parser.blank) r = parser.readRow()
     r
@@ -273,27 +304,34 @@ object CsvReader {
     }
   }
 
-  private[csv] def checkWidth(row: Array[String], width: Int, file: Path, line: Long, against: String): Unit =
+  /** `line`, read only when the row fails, is the row's line: a range of a
+    * file finds the line it starts on only then ([[CsvByteParser.line]]). */
+  private[csv] def checkWidth(row: Array[String], width: Int, file: Path, line: => Long, against: String): Unit =
     if (row.length != width) throw new IllegalArgumentException(
       s"CSV file '$file' line $line has ${row.length} field${if (row.length == 1) "" else "s"}, " +
         s"but $against has $width")
 }
 
-/** Iterator that streams one CSV file as a sequence of [[ColumnarBatch]]es of size
-  * `options.batchSize`. Header row (if any) is consumed up front. `header`,
-  * the first file's header names and that file, makes this file's own header
-  * say where each column is ([[CsvReader.columnOrder]]); without it the
-  * header is skipped and fields are read in the schema's order.
+/** Iterator that streams one CSV file, or one `range` of it, as a sequence of
+  * [[ColumnarBatch]]es of size `options.batchSize`. The file's header row (if
+  * any) is consumed up front, from the range at the file's start; a later
+  * range reads it again only to say where each column is. `header`, the first
+  * file's header names and that file, makes this file's own header say where
+  * each column is ([[CsvReader.columnOrder]]); without it the header is
+  * skipped and fields are read in the schema's order. A null `range` reads
+  * the whole file through its decoded text.
   *
   * The file is open from construction until the last row is read or
   * [[close]] is called, whichever comes first, or the construction fails
   * ([[Closing]]).
   */
 final class CsvPartitionIterator(file: Path, schema: Schema, options: CsvOptions, typeOrigin: Option[String] = None,
-    header: Option[(Vector[String], Path)] = None)
+    header: Option[(Vector[String], Path)] = None, range: CsvSplit.Range = null)
     extends Iterator[ColumnarBatch] with AutoCloseable {
 
-  private val parser = CsvReader.naming(file, options)(new CsvRowParser(CsvReader.open(file, options), options, file.toString))
+  private val parser: CsvRows = CsvReader.naming(file, options)(
+    if (range == null) new CsvRowParser(CsvReader.open(file, options), options, file.toString)
+    else new CsvByteParser(file, range.from, range.until, range.first, options, file.toString))
   LeakAudit.opened(this, s"the CSV file '$file'")
   private val width = schema.length
   private val against = if (options.inferSchema) { if (options.header) "its header" else "its first row" } else "the schema"
@@ -302,17 +340,27 @@ final class CsvPartitionIterator(file: Path, schema: Schema, options: CsvOptions
   private val order: Array[Int] =
     try {
       if (!options.header) null
-      else {
+      else if (range == null || range.first) {
         val names = CsvReader.naming(file, options)(CsvReader.nextNonBlank(parser)).map(CsvReader.headerNames(_, options))
         header match {
           case Some((expected, first)) => CsvReader.columnOrder(names, expected, file, first)
           case None => null
         }
+      } else header match {
+        // A later range of a file holds no header: read the file's own, from
+        // its first range, to place the columns.
+        case Some((expected, first)) =>
+          val names = CsvReader.naming(file, options) {
+            val start = new CsvByteParser(file, 0L, CsvSplit.sizeOf(file), atFileStart = true, options, file.toString)
+            try CsvReader.nextNonBlank(start).map(CsvReader.headerNames(_, options)) finally start.close()
+          }
+          CsvReader.columnOrder(names, expected, file, first)
+        case None => null
       }
     } catch { case e: Throwable => close(); throw e }
 
+  // The row `peeked` holds is the parser's last, so `parser.line` is its line.
   private var peeked: Option[Array[String]] = try nextRow() catch { case e: Throwable => close(); throw e }
-  private var peekedLine: Long = parser.line
 
   /** The next row: in a file of two or more columns a blank line is no row. */
   private def nextRow(): Option[Array[String]] = CsvReader.naming(file, options) {
@@ -340,7 +388,6 @@ final class CsvPartitionIterator(file: Path, schema: Schema, options: CsvOptions
       writeRow(batch, rowIdx, peeked.get)
       rowIdx += 1
       peeked = nextRow()
-      peekedLine = parser.line
     } catch { case e: Throwable => close(); throw e }
     batch.setNumRows(rowIdx)
     batch
@@ -358,7 +405,7 @@ final class CsvPartitionIterator(file: Path, schema: Schema, options: CsvOptions
         try CsvValues.parseInto(batch.column(c), row, raw, dt)
         catch {
           case e: CsvValues.Unreadable => throw new IllegalArgumentException(
-            s"CSV file '$file' line $peekedLine, column '${schema.fields(c).name}': " +
+            s"CSV file '$file' line ${parser.line}, column '${schema.fields(c).name}': " +
               s"'${CsvPartitionIterator.excerpt(raw)}' cannot be read as ${e.typeName}" +
               typeOrigin.fold("")(o => s" ($o)"))
         }

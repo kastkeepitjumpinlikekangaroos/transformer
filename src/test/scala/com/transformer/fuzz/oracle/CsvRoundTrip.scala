@@ -155,15 +155,21 @@ object CsvRoundTrip {
             case Malformed.MissingField(at) => (laid.lineOf(laid.lines(at)), s"has ${c.width - 1} field")
             case Malformed.InvalidBytes(_) => (laid.lineOf(laid.invalidByte.get), s"not valid ${f.charset.name}")
           }
-          val msg =
-            try { rowsOf(CsvReader.fromPath(file.toString, options)); fail(s"$m read without failing") }
-            catch {
-              case e: AssertionError => throw e
-              case e: IllegalArgumentException => String.valueOf(e.getMessage)
-            }
-          val atLine = if (m == Malformed.UnclosedQuote) s"opens on line $line" else s"line $line"
-          if (!(msg.contains("text.csv") && msg.contains(atLine) && msg.contains(what)))
-            fail(s"$m failed without naming the file, '$atLine' and '$what': $msg")
+          // Read whole, and cut into ranges of about a sixth of the file each:
+          // a range's first line is the line it starts on in the file.
+          for (bytes <- Seq(options.partitionBytes, cutBytes(file))) {
+            val msg =
+              try {
+                rowsOf(CsvReader.fromPath(file.toString, options.copy(partitionBytes = bytes)))
+                fail(s"$m read without failing")
+              } catch {
+                case e: AssertionError => throw e
+                case e: IllegalArgumentException => String.valueOf(e.getMessage)
+              }
+            val atLine = if (m == Malformed.UnclosedQuote) s"opens on line $line" else s"line $line"
+            if (!(msg.contains("text.csv") && msg.contains(atLine) && msg.contains(what)))
+              fail(s"$m failed without naming the file, '$atLine' and '$what' (ranges of $bytes bytes): $msg")
+          }
           TextReport(failedAsExpected = true, 0, 0, 0)
 
         case None =>
@@ -198,11 +204,18 @@ object CsvRoundTrip {
           val dataRecords = wantRecords.drop(if (c.header.isDefined) c.leadingBlanks + 1 else 0)
           val want = dataRecords.filterNot { case (_, blank, _) => blank && c.width > 1 }.map(_._1.toVector)
           compare("the reader", (0 until c.width).map(i => s"c$i").toVector, want, rowsOf(CsvReader.fromPath(file.toString, options)))
+          // And cut into ranges of about a sixth of the file each, read in
+          // order: the same rows, whatever the cuts split.
+          compare("the reader in ranges", (0 until c.width).map(i => s"c$i").toVector, want,
+            rowsOf(CsvReader.fromPath(file.toString, options.copy(partitionBytes = cutBytes(file)))))
           TextReport(failedAsExpected = false, want.length, dataRecords.count(r => r._2 && c.width == 1),
             dataRecords.count(r => r._2 && c.width > 1))
       }
     } finally deleteRecursively(dir)
   }
+
+  /** A range size that cuts `file` into about six ranges. */
+  private def cutBytes(file: java.nio.file.Path): Long = math.max(1L, Files.size(file) / 6)
 
   private def showRecord(r: (Seq[String], Boolean, Long)): String =
     s"${r._1.map(CsvTextGen.show).mkString("(", ", ", ")")}${if (r._2) " (blank)" else ""} on line ${r._3}"

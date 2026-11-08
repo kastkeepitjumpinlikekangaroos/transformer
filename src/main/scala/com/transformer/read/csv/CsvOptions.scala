@@ -21,12 +21,18 @@ final case class CsvOptions(
     charset: Charset = StandardCharsets.UTF_8,
     columns: Option[Seq[Field]] = None,
     inferenceSampleRows: Int = 1000,
-    batchSize: Int = ColumnarBatch.DefaultCapacity
+    batchSize: Int = ColumnarBatch.DefaultCapacity,
+    partitionBytes: Long = CsvOptions.DefaultPartitionBytes
 ) {
   CsvOptions.checkSeparators(delimiter, quote, escape, nullValue)
 }
 
 object CsvOptions {
+  /** The bytes of a UTF-8 file one partition reads ([[CsvSplit]]): a file
+    * larger than this is read on as many threads as it has such ranges. An
+    * input's `read_partition_size_bytes` sets it. */
+  val DefaultPartitionBytes: Long = 64L * 1024 * 1024
+
   /** Parse a flat string-keyed option bag as supplied through `InputFilePath.options`. */
   /** The option keys a CSV input reads ([[fromMap]]). */
   val Keys: Seq[String] = Seq("inferSchema", "header", "delimiter", "quote", "escape", "nullValue", "charset")

@@ -1990,7 +1990,23 @@ ship a fix or move something from "not done" to "done".
   charset fail the read while the parser is still several lines before them.
   The parser therefore names only the file (`CsvRowParser.InvalidText`), and
   `CsvReader` finds the line by decoding the file again, chunk by chunk,
-  counting line breaks up to the bytes that failed.
+  counting line breaks up to the bytes that failed. `CsvByteParser` decodes a
+  field only as it reads it, and fails the same way, so the message is the
+  same whichever parser read the file.
+- **A large CSV file is several partitions.** A UTF-8 file with ASCII
+  separators past `read_partition_size_bytes` (64 MB) is read as ranges cut
+  where rows start, a partition each (`CsvSplit`), so a job table that reads
+  one as it is writes a part file per range, as one over a large parquet file
+  writes one per ~256 MB of row groups; cap it with `maxPartitions`. A range's
+  rows come in file order, and so do the ranges. Where a row starts cannot be
+  read off the bytes near a cut (a quoted field may hold line breaks, and a
+  quote in an unquoted field opens nothing), so each chunk is scanned from
+  every state the parser could be in at its start and the states chained in
+  file order; a range's first line is counted only when one of its rows fails,
+  by counting the line breaks before it. A header is the first row that is not
+  blank, and the blank lines before it are skipped with it, so with a header
+  every range that starts before the header's row ends joins the first
+  (`CsvReader.withHeader`): a later range read them, and the header, as rows.
 - **A one-column CSV file writes a NULL as a blank line.** With the default
   null string a NULL is an empty field, and a row of one empty field is a blank
   line, so a reader that skips blank lines loses the row. Blank lines are rows

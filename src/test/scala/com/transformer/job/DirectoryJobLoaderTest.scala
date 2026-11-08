@@ -215,8 +215,11 @@ class DirectoryJobLoaderTest {
     assertEquals("input 't' (config.json): unknown key 'formatt'; an input's config takes path, options, cache, format",
       failure("""{"path": "data/t.csv", "formatt": "parquet"}"""))
     assertEquals("input 't' (config.json): Unknown option 'delimeter' for a csv input, which reads inferSchema, " +
-      "header, delimiter, quote, escape, nullValue, charset",
+      "header, delimiter, quote, escape, nullValue, charset, read_partition_size_bytes",
       failure("""{"path": "data/t.csv", "options": {"delimeter": ";"}}"""))
+    assertEquals("input 't' (config.json): Option 'read_partition_size_bytes' must be a whole number, 1 or more, " +
+      "not '0'",
+      failure("""{"path": "data/t.csv", "options": {"read_partition_size_bytes": "0"}}"""))
     assertEquals("input 't' (config.json): Option 'header' must be true or false, not 'yes'",
       failure("""{"path": "data/t.csv", "options": {"header": "yes"}}"""))
     assertEquals("input 't' (config.json): Unsupported format 'tsv'; an input is csv or parquet",
