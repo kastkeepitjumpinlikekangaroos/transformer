@@ -28,9 +28,9 @@ Everything between input and output is `ColumnarBatch` — a fixed-capacity batc
 of rows with one typed column vector per field. Operators read batches and
 emit batches. Expression evaluation runs in two modes: pipeline operators
 (Project, Filter) drive `Expr.evalVec(batch): ColumnVector` for column-at-a-time
-primitive-array work (no boxing, JIT-friendly inner loops); RowBuf-driven
-paths (window per-row callbacks) still use boxed `Any` via
-`Expr.eval(batch, row)`. A hash join boxes no row: it gathers its output a
+primitive-array work (no boxing, JIT-friendly inner loops); a window
+evaluates a LAG or LEAD value and an aggregate's arguments with boxed
+`Expr.eval(batch, row)`, at the rows its frames take (§5c). A hash join boxes no row: it gathers its output a
 column at a time by selection vectors, and evaluates its residual condition
 with `evalVec` over a chunk of candidate pairs (§8). Nor does a sort: it holds
 its rows in typed chunks, evaluates a computed key once a batch, and compares
@@ -49,7 +49,7 @@ keys a type at a time (§2e). See
 | `write/parquet/` | Parquet output. | `ParquetSchema.scala` (the parquet schema transformer writes for a `Schema`), `ParquetWriter.scala` (staged and committed as `CsvWriter` is) |
 | `sql/parse/` | JSqlParser façade: one statement, none of its text lost on the way to the AST, and no tree too deep to walk. | `SqlParser.scala` (refuses text after the statement's `;` and a repeated tail clause JSqlParser overwrites — see §10; refuses parentheses that do not balance and a tree deeper than `MaxNesting`, 256 levels, once AND / OR chains are regrouped balanced; `unquote` / `quote`, the one rule for the name a quoted identifier names; `escapeLiteralText`, the text a JDBC `{d '...'}` escape was written with, which its node does not keep) |
 | `sql/plan/` | Expression types, logical plan, JSqlParser → logical conversion, analyzer. | `Expr.scala`, `Ops.scala` (the one total order: `cmp`, and the primitives each type orders by, `floatCompare`, `stringCompare`, `binaryCompare`, `decimalCompare`), `KeyOrder.scala` (a sort key's typed order, `SortKey.order`, the twin of `SortKey.compare` over two vectors, §2e), `FunctionCatalog.scala` (every function a query can call, one entry each, which the binder binds by and the README's lists, the fuzz generators and the tests read), `Funcs.scala` (the scalar functions' implementations), `Window.scala` (WindowFn / WindowSpec / WindowFrame ADTs), `LogicalPlan.scala`, `PendingCteView.scala` (placeholder for an unresolved CTE reference), `Analyzer.scala`, `LogicalBuilder.scala` (largest file in the repo), `LogicalOptimizer.scala` and its passes (`FilterPushdown`, `JoinOrder`, `ColumnProjectionPushdown`), `PlanValidator.scala` (the check every stage's plan passes, §9), `PlanSql.scala` (a plan printed as SQL the binder reads back, "Plans as SQL"), `PlanTree.scala` (a plan as EXPLAIN's tree), `UnsupportedClauses.scala` (the rejection pass that runs before binding, and its audit of every JSqlParser getter the binder does not read — see §10) |
-| `sql/exec/` | Physical operators + planner + entry point. | `PhysicalPlan.scala`, `AggregateExec.scala`, `JoinExec.scala` (the hash join's four paths, every one probing through one resumable cursor, §8), `SortExec.scala` (also `TopNExec`, and what both build on: `SortLayout`, where each key is read; `SortRun`, a partition's rows in typed chunks; the cursors and the `LoserTree` the merge reads them through, §2e), `DistinctExec.scala`, `UnionExec.scala`, `WindowExec.scala`, `RowBuf.scala`, `PhysicalPlanner.scala` (with `preMaterialize`, the pass that publishes every shared result before a plan runs, §2b), `SharedResult.scala` (the trait an operator holding a result computed once extends, an exchange or a broadcast join, and `SharedOnce`, the publication it is kept in), `CteResolver.scala` (inline-vs-materialize CTE pass + `PhysicalPlanView`), `SqlEngine.scala`, `Explain.scala` (what `EXPLAIN` returns) |
+| `sql/exec/` | Physical operators + planner + entry point. | `PhysicalPlan.scala`, `AggregateExec.scala`, `JoinExec.scala` (the hash join's four paths, every one probing through one resumable cursor, §8), `SortExec.scala` (also `TopNExec`, and what both build on: `SortLayout`, where each key is read; `SortRun`, a partition's rows in typed chunks; the cursors and the `LoserTree` the merge reads them through, §2e), `DistinctExec.scala`, `UnionExec.scala`, `WindowExec.scala` (rows held as a sort holds them, partitions grouped by key, §5b), `KeyedRows.scala` (a join's build rows and a window's partitions grouped by key, no key object a row, §8), `PhysicalPlanner.scala` (with `preMaterialize`, the pass that publishes every shared result before a plan runs, §2b), `SharedResult.scala` (the trait an operator holding a result computed once extends, an exchange or a broadcast join, and `SharedOnce`, the publication it is kept in), `CteResolver.scala` (inline-vs-materialize CTE pass + `PhysicalPlanView`), `SqlEngine.scala`, `Explain.scala` (what `EXPLAIN` returns) |
 | `job/` | User-facing API + runner. Depends directly on `read/{csv,parquet}` and `write/{csv,parquet}` — parquet is a first-class format. | `DataJob.scala`, `InputFilePath.scala`, `OutputFilePath.scala`, `SQLTask.scala`, `JobResult.scala`, `InputResolver.scala`, `JobFiles.scala` (filesystem ops for the GUI's edit-validation flow — `writeValidationSql` / `deleteValidation`), `TaskDag.scala` (DAG analyzer/builder from SQL refs; `TaskDag` + `TaskDagNode` are public so the GUI can render without re-implementing), `TaskProgressListener.scala` (per-task callbacks fired from runner worker threads), `TaskRunRecord.scala` (`_run.json` write/read/discover for per-task run records — `Running` while a run writes the directory, then every final status, with `_validation-<slug>.csv` failure samples; `clear`, which deletes what a run wrote beside the record), `OutputDirectory.scala` (the order every writer of an output directory follows — check, mark `Running`, clear, stage, commit, final record — and what a run that ends without output leaves, `settle`; §3a), `JobRunRecord.scala` (`job.json` aggregate manifest pointing at every task's record + the run's warnings), `JobOutputLayout.scala` (classifies an output dir as `SingleRun`/`MultiRun`/`Empty` for the GUI's run picker), `DirectoryJobLoader.scala` (DBT-style directory loader; supports optional per-table `output.json` with `partitionBy`; threads default `<outputDir>/job.json` as `jobRunOutput` so the manifest lives alongside its data), `Json.scala` (stdlib JSON parser used by the loader + record readers) |
 | `gui/` | JavaFX visualizer/runner. Depends on `job/`, `core/`, `read/{csv,parquet}/`, `sql/exec/`, `temporal/` (and on `write/{csv,parquet}/` through `job/`), plus `org.openjfx:javafx-{base,controls,graphics}` (the platform-classifier jars), RichTextFX (the SQL editor, with the flowless / reactfx / undofx / wellbehavedfx jars its API is made of) and AtlantaFX (the theme). `JobSession.scala` and `DagLayout.scala` build separately as `gui:session`, which has no JavaFX dependency; the vim engine (`VimKey`, `VimCommand`, `VimText`, `VimEngine`) builds as `gui:vim`, with no dependency at all. `gui` exports both, so tests and the fuzz harness reach them without the toolkit. What both GUIs (this one and `viewer/`) are built from is `gui:components`: `Theme`, `transformer.css`, `Icons`, `FxHelpers`, `SqlHighlighter`, `SqlEditor`, `VimKeyEvents`, `SqlView`, `SqlErrorDialog`, `ShortcutsDialog`, `PersistDialog`, `ResultPersister`, `DataGrid`, `QueryConsole`, `ChartPane`, `ChartCanvas` and `GraphCanvas`; `gui` exports it too. What a chart draws (`ChartData`, `ChartScale`) builds as `gui:chart`, with no JavaFX. | `GuiApp.scala` (Application boot: installs the theme, then a BorderPane with the menu bar (in the macOS menu bar there) and the header (`ControlsPanel`) above a vertical split of the DAG over the ResultsTabPane; scene-level ⌘R / Ctrl+R accelerator calls `controls.triggerRun()`; File, View (fit, zoom, Vim Keybindings) and Help menus), `Theme.scala` (AtlantaFX Primer Dark as the user-agent stylesheet; `Theme.style` adds `transformer.css` and a generated stylesheet naming the installed monospace family to every scene, dialog and alert; `Palette`, the theme's colours, for the canvas), `transformer.css` (the GUI's own style classes in the theme's looked-up colours, and the SQL token colours; ships in the jar as `com/transformer/gui/transformer.css`), `Icons.scala` (SVG line icons), `JobSession.scala` (mutable FX-thread session state — jobDir, executionTime, outputDir, DAG, per-task UI states, task records, historical runs, job manifest, available run snapshots, selected run; loads `<outputDir>/job.json` (or any sibling snapshot the user picks) and follows each task's `runFile` to reconstruct full `TaskStatus` including `ValidationFailed(failures)` with sample CSVs, and a task whose record says `Running` as `UiTaskState.Unfinished`; `buildInteractiveCatalog` assembles a Catalog over inputs + persisted task outputs for ad-hoc SQL), `DagLayout.scala` (pure-Scala layered DAG layout), `GraphCanvas.scala` (components: `GraphCanvas`, the canvas both GUIs draw graphs on — a dot grid, pan/zoom, cards with a bar in a status colour, curved edges, fitting text; `GraphOverlay`, the zoom controls and a summary row over one), `DagCanvas.scala` (`DagCanvas`: the job's DAG on a `GraphCanvas` — the selection's edges in the accent colour, click/double-click; `DagOverlay`: the per-status task counts over it), `ControlsPanel.scala` (the header: open job, execution date + `HH:mm:ss` time, output-dir field, optional run picker for multi-run output dirs, a status pill with live progress, Run on a worker thread; exposes `triggerRun()` for the keyboard accelerator), `TaskDetailsPanel.scala` (the selected task/input: a header with the actions on it, a column of details — status chips, deps, output, error, validations — and a Source/Rendered SQL column editable in place, where vim's `:w` saves and `:q` cancels), `SqlEditor.scala` (the SQL editor everywhere: RichTextFX `CodeArea`, `SqlHighlighter` styling, line numbers, a status line, and vim through `VimEngine` over a `VimBuffer` on the area while `SqlEditor.vimEnabled` is on, remembered in java.util.prefs), `VimKeyEvents.scala` (a JavaFX key event as an engine key, a platform shortcut, or the window's), `VimKey.scala` / `VimCommand.scala` / `VimText.scala` / `VimEngine.scala` (`gui:vim`: key notation; the normal/visual command grammar and its parser; lines, words, paragraphs, text objects and vim regex over a string; and the engine — modes, operators, registers, undo, `.`, macros, search, ex commands), `SqlHighlighter.scala` (pure-Scala tokenizer: keywords, functions (a word before `(`), types (where one is written), strings, numbers, comments, templates, and each kind's style class — testable, no JavaFX deps), `SqlView.scala` (a read-only `SqlEditor` the host can make editable, with a Copy action for the host's header), `ResultsTabPane.scala` (5 tabs: **Task details**, Output data, Validations — per-validation cards with an Edit… button that pops out the `AddValidationDialog.showEdit` editor (round-trips through `JobFiles.writeValidationSql` / `deleteValidation`) — **SQL console**, Run log), `AddValidationDialog.scala` (the validation editor dialog used by both the task-details chip and the per-card Edit button; supports add + edit + delete; `:w` presses Save, `:q` Cancel), `AddTableDialog.scala`, `AddInputDialog.scala`, `QueryConsole.scala` (components: a `SqlEditor` with Run query and Persist results… beside the result, or above it with `Orientation.VERTICAL`, as the data viewer's query tabs have it: a `DataGrid` of its rows in a Rows tab beside a Chart tab; ⌘⏎ / Ctrl+Enter runs it; the host's `prepare` runs on the FX thread and returns the catalog builder the worker calls; materializes the result, its partitions read at once on the pool with a stop of its own (`ParallelDrain.eachPartition`, a failure in one stopping the rest), so Persist can replay it and the chart read every row), `ChartPane.scala` (components: the Chart tab — the type, X, Y and its aggregation, Split by — over a `ChartCanvas`, worked out on a worker while the tab shows; Save PNG… paints the chart again at twice its size and writes it with `ImageIO`), `ChartCanvas.scala` (components: bars, lines, areas, dots or a pie on a plain `Canvas` — axes, legend, the pointer's reading; below 240px tall, axes untitled to keep the plot's height — and `image`, the same paint at a scale), `ChartData.scala` (`gui:chart`: `ChartSpec`, what to draw, and `ChartSpec.fit`, which suggests one for a result and carries one over to the next; `ChartData.build`, one pass over a result's batches into what each X and series hold, then series in order, folded into Other past eight), `ChartScale.scala` (`gui:chart`: round ticks, calendar ticks in UTC, and how ticks, values and times are written), `DataGrid.scala` (components: rows in a `TableView` — each column's type under its name, NULL in its own style, numbers right, sorting by value, ⌘C copies rows — plus `DataGrid.sample`, a view's first rows), `SqlConsolePanel.scala` (the job's console: chips for the registered views above a `QueryConsole` over `JobSession.buildInteractiveCatalog`), `PersistDialog.scala` (modal: output dir, format, maxPartitions, CSV header — mirrors `OutputFilePath` fields), `ResultPersister.scala` (writes a `MaterializedView` through `job.OutputDirectory`, as a job's task writes its directory: strays refused, a `Running` mark, parts staged and committed, a `Succeeded` record naming them, or a `Failed` one and no part file), `ShortcutsDialog.scala` (Help > Keyboard Shortcuts), `SqlErrorDialog.scala`, `FxHelpers.scala` |
 | `viewer/` | The data viewer, a standalone JavaFX app (`//:transformer_viewer`): every job output in a folder as a dataset, SQL over all of their tables with a chart of each result, and an inspector per table (its rows, columns, recorded details and lineage within and across jobs). Depends on `gui:components`, `job/`, `core/`, `sql/exec/`. `viewer:model` (`RunFolder`, `Lineage`, `LineageLayout`, `ViewerSession` with `QueryCatalog`, `InspectorView` and `InspectorHistory`) has no JavaFX; see §4. | `ViewerApp.scala` (the window, menus and header; `ViewerMain`, the entry point, apart from the `Application` so `java -jar` starts it), `RunFolder.scala` (finding the runs, grouping them into datasets, names; `TableInfo.status`, `Running` for a table whose `_run.json` says so whatever `job.json` says), `Lineage.scala` (nodes, edges, input → table matching, a node's whole lineage), `LineageLayout.scala` (boxes and cards, of the folder or of one lineage), `ViewerSession.scala` (state, selection, the run shown per dataset, finding a selection again in a folder read again, `QueryCatalog`, an inspector's views and Back/Forward history), `ViewerTabs.scala` (the workspace: query tabs, inspector tabs, the preview tab), `InspectorPane.scala` (an inspector's header and views; `SamplePane`, `ColumnsPane`, `TablesPane`), `DetailsPanel.scala` (the Details view), `LineageCanvas.scala` (the Lineage view on a `GraphCanvas`; `LineageOverlay` with its whole-folder switch), `DatasetTree.scala` (the list with its filter) |
@@ -83,7 +83,7 @@ If you add a new format (orc, json, avro), wire it the same way: a `read/<x>`
 (which `DataJob.materializeIfNeeded`, the GUI's previews and the data viewer
 all read an output through).
 
-### 2. ColumnarBatch + RowBuf
+### 2. ColumnarBatch
 
 `ColumnarBatch` is the unit that flows through operators. Each column is
 typed:
@@ -142,11 +142,10 @@ partition may move from thread to thread between reads, each finished before
 the next begins: no iterator keeps state tied to its thread, and no batch
 changes once `next()` has returned it.
 
-When operators need to evaluate an `Expr` over a *materialized row* (window
-callbacks), they use `RowBuf`:
-a reusable 1-row batch that the surrounding loop refills with `.set(rowArr)`
-or `.setFromBatch(srcBatch, srcRow)`. Don't allocate fresh `ColumnarBatch`es
-per row in tight loops — that defeats the JIT.
+An operator that evaluates an `Expr` at one row calls `eval(batch, row)` on
+the batch the row is in, as a window does at a row of the chunk holding it;
+it never copies a row into a batch of its own, nor allocates a
+`ColumnarBatch` per row in a tight loop, which defeats the JIT.
 
 `ColumnarBatch.selectByBoolean(mask: BooleanVector)` is the canonical
 WHERE-applies-NULL-as-false filter primitive. It carries an
@@ -177,8 +176,8 @@ filter keeps (`Filter: a > 1; keeps no column`).
 
 ### 2a. KeyCodec — packed keys for pipeline breakers
 
-`HashAggregate`, `Distinct`, and `WindowExec.processSpec` all
-key into a `HashMap` per row (`HashJoin` keys by `KeyedRows`, below). The old implementation built a `Seq[Any]` per
+`HashAggregate` and `Distinct` key into a `HashMap` per row (`HashJoin`, and
+`WindowExec`'s `PARTITION BY`, group rows by `KeyedRows`, below and §5b). The old implementation built a `Seq[Any]` per
 row (allocation + boxed-element walk on every `hashCode`/`equals`), which
 dominated CPU once group cardinality climbed into the millions.
 `core/HashKeys.scala` replaces that with a small codec hierarchy:
@@ -256,11 +255,13 @@ decimal by its nearest double, which depends on the value alone; decimals a
 double cannot tell apart share a route, which costs balance, never correctness.
 
 `WindowExec` applies both rules at once, deliberately: `PARTITION BY` is an
-identity and goes through a `KeyCodec` like every other breaker's key, while the
-`ORDER BY` peer groups `RANK`/`DENSE_RANK` share a rank on are an ordering
-question and go through `Ops.cmp` — the same comparison `sortPartition` used, so
-the peer test and the sort cannot disagree. `sameKey` asked `Ops.eq` instead
-until plan 06; see [gotchas.md](gotchas.md).
+identity and goes through `JoinKeys.sameGroup`, which keys every type as the
+codecs do (a NULL equal to a NULL, as a GROUP BY has it), while the `ORDER BY`
+peer groups `RANK`/`DENSE_RANK` share a rank on are an ordering question and go
+through the comparator the partition was sorted with (`Partition.peers`: each
+key's typed `KeyOrder`, `Ops.cmp`'s order), so the peer test and the sort
+cannot disagree. The peer test asked `Ops.eq` instead until plan 06; see
+[gotchas.md](gotchas.md).
 
 **Single-Long fast path (`LongHashMap`).** When `GROUP BY` / `JOIN ON` boils
 down to one fixed-width-numeric ColRef key (Int / Long / Date / Timestamp /
@@ -1604,7 +1605,7 @@ equal to `0.0`. Strings compare lexicographically, booleans naturally, and
 byte arrays byte by byte as unsigned values. `Ops.eq` is the canonical
 NULL-free EQUALITY and decides `=`, `IN` and `NULLIF`, and it is `cmp(a, b) ==
 0` for every pair of values, floats included (until plans/robustness/21 it
-followed IEEE on floats, which made `WindowExec.sameKey` wrong when it asked
+followed IEEE on floats, which made the window's peer test wrong when it asked
 `eq` whether two sorted rows tied).
 Both dispatch on the boxed value's class, so a new boxed type needs a case of
 its own: the fallback compares `toString`, which for a byte array was its
@@ -1614,10 +1615,10 @@ identity hash.
 
 `Expr` also exposes `def evalVec(batch: ColumnarBatch): ColumnVector` — one
 call evaluates the expression across every row of a batch and returns a typed
-result column. This is the path `ProjectExec` and `FilterExec` use; the
-RowBuf-driven sites (sort/join/window/aggregate-state updates) still call
-`eval(batch, row)` because they're working on 1-row batches where
-vectorization gives nothing back.
+result column. This is the path `ProjectExec` and `FilterExec` use; a window
+still calls `eval(batch, row)` for a LAG or LEAD value and for an aggregate's
+arguments, at the rows its frames take, so no row that no frame reads is
+evaluated (an argument failing there would fail the query).
 
 The trait carries a default implementation that allocates an output vector and
 loops per-row `eval` writing through `setBoxed` — so any `Expr` is correct out
@@ -1810,36 +1811,38 @@ vectorized path once it fed the enclosing `+`.
 ### 5b. Vectorized key extraction in pipeline breakers
 
 `HashAggregateExec`, `HashJoinExec`, and `WindowExec` all derive a "key" from
-each input row to drive a HashMap lookup. When the key expression is a pure
-`ColRefExpr` (the common case for `GROUP BY a`, `JOIN ON x = y`, `PARTITION BY
-p`) the existing `KeyCodec.encodeFromBatch` path reads typed primitives
-directly from the source `ColumnVector`s — no boxing, no Expr dispatch.
-
-When the key is a computed expression (`GROUP BY a + b`, `JOIN ON x.id =
-y.user_id + 1`), the operators evaluate each key Expr **once per batch via
-`evalVec`** and read the boxed per-row value from the resulting vector,
-instead of running per-row `Expr.eval` through a `RowBuf`. The win compounds
-with the `evalVec` overrides above: `BinOpExpr.evalVec` returns a single
-typed vector for the whole batch instead of N recursive `Expr.eval` calls.
+each input row. When the key expression is a pure `ColRefExpr` (the common
+case for `GROUP BY a`, `JOIN ON x = y`, `PARTITION BY p`) each reads it from
+the source `ColumnVector` as it is, no boxing and no Expr dispatch. When the
+key is a computed expression (`GROUP BY a + b`, `JOIN ON x.id = y.user_id +
+1`), the operators evaluate each key Expr **once per batch via `evalVec`**,
+never row by row. The win compounds with the `evalVec` overrides above:
+`BinOpExpr.evalVec` returns a single typed vector for the whole batch instead
+of N recursive `Expr.eval` calls.
 
 - **`HashAggregateExec.partialAggregate`** computes `keyVecs: Array[ColumnVector]`
   once per scan batch for non-ColRef keys. The per-row loop reads
   `keyVecs(i).getBoxed(r)` into the key buffer instead of calling
   `keyExprs(i).eval(batch, r)`.
-- **`HashJoinExec`** does the same on both sides. Computed build-side keys
-  are evaluated and encoded per scan batch as the build side is collected;
-  ColRef build keys are encoded from the compacted build batch through a
-  codec bound to the build columns, the probe's codec layout, so both sides'
-  keys compare equal. Probe-side keys are evaluated once per probe batch by
-  the probe cursor, when it moves to the batch, however many fills that
-  batch's rows take.
-- **`WindowExec`** is more invasive: during the single materialization pass
-  it eval-vecs each spec's partition keys + order keys per scan batch and
-  stashes the per-row values in `Array[Array[Any]]` arrays. Downstream
-  partitioning (`processSpec`), the sort comparator (`sortPartition`), and
-  rank / dense_rank tie detection all read from those pre-computed arrays.
-  LAG/LEAD args and aggregate args still go through the per-row path — a
-  follow-up that pairs with plan 04 (sharding).
+- **`HashJoinExec`** does the same on both sides: a computed build key is
+  evaluated once over the compacted build batch, a probe key once per probe
+  batch by the probe cursor, when it moves to the batch, however many fills
+  that batch's rows take. Neither side encodes a key object: both hash their
+  keys a column at a time (`JoinKeys.hashes`) and compare them column by
+  column (`KeyedRows`, §8).
+- **`WindowExec`** holds its rows as a sort does (`SortRun`: copied into
+  chunks of a batch's capacity, each spec's partition and order keys beside
+  them, a computed key evaluated once a batch, `SortLayout`), and names a row
+  `chunk << SortRun.Shift | row`. Each spec groups the names by partition key
+  (`KeyedRows.partitions`, hashed a column at a time, a NULL equal to a NULL),
+  sorts each partition stably by its order keys (`SortRun.sortNames`, the
+  first key gathered once into longs where a long holds its order, the rest
+  read from the rows only on a tie), and writes each window's values into a
+  typed vector a chunk; a chunk leaves as it is, the windows' vectors beside
+  its columns, so rows leave in the order they came. `RANK`/`DENSE_RANK` tie
+  rows by the comparator the partition was sorted with (`Partition.peers`).
+  A LAG or LEAD value and an aggregate's arguments are evaluated at the one
+  row a frame takes, as often as a frame takes it (`RowArgs`, §5c).
 - **`SortExec` and `TopNExec`** read a key that is a column in place and
   evaluate any other once per batch into a column of their own beside the
   row's (`SortLayout`), where they keep it: a sort's run holds it, typed, and
@@ -1851,7 +1854,10 @@ typed vector for the whole batch instead of N recursive `Expr.eval` calls.
 `AggState` exposes three update entry points:
 
 - **`updateAt(argVecs: Array[ColumnVector], row: Int)`** — fast path used by
-  `HashAggregateExec`'s GROUP BY loop. The caller pre-evaluates each
+  `HashAggregateExec`'s GROUP BY loop, and the one a window's frame hands a
+  state a row through: its arguments evaluated at that row alone into vectors
+  of one row (`RowArgs`), so no argument is evaluated at a row no frame takes.
+  The aggregate's caller pre-evaluates each
   aggregate's args once per batch via `Expr.evalVec` (caching the result
   vectors in an `ArgVecsCache` reused across batches) and the state reads
   typed primitives directly from the vector — no per-row `Expr.eval`
@@ -1872,11 +1878,6 @@ typed vector for the whole batch instead of N recursive `Expr.eval` calls.
   aggregate `a`, every one of the same class. Called on one of those states;
   the primitive states read the argument's vector through one type dispatch
   a batch, the rest fall back to `updateAt` a row at a time.
-- **`update(agg, batch, row)`** — legacy row-form, kept only for
-  `WindowExec` which feeds 1-row `RowBuf` batches where vectorized pre-eval
-  gives nothing back. The default implementation pre-evaluates each arg
-  once per call and delegates to `updateAt`, so ColRef args alias the
-  RowBuf's underlying column at zero alloc cost.
 
 `HashAggregateExec.partialAggregate` pre-evaluates `argVecsByAgg` once per
 batch, then finds every row's states first, a map lookup a row

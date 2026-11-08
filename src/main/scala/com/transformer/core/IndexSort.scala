@@ -28,6 +28,17 @@ object IndexSort {
     mergeSort(aux, perm, 0, n, cmp)
   }
 
+  /** Sort `perm(from)` to `perm(until - 1)` by `cmp`, stably, through `aux`,
+    * at least `until` long, whose elements from `from` to `until` it
+    * overwrites: one `aux` serves every range of `perm` sorted in turn. */
+  def sortRange(perm: Array[Int], from: Int, until: Int, cmp: IntComparator, aux: Array[Int]): Unit = {
+    require(from >= 0 && from <= until && until <= perm.length && until <= aux.length,
+      s"cannot sort elements $from until $until of ${perm.length} through ${aux.length}")
+    if (until - from < 2) return
+    System.arraycopy(perm, from, aux, from, until - from)
+    mergeSort(aux, perm, from, until, cmp)
+  }
+
   /** Sort `src(lo)` to `src(hi - 1)` into `dst`, where both hold the same
     * elements on entry; each half is sorted into `src` first, the roles
     * swapping at each level, so no level copies back. */

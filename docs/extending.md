@@ -89,14 +89,16 @@ kind `Clock` whose `clock` builds the literal, the way `CURRENT_DATE` and
 
 1. New `AggExpr*` case class in `sql/plan/Expr.scala`. Set `resultType`.
 2. New `AggState` subclass in `sql/exec/AggregateExec.scala` implementing
-   `update`/`merge`/`finish`.
-3. **For primitive aggregates, override `AggState.updateBatch`** to read
-   the aggregate's argument vector via `Expr.evalVec` and walk it with the
-   column-type pattern match hoisted outside the row loop. The default
-   loops the per-row `update` (correct, but pays per-row `Expr.eval`); the
-   override is what wins on the no-GROUP-BY fast path in
-   `HashAggregateExec`. See `LongSumState.updateBatch` for the canonical
-   shape (pattern match on `LongVector` / `IntVector` / generic fallback).
+   `updateAt`/`merge`/`finish`: `updateAt(argVecs, row)` reads the row's
+   arguments off vectors its caller evaluated (a batch's, or a window's one
+   row's).
+3. **For primitive aggregates, override `AggState.updateBatchAt`** (and
+   `updateRows`) to walk the argument's vector with the column-type pattern
+   match hoisted outside the row loop. The default loops `updateAt` a row at
+   a time (correct, slower); the override is what wins on the no-GROUP-BY
+   fast path in `HashAggregateExec`. See `LongSumState.updateBatchAt` for the
+   canonical shape (pattern match on `LongVector` / `IntVector` / generic
+   fallback).
 4. **If the state ORDERS its input**, compare through the engine's total order,
    not raw IEEE `<` / `>`. On a primitive `double` slot that is
    `java.lang.Double.compare` (`Ops.cmp`'s order, no boxing); on a boxed slot it
@@ -137,8 +139,9 @@ kind `Clock` whose `clock` builds the literal, the way `CURRENT_DATE` and
    type at each data set, and review its cells.
 
 Any new `AggExpr` can run as a window aggregate too, because
-`WindowExec.computeAggOverPartition` calls `AggState.init(agg)` over the
-frame's rows; its entry's `window` flag is what exposes it by name.
+`WindowExec.computeAgg` calls `AggState.init(agg)` and hands it each of the
+frame's rows through `updateAt`, the arguments evaluated at that row
+(`RowArgs`); its entry's `window` flag is what exposes it by name.
 
 ## Add a window function
 
@@ -155,13 +158,14 @@ as their own `WindowFn` ADT cases in `sql/plan/Window.scala`. To add one:
    `UnsupportedClauses` reads the kind to refuse an argument to a ranking
    function or a second one to any but an offset function. Add a case in
    `PlanSql.windowCall` that writes it back.
-3. Add a `case` in `WindowExec.computeFunctions` that implements the per-row
-   computation (it gets the sorted partition's row indices, the original
-   row buffer, and the output column to populate). **If it has a notion of
-   ORDER BY peers** (a ranking function, `PERCENT_RANK`, `CUME_DIST`, `NTILE`'s
-   tie rule), decide ties with `sameKey`, which compares through the same
-   `Ops.cmp` the partition was sorted with — never with `Ops.eq`, which ties
-   `-0.0` with `0.0` and splits two `NaN`s the sort had tied (see
+3. Add a `case` in `WindowExec.computeFunction`, which gets the sorted
+   partition (`Partition`: its rows by position, `eval` of an expression at a
+   position's row, `put` / `putLong` of a value into the output) and the
+   output's vectors, one a chunk. **If it has a notion of ORDER BY peers** (a
+   ranking function, `PERCENT_RANK`, `CUME_DIST`, `NTILE`'s tie rule), decide
+   ties with `Partition.peers`, which compares through the comparator the
+   partition was sorted with — never with `Ops.eq`, which once tied `-0.0`
+   with `0.0` and split two `NaN`s the sort had tied (see
    [gotchas.md](gotchas.md)).
 4. Test it in `SqlEngineTest`.
 5. Update the supported list in [`README.md`'s "SQL features"](../README.md#sql-features)
@@ -650,18 +654,18 @@ list it as inert with the reason. Check the reason against real parser output �
 `Table.getDBLinkName` looks like a clause and returns the table's own name on
 every plain table.
 
-**If the operator hashes per-row keys (group-by, set semantics, partition
-keys), use `core/HashKeys.scala`'s `KeyCodec` rather than
+**If the operator hashes per-row keys (group-by, set semantics), use
+`core/HashKeys.scala`'s `KeyCodec` rather than
 building a `Seq[Any]` per row.** Construct it via
 `KeyCodec.forColumns(indices, types)` with the column indices and types of
 the key columns; for keys that are pure `ColRefExpr` use `encodeFromBatch`
 (skips per-row boxing on fixed-width columns), for computed expressions
 eval into a reusable `Array[Any]` and call `encodeBoxed`. The codec exposes
 `decode` for re-materializing keys into output columns (used by
-`HashAggregateExec`'s emit path). A join's keys go through
-`sql/exec/KeyedRows.scala`'s `JoinKeys` instead (hashed a key column at a
-time, no key object, a NULL key in no group), which keys every type as the
-codecs do; a type the codecs key a new way needs the same case there and a
+`HashAggregateExec`'s emit path). A join's keys and a window's partition
+keys go through `sql/exec/KeyedRows.scala`'s `JoinKeys` instead (hashed a key
+column at a time, no key object; a NULL join key in no group, a NULL partition
+key equal to a NULL), which keys every type as the codecs do; a type the codecs key a new way needs the same case there and a
 place among `keyed_rows_test`'s types, which holds the two to one answer. See
 [architecture.md §2a](architecture.md#2a-keycodec--packed-keys-for-pipeline-breakers).
 A hash outside a codec — a route to a shard or a spill bucket, a `java.util`

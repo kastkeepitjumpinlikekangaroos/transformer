@@ -709,7 +709,7 @@ final case class HashJoinExec(
           val n = batch.numRows
           if (keyHashes.length < n) keyHashes = new Array[Long](n)
           keyNulls.clear()
-          JoinKeys.hashes(keyVecs, keyTypes, n, keyHashes, keyNulls)
+          JoinKeys.hashes(keyVecs, keyTypes, n, keyHashes, 0, keyNulls)
         }
       } else close()
     }

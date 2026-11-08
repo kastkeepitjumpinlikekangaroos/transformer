@@ -728,16 +728,12 @@ object HashAggregateExec {
 // Per-aggregate state. Designed for partial + merge: each partition builds its own
 // states; merge() combines them; finish() returns the final value.
 //
-// Two evaluation entry points:
-//   - `updateAt(argVecs, row)` — fast path. The caller pre-evaluates each
-//     aggregate's args once per batch (via `Expr.evalVec`) and the state reads
-//     typed primitives directly off the vector. No per-row Expr.eval dispatch,
-//     no boxing for primitive types. Used by `HashAggregateExec` (both the
-//     GROUP BY path and the no-GROUP-BY whole-batch update).
-//   - `update(agg, batch, row)` — RowBuf-driven path. The state evaluates the
-//     aggregate's args itself via `agg.args(i).eval(batch, row)`. Used by
-//     `WindowExec` which feeds 1-row `RowBuf` batches where vectorized
-//     pre-eval gives nothing back.
+// A state reads its arguments' values off vectors the caller evaluated
+// (`updateAt(argVecs, row)` and the batch forms over it): `HashAggregateExec`
+// evaluates each aggregate's args once a batch (`Expr.evalVec`), and
+// `WindowExec` at the one row a frame takes (`RowArgs`), into vectors of one
+// row. No per-row Expr.eval dispatch in the state, no boxing for primitive
+// types.
 // ---------------------------------------------------------------------------
 
 sealed trait AggState {
@@ -764,33 +760,6 @@ sealed trait AggState {
   def updateRows(rows: Array[Array[AggState]], a: Int, argVecs: Array[ColumnVector], n: Int): Unit = {
     var r = 0
     while (r < n) { rows(r)(a).updateAt(argVecs, r); r += 1 }
-  }
-
-  /** Row-form update used by [[WindowExec]] (1-row RowBuf batches). The
-    * state evaluates the aggregate's args itself via `agg.args(i).eval(...)`.
-    * Default builds a 1-element argVecs from `agg.args.evalVec(batch)` and
-    * delegates to [[updateAt]] — ColRef args alias the input column, so for
-    * the common case no per-call allocation happens. */
-  def update(agg: AggExpr, batch: ColumnarBatch, row: Int): Unit = {
-    val args = agg.args
-    val n = args.length
-    val argVecs = new Array[ColumnVector](n)
-    var i = 0
-    val it = args.iterator
-    while (i < n) {
-      argVecs(i) = it.next().evalVec(batch)
-      i += 1
-    }
-    updateAt(argVecs, row)
-  }
-
-  /** Whole-batch row-form update — only used by callers that don't pre-eval
-    * args (none today other than legacy tests). Default falls back to per-row
-    * via [[update]]. */
-  def updateBatch(agg: AggExpr, batch: ColumnarBatch): Unit = {
-    val n = batch.numRows
-    var r = 0
-    while (r < n) { update(agg, batch, r); r += 1 }
   }
 
   def merge(other: AggState): Unit
@@ -859,8 +828,6 @@ final class CountStarState extends AggState {
     var r = 0
     while (r < n) { rows(r)(a).asInstanceOf[CountStarState].c += 1; r += 1 }
   }
-  override def update(agg: AggExpr, b: ColumnarBatch, r: Int): Unit = { c += 1 }
-  override def updateBatch(agg: AggExpr, b: ColumnarBatch): Unit = { c += b.numRows }
   def merge(o: AggState): Unit = c += o.asInstanceOf[CountStarState].c
   def finish(): Any = c
 

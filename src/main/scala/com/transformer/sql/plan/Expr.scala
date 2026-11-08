@@ -9,9 +9,10 @@ import scala.util.control.NonFatal
   * against a child plan's output schema; type-checking and implicit casts have run.
   *
   * Two evaluation entry points:
-  *   - [[eval]] returns one boxed `Any` for a single row — used by RowBuf-driven
-  *     paths (window per-row callbacks) and where a conditional evaluates an
-  *     operand on the rows that need it.
+  *   - [[eval]] returns one boxed `Any` for a single row — used where a
+  *     window evaluates a LAG or LEAD value or an aggregate's arguments at the
+  *     rows its frames take, and where a conditional evaluates an operand on
+  *     the rows that need it.
   *   - [[evalVec]] returns a column vector for the whole batch — used by
   *     pipeline operators (Project, Filter) where eliminating per-row dispatch
   *     and boxing is the dominant speedup. Hot nodes override; everything else

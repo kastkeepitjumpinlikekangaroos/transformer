@@ -54,44 +54,105 @@ private[exec] object KeyedRows {
     * choosing the slot. */
   private val TagMask: Long = 0xffffffff00000000L
 
-  /** The first `n` rows of `keys`, columns of `types`, grouped by key. */
+  /** The first `n` rows of `keys`, columns of `types`, grouped by key, a row
+    * with a NULL key in no group, as a join's build side. */
   def apply(keys: Array[ColumnVector], types: Array[DataType], n: Int): KeyedRows = {
+    val g = group(Array(keys), Array(n), 31, types, nullsGroup = false, expectedGroups = n)
+    new KeyedRows(g.rows, g.offsets, keys, types, g.slots)
+  }
+
+  /** The rows of several chunks grouped by key as PARTITION BY groups them:
+    * a NULL equal to a NULL, so every row is in a group. Chunk `c` holds
+    * `counts(c)` rows of key columns `chunks(c)`, and row `r` of it is named
+    * `c << shift | r`. Each group's names, in the order of the chunks and of
+    * the rows in each, are `rows(offsets(g))` until `rows(offsets(g + 1))`. */
+  def partitions(chunks: Array[Array[ColumnVector]], counts: Array[Int], shift: Int, types: Array[DataType]): Grouped =
+    group(chunks, counts, shift, types, nullsGroup = true, expectedGroups = counts.iterator.map(_.toLong).sum.toInt / 16)
+
+  /** Rows grouped: each group's names together in `rows`, from `offsets(g)` to
+    * `offsets(g + 1)`, and the slots that found each group by its key. */
+  final class Grouped(val rows: Array[Int], val offsets: Array[Int], val slots: Array[Long]) {
+    def groups: Int = offsets.length - 1
+  }
+
+  /** The rows of `chunks` grouped, the table first sized for
+    * `expectedGroups` groups (a join's build side: one a row, most keys
+    * being distinct; a window's partitions: far fewer) and grown past them. */
+  private def group(chunks: Array[Array[ColumnVector]], counts: Array[Int], shift: Int,
+      types: Array[DataType], nullsGroup: Boolean, expectedGroups: Int): Grouped = {
+    val total = counts.iterator.map(_.toLong).sum
+    require(total <= Int.MaxValue, s"cannot group $total rows")
+    val n = total.toInt
+    val rowMask = if (shift == 31) Int.MaxValue else (1 << shift) - 1
     val hashes = new Array[Long](math.max(1, n))
     val nulls = new java.util.BitSet(n)
-    JoinKeys.hashes(keys, types, n, hashes, nulls)
-    // Slots at most three quarters full, however many keys are distinct.
+    var at = 0
+    var c = 0
+    while (c < chunks.length) {
+      JoinKeys.hashes(chunks(c), types, counts(c), hashes, at, nulls)
+      at += counts(c)
+      c += 1
+    }
+    // Slots at most three quarters full: the table grows with the groups,
+    // each moved by its hash, so few keys over many rows probe a small one.
     var capacity = 16
-    while (capacity < n + n / 3 + 1) capacity <<= 1
-    val mask = capacity - 1
-    val slots = new Array[Long](capacity)
+    while (capacity < (1 << 29) && capacity.toLong * 3 < expectedGroups.toLong * 4 + 4) capacity <<= 1
+    var slots = new Array[Long](capacity)
+    var mask = slots.length - 1
+    // Whether more groups than the table holds can come: only then is each
+    // group's hash kept, to move it by.
+    val mayGrow = capacity.toLong * 3 < n.toLong * 4
     val groupOf = new Array[Int](math.max(1, n))
-    // Each group's first row, its key's columns compared until the rows are laid out.
+    // Each group's first row, by name: the row its key's columns are compared
+    // with until the rows are laid out; and its key's hash.
     var firstRow = new Array[Int](16)
+    var groupHash = if (mayGrow) new Array[Long](16) else null
     var groups = 0
     var i = 0
-    while (i < n) {
-      if (nulls.get(i)) groupOf(i) = -1
-      else {
-        val h = hashes(i)
-        val tag = h & TagMask
-        var slot = h.toInt & mask
-        var placed = false
-        while (!placed) {
-          val e = slots(slot)
-          if (e == 0L) {
-            if (groups == firstRow.length) firstRow = java.util.Arrays.copyOf(firstRow, groups * 2)
-            firstRow(groups) = i
-            slots(slot) = tag | (groups + 1).toLong
-            groupOf(i) = groups
-            groups += 1
-            placed = true
-          } else if ((e & TagMask) == tag && JoinKeys.same(keys, i, keys, firstRow(e.toInt - 1), types)) {
-            groupOf(i) = e.toInt - 1
-            placed = true
-          } else slot = (slot + 1) & mask
+    c = 0
+    while (c < chunks.length) {
+      val keys = chunks(c)
+      val m = counts(c)
+      var r = 0
+      while (r < m) {
+        if (!nullsGroup && nulls.get(i)) groupOf(i) = -1
+        else {
+          val h = hashes(i)
+          val tag = h & TagMask
+          var slot = h.toInt & mask
+          var placed = false
+          while (!placed) {
+            val e = slots(slot)
+            if (e == 0L) {
+              if (groups == firstRow.length) {
+                firstRow = java.util.Arrays.copyOf(firstRow, groups * 2)
+                if (mayGrow) groupHash = java.util.Arrays.copyOf(groupHash, groups * 2)
+              }
+              firstRow(groups) = (c << shift) | r
+              if (mayGrow) groupHash(groups) = h
+              slots(slot) = tag | (groups + 1).toLong
+              groupOf(i) = groups
+              groups += 1
+              placed = true
+              if (mayGrow && groups.toLong * 4 > slots.length.toLong * 3) {
+                slots = grown(slots, groupHash, groups)
+                mask = slots.length - 1
+              }
+            } else if ((e & TagMask) == tag && {
+                val first = firstRow(e.toInt - 1)
+                val other = chunks(first >>> shift)
+                if (nullsGroup) JoinKeys.sameGroup(keys, r, other, first & rowMask, types)
+                else JoinKeys.same(keys, r, other, first & rowMask, types)
+              }) {
+              groupOf(i) = e.toInt - 1
+              placed = true
+            } else slot = (slot + 1) & mask
+          }
         }
+        i += 1
+        r += 1
       }
-      i += 1
+      c += 1
     }
     // Each group's rows together, in the order read: a count a group, the
     // counts' running sum, then the rows placed in order.
@@ -103,57 +164,104 @@ private[exec] object KeyedRows {
     val rows = new Array[Int](offsets(groups))
     val filled = java.util.Arrays.copyOf(offsets, groups)
     i = 0
-    while (i < n) {
-      val gi = groupOf(i)
-      if (gi >= 0) {
-        rows(filled(gi)) = i
-        filled(gi) += 1
+    c = 0
+    while (c < chunks.length) {
+      val m = counts(c)
+      var r = 0
+      while (r < m) {
+        val gi = groupOf(i)
+        if (gi >= 0) {
+          rows(filled(gi)) = (c << shift) | r
+          filled(gi) += 1
+        }
+        i += 1
+        r += 1
       }
-      i += 1
+      c += 1
     }
-    new KeyedRows(rows, offsets, keys, types, slots)
+    new Grouped(rows, offsets, slots)
+  }
+
+  /** A table of twice `slots`' size holding the first `groups` groups, each
+    * at the slot its hash `groupHash(g)` leads to. */
+  private def grown(slots: Array[Long], groupHash: Array[Long], groups: Int): Array[Long] = {
+    require(slots.length <= (1 << 29), s"cannot hold $groups groups")
+    val bigger = new Array[Long](slots.length * 2)
+    val mask = bigger.length - 1
+    var g = 0
+    while (g < groups) {
+      val h = groupHash(g)
+      var slot = h.toInt & mask
+      while (bigger(slot) != 0L) slot = (slot + 1) & mask
+      bigger(slot) = (h & TagMask) | (g + 1).toLong
+      g += 1
+    }
+    bigger
   }
 }
 
-/** A join key's hash and equality, a key being the values of its columns in
-  * one row, compared as `=` compares them and as every key codec keys them
+/** A key's hash and equality, a key being the values of its columns in one
+  * row, compared as `=` compares them and as every key codec keys them
   * ([[KeyCodec]]): an integer, date, timestamp or boolean as its long, a
   * FLOAT or DOUBLE by its key bits (`-0.0` as `0.0`, every NaN as one), a
   * DECIMAL by value, whatever its scale ([[KeyCodec.decimalKey]] at its
-  * column's scale), a string and a byte array by content. */
+  * column's scale), a string and a byte array by content. A join's keys
+  * ([[same]]) match nothing where a column is NULL; a partition's
+  * ([[sameGroup]]) hold a NULL equal to a NULL. */
 private[exec] object JoinKeys {
 
-  /** Each of the first `n` rows' key hash, into `out`, a key column at a time,
-    * and each row with a NULL key into `nulls`. Every hash is 0 under
-    * `transformer.hash_zero` ([[KeyHash]]). */
-  def hashes(keys: Array[ColumnVector], types: Array[DataType], n: Int, out: Array[Long], nulls: java.util.BitSet): Unit = {
-    java.util.Arrays.fill(out, 0, n, 0x51ed27da7c19e3b5L)
+  /** What a NULL cell adds to its row's hash: one value for every NULL, so
+    * rows NULL in the same columns and equal in the rest hash alike. */
+  private val NullCell: Long = 0x6a09e667f3bcc909L
+
+  /** Each of the first `n` rows' key hash, into `out(at)` on, a key column at a
+    * time, and each row with a NULL in its key into `nulls`, at `at` on. Every
+    * hash is 0 under `transformer.hash_zero` ([[KeyHash]]). */
+  def hashes(keys: Array[ColumnVector], types: Array[DataType], n: Int, out: Array[Long], at: Int,
+      nulls: java.util.BitSet): Unit = {
+    java.util.Arrays.fill(out, at, at + n, 0x51ed27da7c19e3b5L)
     var k = 0
     while (k < keys.length) {
-      addColumn(keys(k), types(k), n, out, nulls)
+      addColumn(keys(k), types(k), n, out, at, nulls)
       k += 1
     }
-    var r = 0
-    while (r < n) {
+    var r = at
+    while (r < at + n) {
       out(r) = if (KeyHash.zero) 0L else mix(out(r))
       r += 1
     }
   }
 
-  /** Whether row `ra` of `a` and row `rb` of `b`, keys of `types`, hold one
-    * key: equal in every column, neither NULL in any. */
+  /** Whether row `ra` of `a` and row `rb` of `b`, keys of `types`, are one
+    * join key: equal in every column, neither NULL in any. */
   def same(a: Array[ColumnVector], ra: Int, b: Array[ColumnVector], rb: Int, types: Array[DataType]): Boolean = {
     var k = 0
     while (k < a.length) {
-      if (!sameCell(a(k), ra, b(k), rb, types(k))) return false
+      val x = a(k)
+      val y = b(k)
+      if (x.isNull(ra) || y.isNull(rb) || !sameValue(x, ra, y, rb, types(k))) return false
       k += 1
     }
     true
   }
 
-  private def sameCell(x: ColumnVector, i: Int, y: ColumnVector, j: Int, t: DataType): Boolean =
-    if (x.isNull(i) || y.isNull(j)) false
-    else x match {
+  /** Whether row `ra` of `a` and row `rb` of `b`, keys of `types`, are in one
+    * partition: in every column both NULL, or neither and equal. */
+  def sameGroup(a: Array[ColumnVector], ra: Int, b: Array[ColumnVector], rb: Int, types: Array[DataType]): Boolean = {
+    var k = 0
+    while (k < a.length) {
+      val x = a(k)
+      val y = b(k)
+      val xNull = x.isNull(ra)
+      if (xNull != y.isNull(rb) || (!xNull && !sameValue(x, ra, y, rb, types(k)))) return false
+      k += 1
+    }
+    true
+  }
+
+  /** Whether two values neither of which is NULL are one key value. */
+  private def sameValue(x: ColumnVector, i: Int, y: ColumnVector, j: Int, t: DataType): Boolean =
+    x match {
       case sx: StringVector if t == DataType.StringType => y match {
         case sy: StringVector => sx.values(i).equals(sy.values(j))
         case _ => sameBoxed(x, i, y, j, t)
@@ -182,50 +290,83 @@ private[exec] object JoinKeys {
   private def sameBoxed(x: ColumnVector, i: Int, y: ColumnVector, j: Int, t: DataType): Boolean =
     java.util.Objects.equals(boxedKey(x, i, t), boxedKey(y, j, t))
 
-  /** Fold column `col`'s cell hashes into `h`, marking its NULL rows. */
-  private def addColumn(col: ColumnVector, t: DataType, n: Int, h: Array[Long], nulls: java.util.BitSet): Unit = {
+  /** Fold column `col`'s cell hashes into `h(at)` on, marking its NULL rows. */
+  private def addColumn(col: ColumnVector, t: DataType, n: Int, h: Array[Long], at: Int, nulls: java.util.BitSet): Unit = {
+    // The vector's NULL rows, where it keeps them apart from its values.
+    val bits = {
+      val b = ColumnVector.nullBits(col)
+      if (b == null || b.isEmpty) null else b
+    }
     var r = 0
     (t, col) match {
       case (DataType.FloatType, v: FloatVector) =>
         val a = v.values
-        while (r < n) { h(r) = combine(h(r), KeyCodec.floatKeyBits(a(r)).toLong); r += 1 }
+        if (bits == null) while (r < n) { h(at + r) = combine(h(at + r), KeyCodec.floatKeyBits(a(r)).toLong); r += 1 }
+        else while (r < n) {
+          h(at + r) = combine(h(at + r), if (bits.get(r)) NullCell else KeyCodec.floatKeyBits(a(r)).toLong); r += 1
+        }
       case (DataType.DoubleType, v: DoubleVector) =>
         val a = v.values
-        while (r < n) { h(r) = combine(h(r), KeyCodec.doubleKeyBits(a(r))); r += 1 }
+        if (bits == null) while (r < n) { h(at + r) = combine(h(at + r), KeyCodec.doubleKeyBits(a(r))); r += 1 }
+        else while (r < n) {
+          h(at + r) = combine(h(at + r), if (bits.get(r)) NullCell else KeyCodec.doubleKeyBits(a(r))); r += 1
+        }
       case (DataType.StringType, v: StringVector) =>
         val a = v.values
-        while (r < n) { val s = a(r); if (s == null) nulls.set(r) else h(r) = combine(h(r), s.hashCode.toLong); r += 1 }
+        while (r < n) {
+          val s = a(r)
+          if (s == null) { nulls.set(at + r); h(at + r) = combine(h(at + r), NullCell) }
+          else h(at + r) = combine(h(at + r), s.hashCode.toLong)
+          r += 1
+        }
       case (DataType.BinaryType, v: BinaryVector) =>
         val a = v.values
         while (r < n) {
-          val b = a(r); if (b == null) nulls.set(r) else h(r) = combine(h(r), java.util.Arrays.hashCode(b).toLong); r += 1
+          val b = a(r)
+          if (b == null) { nulls.set(at + r); h(at + r) = combine(h(at + r), NullCell) }
+          else h(at + r) = combine(h(at + r), java.util.Arrays.hashCode(b).toLong)
+          r += 1
         }
       case (DataType.DecimalType(_, scale), v: DecimalVector) =>
         val a = v.values
         while (r < n) {
           val d = a(r)
-          if (d == null) nulls.set(r) else h(r) = combine(h(r), KeyCodec.decimalKey(d, scale).hashCode.toLong)
+          if (d == null) { nulls.set(at + r); h(at + r) = combine(h(at + r), NullCell) }
+          else h(at + r) = combine(h(at + r), KeyCodec.decimalKey(d, scale).hashCode.toLong)
           r += 1
         }
       case (_, v: LongVector) if KeyCodec.isLongFittable(t) =>
-        val a = v.values; while (r < n) { h(r) = combine(h(r), a(r)); r += 1 }
+        val a = v.values
+        if (bits == null) while (r < n) { h(at + r) = combine(h(at + r), a(r)); r += 1 }
+        else while (r < n) { h(at + r) = combine(h(at + r), if (bits.get(r)) NullCell else a(r)); r += 1 }
       case (_, v: IntVector) if KeyCodec.isLongFittable(t) =>
-        val a = v.values; while (r < n) { h(r) = combine(h(r), a(r).toLong); r += 1 }
+        val a = v.values
+        if (bits == null) while (r < n) { h(at + r) = combine(h(at + r), a(r).toLong); r += 1 }
+        else while (r < n) { h(at + r) = combine(h(at + r), if (bits.get(r)) NullCell else a(r).toLong); r += 1 }
       case (_, v: DateVector) if KeyCodec.isLongFittable(t) =>
-        val a = v.values; while (r < n) { h(r) = combine(h(r), a(r).toLong); r += 1 }
+        val a = v.values
+        if (bits == null) while (r < n) { h(at + r) = combine(h(at + r), a(r).toLong); r += 1 }
+        else while (r < n) { h(at + r) = combine(h(at + r), if (bits.get(r)) NullCell else a(r).toLong); r += 1 }
       case (_, v: TimestampVector) if KeyCodec.isLongFittable(t) =>
-        val a = v.values; while (r < n) { h(r) = combine(h(r), a(r)); r += 1 }
+        val a = v.values
+        if (bits == null) while (r < n) { h(at + r) = combine(h(at + r), a(r)); r += 1 }
+        else while (r < n) { h(at + r) = combine(h(at + r), if (bits.get(r)) NullCell else a(r)); r += 1 }
       case (_, v: BooleanVector) if KeyCodec.isLongFittable(t) =>
-        val a = v.values; while (r < n) { h(r) = combine(h(r), if (a(r)) 1L else 0L); r += 1 }
+        val a = v.values
+        while (r < n) {
+          h(at + r) = combine(h(at + r), if (bits != null && bits.get(r)) NullCell else if (a(r)) 1L else 0L); r += 1
+        }
       case _ =>
         while (r < n) {
-          if (col.isNull(r)) nulls.set(r)
-          else h(r) = combine(h(r), java.util.Objects.hashCode(boxedKey(col, r, t)).toLong)
+          if (col.isNull(r)) { nulls.set(at + r); h(at + r) = combine(h(at + r), NullCell) }
+          else h(at + r) = combine(h(at + r), java.util.Objects.hashCode(boxedKey(col, r, t)).toLong)
           r += 1
         }
     }
-    val bits = ColumnVector.nullBits(col)
-    if (bits != null && !bits.isEmpty) nulls.or(bits)
+    if (bits != null) {
+      var b = bits.nextSetBit(0)
+      while (b >= 0 && b < n) { nulls.set(at + b); b = bits.nextSetBit(b + 1) }
+    }
   }
 
   /** Whether `v` is one of the vectors [[KeyCodec.readAsLong]] reads. */

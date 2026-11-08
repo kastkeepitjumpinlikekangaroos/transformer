@@ -59,6 +59,31 @@ class IndexSortTest {
     assertThrows(classOf[IllegalArgumentException], () => IndexSort.sort(perm, 7, byKeys(keys)))
   }
 
+  /** A range sorted through a shared auxiliary array: each range ordered as a
+    * sort of it alone orders it, the elements outside it left alone, one
+    * auxiliary array serving ranges sorted in turn. */
+  @Test def sortsRangesThroughOneAuxiliaryArray(): Unit = {
+    val rng = new Random(23)
+    val n = 3000
+    val keys = Array.fill(n)(rng.nextInt(40))
+    val start = rng.shuffle(identity(n).toSeq).toArray
+    val perm = start.clone()
+    val aux = Array.fill(n)(-7)
+    val cuts = (0 +: Seq.fill(30)(rng.nextInt(n + 1)) :+ n).sorted
+    cuts.zip(cuts.tail).foreach { case (from, until) => IndexSort.sortRange(perm, from, until, byKeys(keys), aux) }
+    cuts.zip(cuts.tail).foreach { case (from, until) =>
+      val alone = start.slice(from, until)
+      IndexSort.sort(alone, alone.length, byKeys(keys))
+      assertArrayEquals(s"range $from until $until", alone, perm.slice(from, until))
+    }
+    val untouched = start.clone()
+    IndexSort.sortRange(untouched, 10, 20, byKeys(keys), aux)
+    assertArrayEquals(start.take(10), untouched.take(10))
+    assertArrayEquals(start.drop(20), untouched.drop(20))
+    assertThrows(classOf[IllegalArgumentException], () => IndexSort.sortRange(perm, 5, 4, byKeys(keys), aux))
+    assertThrows(classOf[IllegalArgumentException], () => IndexSort.sortRange(perm, 0, n, byKeys(keys), new Array[Int](n - 1)))
+  }
+
   /** Every element compares by the comparator alone: two rows the comparator
     * ties keep their order whatever their numbers. */
   @Test def tiesKeepTheOrderTheyAreGivenIn(): Unit = {

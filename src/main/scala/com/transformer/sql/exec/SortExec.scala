@@ -552,6 +552,26 @@ private[exec] final class SortLayout(schema: Schema, keys: Seq[SortKey]) {
   }
 }
 
+/** The arrays [[SortRun.sortNames]] sorts a range through, kept from one
+  * range to the next, grown to the largest. */
+private[exec] final class SortScratch {
+  var orig: Array[Int] = new Array[Int](0)
+  var perm: Array[Int] = new Array[Int](0)
+  var aux: Array[Int] = new Array[Int](0)
+  var k0: Array[Long] = new Array[Long](0)
+  var place: Array[Byte] = new Array[Byte](0)
+
+  /** Room for `n` rows in every array. */
+  def ensure(n: Int): Unit =
+    if (orig.length < n) {
+      orig = new Array[Int](n)
+      perm = new Array[Int](n)
+      aux = new Array[Int](n)
+      k0 = new Array[Long](n)
+      place = new Array[Byte](n)
+    }
+}
+
 /** The rows one sort partition holds until it sorts them: copied, a range of
   * a batch at a time ([[ColumnVector.copyRange]]), into chunks of
   * [[SortRun.Cap]] rows, each a batch of the run's columns, so what the sort
@@ -582,6 +602,9 @@ private[exec] final class SortRun(layout: SortLayout, countsBytes: Boolean) {
 
   /** Chunk `c`. */
   def chunk(c: Int): ColumnarBatch = chunkList(c)
+
+  /** How many chunks the run holds, each full but the last. */
+  def chunkCount: Int = chunkList.length
 
   /** Copy `b`'s rows in, its computed keys evaluated once. */
   def append(b: ColumnarBatch): Unit = {
@@ -642,36 +665,9 @@ private[exec] final class SortRun(layout: SortLayout, countsBytes: Boolean) {
   }
 
   /** The rows' order by every key, the first that differs deciding. */
-  private def comparator(): IntComparator = {
-    val nkeys = layout.nkeys
-    val orders = layout.orders
-    val keyChunks: Array[Array[ColumnVector]] =
-      Array.tabulate(nkeys)(k => chunkList.iterator.map(_.columns(layout.keyCols(k))).toArray)
-    val shift = SortRun.Shift
-    val mask = SortRun.Mask
-    if (nkeys == 1) {
-      val order = orders(0)
-      val kc = keyChunks(0)
-      new IntComparator {
-        def compare(a: Int, b: Int): Int = order.compare(kc(a >>> shift), a & mask, kc(b >>> shift), b & mask)
-      }
-    } else new IntComparator {
-      def compare(a: Int, b: Int): Int = {
-        val ca = a >>> shift
-        val ra = a & mask
-        val cb = b >>> shift
-        val rb = b & mask
-        var k = 0
-        while (k < nkeys) {
-          val kc = keyChunks(k)
-          val c = orders(k).compare(kc(ca), ra, kc(cb), rb)
-          if (c != 0) return c
-          k += 1
-        }
-        0
-      }
-    }
-  }
+  private def comparator(): IntComparator =
+    SortRun.comparator(Array.tabulate(layout.nkeys)(k => chunkList.iterator.map(_.columns(layout.keyCols(k))).toArray),
+      layout.orders)
 
   /** The rows `perm` names, in its order, as batches of up to
     * [[SortRun.Cap]] rows of `schema`, the run's first `schema.length`
@@ -714,6 +710,109 @@ private[exec] object SortRun {
   /** The `Int`s sorting a run takes a row: its name, and [[IndexSort]]'s
     * auxiliary array while it sorts. */
   val IntBytesARow: Long = 8L
+
+  /** Sort `names(from)` until `names(until)`, rows named
+    * `chunk << Shift | row`, stably by keys `orders` of types `types` over
+    * `keyChunks`, as [[comparator]] orders them. When a long holds key 0's
+    * order (an integer, a date, a timestamp, a boolean, or a FLOAT or DOUBLE
+    * in `Ops.floatCompare`'s order through [[KeyCodec.doubleKeyBits]]), its
+    * values are gathered once into an array beside each row's place for a
+    * NULL, and a comparison reads two of those longs, reading the rows again
+    * for the keys after it only where two tie; any other key 0 compares
+    * every key from the rows. */
+  def sortNames(names: Array[Int], from: Int, until: Int, keyChunks: Array[Array[ColumnVector]],
+      orders: Array[KeyOrder], types: Array[DataType], scratch: SortScratch): Unit = {
+    val n = until - from
+    if (n < 2 || orders.isEmpty) return
+    scratch.ensure(n)
+    val orig = scratch.orig
+    val perm = scratch.perm
+    System.arraycopy(names, from, orig, 0, n)
+    if (!KeyCodec.isLongFittable(types(0)) && types(0) != DataType.FloatType && types(0) != DataType.DoubleType) {
+      IndexSort.sortRange(orig, 0, n, comparator(keyChunks, orders), scratch.aux)
+      System.arraycopy(orig, 0, names, from, n)
+      return
+    }
+    val k0 = scratch.k0
+    val place = scratch.place
+    val col0 = keyChunks(0)
+    val asc = orders(0).asc
+    val nullPlace: Byte = if (orders(0).nullsFirst) 0 else 2
+    var i = 0
+    while (i < n) {
+      val name = orig(i)
+      val v = col0(name >>> Shift)
+      val r = name & Mask
+      if (v.isNull(r)) place(i) = nullPlace
+      else {
+        place(i) = 1
+        k0(i) = prefix(v, r)
+      }
+      perm(i) = i
+      i += 1
+    }
+    val rest: IntComparator = if (orders.length == 1) null else comparator(keyChunks.tail, orders.tail)
+    val cmp = new IntComparator {
+      def compare(a: Int, b: Int): Int = {
+        val pa = place(a)
+        val pb = place(b)
+        if (pa != pb) return pa - pb
+        if (pa == 1) {
+          val c = if (asc) java.lang.Long.compare(k0(a), k0(b)) else java.lang.Long.compare(k0(b), k0(a))
+          if (c != 0) return c
+        }
+        if (rest == null) 0 else rest.compare(orig(a), orig(b))
+      }
+    }
+    IndexSort.sortRange(perm, 0, n, cmp, scratch.aux)
+    i = 0
+    while (i < n) { names(from + i) = orig(perm(i)); i += 1 }
+  }
+
+  /** Row `r` of `v`, a key whose order a long holds, as that long: a FLOAT or
+    * DOUBLE's key bits (`-0.0` as `0.0`, every NaN as one, above every
+    * number) with the bits below the sign flipped for a negative value, so
+    * the longs order as `Ops.floatCompare` orders the values; any other its
+    * long. */
+  private def prefix(v: ColumnVector, r: Int): Long = v match {
+    case d: DoubleVector => orderedBits(KeyCodec.doubleKeyBits(d.values(r)))
+    case f: FloatVector => orderedBits(KeyCodec.doubleKeyBits(f.values(r).toDouble))
+    case _ => KeyCodec.readAsLong(v, r)
+  }
+
+  private def orderedBits(bits: Long): Long = bits ^ ((bits >> 63) & Long.MaxValue)
+
+  /** The order of rows named `chunk << Shift | row` by keys `orders`, key
+    * `k`'s column in chunk `c` being `keyChunks(k)(c)`, the first key that
+    * differs deciding; every row ties when there is no key. */
+  def comparator(keyChunks: Array[Array[ColumnVector]], orders: Array[KeyOrder]): IntComparator = {
+    val nkeys = orders.length
+    val shift = Shift
+    val mask = Mask
+    if (nkeys == 0) new IntComparator { def compare(a: Int, b: Int): Int = 0 }
+    else if (nkeys == 1) {
+      val order = orders(0)
+      val kc = keyChunks(0)
+      new IntComparator {
+        def compare(a: Int, b: Int): Int = order.compare(kc(a >>> shift), a & mask, kc(b >>> shift), b & mask)
+      }
+    } else new IntComparator {
+      def compare(a: Int, b: Int): Int = {
+        val ca = a >>> shift
+        val ra = a & mask
+        val cb = b >>> shift
+        val rb = b & mask
+        var k = 0
+        while (k < nkeys) {
+          val kc = keyChunks(k)
+          val c = orders(k).compare(kc(ca), ra, kc(cb), rb)
+          if (c != 0) return c
+          k += 1
+        }
+        0
+      }
+    }
+  }
 
   /** A reference in an array: 4 bytes where the JVM compresses references,
     * as it does by default for a heap under 32 GB, else 8. */

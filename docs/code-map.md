@@ -33,7 +33,7 @@ navigation hint, not a comprehensive directory listing.
 - `sql/exec/AggregateExec.scala` (~1900 LOC) — biggest file. Every `AggState` subclass
   plus the codec / LongHashMap GROUP BY paths. Primitive states
   (`CountStarState`, `CountState`, `CountIfState`, `LongSumState`,
-  `DoubleSumState`, `AvgState`, `MinMaxState`) override `updateBatch` to
+  `DoubleSumState`, `AvgState`, `MinMaxState`) override `updateBatchAt` to
   read typed `ColumnVector`s directly for the no-GROUP-BY fast path.
   Each spillable state additionally implements `writeSelf` / `readSelf`;
   the `AggSpiller` helper at the bottom of the file
@@ -41,7 +41,9 @@ navigation hint, not a comprehensive directory listing.
 - `sql/exec/SortExec.scala` (~930 LOC) — `SortExec` and `TopNExec`, and what
   both build on: `SortLayout` (where each key is read: a column in place, any
   other computed once a batch), `SortRun` (a partition's rows in typed chunks,
-  what they hold, their sort by `IndexSort` and their gather), the cursors a
+  what they hold, their sort by `IndexSort` and their gather; `sortNames`,
+  a range of rows sorted with the first key gathered into longs, which a
+  window sorts each partition with), the cursors a
   merge reads runs through (in memory, or a spilled run's parquet file), and
   `LoserTree`, the stable merge; see
   [architecture §2e](architecture.md#2e-sorts-typed-runs-a-stable-merge-and-top-n).
@@ -134,9 +136,10 @@ navigation hint, not a comprehensive directory listing.
   and `RowGroupEncoder`, which encodes a row group's pages from the vectors a
   column at a time: writing a new `DataType` is a case in its `writeColumn`
   and in `ParquetSchema.toMessageType`.
-- `sql/exec/KeyedRows.scala` (~250 LOC): a hash join's build rows grouped
-  by a key a long does not hold, and `JoinKeys`, the key hash a column at a
-  time and the key equality, one case a type. A new `DataType` a join can
+- `sql/exec/KeyedRows.scala` (~370 LOC): a hash join's build rows grouped
+  by a key a long does not hold, and a window's rows by partition (a NULL
+  equal to a NULL, rows held in chunks), and `JoinKeys`, the key hash a
+  column at a time and the key equality, one case a type. A new `DataType` a join can
   key on needs a case in `JoinKeys` and a place among `keyed_rows_test`'s
   types, which holds `JoinKeys` to `KeyCodec`.
 - `core/ColumnarBatch.scala` (~860 LOC) — defines ten `ColumnVector`
@@ -181,16 +184,17 @@ navigation hint, not a comprehensive directory listing.
   tracking preserves outer-join semantics. `SharedResult.scala` holds the
   trait and the publication (`SharedOnce`) a broadcast join's build side
   shares with an exchange's shards.
-- `sql/exec/WindowExec.scala` (~810 LOC) — partition, sort, frame
-  computation for every supported window function; pre-computes per-spec
-  partition/order keys per row during the single materialization pass, which
-  over a whole input reads the child's partitions in parallel
-  (`ParallelDrain.eachPartition`), concatenated in partition order.
-  Bucketed spill routes child rows into K=16 disk
-  parquet buckets by `fmix32(hash(partitionKey)) % K` and processes each
-  bucket through the same in-memory pipeline — every row sharing a
-  partition key collocates in one bucket so LAG/LEAD/frame correctness
-  is preserved.
+- `sql/exec/WindowExec.scala` (~720 LOC) — rows held in `SortRun` chunks
+  with each spec's partition and order keys beside them (over a whole input
+  the child's partitions read in parallel, `ParallelDrain.eachPartition`, one
+  run each, in partition order); each spec's partitions grouped by
+  `KeyedRows.partitions`, sorted by `SortRun.sortNames`, and every window's
+  values written into a vector a chunk (`Partition`, a sorted partition's
+  rows by position; `RowArgs`, an aggregate's arguments at one row). Bucketed
+  spill routes child rows into K=16 disk parquet buckets by
+  `fmix32(hash(partitionKey)) % K` and processes each bucket through the same
+  in-memory pipeline — every row sharing a partition key collocates in one
+  bucket so LAG/LEAD/frame correctness is preserved.
 - `core/HashKeys.scala` (~955 LOC) — `KeyCodec` (`PackedBytesCodec`,
   `ObjectArrayCodec`, `SingleObjectKeyCodec`, `EmptyKeyCodec`, and
   `decimalKey`, the one spelling a decimal key is stored in) + `BytesKey` /
@@ -198,7 +202,7 @@ navigation hint, not a comprehensive directory listing.
   (open-addressing primitive-long-keyed map for the single-Long fast path in
   HashAggregate / HashJoin). Used by every
   pipeline-breaking operator that keys into a HashMap (HashAggregate /
-  HashJoin / Distinct / WindowExec partition keys). See
+  Distinct; a join and a window's partitions group rows by `KeyedRows`). See
   [architecture.md §2a](architecture.md#2a-keycodec--packed-keys-for-pipeline-breakers).
 - `core/Scheduler.scala` (~160 LOC) — the shared `ForkJoinPool` every parallel
   call site funnels through. Daemon threads, default size `2 × availableProcessors`

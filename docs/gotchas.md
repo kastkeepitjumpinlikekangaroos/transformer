@@ -1383,7 +1383,7 @@ ship a fix or move something from "not done" to "done".
   instead.
 
 - **`RANK`/`DENSE_RANK` used to rank tied rows separately when the ORDER BY key
-  was `NaN` — fixed.** `WindowExec.sameKey` decides whether two rows are ORDER BY
+  was `NaN` — fixed.** `WindowExec.sameKey` decided whether two rows were ORDER BY
   peers and compared them with `Ops.eq`, but the rows were sorted with `Ops.cmp`
   (`sortPartition`). The two disagree on exactly the values the rest of the
   engine reconciles: `Ops.eq(NaN, NaN)` is FALSE where the sort ties them, so
@@ -1393,16 +1393,17 @@ ship a fix or move something from "not done" to "done".
   must be `1` for every row, and it was not; the rank then moved with the order
   rows reached the window in, which is how a join-commutativity flip surfaced it.
 
-  `sameKey` now compares with `Ops.cmp(av, bv) == 0`, so the peer test IS the
+  `sameKey` then compared with `Ops.cmp(av, bv) == 0`, and the peer test is now
+  the sort's own comparator (`Partition.peers`), so it IS the
   tie predicate of the sort that produced the order (the comparator's ASC/DESC
   flip negates the sign, which leaves `== 0` alone). Two nulls stay peers,
   matching the comparator's `(null, null) => 0`. The `-0.0` half of that fix
   (`-0.0` and `0.0` ranked 1 and 2, as the sort then ordered them) was reversed
   by plans/robustness/21: the sort now ties them, so they share a rank again,
   as they share a GROUP BY group and `=`.
-  Only `RANK` and `DENSE_RANK` call `sameKey`; `ROW_NUMBER`, `LAG`/`LEAD` and
-  every frame bound are positional, and `PARTITION BY` goes through the key
-  codecs (see [architecture.md](architecture.md) §2a) — so one operator
+  Only `RANK` and `DENSE_RANK` ask for peers; `ROW_NUMBER`, `LAG`/`LEAD` and
+  every ROWS frame bound are positional, and `PARTITION BY` keys as the key
+  codecs do (`JoinKeys.sameGroup`; see [architecture.md](architecture.md) §2a) — so one operator
   deliberately applies two different float rules, identity for partitioning and
   the total order for peers.
 
@@ -3298,9 +3299,9 @@ choose it, and "since v1" one the engine has had from the start.
   condition, over a chunk of candidate pairs (its output is gathered a column
   at a time, no row boxed, plans/perf/13), and so does a sort's computed key,
   once a batch, its rows held and compared typed (plans/perf/15); everything
-  else (window per-row callbacks, aggregate state updates over `RowBuf`) still
-  uses boxed `eval(batch, row)` because those are 1-row paths where
-  vectorization gives nothing back.
+  a window holds its rows typed too, and evaluates only a LAG or LEAD value and
+  an aggregate's arguments with boxed `eval(batch, row)`, at the rows its frames
+  take, so no row that no frame reads is evaluated.
 - **No multi-statement SQL.** `SqlParser.parse` takes one statement: a trailing
   `;` is fine, and anything after it is refused (`Only one statement is
   supported; remove the text after ';'`), in a task's SQL when the job builds

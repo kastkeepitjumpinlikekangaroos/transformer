@@ -56,7 +56,7 @@ class KeyedRowsTest {
       val codecKeys = (0 until n).map(r => if (keys.exists(_.isNull(r))) null else codec.encodeFromBatch(batch, r))
       val hashes = new Array[Long](n)
       val nulls = new java.util.BitSet(n)
-      JoinKeys.hashes(keys, keyTypes, n, hashes, nulls)
+      JoinKeys.hashes(keys, keyTypes, n, hashes, 0, nulls)
       val what = keyTypes.mkString(", ")
       for (i <- 0 until n) {
         assertEquals(s"$what row $i NULL", codecKeys(i) == null, nulls.get(i))
@@ -94,8 +94,81 @@ class KeyedRowsTest {
         case t => column(t, Seq(777L))
       }
       val absentHash = new Array[Long](1)
-      JoinKeys.hashes(absent, keyTypes, 1, absentHash, new java.util.BitSet(1))
+      JoinKeys.hashes(absent, keyTypes, 1, absentHash, 0, new java.util.BitSet(1))
       if (!keyTypes.forall(_ == DataType.BooleanType))
         assertEquals(s"$what absent key", -1, keyed.find(absentHash(0), absent, 0))
+    }
+
+  /** A NULL cell's slot holding a value beside its NULL bit, as a vector
+    * written row by row can leave it: no hash or comparison may read it. */
+  private def garble(v: ColumnVector): Unit = v match {
+    case x: IntVector => (0 until x.capacity).foreach(r => if (x.nulls.get(r)) x.values(r) = rnd.nextInt())
+    case x: LongVector => (0 until x.capacity).foreach(r => if (x.nulls.get(r)) x.values(r) = rnd.nextLong())
+    case x: FloatVector => (0 until x.capacity).foreach(r => if (x.nulls.get(r)) x.values(r) = rnd.nextFloat())
+    case x: DoubleVector => (0 until x.capacity).foreach(r => if (x.nulls.get(r)) x.values(r) = rnd.nextDouble())
+    case x: BooleanVector => (0 until x.capacity).foreach(r => if (x.nulls.get(r)) x.values(r) = rnd.nextBoolean())
+    case x: DateVector => (0 until x.capacity).foreach(r => if (x.nulls.get(r)) x.values(r) = rnd.nextInt())
+    case x: TimestampVector => (0 until x.capacity).foreach(r => if (x.nulls.get(r)) x.values(r) = rnd.nextLong())
+    case _ =>
+  }
+
+  /** A window's partitions over rows held in chunks: two rows are in one
+    * exactly when the key codec, which groups NULLs together, makes them one
+    * key, whatever a NULL slot holds and whatever NULL bits a chunk keeps past
+    * its rows; every row is in a group, each group's rows in the order held. */
+  @Test def partitionsGroupRowsAsTheKeyCodecDoesANullWithANull(): Unit =
+    for (_ <- 0 until 40) {
+      val keyTypes = Array.fill(1 + rnd.nextInt(3))(types(rnd.nextInt(types.size)))
+      val n = 60
+      val cells = keyTypes.map(t => Seq.fill(n)(value(t)))
+      val keys = keyTypes.indices.map(k => column(keyTypes(k), cells(k))).toArray
+      val codec = KeyCodec.forColumns(keyTypes.indices.toArray, keyTypes)
+      val batch = ColumnarBatch.fromColumns(Schema(keyTypes.indices.map(k => Field(s"k$k", keyTypes(k))).toVector), keys, n)
+      val codecKeys = (0 until n).map(r => codec.encodeFromBatch(batch, r))
+      // The rows in chunks of 1 to 16, each chunk's vectors of capacity 16,
+      // NULL bits set past its rows.
+      val shift = 4
+      val bounds = {
+        val b = scala.collection.mutable.ArrayBuffer(0)
+        while (b.last < n) b += math.min(n, b.last + 1 + rnd.nextInt(16))
+        b.toVector
+      }
+      val chunks = bounds.zip(bounds.tail).map { case (from, until) =>
+        keyTypes.indices.map { k =>
+          val v = ColumnVector.allocate(keyTypes(k), 16)
+          (from until until).foreach(i => if (cells(k)(i) == null) v.setNull(i - from) else v.setBoxed(i - from, cells(k)(i)))
+          (until - from until 16).foreach(r => v.setNull(r))
+          garble(v)
+          v
+        }.toArray
+      }.toArray
+      val counts = bounds.zip(bounds.tail).map { case (from, until) => until - from }.toArray
+      val chunkOf = (0 until n).map(i => bounds.lastIndexWhere(_ <= i)).toArray
+      def rowIn(i: Int): Int = i - bounds(chunkOf(i))
+      val hashes = new Array[Long](n)
+      val nulls = new java.util.BitSet(n)
+      var at = 0
+      chunks.indices.foreach { c => JoinKeys.hashes(chunks(c), keyTypes, counts(c), hashes, at, nulls); at += counts(c) }
+      val what = keyTypes.mkString(", ")
+      for (i <- 0 until n) {
+        assertEquals(s"$what row $i NULL", keys.exists(_.isNull(i)), nulls.get(i))
+        for (j <- 0 until n) {
+          val one = codecKeys(i) == codecKeys(j)
+          assertEquals(s"$what rows $i and $j", one,
+            JoinKeys.sameGroup(chunks(chunkOf(i)), rowIn(i), chunks(chunkOf(j)), rowIn(j), keyTypes))
+          if (one) assertEquals(s"$what rows $i and $j hash", hashes(i), hashes(j))
+        }
+      }
+      val grouped = KeyedRows.partitions(chunks, counts, shift, keyTypes)
+      def dense(name: Int): Int = bounds(name >>> shift) + (name & ((1 << shift) - 1))
+      val groupOfRow = Array.fill(n)(-1)
+      for (g <- 0 until grouped.groups) {
+        val members = (grouped.offsets(g) until grouped.offsets(g + 1)).map(k => dense(grouped.rows(k)))
+        assertEquals(members.sorted, members)
+        members.foreach(r => { assertEquals(-1, groupOfRow(r)); groupOfRow(r) = g })
+        members.foreach(r => assertEquals(codecKeys(members.head), codecKeys(r)))
+      }
+      assertTrue(s"$what every row grouped", groupOfRow.forall(_ >= 0))
+      assertEquals(s"$what one group a key", codecKeys.distinct.size, grouped.groups)
     }
 }

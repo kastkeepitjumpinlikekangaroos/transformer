@@ -15,8 +15,7 @@ specific traps.
   trait" error. The original `PhysicalPlan` was `sealed`; it's now an open
   trait because the operator implementations are in separate files
   (`PhysicalPlan.scala`, `AggregateExec.scala`, etc.).
-- **`ColumnarBatch` is `final`** — don't subclass it. Use the mutable
-  `RowBuf` for 1-row batches.
+- **`ColumnarBatch` is `final`** — don't subclass it.
 - **No emojis** in code or docs unless explicitly requested.
 - **Source files are plain text.** Spell a control character in code (`0.toChar`,
   or an escape inside a string literal), never as the raw character:
