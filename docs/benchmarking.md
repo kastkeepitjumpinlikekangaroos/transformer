@@ -429,7 +429,10 @@ the ratio is the last jar's median over DuckDB's. A run of every suite takes
 about ten minutes. The numbers move with the page cache: the first run of a
 file after a reboot reads it from disk, and DuckDB's and transformer's
 memory compete with the cache for the 16 GB of the machine the plans measured
-on; `--runs 3` and the spread printed beside each median show how much.
+on; `--runs 3` and the spread printed beside each median show how much. The
+`sn` suite holds some 6 GB at the launcher's heap, three quarters of the
+machine's memory, beside DuckDB's: on a machine already deep in swap, one
+such run restarted it, so pass `--jvm=-Xmx4g` or leave the suite out there.
 `profile` runs one query under JFR (`settings=profile`) and prints the frames
 the most CPU samples are in, by the frame itself and anywhere on the stack.
 

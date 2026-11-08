@@ -1,6 +1,6 @@
 # Plan 16: Close the gap to DuckDB
 
-> Status: **in progress** (started 2026-11-08; seven commits landed on
+> Status: **in progress** (started 2026-11-08; twelve commits landed on
 > `main`, unpushed, listed under "What landed"). Not a plan written ahead
 > like 13-15 but a log kept as the work went: the harness, where each query
 > started and where it is, what each change bought and why, the calls taken
@@ -37,36 +37,42 @@ their spreads.
 
 ## Where it started, and where it is
 
-3 runs each, medians. `base` is `32d4340`, before this round; `now` is
-`4463ae9` for every query but the two COPYs, whose `now` is `a2b729e`
-(`ob_copy_filter` 13.65 s and `tr_sort_copy` 4.38 s at `4463ae9`).
-Ratio = now / DuckDB.
+3 runs each, medians, every suite in one run alternating with DuckDB (whose
+own times move a little run to run). `base` is `32d4340`, before this round;
+`now` is `511b51e`, after commit 12. Ratio = now / DuckDB. `sn_gb` reads 3.8
+GB of files and holds 6 GB beside DuckDB: in the full run, on a machine with
+9.8 of its 11 GB of swap in use by other programs, it took 35.9 s, where it
+took ~11 s alone at `4463ae9`. Re-running it alone with the launcher's heap
+(three quarters of 16 GB) beside DuckDB is when the machine restarted:
+measure it at `-Xmx4g` (`--jvm=-Xmx4g`), or leave the `sn` suite out, on a machine
+that tight. `tr_print_csv` is faster than DuckDB's CLI at printing.
 
 | Query | DuckDB | base | now | ratio |
 |---|---|---|---|---|
-| `ob_count` `COUNT(*)` | 0.03 s | 0.48 s | 0.49 s | 15x |
-| `ob_sum_float` SUM/MIN/MAX of 3 FLOATs | 0.54 s | 2.84 s | 1.67 s | 3.1x |
-| `ob_avg_bigint` AVG of a BIGINT difference | 0.63 s | 3.83 s | 2.20 s | 3.5x |
-| `ob_filter_num` 2 FLOAT comparisons, COUNT | 0.54 s | 5.28 s | 2.06 s | 3.8x |
-| `ob_filter_str` `change_side = 'BUY'`, COUNT | 0.25 s | 3.39 s | 1.51 s | 6.0x |
-| `ob_like` `market_id LIKE '0xab%'`, COUNT | 0.05 s | 5.66 s | 0.92 s | 18x |
-| `ob_case_sum` SUM(CASE ...) | 0.90 s | 8.00 s | 3.37 s | 3.7x |
-| `ob_gb_side` GROUP BY a 2-value string | 0.76 s | 5.15 s | 2.49 s | 3.3x |
-| `ob_gb_hour` GROUP BY `ts - ts % 3600000` | 1.13 s | 6.58 s | 2.33 s | 2.1x |
-| `ob_gb_market` GROUP BY `market_id`, top 10 | 0.83 s | 7.92 s | 2.24 s | 2.7x |
-| `ob_summary` 16 aggregates, 6-conjunct WHERE | 2.91 s | 26.91 s | 6.69 s | 2.3x |
-| `ob_count_distinct` COUNT(DISTINCT token_id) | 0.25 s | 5.39 s | 1.55 s | 6.2x |
-| `ob_topn` ORDER BY ... LIMIT 10 | 0.20 s | 7.72 s | 2.49 s | 12x |
-| `ob_join_mk` join to 124K markets, GROUP BY | 0.67 s | 7.26 s | 2.69 s | 4.0x |
-| `ob_copy_filter` COPY 20M rows to one parquet | 1.93 s | 51.69 s | 3.81 s | 2.0x |
-| `tr_gb` GROUP BY over 4.1M trades | 0.04 s | 1.12 s | 0.89 s | 22x |
-| `tr_window` ROW_NUMBER() per market | 0.32 s | 2.92 s | 2.40 s | 7.5x |
-| `tr_sort_copy` ORDER BY 5 keys, COPY | 0.41 s | 5.06 s | 2.56 s | 6.2x |
-| `tr_join_mk` join to markets, GROUP BY | 0.05 s | 1.24 s | 1.01 s | 20x |
-| `ft_self_join` 5.6M rows to themselves | 0.19 s | 2.85 s | 2.05 s | 11x |
-| `sn_gb` 51M rows of JSON text, GROUP BY | 9.44 s | 21.94 s | ~11 s alone | 1.2x |
-| `trcsv_gb` GROUP BY over a 727 MB CSV | 0.26 s | 6.79 s | 1.37 s | 5.3x |
-| `ftcsv_agg` 4 aggregates over a 983 MB CSV | 0.37 s | 9.13 s | 1.95 s | 5.3x |
+| `ob_count` `COUNT(*)` | 0.03 s | 0.48 s | 0.38 s | 12x |
+| `ob_sum_float` SUM/MIN/MAX of 3 FLOATs | 0.57 s | 2.84 s | 1.34 s | 2.4x |
+| `ob_avg_bigint` AVG of a BIGINT difference | 0.67 s | 3.83 s | 1.76 s | 2.6x |
+| `ob_filter_num` 2 FLOAT comparisons, COUNT | 0.55 s | 5.28 s | 1.43 s | 2.6x |
+| `ob_filter_str` `change_side = 'BUY'`, COUNT | 0.25 s | 3.39 s | 1.14 s | 4.5x |
+| `ob_like` `market_id LIKE '0xab%'`, COUNT | 0.05 s | 5.66 s | 0.74 s | 16x |
+| `ob_case_sum` SUM(CASE ...) | 0.82 s | 8.00 s | 2.71 s | 3.3x |
+| `ob_gb_side` GROUP BY a 2-value string | 0.76 s | 5.15 s | 2.34 s | 3.1x |
+| `ob_gb_hour` GROUP BY `ts - ts % 3600000` | 1.08 s | 6.58 s | 2.15 s | 2.0x |
+| `ob_gb_market` GROUP BY `market_id`, top 10 | 0.81 s | 7.92 s | 1.91 s | 2.4x |
+| `ob_summary` 16 aggregates, 6-conjunct WHERE | 2.77 s | 26.91 s | 6.00 s | 2.2x |
+| `ob_count_distinct` COUNT(DISTINCT token_id) | 0.25 s | 5.39 s | 1.50 s | 6.0x |
+| `ob_topn` ORDER BY ... LIMIT 10 | 0.20 s | 7.72 s | 2.31 s | 12x |
+| `ob_join_mk` join to 124K markets, GROUP BY | 0.66 s | 7.26 s | 2.64 s | 4.0x |
+| `ob_copy_filter` COPY 20M rows to one parquet | 2.20 s | 51.69 s | 3.58 s | 1.6x |
+| `tr_gb` GROUP BY over 4.1M trades | 0.04 s | 1.12 s | 0.68 s | 17x |
+| `tr_window` ROW_NUMBER() per market | 0.34 s | 2.92 s | 2.30 s | 6.8x |
+| `tr_sort_copy` ORDER BY 5 keys, COPY | 0.44 s | 5.06 s | 2.31 s | 5.3x |
+| `tr_print_csv` 4.1M trades printed as CSV | 5.87 s | not measured | 3.15 s | 0.5x |
+| `tr_join_mk` join to markets, GROUP BY | 0.05 s | 1.24 s | 0.77 s | 15x |
+| `ft_self_join` 5.6M rows to themselves | 0.15 s | 2.85 s | 1.50 s | 10x |
+| `sn_gb` 51M rows of JSON text, GROUP BY | 8.39 s | 21.94 s | 35.91 s, ~11 s alone | 1.3x alone |
+| `trcsv_gb` GROUP BY over a 727 MB CSV | 0.26 s | 6.79 s | 1.58 s | 6.1x |
+| `ftcsv_agg` 4 aggregates over a 983 MB CSV | 0.38 s | 9.13 s | 1.68 s | 4.4x |
 
 Every result matched DuckDB's, in every run.
 
@@ -113,6 +119,47 @@ each commit message has its own measurements and tests.
    to one file: 72 s at `-Xmx2g`, where one slice is held beside the one
    filling (about 3.5 minutes before), and 37 s at the default heap, 8 slices,
    3.3 GB peak; to 18 part files: 35 s at `-Xmx2g`, about 70 s before.
+8. **`14fe55f` benchmarks, plans**: `compare.py`, docs/benchmarking.md §6 and
+   this file.
+9. **`2fb4734` core, sql: a filter gathers only what reads it reads, and
+   compares without a branch or a copy a row.** Under a projection or an
+   aggregate a filter keeps only the columns that operator reads
+   (`PhysicalPlanner.keptBy`, `FilterExec.keep`; a `COUNT(*)` with a WHERE
+   gathers none); `Ops.floatCompare`, the kept-row indices and the AND/OR folds
+   take no branch on a row's value (the if-chain was 47% of a two-FLOAT
+   filter's CPU, mispredicted at half its rows); a binder's `CAST(col AS
+   DOUBLE)` compared with a constant reads the column in place; a string
+   compared with a constant is answered once for each of the last four
+   `String` instances. `ob_filter_num` 2.17 -> 1.67 s, `ob_filter_str` 1.45 ->
+   1.32, `ob_case_sum` 3.44 -> 2.89, `ob_summary` 7.21 -> 6.07; polymarket 31
+   -> 21 s.
+10. **`65cad6d` read/parquet, write/parquet: no wait for a native codec
+    library.** zstd-jni and snappy-java load from a temporary copy of
+    themselves every run, which macOS checks before loading: 0.17 s before the
+    first page of every query over a ZSTD file, every polymarket file.
+    `PageCodecs` decodes SNAPPY with aircompressor (in Java, shipped with
+    parquet-mr) and ZSTD with aircompressor until zstd-jni has loaded on a
+    thread of its own, then with zstd-jni's byte-array call (faster than
+    parquet-mr's stream wrapper); the writer compresses SNAPPY with
+    aircompressor, always, so a page's bytes do not depend on timing.
+    `tr_gb` 0.91 -> 0.80 s, `tr_join_mk` 1.06 -> 0.88, `ob_topn` 2.76 -> 2.36,
+    `ob_avg_bigint` 2.48 -> 1.84, `ob_like` 0.93 -> 0.74.
+11. **`8dac840` read/parquet: no Hadoop file system.** `FileSystem.get` made
+    every file system on the classpath (`ViewFileSystem` logging the user in
+    through JAAS) and Hadoop's `Configuration` loaded an XML parser: 1,270
+    classes and 0.12 s before a query's first footer. `LocalParquetFile`
+    reads through `java.nio` with parquet-mr's plain read options; a
+    partition's reader decodes the footer again, filtered to its own row
+    groups and checked against the view's footer, since parquet-mr takes a
+    footer only through a Hadoop `Path`; a partition opens the file only at
+    its first row group the statistics do not rule out. `ob_count` 0.48 ->
+    0.36 s, `tr_gb` 0.80 -> 0.67, `tr_join_mk` 0.88 -> 0.76, `ob_summary`
+    5.92 -> 5.57.
+12. **`511b51e` sql/exec: an exchange routes a batch, not a row.** A batch's
+    shards are worked out a key column at a time (`HashPartitioner.shardsOf`,
+    the same pinned hash) and each shard's rows gathered a column at a time,
+    where a type match a cell and a virtual `copyTo` a cell were a third of a
+    sharded join's CPU. `ft_self_join` 1.77 -> 1.48 s.
 
 Every commit kept jaffle-shop at 15/15; the polymarket example (14 Succeeded,
 2 ValidationFailed, 1 Skipped, as it should) took 31 s at `a2b729e` where it
@@ -120,9 +167,37 @@ took 90 s on 2026-10-30, `stg_orderbook` 77.4 -> 24.8 s and `stg_snapshots`
 58.0 -> 20.6 s.
 
 Fuzz campaigns run beyond the suite: `parquet_fuzz_campaign` seeds
-300000-319999 (commit 1) and `csv_fuzz_campaign` 540000-579999 (commit 4),
+300000-319999 (commit 1) and 320000-329999 (commit 11),
+`csv_fuzz_campaign` 540000-579999 (commit 4), `expr_parity_fuzz_campaign`
+600000-799999 and `mode_differential_fuzz_campaign` 600000-604999 (commit 9),
 green; the CSV oracle found three defects before commit 4 landed, each pinned
 by a test.
+
+### Found on the way
+
+- **`forced_plan_fuzz_campaign` seed 601791 fails, before this round's work
+  too** (reproduced at `14fe55f` in a worktree): `SELECT t1.c1, VAR_SAMP(t1.c0),
+  STDDEV_SAMP(t0.c0) FROM r1 t0 JOIN r1 t1 ON ... GROUP BY t1.c1 UNION SELECT
+  ...` answers 3 rows where the baseline answers 2 once the first arm's join
+  order is forced. `VarianceState` updates by Welford's method, whose rounding
+  depends on the order rows arrive in, so a plan that joins the other way
+  gives a variance a last bit apart, and UNION's DISTINCT keeps both rows.
+  Held for the user: a VAR or STDDEV of integers could sum its rows exactly
+  (a count, a sum and a sum of squares, in longs or 128 bits) and divide once
+  at the end, the same whatever the order, or the oracle could compare such
+  a column within a tolerance, which it does for every other float.
+- **G1 grows the heap a scan has no use for.** A scan allocates some 200 KB
+  of vectors a batch, which die young; at the launcher's default heap G1
+  grew to 3-5 GB on `ob_filter_num` and spent 0.6-2.5 s of system time
+  touching new pages, where `-Xmx512m` ran as fast in 0.6 GB. Capping the
+  young generation made it worse (the row groups' buffers, which live across
+  collections, filled the old generation instead), and an earlier marking
+  threshold did not help. Commit 9's in-place comparisons took 128 KB a
+  batch off it; the rest is the scan's own vectors.
+- **Tried and left out**: reducing a batch to its MIN or MAX before offering
+  it, branch-free, made MIN and MAX slower (a new extreme is rare, so the
+  per-row branch is predicted); a native library kept between runs in a
+  fixed temporary path, which another user could plant a library at.
 
 ## Calls taken without asking
 
@@ -156,28 +231,37 @@ are the visible changes made on the way, for confirmation:
 
 Largest ratios first; each needs a profile before code, as the ones above had.
 
-- **Starting the JVM.** `SELECT 1` takes ~0.35 s: 4,499 classes load (Hadoop
-  450, parquet's shaded Thrift 400, JSqlParser 208), and short queries run
-  interpreted. That is most of `ob_count`, `ob_like`, `tr_gb` and
-  `tr_join_mk` (15-22x). An AppCDS archive measured 0.10 s for `SELECT 1` and
-  0.98 -> 0.70 s for `tr_join_mk`, but bazel's launcher passes `jvm_flags`
-  without expanding `$HOME`, so it cannot point at a per-user archive by
-  default: document `--jvm_flag=-XX:+AutoCreateSharedArchive
-  --jvm_flag=-XX:SharedArchiveFile=<path>` as an opt-in, or ask the user
-  whether the launcher may write an archive somewhere fixed.
+- **Starting the JVM.** `SELECT 1` takes 0.22 s (2,251 classes), opening a
+  parquet table 0.09 s more, and a small scan's first run, interpreted while
+  the JIT compiles it, 0.1-0.3 s: most of `ob_count`, `ob_like`, `tr_gb` and
+  `tr_join_mk` (10-17x). Hadoop's file systems (0.12 s) and the native codec
+  libraries' load (0.17 s) are gone (commits 10 and 11). An AppCDS archive
+  would take most of the rest, but only a flag at launch makes one
+  (`-XX:+AutoCreateSharedArchive -XX:SharedArchiveFile=<path>`), and bazel's
+  launcher passes `jvm_flags` without expanding `$HOME`: document it as an
+  opt-in, or ask the user whether the launcher may write an archive
+  somewhere fixed.
 - **Top-N** (`ob_topn` 12x): DuckDB reads few row groups, its threshold
   pruning them by their statistics as the scan goes. A FLOAT sorted DESC
   cannot trust a file's maximum (writers leave NaN, which sorts above every
   number, out of it, and parquet-mr 1.14 records no NaN count), so this needs
   a rule for when the statistics prove no NaN, or an ASC/integer-only first
   step.
-- **Scans per row** (`ob_filter_str` 6x, `ob_filter_num` 3.8x): what is left
-  after the decoder and the kernels is 27-40 ns of CPU a row on 8 threads for
-  one or two columns; profile first (allocation per batch, the gather after a
-  filter that only a COUNT reads, page reading).
-- **Joins and windows** (`ft_self_join` 11x, `tr_window` 7.5x, `tr_join_mk`):
-  `WindowExec` still sorts through the boxed comparator plan 15 replaced in
-  `SortExec` (plan 15 Q4).
+- **Scans per row** (`ob_filter_str` 4x, `ob_sum_float` 2.4x): what is left
+  is mostly gathering each row's value from its chunk's dictionary
+  (`DictionaryValues.floats` and `objects`, a reference store with its GC
+  barrier a string) and decompressing pages. DuckDB keeps a dictionary
+  column's indices and answers a filter or a GROUP BY on the dictionary's
+  entries; a dictionary-encoded `StringVector` would let the string kernels
+  do so too, at the cost of every consumer of `StringVector.values`.
+- **Joins and windows** (`ft_self_join` 10x, `tr_window` 7x): a join on a
+  string and a number keys a `java.util.HashMap` by boxed `Object[]` pairs
+  (`ObjectArrayCodec`): `HashMap.getNode`, `ObjectArrayKey.equals`,
+  `String.hashCode` and `Long.valueOf` are 45% of the self-join's CPU. A
+  table of build-row indices keyed by a row's hash, its keys compared in the
+  build side's columns, would allocate nothing a probe. `WindowExec` still
+  sorts through the boxed comparator plan 15 replaced in `SortExec` (plan 15
+  Q4).
 - **COUNT(DISTINCT)** (6x) and **the writer's dictionary**: parquet-mr hashes
   every value's bytes (`Binary.hashCode` and `equals`, 41% of a write's CPU,
   and the statistics' byte comparisons 12%); an encoder keyed on the shared
