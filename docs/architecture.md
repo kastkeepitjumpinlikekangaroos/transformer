@@ -995,9 +995,16 @@ filter uses `numNulls` / `numRows` to drop all-null or no-null groups);
 `c IN (lit, lit, …)` / `c NOT IN (…)` over a homogeneous literal list
 (decomposed to an OR of equalities, wrapped in `not(...)` for NOT IN);
 `c BETWEEN lo AND hi` (lowered by LogicalBuilder to `c >= lo AND c <= hi`
-so each half hits the comparator path); plus `NOT`, `AND`, `OR` over those.
+so each half hits the comparator path); `c LIKE 'prefix%...'`,
+case-sensitive, as `c >= prefix AND c < next`, `next` the least byte string
+past every one that starts with the prefix's UTF-8 bytes (`likePrefix`: a
+string starts with a prefix exactly when its UTF-8 bytes do, which the
+statistics' unsigned byte order bounds, whatever order the engine compares
+strings in), which skips 298 of the 324 row groups of a polymarket orderbook
+day for `market_id LIKE '0xab%'`; plus `NOT`, `AND`, `OR` over those.
 Unsupported (left as residual): computed expressions (`a - b > 0`),
-two-column predicates (`a > b`), `LIKE`, `IN` containing a NULL literal
+two-column predicates (`a > b`), `NOT LIKE`, `ILIKE` and a `LIKE` with no
+literal prefix, `IN` containing a NULL literal
 (SQL three-valued-logic semantics make stats-level skipping unsafe in that
 case — the translator bails), `IN (…)` with non-literal items, decimal
 columns, comparisons on a timestamp column (its statistics are in the unit

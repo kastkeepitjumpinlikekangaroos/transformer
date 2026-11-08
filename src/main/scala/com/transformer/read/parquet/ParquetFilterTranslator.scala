@@ -32,13 +32,16 @@ import org.apache.parquet.io.api.Binary
   *   - `c BETWEEN lo AND hi` — already lowered to `c >= lo AND c <= hi` by
   *     the LogicalBuilder, so both halves go through the standard comparator
   *     path. Verified by [[ParquetFilterTranslatorTest]].
+  *   - `c LIKE 'prefix%...'`, case-sensitive, as the range of the strings
+  *     that start with its literal prefix (see [[likePrefix]])
   *   - `NOT(<above>)`
   *   - `<above> AND <above>`, `<above> OR <above>`
   *
   * Not pushed (left as residual in the FilterExec):
   *   - predicates over computed expressions (`a - b > 0`)
   *   - predicates referencing two columns (`a > b`)
-  *   - `LIKE` patterns (no public FilterApi LIKE)
+  *   - `NOT LIKE`, `ILIKE`, and a `LIKE` pattern that starts with a wildcard
+  *     or ends in its escape character
   *   - `IN (…)` with a NULL literal in the list — SQL semantics for NULL in
   *     the list interact with three-valued logic in ways a row-group skip
   *     can't safely approximate (see [[translateInList]] for the bailout
@@ -105,7 +108,49 @@ object ParquetFilterTranslator {
       nullPredicate(name, dt, negated)
     case InListExpr(ColRefExpr(_, name, dt), items, negated) if comparable(name) =>
       translateInList(name, dt, items, negated)
+    case LikeExpr(ColRefExpr(_, name, DataType.StringType), LitExpr(pattern: String, _), false, syntax)
+        if comparable(name) && !syntax.caseInsensitive =>
+      likePrefix(name, pattern, syntax.escape)
     case _ => None
+  }
+
+  /** `c LIKE pattern` as the strings that start with the pattern's literal
+    * prefix, the text before its first unescaped `%` or `_`: `c >= prefix AND
+    * c < next`, where `next` is the least byte string past every one that
+    * starts with the prefix's UTF-8 bytes. A string starts with the prefix
+    * exactly when its UTF-8 bytes start with the prefix's, and parquet orders
+    * a string column's statistics by unsigned bytes, so a row group whose
+    * bounds lie outside that range holds no match. Starting with a prefix is
+    * the same in every order, so the engine's UTF-16 order (see
+    * [[ordersAlike]]) does not come into it. A pattern with no prefix, or one
+    * ending in its escape (which the filter refuses), pushes nothing. */
+  private def likePrefix(name: String, pattern: String, escape: Option[Char]): Option[FilterPredicate] = {
+    val prefix = new java.lang.StringBuilder
+    var i = 0
+    var done = false
+    while (!done && i < pattern.length) {
+      val c = pattern.charAt(i)
+      if (escape.contains(c)) {
+        if (i + 1 == pattern.length) return None
+        prefix.append(pattern.charAt(i + 1))
+        i += 2
+      } else if (c == '%' || c == '_') done = true
+      else { prefix.append(c); i += 1 }
+    }
+    if (prefix.length == 0) return None
+    val bytes = prefix.toString.getBytes(java.nio.charset.StandardCharsets.UTF_8)
+    val col = FilterApi.binaryColumn(name)
+    val atLeast = FilterApi.gtEq(col, Binary.fromConstantByteArray(bytes))
+    // The successor: drop trailing 0xFF bytes, which UTF-8 never holds, and
+    // raise the last byte left.
+    var end = bytes.length
+    while (end > 0 && bytes(end - 1) == 0xff.toByte) end -= 1
+    if (end == 0) Some(atLeast)
+    else {
+      val next = java.util.Arrays.copyOf(bytes, end)
+      next(end - 1) = (next(end - 1) + 1).toByte
+      Some(FilterApi.and(atLeast, FilterApi.lt(col, Binary.fromConstantByteArray(next))))
+    }
   }
 
   /** Build `column IS NULL` (or `IS NOT NULL` when `negated`). Parquet-mr's

@@ -1137,13 +1137,16 @@ InputFilePath("data.csv",
   same wall-clock reading, since the engine has one timestamp type, an instant
   in UTC; one written back out is marked UTC.
 - Read predicate pushdown: `WHERE c <op> lit`, `c IS NULL` / `c IS NOT NULL`,
-  `c IN (lit, lit, …)` / `c NOT IN (…)`, `c BETWEEN lo AND hi`, and
-  `NOT`/`AND`/`OR` over those forms are translated to parquet-mr's `FilterApi`
+  `c IN (lit, lit, …)` / `c NOT IN (…)`, `c BETWEEN lo AND hi`, `c LIKE
+  'prefix%'` (case-sensitive, as the range of strings that start with the
+  pattern's literal prefix), and `NOT`/`AND`/`OR` over those forms are
+  translated to parquet-mr's `FilterApi`
   and applied against each row group's column statistics — groups proven not
   to match are skipped entirely. The original `FilterExec` still runs above
   the scan for per-row precision (stats can prove non-matching, never
   matching). Unsupported conjuncts (computed expressions, two-column
-  predicates, `LIKE`, `IN` with a NULL literal in the list, decimal columns,
+  predicates, `NOT LIKE`, `ILIKE` and a `LIKE` pattern that starts with a
+  wildcard, `IN` with a NULL literal in the list, decimal columns,
   comparisons on a timestamp column, whose statistics are in whatever unit
   its file stores, comparisons on a column whose stored values are not
   the ones it reads as, such as an unsigned `INT32` or a `FLOAT16`, or that

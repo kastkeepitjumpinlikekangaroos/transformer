@@ -656,6 +656,53 @@ class ParquetExternalFormatTest {
     assertEquals(Seq(emoji), find(s"s = '$emoji'"))
   }
 
+  /** `s LIKE 'prefix%'` skips the row groups whose statistics bound no string
+    * that starts with the prefix, and keeps every match: one group a range of
+    * strings (ASCII, two-byte characters whose last byte the successor bound
+    * raises, characters past the BMP), patterns whose prefix ends in each, an
+    * escaped `%` and `_` in the prefix, and the patterns that push nothing:
+    * a leading wildcard, NOT LIKE and ILIKE. */
+  @Test def aLikePrefixSkipsTheRowGroupsItCannotMatch(): Unit = {
+    val yUml = "\u00ff"
+    val eAcute = "\u00e9"
+    val emoji = "\ud83d\ude00"
+    val groups = Seq(Seq("apple", "apricot"), Seq("banana", "band"), Seq(s"${eAcute}clair", s"${eAcute}t${eAcute}"),
+      Seq(s"${yUml}a", s"${yUml}${yUml}"), Seq(s"${emoji}x", s"${emoji}y"), Seq("zz"), Seq("a_b", "a_bz"),
+      Seq("a%c", "a%d"))
+    val path = newDir().resolve("like.parquet")
+    ExternalParquet.writeRowGroups(path, ExternalParquet.schema("message m { optional binary s (STRING); }"),
+      groups.map(g => (g.map(v => Seq[Any](v)), ExternalParquet.Layout())))
+    val all = groups.flatten
+    import com.transformer.sql.plan._
+    def like(p: String, negated: Boolean = false, syntax: LikeSyntax = LikeSyntax.Default): Expr =
+      LikeExpr(ColRefExpr(0, "s", DataType.StringType), LitExpr(p, DataType.StringType), negated, syntax)
+    def skipped(view: CatalogView): Long = {
+      var n = 0L
+      val recorder = new ParquetReader.MetricsRecorder {
+        def addBytesRead(b: Long): Unit = ()
+        def addRowGroupsRead(g: Long): Unit = ()
+        def addRowGroupsSkipped(g: Long): Unit = n += g
+        def addPredicatePushedDown(x: Long): Unit = ()
+      }
+      val r = view.asInstanceOf[ParquetReader]
+      (0 until r.numPartitions).foreach(p => r.readPartitionWithMetrics(p, recorder).foreach(_ => ()))
+      n
+    }
+    val view = ParquetReader.fromPath(path.toString, 8192, 1L)
+    for ((pattern, prefix, groupsKept) <- Seq(("ap%", "ap", 1), ("b%", "b", 1), ("ban_", "ban", 1),
+        (s"${eAcute}%", eAcute, 1), (s"${yUml}%", yUml, 1), (s"${emoji}%", emoji, 1), ("a%", "a", 3),
+        ("a" + "\\" + "_b", "a_b", 1), ("a" + "\\" + "%%", "a%", 1), ("q%", "q", 0))) {
+      val sql = pattern.replace("'", "''")
+      assertEquals(pattern, all.filter(_.startsWith(prefix)).filter(v => pattern.endsWith("%") || v.length == pattern.length - (if (pattern.contains("\\")) 1 else 0)),
+        query(s"SELECT s FROM t WHERE s LIKE '$sql'", "t" -> view).map(_.head))
+      val pushed = view.withPushdownFilter(like(pattern))
+      assertTrue(pattern, pushed.isDefined)
+      assertEquals(pattern, (groups.length - groupsKept).toLong, skipped(pushed.get))
+    }
+    for (e <- Seq(like("%a"), like("_pple"), like("ap%", negated = true), like("ap%", syntax = LikeSyntax(caseInsensitive = true))))
+      assertEquals(e.toString, None, view.withPushdownFilter(e))
+  }
+
   /** An unsigned 8- or 16-bit integer reads as the INT it is, but its file
     * orders it unsigned, and parquet-mr judges a pushed bound in that order, so
     * a negative bound sorted above every value: `u8 > '-1'` (a literal the
