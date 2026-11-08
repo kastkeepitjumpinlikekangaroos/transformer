@@ -229,6 +229,51 @@ class ExchangeExecTest {
 
   // ---- Schema preservation --------------------------------------------------
 
+  /** The exchange works a batch's shards out a key column at a time
+    * (`HashPartitioner.shardsOf`); each row lands where `shardIdx`, a row at
+    * a time, sends it: every vector type a key can be, the floats' NaN and
+    * zeros, NULLs in any key, one key and three, both NULL policies, at two,
+    * three and seven shards. */
+  @Test def aBatchsShardsAreTheShardsOfItsRows(): Unit = {
+    val n = 300
+    val rnd = new Random(5)
+    def nullable[T](v: => T): Any = if (rnd.nextInt(9) == 0) null else v
+    val types = Vector(DataType.IntType, DataType.LongType, DataType.FloatType, DataType.DoubleType, DataType.BooleanType,
+      DataType.DateType, DataType.TimestampType, DataType.StringType, DataType.BinaryType, DataType.DecimalType(10, 2))
+    def column(t: DataType): ColumnVector = {
+      val v = ColumnVector.allocate(t, n)
+      var r = 0
+      while (r < n) {
+        val x: Any = t match {
+          case DataType.IntType => nullable(rnd.nextInt(7) - 3)
+          case DataType.LongType => nullable(rnd.nextLong())
+          case DataType.FloatType => nullable(Seq(Float.NaN, -0.0f, 0.0f, 1.5f, rnd.nextFloat())(rnd.nextInt(5)))
+          case DataType.DoubleType => nullable(Seq(Double.NaN, -0.0, 0.0, 2.5, rnd.nextDouble())(rnd.nextInt(5)))
+          case DataType.BooleanType => nullable(rnd.nextBoolean())
+          case DataType.DateType => nullable(java.time.LocalDate.ofEpochDay(rnd.nextInt(20000).toLong))
+          case DataType.TimestampType => nullable(rnd.nextLong() / 1000L)
+          case DataType.StringType => nullable(s"k${rnd.nextInt(20)}")
+          case DataType.BinaryType => nullable(Array[Byte](rnd.nextInt(4).toByte, 7))
+          case _ => nullable(java.math.BigDecimal.valueOf(rnd.nextInt(1000).toLong, 2))
+        }
+        if (x == null) v.setNull(r) else v.setBoxed(r, x)
+        r += 1
+      }
+      v
+    }
+    val cols = types.map(column)
+    val keySets = types.indices.map(i => Array(cols(i))) ++
+      Seq(Array(cols(7), cols(1), cols(3)), Array(cols(9), cols(8), cols(5)))
+    for (keys <- keySets; shards <- Seq(2, 3, 7);
+         policy <- Seq(HashPartitioner.NullsToLast, HashPartitioner.NullsToZero)) {
+      val out = new Array[Int](n)
+      val nulls = HashPartitioner.shardsOf(keys, n, shards, policy, out)
+      val rowWise = (0 until n).map(r => HashPartitioner.shardIdx(keys, r, shards, policy))
+      assertEquals(s"${keys.map(_.dataType).mkString(",")} at $shards shards, $policy", rowWise, out.toSeq)
+      assertEquals((0 until n).count(r => keys.exists(_.isNull(r))), nulls)
+    }
+  }
+
   @Test def outputSchemaMatchesChild(): Unit = {
     val plan = new InMemoryPartitionedPlan(pairSchema, Vector(Vector(row(1, 2, 3L))))
     val ex = ExchangeExec(plan, Seq(aKey), numShards = 4)

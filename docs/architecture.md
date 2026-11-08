@@ -354,7 +354,12 @@ computed once and read by every partition extends `SharedResult`
 (`sql/exec/SharedResult.scala`), and the pass calls its `materializeNow`.
 Two do: each exchange, whose build reads all child partitions in parallel
 through `Scheduler.submitAndAwaitAll`, routes every row, and scatters into K
-size-exact output batches; and each broadcast hash join, whose build side is
+size-exact output batches (a batch's shards worked out a key column at a
+time, `HashPartitioner.shardsOf`, the same shards `shardIdx` gives a row at a
+time, and each shard's rows `gather`ed a column at a time; a shard that takes
+every row takes the batch itself): a cell's copy a row, a virtual call each,
+and a type match a cell for the hash, were a third of a sharded join's CPU;
+and each broadcast hash join, whose build side is
 built the same way, across its build partitions (§8). Consumers then only
 ever take the published fast path — an exchange's `execute(s)` is an array
 read, a broadcast join's `execute(p)` a read of its build side and a probe

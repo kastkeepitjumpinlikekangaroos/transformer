@@ -159,26 +159,11 @@ final case class ExchangeExec(
     var k = 0
     while (k < nKeys) { keyVecs(k) = keyExprs(k).evalVec(batch); k += 1 }
 
-    // 2. Assign every row to a shard. One Int per row.
+    // 2. Assign every row to a shard, a key column at a time, and count the
+    // rows with a NULL key (`keyNullCount`).
     val shardOf = new Array[Int](n)
-    var nullKeyRowsHere: Long = 0L
+    val nullKeyRowsHere: Long = HashPartitioner.shardsOf(keyVecs, n, numShards, nullPolicy, shardOf).toLong
     var r = 0
-    while (r < n) {
-      shardOf(r) = HashPartitioner.shardIdx(keyVecs, r, numShards, nullPolicy)
-      if (metricsNode != null && nKeys > 0) {
-        // Count rows where at least one partition key is NULL — surfaced as
-        // `keyNullCount`. Only the first nKeys check is cheap because we
-        // already evaluated the key vectors above.
-        var ki = 0
-        var anyNull = false
-        while (ki < nKeys && !anyNull) {
-          if (keyVecs(ki).isNull(r)) anyNull = true
-          ki += 1
-        }
-        if (anyNull) nullKeyRowsHere += 1L
-      }
-      r += 1
-    }
 
     // 3. Pre-count rows per shard so output batches are size-exact.
     val counts = new Array[Int](numShards)
@@ -198,40 +183,40 @@ final case class ExchangeExec(
       }
     }
 
-    // 4. Allocate per-shard output batches. Skip empty shards entirely —
-    // ColumnarBatch requires capacity > 0 and downstream operators see
-    // exactly the batches we emit.
-    val schema = batch.schema
-    val ncols = schema.length
-    val outBatches = new Array[ColumnarBatch](numShards)
+    // 4. Each shard's rows, in order: one pass over the assignments.
+    val rowsOf = new Array[Array[Int]](numShards)
     var s = 0
     while (s < numShards) {
-      if (counts(s) > 0) outBatches(s) = new ColumnarBatch(schema, counts(s))
+      if (counts(s) > 0) rowsOf(s) = new Array[Int](counts(s))
       s += 1
     }
-
-    // 5. Single pass through input rows, copying each to its shard's batch.
-    val nextRow = new Array[Int](numShards)
+    val filled = new Array[Int](numShards)
     r = 0
     while (r < n) {
       val shard = shardOf(r)
-      val dst = outBatches(shard)
-      val dstRow = nextRow(shard)
-      var c = 0
-      while (c < ncols) {
-        batch.column(c).copyTo(r, dst.column(c), dstRow)
-        c += 1
-      }
-      nextRow(shard) = dstRow + 1
+      rowsOf(shard)(filled(shard)) = r
+      filled(shard) += 1
       r += 1
     }
 
-    // 6. Publish into per-shard buffers.
+    // 5. Each shard's batch, sized exactly to its rows, gathered a column at
+    // a time (a cell's copy a row was a virtual call each); a shard that
+    // takes every row takes the batch itself. Empty shards emit nothing.
+    val schema = batch.schema
+    val ncols = schema.length
     s = 0
     while (s < numShards) {
-      if (counts(s) > 0) {
-        outBatches(s).setNumRows(counts(s))
-        perShard(s) += outBatches(s)
+      val count = counts(s)
+      if (count == n) perShard(s) += batch
+      else if (count > 0) {
+        val out = new ColumnarBatch(schema, count)
+        var c = 0
+        while (c < ncols) {
+          out.column(c).gather(batch.column(c), rowsOf(s), 0, count, 0)
+          c += 1
+        }
+        out.setNumRows(count)
+        perShard(s) += out
       }
       s += 1
     }

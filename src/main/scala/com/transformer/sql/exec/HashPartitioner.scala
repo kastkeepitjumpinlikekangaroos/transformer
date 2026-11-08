@@ -62,6 +62,78 @@ object HashPartitioner {
     }
   }
 
+  /** [[shardIdx]] of each of the first `n` rows of `keyVecs`, into `out`,
+    * and how many rows have a NULL key: the same shards, worked out a key
+    * column at a time, one loop over its typed array, where a row at a time
+    * matched every cell's vector type and asked it for NULL. A sharded join of
+    * 5.6M rows a side spent a third of its CPU routing rows. */
+  def shardsOf(keyVecs: Array[ColumnVector], n: Int, numShards: Int, nullPolicy: NullPolicy, out: Array[Int]): Int = {
+    require(numShards > 0, s"numShards must be positive, got $numShards")
+    if (keyVecs.length == 0) {
+      java.util.Arrays.fill(out, 0, n, 0)
+      return 0
+    }
+    // Each row's 31-style accumulation, as hashRow makes it; a NULL cell's
+    // slot is worked out too, and thrown away with its row.
+    java.util.Arrays.fill(out, 0, n, 1)
+    val nulls = new java.util.BitSet(n)
+    var k = 0
+    while (k < keyVecs.length) {
+      addColumnHashes(keyVecs(k), n, out, nulls)
+      k += 1
+    }
+    var r = 0
+    while (r < n) {
+      out(r) = (KeyHash(fmix32(out(r))) & 0x7FFFFFFF) % numShards
+      r += 1
+    }
+    val nullShard = nullPolicy match {
+      case NullsToLast => numShards - 1
+      case NullsToZero => 0
+    }
+    var i = nulls.nextSetBit(0)
+    while (i >= 0 && i < n) {
+      out(i) = nullShard
+      i = nulls.nextSetBit(i + 1)
+    }
+    nulls.cardinality
+  }
+
+  /** Fold `col`'s cell hashes ([[hashCell]]) into `h`, a row's as
+    * `31 * h + cell`, and mark its NULL rows in `nulls`. */
+  private def addColumnHashes(col: ColumnVector, n: Int, h: Array[Int], nulls: java.util.BitSet): Unit = {
+    var r = 0
+    col match {
+      case v: IntVector => val a = v.values; while (r < n) { h(r) = 31 * h(r) + fmix32(a(r)); r += 1 }
+      case v: LongVector => val a = v.values; while (r < n) { h(r) = 31 * h(r) + fmix64ToInt(a(r)); r += 1 }
+      case v: FloatVector =>
+        val a = v.values; while (r < n) { h(r) = 31 * h(r) + fmix32(KeyCodec.floatKeyBits(a(r))); r += 1 }
+      case v: DoubleVector =>
+        val a = v.values; while (r < n) { h(r) = 31 * h(r) + fmix64ToInt(KeyCodec.doubleKeyBits(a(r))); r += 1 }
+      case v: BooleanVector => val a = v.values; while (r < n) { h(r) = 31 * h(r) + (if (a(r)) 1231 else 1237); r += 1 }
+      case v: DateVector => val a = v.values; while (r < n) { h(r) = 31 * h(r) + fmix32(a(r)); r += 1 }
+      case v: TimestampVector => val a = v.values; while (r < n) { h(r) = 31 * h(r) + fmix64ToInt(a(r)); r += 1 }
+      case v: StringVector =>
+        val a = v.values
+        while (r < n) { val s = a(r); if (s == null) nulls.set(r) else h(r) = 31 * h(r) + s.hashCode; r += 1 }
+      case v: BinaryVector =>
+        val a = v.values
+        while (r < n) {
+          val b = a(r); if (b == null) nulls.set(r) else h(r) = 31 * h(r) + java.util.Arrays.hashCode(b); r += 1
+        }
+      case v: DecimalVector =>
+        val a = v.values
+        while (r < n) { val d = a(r); if (d == null) nulls.set(r) else h(r) = 31 * h(r) + decimalHash(d); r += 1 }
+      case other =>
+        while (r < n) {
+          if (other.isNull(r)) nulls.set(r) else h(r) = 31 * h(r) + other.getBoxed(r).hashCode
+          r += 1
+        }
+    }
+    val bits = ColumnVector.nullBits(col)
+    if (bits != null && !bits.isEmpty) nulls.or(bits)
+  }
+
   /** The pinned cross-column hash. Per-column hashing dispatches on the
     * vector's concrete subtype so primitive cells stay unboxed; reference
     * cells (String, Binary, Decimal) go through their `hashCode` /
