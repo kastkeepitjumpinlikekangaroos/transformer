@@ -65,7 +65,7 @@ import java.nio.file.Path
   * `chunk << SortRun.Shift | row`. Each spec groups the names by partition key
   * ([[KeyedRows.partitions]]: hashed a key column at a time, a NULL equal to a
   * NULL), sorts each partition's names by its order keys
-  * ([[SortRun.sortNames]]: stable, so ties keep the order read), and writes
+  * ([[NameSorter]]: stable, so ties keep the order read), and writes
   * each window's values into a vector a chunk. A chunk goes out as it is,
   * the windows' vectors beside its columns, so the rows leave in the order
   * they came. Nothing is boxed but a LAG or LEAD's value, an aggregate's
@@ -358,14 +358,14 @@ final case class WindowExec(
       Array.tabulate(nOrder)(k => chunks.map(_.columns(layout.keyCols(orderStart(si) + k))))
     val orders = java.util.Arrays.copyOfRange(layout.orders, orderStart(si), orderStart(si) + nOrder)
     val orderTypes = spec.orderKeys.iterator.map(_.expr.dataType).toArray
-    val cmp = SortRun.comparator(orderCols, orders)
+    val cmp = SortRun.comparator(orderCols, orders, orderTypes)
     val fns = windows.indices.filter(w => windows(w).spec == spec).toArray
-    val scratch = new SortScratch
+    val sorter = new NameSorter(orderCols, orders, orderTypes)
     val tFrame = if (metricsNode != null) System.nanoTime() else 0L
     var g = 0
     while (g < groups) {
       val part = Partition(rows, offsets(g), offsets(g + 1) - offsets(g), chunks, cmp)
-      SortRun.sortNames(rows, part.from, part.from + part.n, orderCols, orders, orderTypes, scratch)
+      sorter.sort(rows, part.from, part.from + part.n)
       var f = 0
       while (f < fns.length) {
         computeFunction(part, spec, orderCols, windows(fns(f)).fn, values(fns(f)))

@@ -612,8 +612,13 @@ and a key that reads `RAND()` is one value a row. A row is named by the `Int`
 partition fails. `IndexSort` sorts those `Int`s stably, a merge sort through
 an `IntComparator` that compares the rows' keys through each key's typed order
 (`SortKey.order`, a `KeyOrder`: `compare(a, i, b, j)` over two vectors of the
-key's type, `SortKey.compare`'s twin, §5). No row is boxed and no comparison
-evaluates anything; a sorted run leaves through `ColumnVector.gatherChunks`.
+key's type, `SortKey.compare`'s twin, §5). A first key of an integer, a date, a
+timestamp, a FLOAT or a DOUBLE that the run holds no NULL of is read straight
+from the chunks' arrays in that order (`SortRun.comparator`), the keys after it
+only on a tie: two array reads where a `KeyOrder` call tested both rows for
+NULL (sorting and writing the 4.1M trades 1.66 -> 1.44 s). No row is boxed and
+no comparison evaluates anything; a sorted run leaves through
+`ColumnVector.gatherChunks`.
 
 The merge reads every run through a `SortCursor`, which exposes the vectors
 holding its head row and that row (an `InMemoryCursor` a chunk of the
@@ -1862,9 +1867,10 @@ of N recursive `Expr.eval` calls.
   them, a computed key evaluated once a batch, `SortLayout`), and names a row
   `chunk << SortRun.Shift | row`. Each spec groups the names by partition key
   (`KeyedRows.partitions`, hashed a column at a time, a NULL equal to a NULL),
-  sorts each partition stably by its order keys (`SortRun.sortNames`, the
-  first key gathered once into longs where a long holds its order, the rest
-  read from the rows only on a tie), and writes each window's values into a
+  sorts each partition stably by its order keys (a `NameSorter` a spec, its
+  comparators made once: the first key gathered once a partition into longs
+  where a long holds its order, the rest read from the rows only on a tie),
+  and writes each window's values into a
   typed vector a chunk; a chunk leaves as it is, the windows' vectors beside
   its columns, so rows leave in the order they came. `RANK`/`DENSE_RANK` tie
   rows by the comparator the partition was sorted with (`Partition.peers`).

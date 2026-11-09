@@ -41,9 +41,10 @@ navigation hint, not a comprehensive directory listing.
 - `sql/exec/SortExec.scala` (~930 LOC) — `SortExec` and `TopNExec`, and what
   both build on: `SortLayout` (where each key is read: a column in place, any
   other computed once a batch), `SortRun` (a partition's rows in typed chunks,
-  what they hold, their sort by `IndexSort` and their gather; `sortNames`,
-  a range of rows sorted with the first key gathered into longs, which a
-  window sorts each partition with), the cursors a
+  what they hold, their sort by `IndexSort` and their gather; `comparator`,
+  the order of named rows, a first key with no NULL read from its arrays;
+  `NameSorter`, ranges of rows sorted with the first key gathered into longs,
+  which a window sorts each partition with), the cursors a
   merge reads runs through (in memory, or a spilled run's parquet file), and
   `LoserTree`, the stable merge; see
   [architecture §2e](architecture.md#2e-sorts-typed-runs-a-stable-merge-and-top-n).
@@ -192,7 +193,7 @@ navigation hint, not a comprehensive directory listing.
   with each spec's partition and order keys beside them (over a whole input
   the child's partitions read in parallel, `ParallelDrain.eachPartition`, one
   run each, in partition order); each spec's partitions grouped by
-  `KeyedRows.partitions`, sorted by `SortRun.sortNames`, and every window's
+  `KeyedRows.partitions`, sorted by a `NameSorter`, and every window's
   values written into a vector a chunk (`Partition`, a sorted partition's
   rows by position; `RowArgs`, an aggregate's arguments at one row). Bucketed
   spill routes child rows into K=16 disk parquet buckets by
