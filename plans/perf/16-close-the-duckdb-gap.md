@@ -1,6 +1,6 @@
 # Plan 16: Close the gap to DuckDB
 
-> Status: **in progress** (started 2026-11-08; nineteen commits landed on
+> Status: **in progress** (started 2026-11-08; twenty commits landed on
 > `main`, unpushed, listed under "What landed"). Not a plan written ahead
 > like 13-15 but a log kept as the work went: the harness, where each query
 > started and where it is, what each change bought and why, the calls taken
@@ -203,6 +203,11 @@ each commit message has its own measurements and tests.
     ends and dictionary fallbacks by parquet-mr's rules. The column writers
     had been half the polymarket job's CPU. `ob_copy_filter` 3.17 -> 2.20 s,
     `tr_sort_copy` 1.93 -> 1.64 s, the polymarket job 21 -> 12 s.
+20. **`276a0e3` sql/exec: a sort reads a first key with no NULL from its
+    arrays** (an integer, date, timestamp or float, in its type's order), the
+    keys after it only on a tie, where every comparison called a `KeyOrder`
+    that tested both rows for NULL; a window's `NameSorter` makes its
+    comparators once a spec. `tr_sort_copy` 1.66 -> 1.44 s.
 
 Every commit kept jaffle-shop at 15/15; the polymarket example (14 Succeeded,
 2 ValidationFailed, 1 Skipped, as it should) took 31 s at `a2b729e` where it
@@ -313,9 +318,16 @@ Largest ratios first; each needs a profile before code, as the ones above had.
 - **Joins and windows** (`ft_self_join` 7.5x, `tr_window` 3.2x after
   commits 14 and 15): what is left of the self-join is the probe's misses
   into the build side's strings and the scan; of the window, the per-partition
-  sort, its comparison of the first key now two longs. `SortExec` could sort
-  by the same gathered first key (`SortRun.sortNames`), at some 13 more bytes
-  a row while it sorts, which its spill threshold would have to count.
+  sort, its comparison of the first key now two longs. `SortExec` reads its
+  first key from the arrays since commit 20; gathering it into longs as a
+  window does would take some 13 more bytes a row while it sorts, which its
+  spill threshold would have to count, for the cache misses it saves.
+- **Tried and left out (second half)**: the RLE / bit-packed hybrid written by
+  hand for the column encoder, and a last-key shortcut in its long
+  dictionary, measured no faster than parquet-mr's encoder; a hash table for
+  the join sized by its groups and grown, which cost a self-join of 5.6M
+  distinct keys 1.5 s of CPU in rehashing (a window's starts at a sixteenth
+  of its rows and grows instead).
 - **COUNT(DISTINCT)** (3.9x after commit 18): decoding the dictionary
   indices (a third of what is left) and reading each string's hash. The
   writer's dictionary is commit 19's; what is left of a write is the
