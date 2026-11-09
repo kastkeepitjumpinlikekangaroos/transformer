@@ -248,7 +248,15 @@ otherwise without its trailing zeros. Every spelling of a value is then one key,
 the key decodes at the declared scale whichever spelling arrived first, and a
 column that does hold its declared scale pays nothing (`decimalKey` returns the
 value itself). The DISTINCT aggregates' sets hold the same representative,
-through `DistinctElement`, with a byte array inside a `BytesKey`. A shard or a
+through `DistinctElement`, with a byte array inside a `BytesKey`. Without a
+GROUP BY a DISTINCT state takes a batch of strings at once and first looks
+each up by identity in a direct-mapped array of the strings it added last
+(`SeenStrings`, 16,384 slots by `String.hashCode`): a parquet row group's rows
+share its dictionary's instances, so a string the set holds is mostly
+skipped there, and only a miss hashes into the set (`COUNT(DISTINCT
+token_id)` over 326M orderbook rows: CPU 8.1 to 5.3 s). Under a GROUP BY,
+where every row may reach another group's state, a state adds a row at a
+time and keeps no such array. A shard or a
 spill bucket cannot use the declared scale, since the two sides of a join or a
 `UNION` may declare different ones, so `HashPartitioner.decimalHash` routes a
 decimal by its nearest double, which depends on the value alone; decimals a

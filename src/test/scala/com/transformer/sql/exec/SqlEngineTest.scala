@@ -2,6 +2,7 @@ package com.transformer.sql.exec
 
 import com.transformer.core._
 import com.transformer.read.csv.{CsvOptions, CsvReader}
+import com.transformer.sql.plan.{AggExprMin, ColRefExpr}
 import org.junit.Assert._
 import org.junit.Test
 
@@ -543,6 +544,42 @@ class SqlEngineTest {
     val rows = collectAllRows(q)
     assertEquals(1, rows.size)
     assertEquals(3L, rows.head("c"))
+  }
+
+  /** A DISTINCT aggregate over strings a batch at a time (no GROUP BY: one
+    * state a partition) skips a string met again as the very instance it
+    * added, and asks its set about every other: each content counts once,
+    * whether it comes as one instance over and over or as a fresh instance
+    * each row, texts of one hash ("Aa" and "BB") count apart, and NULLs not
+    * at all; a row at a time (as under GROUP BY) counts the same. */
+  @Test def aDistinctAggregateOfStringsCountsEachContentOnce(): Unit = {
+    val texts = Vector("Aa", "BB", "AaAa", "BBBB", "AaBB", "x", "")
+    assertEquals("Aa".hashCode, "BB".hashCode)
+    val shared = texts.map(t => new String(t.toCharArray))
+    val rng = new scala.util.Random(5)
+    val batched = new CountDistinctState(DataType.StringType)
+    val rowwise = new CountDistinctState(DataType.StringType)
+    val min = new DistinctState(AggExprMin(ColRefExpr(0, "s", DataType.StringType)))
+    for (round <- 0 until 30) {
+      val n = 1 + rng.nextInt(300)
+      val vec = new StringVector(new Array[String](n), n)
+      (0 until n).foreach { r =>
+        val k = rng.nextInt(texts.size + 1)
+        vec.values(r) =
+          if (k == texts.size) null
+          else if (rng.nextBoolean()) shared(k)
+          else new String(texts(k).toCharArray)
+      }
+      // The first rounds draw from all but the last two texts.
+      if (round < 10) (0 until n).foreach(r => if (vec.values(r) == "x" || vec.values(r) == "") vec.values(r) = null)
+      batched.updateBatchAt(Array(vec), n)
+      min.updateBatchAt(Array(vec), n)
+      (0 until n).foreach(r => rowwise.updateAt(Array(vec), r))
+      if (round == 9) assertEquals(texts.size.toLong - 2, batched.finish())
+    }
+    assertEquals(texts.size.toLong, batched.finish())
+    assertEquals(texts.size.toLong, rowwise.finish())
+    assertEquals("", min.finish())
   }
 
   @Test def avgMinMax(): Unit = {

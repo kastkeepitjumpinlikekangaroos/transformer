@@ -8,6 +8,8 @@ scala_junit_test(
         "//src/main/scala/com/transformer/core",
         "//src/main/scala/com/transformer/read/csv",
         "//src/main/scala/com/transformer/sql/exec",
+        # The aggregate a DISTINCT state wraps, built by hand.
+        "//src/main/scala/com/transformer/sql/plan",
         "//src/main/scala/com/transformer/write/csv",
         "@maven//:junit_junit",
     ],

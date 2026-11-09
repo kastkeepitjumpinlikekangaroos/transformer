@@ -884,11 +884,47 @@ private[exec] object DistinctElement {
   }
 }
 
+/** The strings a DISTINCT set took last, by hash: a parquet row group's rows
+  * share its dictionary's instances, so a string the set already holds is
+  * mostly found here by identity, without hashing into the set. Only for a
+  * state that takes whole batches (no GROUP BY: one state a partition). */
+private[exec] final class SeenStrings {
+  private val slots = new Array[String](SeenStrings.Slots)
+
+  /** Add each non-NULL string of the first `n` of `vals` to `set`, skipping
+    * the ones this very instance was added for last time it was seen. */
+  def addAll(vals: Array[String], n: Int, set: util.HashSet[Any]): Unit = {
+    var r = 0
+    while (r < n) {
+      val s = vals(r)
+      if (s != null) {
+        val slot = s.hashCode & (SeenStrings.Slots - 1)
+        if (slots(slot) ne s) {
+          set.add(s)
+          slots(slot) = s
+        }
+      }
+      r += 1
+    }
+  }
+}
+
+private[exec] object SeenStrings {
+  val Slots: Int = 1 << 14
+}
+
 final class CountDistinctState(t: DataType) extends AggState {
   private val set = new util.HashSet[Any]()
+  private var seen: SeenStrings = null
   def updateAt(argVecs: Array[ColumnVector], r: Int): Unit = {
     val vec = argVecs(0)
     if (!vec.isNull(r)) set.add(DistinctElement.of(vec.getBoxed(r), t))
+  }
+  override def updateBatchAt(argVecs: Array[ColumnVector], n: Int): Unit = argVecs(0) match {
+    case v: StringVector =>
+      if (seen == null) seen = new SeenStrings
+      seen.addAll(v.values, n, set)
+    case _ => super.updateBatchAt(argVecs, n)
   }
   def merge(o: AggState): Unit = set.addAll(o.asInstanceOf[CountDistinctState].set)
   def finish(): Any = set.size.toLong
@@ -904,9 +940,16 @@ final class CountDistinctState(t: DataType) extends AggState {
 final class DistinctState(inner: AggExpr) extends AggState {
   private val t: DataType = inner.args.head.dataType
   private val set = new util.HashSet[Any]()
+  private var seen: SeenStrings = null
   def updateAt(argVecs: Array[ColumnVector], r: Int): Unit = {
     val vec = argVecs(0)
     if (!vec.isNull(r)) set.add(DistinctElement.of(vec.getBoxed(r), t))
+  }
+  override def updateBatchAt(argVecs: Array[ColumnVector], n: Int): Unit = argVecs(0) match {
+    case v: StringVector =>
+      if (seen == null) seen = new SeenStrings
+      seen.addAll(v.values, n, set)
+    case _ => super.updateBatchAt(argVecs, n)
   }
   def merge(o: AggState): Unit = set.addAll(o.asInstanceOf[DistinctState].set)
   def finish(): Any = {
