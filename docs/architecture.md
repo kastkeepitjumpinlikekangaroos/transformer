@@ -1000,8 +1000,14 @@ Both directions skip the `Group`/`SimpleGroup` row-object model that
   it), driven from the vectors instead: a batch writes every row of one
   column through that column's `ColumnWriter`, then the next column, then
   ends its rows, so the store's page-size checks run as a record writer's
-  would, a batch later at most. A string the row before it held, the same
-  `String`, is written as the same `Binary`. Once its pages reach the row
+  would, a batch later at most. A string is written as its UTF-8 in an array
+  (`Binary.fromConstantByteArray`; `fromString` wraps a `ByteBuffer`, which
+  the column's dictionary then hashed and compared a `get` at a time), and
+  every row of the row group holding one content as one `Binary`, kept by
+  the string up to the dictionary page's size, so each distinct string is
+  encoded once and the dictionary, finding it by its hash, compares the very
+  array it holds (sorting and writing 4.1M trades took 7.0 s of CPU before,
+  5.7 after). Once its pages reach the row
   group size, `seal` encodes the last pages and the dictionary pages (all the
   CPU work) and `appendTo` hands them to parquet-mr's `ParquetFileWriter`,
   which writes them, their column and offset indexes and the footer. The

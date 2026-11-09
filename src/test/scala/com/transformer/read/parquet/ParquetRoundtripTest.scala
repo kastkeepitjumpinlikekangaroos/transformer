@@ -456,6 +456,33 @@ class ParquetRoundtripTest {
     assertEquals(rows.map(_(1)), back.map(_("s")))
   }
 
+  /** A string is written as its UTF-8 (`String.getBytes`, an unpaired
+    * surrogate as `?`), and each content once in the column's dictionary
+    * however many instances hold it: text of one content in distinct
+    * instances, past ASCII and past U+FFFF, an empty string and NULLs read
+    * back as written, every page dictionary-encoded. */
+  @Test def aStringIsWrittenAsItsUtf8EachContentOnceInTheDictionary(): Unit = {
+    val schema = Schema(Field("i", DataType.IntType), Field("s", DataType.StringType))
+    val texts = Seq("", "BUY", "SELL", 0xFC.toChar.toString + "ber", new String(Character.toChars(0x1F600)) + "x",
+      "lone " + 0xD800.toChar + " surrogate", "0x" + "ab" * 32)
+    val rows = (0 until 20000).map { i =>
+      // A fresh instance of each text, row after row.
+      val s = if (i % 11 == 0) null else new String(texts(i % texts.size).toCharArray)
+      Seq[Any](i, s)
+    }
+    val target = Files.createTempFile("pq-strings-", ".parquet")
+    Files.delete(target)
+    TParquetWriter.writeAll(target, schema, rows.grouped(777).map(makeBatch(schema, _)))
+    val back = collectRows(ParquetReader.fromPath(target.toString)).sortBy(_("i").asInstanceOf[Int])
+    val asUtf8 = rows.map(_(1)).map {
+      case s: String => new String(s.getBytes(java.nio.charset.StandardCharsets.UTF_8), java.nio.charset.StandardCharsets.UTF_8)
+      case _ => null
+    }
+    assertEquals(asUtf8, back.map(_("s")))
+    assertTrue(asUtf8.contains("lone ? surrogate"))
+    assertEquals((true, texts.size), ExternalParquet.dictionaryOf(target, 1))
+  }
+
   /** A page decodes to the same bytes whichever decoder reads it
     * (`PageCodecs`): ZSTD frames zstd-jni made at three levels, through
     * aircompressor and through zstd-jni, and SNAPPY blocks snappy-java made,

@@ -234,6 +234,20 @@ object ExternalParquet {
   /** The number of rows in each row group of `path`, in file order. */
   def rowGroupSizes(path: Path): Seq[Long] = footer(path).getBlocks.asScala.map(_.getRowCount).toSeq
 
+  /** Column `column` of row group 0 of `path`: whether every data page is
+    * dictionary-encoded, and how many values its dictionary page holds (0
+    * for none), as parquet-mr reads them. */
+  def dictionaryOf(path: Path, column: Int): (Boolean, Int) = {
+    val r = org.apache.parquet.hadoop.ParquetFileReader.open(HadoopInputFile.fromPath(new HPath(path.toUri), conf))
+    try {
+      val chunk = r.getFooter.getBlocks.get(0).getColumns.get(column)
+      val allDictionary = !chunk.getEncodingStats.hasNonDictionaryEncodedPages
+      val descriptor = r.getFooter.getFileMetaData.getSchema.getColumns.get(column)
+      val page = r.readNextRowGroup().getPageReader(descriptor).readDictionaryPage()
+      (allDictionary, if (page == null) 0 else page.getDictionarySize)
+    } finally r.close()
+  }
+
   private def footer(path: Path): org.apache.parquet.hadoop.metadata.ParquetMetadata = {
     val r = org.apache.parquet.hadoop.ParquetFileReader.open(HadoopInputFile.fromPath(new HPath(path.toUri), conf))
     try r.getFooter finally r.close()

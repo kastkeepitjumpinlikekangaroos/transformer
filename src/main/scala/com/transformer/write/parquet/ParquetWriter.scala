@@ -519,9 +519,16 @@ object ParquetWriter {
   * straight from the vectors. Each batch writes every row of one column, then
   * the next, through the column's writer (`write(value, 0, level)`, or
   * `writeNull` for a NULL), and then ends its rows, so the column store's
-  * page-size checks run as a record writer's would, a batch later at most. A
-  * string that is the very `String` the row before it held is written as the
-  * same `Binary`, its UTF-8 encoded once for the run.
+  * page-size checks run as a record writer's would, a batch later at most.
+  *
+  * A string is written as its UTF-8 bytes in an array (`fromConstantByteArray`;
+  * parquet-mr's `fromString` wraps a `ByteBuffer`, which its dictionary then
+  * hashes and compares a `get` at a time), and every row of the row group
+  * holding the same string as one `Binary`, kept by the string's content
+  * ([[strings]]), so each distinct string is encoded once and the column's
+  * dictionary, finding it by its hash, compares the very array it holds. A
+  * column stops keeping them past the dictionary page's size, where
+  * parquet-mr writes the rest of the column plain, with no dictionary to find.
   *
   * Has a compressor of its own: parquet-mr's are not safe to share between
   * threads. SNAPPY pages are compressed by aircompressor, written in Java
@@ -549,6 +556,13 @@ private[parquet] final class RowGroupEncoder(schema: Schema, messageType: Messag
     val descriptors = messageType.getColumns
     Array.tabulate(ncols)(i => descriptors.get(i).getMaxDefinitionLevel)
   }
+  // Each STRING column's strings written so far, each content's one Binary,
+  // and the bytes they hold: null for any other column, or once past the
+  // dictionary page's size.
+  private val strings: Array[java.util.HashMap[String, Binary]] =
+    dataTypes.map(t => if (t == DataType.StringType) new java.util.HashMap[String, Binary]() else null)
+  private val stringBytes = new Array[Long](ncols)
+  private val dictionaryBytes: Long = props.getDictionaryPageSizeThreshold.toLong
   // The FIXED_LEN_BYTE_ARRAY length of each DECIMAL too wide for an INT64
   // (ParquetSchema decides the layout), and 0 for every other column.
   private val decimalLengths: Array[Int] = dataTypes.map {
@@ -652,7 +666,7 @@ private[parquet] final class RowGroupEncoder(schema: Schema, messageType: Messag
           val s = vals(r)
           if (s == null) nullAt(c)
           else {
-            if (s ne last) { lastBytes = Binary.fromString(s); last = s }
+            if (s ne last) { lastBytes = binary(c, s); last = s }
             w.write(lastBytes, 0, level)
           }
           r += 1
@@ -679,6 +693,20 @@ private[parquet] final class RowGroupEncoder(schema: Schema, messageType: Messag
         }
       case other => throw new UnsupportedOperationException(s"Writing $other to Parquet not supported")
     }
+  }
+
+  /** `s` as column `c` writes it: the one `Binary` of its content this row
+    * group, made on its first row. */
+  private def binary(c: Int, s: String): Binary = {
+    val kept = strings(c)
+    if (kept == null) return Binary.fromConstantByteArray(s.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+    var b = kept.get(s)
+    if (b == null) {
+      b = Binary.fromConstantByteArray(s.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+      stringBytes(c) += b.length + 4L
+      if (stringBytes(c) > dictionaryBytes) strings(c) = null else kept.put(s, b)
+    }
+    b
   }
 
   /** `v`'s unscaled value at the column's declared scale. A column does not
