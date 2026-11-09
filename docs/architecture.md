@@ -638,8 +638,13 @@ an `OFFSET m`, which makes it keep `n + m` rows and runs above it. Each
 partition keeps the `n` rows that sort first of those it has read in slots, a
 batch of `n` rows of its columns and computed keys, read as `SortExec` reads
 them, with a heap of slot numbers whose root is the slot that sorts last. Once
-it holds `n`, a row costs one comparison of typed keys with the root, and is
-copied into the root's slot only when it sorts strictly before it; then every
+it holds `n`, a batch's rows meet the root first by their first key alone, in
+one typed pass where a long holds that key's order (`SortRun.notAfter`, the
+`prefix` a sort's first key is gathered as): a row whose first key sorts after
+the root's cannot be kept, now or once the root moves, which it only does to a
+row sorting earlier. Each row left costs one comparison of typed keys with the
+root, and is copied into the root's slot only when it sorts strictly before
+it; then every
 partition's slots sort together (`IndexSort`) and the first `n` are gathered.
 So it holds `n` rows a partition, every partition at once, where a sort holds
 every row, and it returns the first `n` rows of the stable sort, as `SortExec`

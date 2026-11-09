@@ -409,6 +409,8 @@ object TopNExec {
     private var held = 0
     private var kept: ColumnarBatch = null
     val ordinals: Array[Long] = new Array[Long](n)
+    // The rows of a batch whose first key does not sort after the root's.
+    private var candidates: Array[Int] = new Array[Int](0)
 
     /** The slots, null when no row was read. */
     def slots: ColumnarBatch = kept
@@ -429,30 +431,42 @@ object TopNExec {
         keyVecs(k) = if (kc < ncols) b.columns(kc) else computed(kc - ncols)
         k += 1
       }
+      val base = ordinal
+      ordinal += rows
       var r = 0
-      while (r < rows) {
-        if (held < n) {
-          copyIn(b, computed, r, held)
-          ordinals(held) = ordinal
-          heap(held) = held
-          held += 1
-          siftUp(held - 1)
-        } else {
-          val root = heap(0)
-          var c = 0
-          k = 0
-          while (c == 0 && k < nkeys) {
-            c = orders(k).compare(keyVecs(k), r, kept.columns(keyCols(k)), root)
-            k += 1
-          }
-          if (c < 0) {
-            copyIn(b, computed, r, root)
-            ordinals(root) = ordinal
-            siftDown()
-          }
-        }
-        ordinal += 1
+      while (r < rows && held < n) {
+        copyIn(b, computed, r, held)
+        ordinals(held) = base + r
+        heap(held) = held
+        held += 1
+        siftUp(held - 1)
         r += 1
+      }
+      if (r == rows) return
+      // Full: a row is kept only when it sorts strictly before the root. A
+      // row whose first key sorts after the root's cannot, now or once the
+      // root moves, which it only does to a row sorting earlier: one typed
+      // pass over the first key against the root as it is now leaves the
+      // rows to compare in full.
+      if (candidates.length < rows) candidates = new Array[Int](rows)
+      val m = SortRun.notAfter(keyVecs(0), r, rows, kept.columns(keyCols(0)), heap(0), orders(0), layout.types(0),
+        candidates)
+      var i = 0
+      while (i < m) {
+        val row = candidates(i)
+        val root = heap(0)
+        var c = 0
+        k = 0
+        while (c == 0 && k < nkeys) {
+          c = orders(k).compare(keyVecs(k), row, kept.columns(keyCols(k)), root)
+          k += 1
+        }
+        if (c < 0) {
+          copyIn(b, computed, row, root)
+          ordinals(root) = base + row
+          siftDown()
+        }
+        i += 1
       }
     }
 
@@ -513,6 +527,7 @@ private[exec] final class SortLayout(schema: Schema, keys: Seq[SortKey]) {
   val ncols: Int = schema.length
   val nkeys: Int = keys.length
   val orders: Array[KeyOrder] = keys.iterator.map(_.order).toArray
+  val types: Array[DataType] = keys.iterator.map(_.expr.dataType).toArray
 
   /** The keys computed into columns of their own, in key order. */
   val computed: Array[Expr] = keys.iterator.map(_.expr).filterNot(inPlace).toArray
@@ -728,7 +743,7 @@ private[exec] object SortRun {
     val orig = scratch.orig
     val perm = scratch.perm
     System.arraycopy(names, from, orig, 0, n)
-    if (!KeyCodec.isLongFittable(types(0)) && types(0) != DataType.FloatType && types(0) != DataType.DoubleType) {
+    if (!longOrdered(types(0))) {
       IndexSort.sortRange(orig, 0, n, comparator(keyChunks, orders), scratch.aux)
       System.arraycopy(orig, 0, names, from, n)
       return
@@ -767,6 +782,43 @@ private[exec] object SortRun {
     IndexSort.sortRange(perm, 0, n, cmp, scratch.aux)
     i = 0
     while (i < n) { names(from + i) = orig(perm(i)); i += 1 }
+  }
+
+  /** Whether a long holds the order of a key of type `t` ([[prefix]]). */
+  def longOrdered(t: DataType): Boolean =
+    KeyCodec.isLongFittable(t) || t == DataType.FloatType || t == DataType.DoubleType
+
+  /** The rows from `from` until `until` of `v` whose value of a key ordered
+    * by `order`, of type `t`, does not sort after row `j` of `bound`'s, into
+    * `out`; how many. Every row, for a key whose order no long holds. */
+  def notAfter(v: ColumnVector, from: Int, until: Int, bound: ColumnVector, j: Int, order: KeyOrder, t: DataType,
+      out: Array[Int]): Int = {
+    var m = 0
+    var r = from
+    if (!longOrdered(t)) {
+      while (r < until) { out(m) = r; m += 1; r += 1 }
+      return m
+    }
+    val nullPlace = if (order.nullsFirst) 0 else 2
+    val boundPlace = if (bound.isNull(j)) nullPlace else 1
+    val boundKey = if (boundPlace == 1) prefix(bound, j) else 0L
+    val asc = order.asc
+    val anyNull = v match {
+      case _: StringVector | _: BinaryVector | _: DecimalVector => true
+      case _ => val b = ColumnVector.nullBits(v); b != null && !b.isEmpty
+    }
+    while (r < until) {
+      val place = if (anyNull && v.isNull(r)) nullPlace else 1
+      val keep =
+        if (place != boundPlace) place < boundPlace
+        else place != 1 || {
+          val key = prefix(v, r)
+          if (asc) key <= boundKey else key >= boundKey
+        }
+      if (keep) { out(m) = r; m += 1 }
+      r += 1
+    }
+    m
   }
 
   /** Row `r` of `v`, a key whose order a long holds, as that long: a FLOAT or
