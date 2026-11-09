@@ -344,6 +344,23 @@ commands go at the start of a line, in the shell or in a script:
 | `.help` | List the commands |
 | `.quit`, `.exit` | Leave the shell |
 
+**Starting faster.** Most of a small query's time is the JVM starting and
+loading the engine's classes. JDK 21 can keep them in a class data sharing
+archive that it makes on the first run and maps on every later one: give
+`java` the two flags below, the archive a path you can write to. The first
+run writes it (some 30 MB); a run of a different jar notices and writes it
+again.
+
+```bash
+java -XX:SharedArchiveFile=$HOME/.cache/transformer.jsa -XX:+AutoCreateSharedArchive \
+    -jar transformer.jar query --table tr=trades.parquet \
+    "SELECT side, COUNT(*) AS n FROM tr GROUP BY side"
+```
+
+Measured on an Apple M4, 2026-11-08: `SELECT 1` in 0.10 s where it took
+0.23, and a GROUP BY over 4.1M parquet rows in 0.38 s where it took 0.57.
+Through the Bazel launcher, pass each flag as `--jvm_flag=...`.
+
 ### Scheduling (Airflow, cron, CI)
 
 A scheduled run is one shell command. Pass the scheduler's logical time as

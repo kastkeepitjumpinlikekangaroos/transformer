@@ -435,6 +435,10 @@ machine's memory, beside DuckDB's: on a machine already deep in swap, one
 such run restarted it, so pass `--jvm=-Xmx4g` or leave the suite out there.
 `profile` runs one query under JFR (`settings=profile`) and prints the frames
 the most CPU samples are in, by the frame itself and anywhere on the stack.
+The small queries (`ob_count`, `ob_like`, `tr_gb`, `tr_join_mk`) are mostly
+the JVM starting: `--jvm="-XX:SharedArchiveFile=<path> -XX:+AutoCreateSharedArchive"`
+measures them with a class data sharing archive, as README's "Starting
+faster" describes (`SELECT 1` 0.23 s without one, 0.10 s with).
 
 [plans/perf/16](../plans/perf/16-close-the-duckdb-gap.md) holds the
 numbers, what each change bought, and what is left.
