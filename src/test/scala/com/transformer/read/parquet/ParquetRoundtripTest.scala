@@ -483,6 +483,121 @@ class ParquetRoundtripTest {
     assertEquals((true, texts.size), ExternalParquet.dictionaryOf(target, 1))
   }
 
+  /** Our column encoder writes what parquet-mr's own writer writes: the same
+    * rows, written by each into one row group (parquet-mr's through its record
+    * API, at the same page and dictionary sizes), read back by parquet-mr
+    * alike, and each column chunk with the same statistics (minimum, maximum,
+    * NULL count, where a NaN, -0.0 and the infinities lie among the floats),
+    * value count, encodings and dictionary page or none. Every type, NULLs at
+    * several rates and a column of nothing but NULL; values that repeat (a
+    * dictionary), values that do not (plain from the first page, the
+    * dictionary no smaller), and long strings repeated twice, whose dictionary
+    * passes its megabyte partway, after the first page has used it. */
+  @Test def ourEncoderWritesWhatParquetMrsWriterWrites(): Unit = {
+    val schema = Schema(
+      Field("b", DataType.BooleanType), Field("i", DataType.IntType), Field("l", DataType.LongType),
+      Field("f", DataType.FloatType), Field("d", DataType.DoubleType), Field("dt", DataType.DateType),
+      Field("ts", DataType.TimestampType), Field("s", DataType.StringType), Field("u", DataType.StringType),
+      Field("m", DataType.StringType), Field("bin", DataType.BinaryType), Field("d9", DataType.DecimalType(9, 2)),
+      Field("d18", DataType.DecimalType(18, 4)), Field("d30", DataType.DecimalType(30, 6)),
+      Field("nn", DataType.StringType))
+    val rng = new scala.util.Random(41)
+    val n = 30000
+    val floats = Array(0.0f, -0.0f, Float.NaN, Float.PositiveInfinity, Float.NegativeInfinity, 1.5f, -2.25f)
+    val words = Array("", "BUY", "SELL", "0x" + "ab" * 32, 0xFC.toChar.toString)
+    def maybe(rate: Int)(v: => Any): Any = if (rng.nextInt(rate) == 0) null else v
+    val rows: IndexedSeq[IndexedSeq[Any]] = (0 until n).map { r =>
+      IndexedSeq[Any](
+        maybe(10)(rng.nextBoolean()),
+        maybe(20)(rng.nextInt(50)),
+        maybe(50)(r.toLong * 7919L - 1000000L),
+        maybe(20)(floats(rng.nextInt(floats.length))),
+        maybe(30)(rng.nextGaussian() * 1e6),
+        maybe(20)(java.time.LocalDate.ofEpochDay(rng.nextInt(100).toLong)),
+        maybe(40)(java.time.Instant.ofEpochSecond(1700000000L + r, rng.nextInt(1000) * 1000L)),
+        maybe(15)(words(rng.nextInt(words.length))),
+        maybe(25)(s"unique-$r-${rng.nextLong()}"),
+        maybe(60)(f"${r / 2}%08d" + "x" * 92),
+        maybe(10)(Array[Byte](rng.nextInt(4).toByte, 7)),
+        maybe(20)(java.math.BigDecimal.valueOf(rng.nextInt(9) - 4L, 2)),
+        maybe(20)(java.math.BigDecimal.valueOf(r * 104729L + rng.nextInt(1000), 4)),
+        maybe(20)(new java.math.BigDecimal(java.math.BigInteger.valueOf(rng.nextLong()).multiply(java.math.BigInteger.valueOf(1000003L)), 6)),
+        null)
+    }
+    val ours = Files.createTempFile("pq-ours-", ".parquet")
+    val theirs = Files.createTempFile("pq-theirs-", ".parquet")
+    Files.delete(ours)
+    Files.delete(theirs)
+    TParquetWriter.writeAll(ours, schema, rows.grouped(4096).map(g => makeBatch(schema, g.map(_.toSeq))))
+    // The same rows as parquet stores them, written by parquet-mr in the
+    // schema our writer wrote.
+    val message = ExternalParquet.footerSchema(ours)
+    val stored = rows.map(_.zipWithIndex.map {
+      case (null, _) => null
+      case (v: java.time.LocalDate, _) => v.toEpochDay.toInt
+      case (v: java.time.Instant, _) => v.getEpochSecond * 1000000L + v.getNano / 1000
+      case (v: java.math.BigDecimal, c) =>
+        val unscaled = v.unscaledValue
+        val pt = message.getType(c).asPrimitiveType
+        pt.getPrimitiveTypeName.name match {
+          case "INT32" => unscaled.intValue
+          case "INT64" => unscaled.longValue
+          case _ =>
+            val raw = unscaled.toByteArray
+            val out = Array.fill[Byte](pt.getTypeLength)(if (unscaled.signum < 0) -1 else 0)
+            System.arraycopy(raw, 0, out, out.length - raw.length, raw.length)
+            out
+        }
+      case (v, _) => v
+    })
+    ExternalParquet.write(theirs, message, stored.map(_.toSeq),
+      ExternalParquet.Layout(codec = org.apache.parquet.hadoop.metadata.CompressionCodecName.SNAPPY))
+    assertEquals(ExternalParquet.read(theirs), ExternalParquet.read(ours))
+    val ourChunks = ExternalParquet.chunks(ours)
+    val theirChunks = ExternalParquet.chunks(theirs)
+    assertEquals(theirChunks.size, ourChunks.size)
+    ourChunks.zip(theirChunks).foreach { case (o, t) =>
+      val column = o.getPath.toDotString
+      assertEquals(s"$column statistics", t.getStatistics, o.getStatistics)
+      assertEquals(s"$column null count", t.getStatistics.getNumNulls, o.getStatistics.getNumNulls)
+      assertEquals(s"$column values", t.getValueCount, o.getValueCount)
+      assertEquals(s"$column encodings", t.getEncodings, o.getEncodings)
+      assertEquals(s"$column dictionary page", t.hasDictionaryPage, o.hasDictionaryPage)
+    }
+    // The layouts the rows were drawn to reach.
+    def chunk(c: String) = ourChunks.find(_.getPath.toDotString == c).get
+    assertTrue(chunk("s").hasDictionaryPage)
+    assertFalse(chunk("u").hasDictionaryPage)
+    assertTrue(chunk("m").hasDictionaryPage)
+    assertTrue(chunk("m").getEncodingStats.hasNonDictionaryEncodedPages)
+    assertTrue(chunk("nn").getStatistics.isNumNullsSet && chunk("nn").getStatistics.getNumNulls == n)
+  }
+
+  /** A column that is not nullable is a REQUIRED one, written with no
+    * definition levels: its values read back, by parquet-mr and by our
+    * reader, and a NULL in it fails the write, naming the column, before a
+    * file is left. */
+  @Test def aRequiredColumnHasNoLevelsAndRefusesANull(): Unit = {
+    val schema = Schema(Field("id", DataType.LongType, nullable = false), Field("s", DataType.StringType, nullable = false),
+      Field("o", DataType.IntType))
+    val rows = (0 until 5000).map(i => Seq[Any](i.toLong, s"v${i % 7}", if (i % 3 == 0) null else i))
+    val target = Files.createTempFile("pq-required-", ".parquet")
+    Files.delete(target)
+    TParquetWriter.writeAll(target, schema, rows.grouped(1000).map(makeBatch(schema, _)))
+    val repetition: String = ExternalParquet.footerSchema(target).getType(0).getRepetition.toString
+    assertEquals("REQUIRED", repetition)
+    val expected: Seq[Seq[String]] =
+      rows.map(r => Seq(r(0).toString, r(1).toString, if (r(2) == null) null else r(2).toString))
+    assertEquals(expected, ExternalParquet.read(target))
+    assertEquals(rows.map(_(1)), collectRows(ParquetReader.fromPath(target.toString)).sortBy(_("id").asInstanceOf[Long]).map(_("s")))
+    val bad = Files.createTempFile("pq-required-null-", ".parquet")
+    Files.delete(bad)
+    val e = assertThrows(classOf[IllegalStateException], () =>
+      TParquetWriter.writeAll(bad, schema, Iterator(makeBatch(schema, Seq(Seq[Any](1L, null, 2))))))
+    assertTrue(e.getMessage, e.getMessage.contains("'s' holds no NULL"))
+    assertFalse(Files.exists(bad))
+  }
+
   /** A page decodes to the same bytes whichever decoder reads it
     * (`PageCodecs`): ZSTD frames zstd-jni made at three levels, through
     * aircompressor and through zstd-jni, and SNAPPY blocks snappy-java made,

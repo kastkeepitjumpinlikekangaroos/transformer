@@ -213,7 +213,10 @@ object BytecodeRules {
       Allow("com.transformer.core.KeyCodec$", "floatKeyBits", "the sanctioned bits of a FLOAT key, -0.0 read as 0.0"),
       Allow("com.transformer.core.KeyCodec$", "doubleKeyBits", "the sanctioned bits of a DOUBLE key, -0.0 read as 0.0"),
       Allow("com.transformer.sql.exec.HashPartitioner$", "decimalHash",
-        "the bits of a decimal's doubleValue, which equal decimals share whatever their scales; no float key")))
+        "the bits of a decimal's doubleValue, which equal decimals share whatever their scales; no float key"),
+      Allow("com.transformer.write.parquet.ColumnEncoder", "write",
+        "a parquet column stores each FLOAT and DOUBLE as itself, -0.0 apart from 0.0 and every NaN as the one " +
+          "parquet-mr's plain writer writes: its dictionary keys values to store, not values = compares")))
 
   val R4StringOrder: Rule = Rule("R4", "string ordering", Engine,
     membersInstead("java/lang/String", "Ops.cmp(a, b)", "compareTo", "compareToIgnoreCase") ++

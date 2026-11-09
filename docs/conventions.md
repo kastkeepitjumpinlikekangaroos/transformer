@@ -478,8 +478,10 @@ specific traps.
   its raw bits and `Double.equals` separate two values `=` calls equal. Rule R3
   of `bytecode_rules_test` holds that half: no `doubleToLongBits`,
   `floatToIntBits` or their raw forms in the engine but in
-  `KeyCodec.floatKeyBits` / `doubleKeyBits` and `HashPartitioner.decimalHash`
-  (a decimal's double, which equal decimals share).
+  `KeyCodec.floatKeyBits` / `doubleKeyBits`, `HashPartitioner.decimalHash`
+  (a decimal's double, which equal decimals share) and `ColumnEncoder.write`,
+  whose parquet dictionary stores values rather than compares them: `-0.0`
+  stays `-0.0`.
 - **Integer arithmetic goes through `Integers`.** An INT or BIGINT result
   past its type is an error naming the operation (`Integers` in `Ops.scala`),
   on the row path, in `VecOps`' loops, in `ABS` and in every CAST to an

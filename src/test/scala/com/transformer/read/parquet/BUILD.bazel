@@ -17,6 +17,9 @@ scala_junit_test(
         # The libraries whose frames a page decodes alike from either decoder.
         "@maven//:com_github_luben_zstd_jni",
         "@maven//:org_apache_parquet_parquet_common",
+        # The footers our encoder's chunks and parquet-mr's are compared by.
+        "@maven//:org_apache_parquet_parquet_column",
+        "@maven//:org_apache_parquet_parquet_hadoop",
         "@maven//:org_xerial_snappy_snappy_java",
         "@maven//:junit_junit",
     ],

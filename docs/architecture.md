@@ -1002,25 +1002,33 @@ Both directions skip the `Group`/`SimpleGroup` row-object model that
   the classpath cannot decompress (`ParquetReader.decompresses`, a
   decompressor made once a codec) fails the view as it opens, as an engine
   type the file's column has none of does.
-- Write: `RowGroupEncoder` holds one row group being encoded, what
-  parquet-mr's own record writer keeps under its record API (a
-  `ColumnChunkPageWriteStore` of compressed pages and the column store over
-  it), driven from the vectors instead: a batch writes every row of one
-  column through that column's `ColumnWriter`, then the next column, then
-  ends its rows, so the store's page-size checks run as a record writer's
-  would, a batch later at most. A string is written as its UTF-8 in an array
-  (`Binary.fromConstantByteArray`; `fromString` wraps a `ByteBuffer`, which
-  the column's dictionary then hashed and compared a `get` at a time), and
-  every row of the row group holding one content as one `Binary`, kept by
-  the string up to the dictionary page's size, so each distinct string is
-  encoded once and the dictionary, finding it by its hash, compares the very
-  array it holds (sorting and writing 4.1M trades took 7.0 s of CPU before,
-  5.7 after). Once its pages reach the row
-  group size, `seal` encodes the last pages and the dictionary pages (all the
-  CPU work) and `appendTo` hands them to parquet-mr's `ParquetFileWriter`,
-  which writes them, their column and offset indexes and the footer. The
-  record API (a `RecordConsumer` call a row and two a cell) took most of a
-  write's CPU. `ParquetWriter.write` encodes on the calling thread: a part
+- Write: `RowGroupEncoder` holds one row group being encoded: a
+  `ColumnEncoder` a column, each encoding a batch's rows of its column into
+  the pages parquet-mr's own v1 column writer would make of them, handed to
+  parquet-mr's page store (`ColumnChunkPageWriteStore`), which compresses
+  them, writes their headers and CRCs, and builds the chunk's statistics,
+  column index and offset index from each page's. The encoder follows
+  parquet-mr's rules: definition levels in the RLE / bit-packed hybrid after
+  their length; BOOLEAN bit-packed, FIXED_LEN_BYTE_ARRAY plain, any other type
+  by a dictionary (`PLAIN_DICTIONARY`) until the dictionary passes 1 MB, plain
+  after, and plain from the start when the first page would be no smaller as
+  a dictionary; a page ends at nine tenths of 1 MB of plain values or 20,000
+  rows (exactly, where parquet-mr's column store ends it at its next size
+  check, so a borderline first page can decide the dictionary the other
+  way); each page's statistics parquet-mr's own `Statistics`, fed each
+  distinct value of a dictionary page once (a minimum and a maximum do not
+  change when a value comes again). Its dictionary is keyed on the value (a
+  long holding an integer or a float's bits, a `String`, found by identity
+  first, or a byte array's content), never on a `Binary`. The column writers
+  behind parquet-mr's record API took a call a value, a statistics
+  comparison, a fallback check and a dictionary lookup keyed on bytes: half
+  the CPU of the polymarket job, which runs in 13 s where it ran in 18-20.
+  `ourEncoderWritesWhatParquetMrsWriterWrites` holds the two to the same
+  rows, statistics, encodings and dictionary pages. Once its pages reach the
+  row group size, `seal` encodes the last pages and the dictionary pages (all
+  the CPU work) and `appendTo` hands them to parquet-mr's
+  `ParquetFileWriter`, which writes them, their column and offset indexes and
+  the footer. `ParquetWriter.write` encodes on the calling thread: a part
   file of `writePartitioned`, several written at once, and a spill file.
   `writeSliced` encodes one file on several threads: the calling thread cuts
   the rows into slices of `SliceGroups` (4) row groups' worth as

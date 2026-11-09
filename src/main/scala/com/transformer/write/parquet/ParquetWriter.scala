@@ -4,13 +4,12 @@ import com.transformer.core._
 
 import org.apache.hadoop.conf.Configuration
 import org.apache.parquet.bytes.BytesInput
-import org.apache.parquet.column.{ColumnWriteStore, ColumnWriter, ParquetProperties}
+import org.apache.parquet.column.ParquetProperties
 import org.apache.parquet.compression.CompressionCodecFactory
 import org.apache.parquet.hadoop.{CodecFactory, ColumnChunkPageWriteStore, ParquetFileWriter}
 import org.apache.parquet.hadoop.ParquetWriter.DEFAULT_PAGE_SIZE
 import org.apache.parquet.hadoop.metadata.CompressionCodecName
 import org.apache.parquet.io.LocalOutputFile
-import org.apache.parquet.io.api.Binary
 import org.apache.parquet.schema.MessageType
 
 import java.nio.file.{Files, Path, StandardCopyOption}
@@ -514,21 +513,14 @@ object ParquetWriter {
 
 /** One row group's pages, encoded from [[ColumnarBatch]]es a column at a
   * time and held in memory, compressed, until [[appendTo]] writes them to
-  * the file: what parquet-mr's own record writer keeps under its record API
-  * (a page store and a column store of the same properties), driven
-  * straight from the vectors. Each batch writes every row of one column, then
-  * the next, through the column's writer (`write(value, 0, level)`, or
-  * `writeNull` for a NULL), and then ends its rows, so the column store's
-  * page-size checks run as a record writer's would, a batch later at most.
-  *
-  * A string is written as its UTF-8 bytes in an array (`fromConstantByteArray`;
-  * parquet-mr's `fromString` wraps a `ByteBuffer`, which its dictionary then
-  * hashes and compares a `get` at a time), and every row of the row group
-  * holding the same string as one `Binary`, kept by the string's content
-  * ([[strings]]), so each distinct string is encoded once and the column's
-  * dictionary, finding it by its hash, compares the very array it holds. A
-  * column stops keeping them past the dictionary page's size, where
-  * parquet-mr writes the rest of the column plain, with no dictionary to find.
+  * the file: a [[ColumnEncoder]] a column, each encoding a batch's rows of
+  * its column into the pages parquet-mr's own column writer would make of
+  * them, handed to parquet-mr's page store (`ColumnChunkPageWriteStore`),
+  * which compresses them, writes their headers and CRCs, and builds the
+  * chunk's statistics, column index and offset index from each page's. The
+  * column writers behind parquet-mr's record API took a call a value (and a
+  * statistics comparison, a fallback check and a dictionary lookup keyed on
+  * a byte buffer): half the CPU of a job that writes parquet.
   *
   * Has a compressor of its own: parquet-mr's are not safe to share between
   * threads. SNAPPY pages are compressed by aircompressor, written in Java
@@ -542,33 +534,13 @@ private[parquet] final class RowGroupEncoder(schema: Schema, messageType: Messag
     if (codecs == null) new RowGroupEncoder.SnappyPages else codecs.getCompressor(codec)
   private val pages = new ColumnChunkPageWriteStore(compressor, messageType, props.getAllocator,
     props.getColumnIndexTruncateLength, props.getPageWriteChecksumEnabled)
-  private val columns: ColumnWriteStore = props.newColumnWriteStore(messageType, pages, pages)
   private val ncols = schema.length
-  private val names: Array[String] = Array.tabulate(ncols)(i => schema.fields(i).name)
-  private val dataTypes: Array[DataType] = Array.tabulate(ncols)(i => schema.fields(i).dataType)
-  private val writers: Array[ColumnWriter] = {
+  private val encoders: Array[ColumnEncoder] = {
     val descriptors = messageType.getColumns
-    Array.tabulate(ncols)(i => columns.getColumnWriter(descriptors.get(i)))
-  }
-  // A column's definition level for a value: 1 when it is OPTIONAL, 0 when
-  // REQUIRED, which holds no NULL.
-  private val levels: Array[Int] = {
-    val descriptors = messageType.getColumns
-    Array.tabulate(ncols)(i => descriptors.get(i).getMaxDefinitionLevel)
-  }
-  // Each STRING column's strings written so far, each content's one Binary,
-  // and the bytes they hold: null for any other column, or once past the
-  // dictionary page's size.
-  private val strings: Array[java.util.HashMap[String, Binary]] =
-    dataTypes.map(t => if (t == DataType.StringType) new java.util.HashMap[String, Binary]() else null)
-  private val stringBytes = new Array[Long](ncols)
-  private val dictionaryBytes: Long = props.getDictionaryPageSizeThreshold.toLong
-  // The FIXED_LEN_BYTE_ARRAY length of each DECIMAL too wide for an INT64
-  // (ParquetSchema decides the layout), and 0 for every other column.
-  private val decimalLengths: Array[Int] = dataTypes.map {
-    case d: DataType.DecimalType if d.precision > ParquetSchema.MaxLongDecimalDigits =>
-      ParquetSchema.decimalBytes(d.precision)
-    case _ => 0
+    Array.tabulate(ncols) { i =>
+      val d = descriptors.get(i)
+      new ColumnEncoder(d, schema.fields(i).dataType, schema.fields(i).name, pages.getPageWriter(d), props)
+    }
   }
 
   /** The rows encoded. */
@@ -577,16 +549,16 @@ private[parquet] final class RowGroupEncoder(schema: Schema, messageType: Messag
   def add(batch: ColumnarBatch): Unit = {
     val n = batch.numRows
     var c = 0
-    while (c < ncols) { writeColumn(c, batch.column(c), n); c += 1 }
-    var r = 0
-    while (r < n) { columns.endRecord(); r += 1 }
+    while (c < ncols) { encoders(c).write(batch.column(c), n); c += 1 }
     rows += n
   }
 
   /** Whether the pages held reach `threshold` bytes, or come within two rows
     * of it, as parquet-mr's record writer judges a row group full. */
   def reached(threshold: Long): Boolean = {
-    val held = columns.getBufferedSize
+    var held = 0L
+    var c = 0
+    while (c < ncols) { held += encoders(c).bufferedSize; c += 1 }
     held > threshold - 2 * (held / math.max(1L, rows))
   }
 
@@ -597,7 +569,8 @@ private[parquet] final class RowGroupEncoder(schema: Schema, messageType: Messag
     * CPU work of the row group, which then only needs writing. */
   def seal(): Unit =
     if (!ready) {
-      columns.flush()
+      var c = 0
+      while (c < ncols) { encoders(c).finish(); c += 1 }
       ready = true
     }
 
@@ -615,129 +588,9 @@ private[parquet] final class RowGroupEncoder(schema: Schema, messageType: Messag
   def release(): Unit =
     if (!released) {
       released = true
-      try columns.close()
-      finally {
-        try pages.close()
-        finally if (codecs != null) codecs.release()
-      }
+      try pages.close()
+      finally if (codecs != null) codecs.release()
     }
-
-  private def nullAt(c: Int): Unit =
-    if (levels(c) == 0) throw new IllegalStateException(s"Parquet column '${names(c)}' holds no NULL, and a row of it is NULL")
-    else writers(c).writeNull(0, 0)
-
-  private def writeColumn(c: Int, v: ColumnVector, n: Int): Unit = {
-    val w = writers(c)
-    val level = levels(c)
-    var r = 0
-    // A NULL-typed column, which a spill file stores as an all-NULL BOOLEAN
-    // (`Spill.positionalSchema`), is a NULL a row whatever its declared type.
-    if (v.isInstanceOf[NullVectorImpl]) {
-      while (r < n) { nullAt(c); r += 1 }
-      return
-    }
-    dataTypes(c) match {
-      case DataType.BooleanType =>
-        val x = v.asInstanceOf[BooleanVector]; val vals = x.values; val none = x.nulls.isEmpty
-        while (r < n) { if (none || !x.nulls.get(r)) w.write(vals(r), 0, level) else nullAt(c); r += 1 }
-      case DataType.IntType =>
-        val x = v.asInstanceOf[IntVector]; val vals = x.values; val none = x.nulls.isEmpty
-        while (r < n) { if (none || !x.nulls.get(r)) w.write(vals(r), 0, level) else nullAt(c); r += 1 }
-      case DataType.LongType =>
-        val x = v.asInstanceOf[LongVector]; val vals = x.values; val none = x.nulls.isEmpty
-        while (r < n) { if (none || !x.nulls.get(r)) w.write(vals(r), 0, level) else nullAt(c); r += 1 }
-      case DataType.FloatType =>
-        val x = v.asInstanceOf[FloatVector]; val vals = x.values; val none = x.nulls.isEmpty
-        while (r < n) { if (none || !x.nulls.get(r)) w.write(vals(r), 0, level) else nullAt(c); r += 1 }
-      case DataType.DoubleType =>
-        val x = v.asInstanceOf[DoubleVector]; val vals = x.values; val none = x.nulls.isEmpty
-        while (r < n) { if (none || !x.nulls.get(r)) w.write(vals(r), 0, level) else nullAt(c); r += 1 }
-      case DataType.DateType =>
-        val x = v.asInstanceOf[DateVector]; val vals = x.values; val none = x.nulls.isEmpty
-        while (r < n) { if (none || !x.nulls.get(r)) w.write(vals(r), 0, level) else nullAt(c); r += 1 }
-      case DataType.TimestampType =>
-        val x = v.asInstanceOf[TimestampVector]; val vals = x.values; val none = x.nulls.isEmpty
-        while (r < n) { if (none || !x.nulls.get(r)) w.write(vals(r), 0, level) else nullAt(c); r += 1 }
-      case DataType.StringType =>
-        val vals = v.asInstanceOf[StringVector].values
-        var last: String = null
-        var lastBytes: Binary = null
-        while (r < n) {
-          val s = vals(r)
-          if (s == null) nullAt(c)
-          else {
-            if (s ne last) { lastBytes = binary(c, s); last = s }
-            w.write(lastBytes, 0, level)
-          }
-          r += 1
-        }
-      case DataType.BinaryType =>
-        val vals = v.asInstanceOf[BinaryVector].values
-        while (r < n) {
-          val b = vals(r)
-          if (b == null) nullAt(c) else w.write(Binary.fromConstantByteArray(b), 0, level)
-          r += 1
-        }
-      case d: DataType.DecimalType =>
-        val vals = v.asInstanceOf[DecimalVector].values
-        while (r < n) {
-          val x = vals(r)
-          if (x == null) nullAt(c)
-          else {
-            val unscaled = unscaledAtScale(x, d, names(c))
-            if (d.precision <= ParquetSchema.MaxIntDecimalDigits) w.write(unscaled.intValue, 0, level)
-            else if (d.precision <= ParquetSchema.MaxLongDecimalDigits) w.write(unscaled.longValue, 0, level)
-            else w.write(Binary.fromConstantByteArray(signExtended(unscaled, decimalLengths(c))), 0, level)
-          }
-          r += 1
-        }
-      case other => throw new UnsupportedOperationException(s"Writing $other to Parquet not supported")
-    }
-  }
-
-  /** `s` as column `c` writes it: the one `Binary` of its content this row
-    * group, made on its first row. */
-  private def binary(c: Int, s: String): Binary = {
-    val kept = strings(c)
-    if (kept == null) return Binary.fromConstantByteArray(s.getBytes(java.nio.charset.StandardCharsets.UTF_8))
-    var b = kept.get(s)
-    if (b == null) {
-      b = Binary.fromConstantByteArray(s.getBytes(java.nio.charset.StandardCharsets.UTF_8))
-      stringBytes(c) += b.length + 4L
-      if (stringBytes(c) > dictionaryBytes) strings(c) = null else kept.put(s, b)
-    }
-    b
-  }
-
-  /** `v`'s unscaled value at the column's declared scale. A column does not
-    * hold every value at its declared scale, and parquet stores one scale per
-    * column, so a value is written there when it can be exactly (1.5 as 1.50)
-    * and otherwise fails the write: rounding would store a number other than
-    * the one the query produced, and a value with more digits than the
-    * precision would be no DECIMAL of that type for any reader. */
-  private def unscaledAtScale(v: java.math.BigDecimal, d: DataType.DecimalType, column: String): java.math.BigInteger = {
-    val atScale =
-      try v.setScale(d.scale)
-      catch {
-        case _: ArithmeticException => throw new ArithmeticException(
-          s"Cannot write ${v.toPlainString} to parquet column '$column', a $d, without rounding it")
-      }
-    if (atScale.precision > d.precision) throw new ArithmeticException(
-      s"Cannot write ${v.toPlainString} to parquet column '$column': a $d holds ${d.precision} digits")
-    atScale.unscaledValue
-  }
-
-  /** `unscaled` as `length` big-endian two's-complement bytes. */
-  private def signExtended(unscaled: java.math.BigInteger, length: Int): Array[Byte] = {
-    val minimal = unscaled.toByteArray
-    if (minimal.length == length) minimal
-    else {
-      val out = new Array[Byte](length)
-      if (unscaled.signum < 0) java.util.Arrays.fill(out, 0, length - minimal.length, (-1).toByte)
-      System.arraycopy(minimal, 0, out, length - minimal.length, minimal.length)
-      out
-    }
-  }
 }
 
 private[parquet] object RowGroupEncoder {

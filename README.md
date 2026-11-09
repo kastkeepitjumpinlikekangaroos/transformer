@@ -23,7 +23,7 @@ Python environment, only Java 21.
   command or an interactive shell, and prints a table, CSV or JSON. See
   [Querying files](#querying-files-transformer-query).
 - **Fast on big data.** The polymarket example stages 166M rows from a 39 GB
-  Parquet dataset, then builds 17 tables and runs 59 validations in 90
+  Parquet dataset, then builds 17 tables and runs 59 validations in 12
   seconds on one Apple M4 (8 cores, 16 GB). See
   [Heavy-load example: polymarket](#heavy-load-example-polymarket).
 
@@ -2049,12 +2049,12 @@ Skipped` scheduler path.
   against `int_markets_categorized` lets through. The other mart branches
   succeed. The launcher exits 0 only if exactly this pattern holds.
 
-**Measured:** 21 s wall-clock end to end, JVM startup included, at
-`-Xmx12g` on an Apple M4 (8 cores, 16 GB RAM), JDK 21, 2026-11-08 (90 s on
-2026-10-30, before the parquet decoder, the typed kernels, the column writer
-and the filter's kept columns of plans/perf/16). The slowest tasks were
-`stg_orderbook` (105.1M rows, 17.0 s) and `stg_snapshots` (51.7M rows,
-13.2 s), which run concurrently.
+**Measured:** 12 s wall-clock end to end, JVM startup included, at
+`-Xmx12g` on an Apple M4 (8 cores, 16 GB RAM), JDK 21, 2026-11-08, the
+median of three runs (90 s on 2026-10-30, before the parquet decoder, the
+typed kernels, the column writer and encoder and the filter's kept columns
+of plans/perf/16). The slowest tasks were `stg_orderbook` (105.1M rows,
+8.2 s) and `stg_snapshots` (51.7M rows, 7.4 s), which run concurrently.
 
 **Prerequisite:** unpack the Kaggle dataset into `~/Downloads/archive/` so
 the input paths in `job/inputs/raw_*/config.json` resolve. The configs

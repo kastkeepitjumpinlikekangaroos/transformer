@@ -234,6 +234,11 @@ object ExternalParquet {
   /** The number of rows in each row group of `path`, in file order. */
   def rowGroupSizes(path: Path): Seq[Long] = footer(path).getBlocks.asScala.map(_.getRowCount).toSeq
 
+  /** Each column chunk of row group 0 of `path`, as parquet-mr's footer
+    * gives it: its statistics, value count, encodings and dictionary page. */
+  def chunks(path: Path): Seq[org.apache.parquet.hadoop.metadata.ColumnChunkMetaData] =
+    footer(path).getBlocks.get(0).getColumns.asScala.toSeq
+
   /** Column `column` of row group 0 of `path`: whether every data page is
     * dictionary-encoded, and how many values its dictionary page holds (0
     * for none), as parquet-mr reads them. */

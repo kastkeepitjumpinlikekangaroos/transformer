@@ -129,13 +129,17 @@ navigation hint, not a comprehensive directory listing.
   `ParquetFooter.scala` (~310 LOC), with the lenient Thrift walker
   `CompactThrift`. `PageCodecs.scala` (~110 LOC) decompresses `SNAPPY` and
   `ZSTD` pages without waiting for a native library.
-- `write/parquet/ParquetWriter.scala` (~710 LOC) — `ParquetWriter` (one file,
+- `write/parquet/ParquetWriter.scala` (~620 LOC) — `ParquetWriter` (one file,
   staged under a temp name and committed: `write` encodes on the calling
   thread, `writeSliced` a slice of rows at a time on the pool, appended in
   order), `writePartitioned` (part files written at once, committed together),
-  and `RowGroupEncoder`, which encodes a row group's pages from the vectors a
-  column at a time: writing a new `DataType` is a case in its `writeColumn`
-  and in `ParquetSchema.toMessageType`.
+  and `RowGroupEncoder`, a row group's `ColumnEncoder`s over parquet-mr's page
+  store.
+- `write/parquet/ColumnEncoder.scala` (~660 LOC) — one column chunk's pages
+  from the vectors, as parquet-mr's v1 column writer encodes them (levels,
+  dictionary with its fallbacks, page ends, statistics). Writing a new
+  `DataType` is a case in its `write` and in `ParquetSchema.toMessageType`,
+  and a row in `ourEncoderWritesWhatParquetMrsWriterWrites`.
 - `sql/exec/KeyedRows.scala` (~370 LOC): a hash join's build rows grouped
   by a key a long does not hold, and a window's rows by partition (a NULL
   equal to a NULL, rows held in chunks), and `JoinKeys`, the key hash a
