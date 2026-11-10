@@ -167,6 +167,15 @@ class ChecksTest {
     assertEquals("# a comment\nsort-parity 12\ntlp 20261110000417\nnorec -3\n", Files.readString(file))
   }
 
+  /** `.bazelrc` defines its configurations for `bazel test` alone, so the
+    * build before a configuration's tests leaves the configuration out; every
+    * other flag it keeps. */
+  @Test def aConfigurationsBuildLeavesTheConfigurationOut(): Unit = {
+    assertEquals(Vector("--test_env=FUZZ_SEED=1", "--local_test_jobs=1"),
+      Runner.buildFlags(Vector("--config=verify", "--test_env=FUZZ_SEED=1", "--local_test_jobs=1")))
+    assertEquals(Vector.empty, Runner.buildFlags(Vector("--config=chaos")))
+  }
+
   @Test def eachNightDrawsItsOwnSeeds(): Unit = {
     assertEquals(20261110000000L, Catalog.seedOfTheDay(LocalDate.parse("2026-11-10")))
     assertEquals(20261110L, Catalog.chaosSeedOfTheDay(LocalDate.parse("2026-11-10")))

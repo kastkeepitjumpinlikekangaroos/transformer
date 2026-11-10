@@ -102,7 +102,8 @@ final class Runner(repo: Path, logs: Path, ledger: Path, seedsFile: Path, histor
   /** Builds, then tests, `targets` with `flags`: everything is built before a
     * test starts, so a test's time is its own. */
   private def bazelTest(dir: Path, targets: Seq[String], flags: Seq[String], wallSeconds: Long): (Int, BuildEvents, Long) = {
-    val built = process(Vector("bazel", "build") ++ common ++ flags ++ targets, dir.resolve("build.log"), wallSeconds)
+    val built = process(Vector("bazel", "build") ++ common ++ Runner.buildFlags(flags) ++ targets, dir.resolve("build.log"),
+      wallSeconds)
     if (built != 0) say(s"  the build exited $built; the tests run for what built (${dir.resolve("build.log")})")
     val bep = dir.resolve("bep.json")
     val started = System.nanoTime()
@@ -216,6 +217,16 @@ final class Runner(repo: Path, logs: Path, ledger: Path, seedsFile: Path, histor
     val code = process(command, out, limit)
     (code, (System.nanoTime() - t0) / 1000000000L)
   }
+}
+
+object Runner {
+
+  /** The flags a run's build takes: its test's but a `.bazelrc`
+    * configuration, which this repo defines for `bazel test` alone
+    * (`test:<name>`, so `bazel build` refuses it) and which sets nothing but
+    * the test JVMs' `JAVA_TOOL_OPTIONS`: the build without it builds the same
+    * outputs. */
+  def buildFlags(flags: Seq[String]): Vector[String] = flags.filterNot(_.startsWith("--config=")).toVector
 }
 
 object Examples {
