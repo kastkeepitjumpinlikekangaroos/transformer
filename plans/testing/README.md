@@ -4,9 +4,12 @@ A hand-rolled property-based testing (PBT) harness for the SQL engine, so
 we can fuzz orders of magnitude more cases than we can write by hand, built
 bottom-up in plans 01-03. Plans 04 and 05 added answers from outside the
 engine and plans as SQL. Plans 06-19 are the round the 2026-11-01 survey
-proposed ([below](#plans-06-19-the-2026-11-01-survey)). Each file is
+proposed ([below](#plans-06-19-the-2026-11-01-survey)), and plans 20-34 the
+round the 2026-11-09 survey proposed
+([below](#plans-20-34-the-2026-11-09-survey)), not started. Each file is
 self-contained: read it, paste the launch prompt at its bottom into a fresh
-Claude session, and the agent has what it needs.
+Claude session, and the agent has what it needs. Plans 20-34 are written to
+run on Opus 5.5 at max effort ([Launch prompts](#launch-prompts)).
 
 ## Design decisions (locked)
 
@@ -60,6 +63,21 @@ parallel exchange / spill machinery.
 | [17](17-whole-suite-runtime-checks.md) | Whole-suite runtime checks: batch invariants, leaks and chaos scheduling (**done** 2026-11-02 overnight on `testing-round-3`: ee326f9 W1, 0ab531f W2, f520f05 W3; the five decisions taken as recommended, unconfirmed; `--config=verify` checks every batch every operator emits against its schema (found a UNION ALL's right side named as itself, which CSV output refused, and ABS(NULL) a DOUBLE vector, both fixed; a STRING holds no half of a surrogate pair, refused where one can come in), `--config=leaks` audits what each test JVM leaves open, with the close protocol releasing what a LIMIT, a failure or a stop leaves (found a CSV writer's staged file left open when its header could not be written, fixed), `--config=chaos` perturbs every thread handoff by a seed (green at five seeds and over both DAG campaigns, nothing found); suite 83/83 under each, jaffle 15/15, polymarket 97 s; TopNExec on main needs a walk branch on merge) | about a week | low-medium | none; W3 after 06 |
 | [18](18-one-rule-per-concept-in-bytecode.md) | One rule per concept, held in bytecode (**done** 2026-11-02 overnight on `testing-round-3`: 3721860, 15439bd, 608df77, 3f7831e, a620a3a; the four decisions taken as recommended, unconfirmed; a hand-written class-file reader places each call, field access, string constant and float comparison in its method, and `bytecode_rules_test` holds R1-R10 over every module's classes, each with its allowlist of methods and reasons and a sabotage check: locale, float order and equality, float key bits, string order, the clock, randomness, no printing, exiting or sleeping, settings, one door into a date vector, the default charset and zone; a cloud `jobRunOutput` is a run warning; `core/Settings` reads all thirteen settings and their environment twins, in one README table; three sites held for the user, none a defect: `FunctionCatalog`'s copy of POWER's integrality test (R2), the chaos points' generator (R6), the leak audit's exit report (R7)) | 2-3 days | low | none |
 | [19](19-mutation-testing.md) | Mutation testing measures the net (**done** 2026-11-02 overnight on `testing-round-3`: 3f78452, a2455f1, 1757963, 0dd493b, 15ddd6a, 06b60fd, a2744ff; the four decisions taken as recommended, unconfirmed; `//tools/mutation`, a hand-rolled mutator of eight operators and a runner that takes each mutant through Bazel's stages in a worktree outside the repo, with the ledger `equivalent.tsv`; 248 mutants over the sixteen files (every site of `CsvRowParser.scala`, 11 a file elsewhere), 184 killed, 9 timed out, 2 stillborn, 53 survived: 35 now killed by a new test, 8 in the ledger, 9 held open as believed equivalent by the quarter rule, 1 a latent defect held for the user, `TaskRunRecord.discover`'s root for a pattern right under `/`) | 3-4 days | low | last, after 06-18 |
+| [20](20-opt-in-checks-run-and-are-recorded.md) | The opt-in checks run, and leave a record: every window query fails at a batch capacity of 1 and `--config=batch1` is red; a runner, a ledger, rotating seeds with a replay file, targets off their time limits, the examples as tests (**not started**) | 3-4 days | low | none; land first |
+| [21](21-metamorphic-constants.md) | Every size is a draw: the CSV buffer, sort and window chunks, parquet pages and dictionaries, spill thresholds, shards and buckets as parameters the properties draw per case, and a whole-suite `metamorphic` config (**not started**) | 4-6 days | medium | 20; before 25, 27, 29 |
+| [22](22-pushdown-soundness.md) | A pushed predicate answers as the unpushed one: NaN rows dropped by a pushed `>`, a dotted column name losing every row, `NOT` and cast literals never pruning; pushed against unpushed over every fixture, through SQL (**not started**) | 4-5 days | medium | none; run early |
+| [23](23-malformed-parquet.md) | A malformed parquet file ends in a refusal: lengths checked before they are trusted, the page decoder against parquet-mr's a page at a time, byte mutants under time and allocation bounds, other projects' fuzzer finds (**not started**) | 5-7 days | medium | 21 better first; pairs with 22, 25 |
+| [24](24-text-the-engine-reads.md) | Text the engine reads: a CAST that hangs on a nine-digit exponent, one JSON parser held to JSONTestSuite, one rule for a text file's encoding, one timestamp grammar, number-text corpora, templates (**not started**) | 6-8 days | medium | 21 for W8 |
+| [25](25-parquet-writer-under-generated-data.md) | The engine's parquet writer under generated data: every write path at small sizes, read by parquet-mr and by the engine, statistics against a pass over the rows, the same bytes twice (**not started**) | 4-5 days | low-medium | 21, 22 |
+| [26](26-io-faults-and-small-heaps.md) | A failure at every I/O call, and a heap too small: one door for file I/O, the Nth-operation loop over reads, spill and writes, what a commit survives, child JVMs at a small heap, the stop path in the DAG fuzzer (**not started**) | 1-2 weeks | medium-high | 20 |
+| [27](27-vector-representations.md) | One answer for every way a vector can hold the same values: values under NULL bits and past the rows, a literal as a column, the row evaluator under an oracle, generators for the shapes no corpus draws (**not started**) | 5-7 days | low-medium | 21 better first |
+| [28](28-names-a-query-reads-and-groups-by.md) | The names a query reads, groups by and outputs: a CTE named as the table it reads loses the dependency, `GROUP BY x = 'NaN'` is refused; one answer for what a statement reads, one for when two expressions are the same, a table of names (**not started**) | 4-6 days | medium | none; run early |
+| [29](29-independent-references.md) | A reference the engine is not: pivot rows, a value table for operators, windows by definition, aggregates that merge, key equality where rows move, counters against the rows (**not started**) | 1-2 weeks | low | 21; shares generators with 27 |
+| [30](30-job-runner-edges.md) | The job runner's edges: paths holding `[ ]`, schemes other than `gs://` and `s3://`, a parse error that names no task, record versions never read, the listener protocol, a table of config keys (**not started**) | 1-2 weeks | medium | 28; shares `DataJob` with 26 |
+| [31](31-gui-under-test.md) | The GUI under test: two vim defects and seven departures from Neovim, Neovim's answers as a corpus, the live half of `JobSession`, a headless scene smoke test (**not started**) | 1-2 weeks | medium | none |
+| [32](32-product-transcripts-and-docs-as-tests.md) | The product as a process, and the docs as tests: transcripts of the real program with streams and exit codes, print-then-read-back for every format, README's blocks and stated answers run (**not started**) | 5-7 days | low | 24 |
+| [33](33-coverage-and-mutation-again.md) | Measure the net again: coverage as a tool and a kept figure, a disposition for every unrun line, dead code out and a rule against it, new mutation operators and a campaign over what changed (**not started**) | 5-7 days | low | last; W1 anytime |
+| [34](34-more-outside-corpora.md) | More answers from outside: Spark's golden files, DuckDB's scripts with the runner reading their forms, PostgreSQL's remaining files, Calcite's operator checks as data, the generated corpora again (**not started**) | 1-2 weeks | low | none |
 
 ## Recommended sequence
 
@@ -68,8 +86,8 @@ Plans 01-03 strictly in order. Phase 01 builds the shared core (`Rng`, `Shrinker
 so the plumbing is proven before it carries a harder property. Phase 02 adds
 the data generator and the mode-differential runner. Phase 03 grows the
 query generator to joins/window/CTE/union and adds the metamorphic oracles
-plus full AST+data shrinking — the bulk of the work. Plans 06-19 have their
-own order, below.
+plus full AST+data shrinking — the bulk of the work. Plans 06-19 and plans
+20-34 each have their own order, below.
 
 ## Plans 06-19: the 2026-11-01 survey
 
@@ -138,6 +156,102 @@ protocol, and that a final record that cannot be written fails the task.
 | Nine `transformer.*` properties and seven `TRANSFORMER_*` variables are read in eight classes, three of them documented nowhere | fixed (a620a3a, decision 3 taken overnight as recommended): thirteen settings by then, each read by `core/Settings` with its twin, in README's table | 18, decision 3 |
 | `TaskRunRecord.discover`, the GUI's partition picker, walks the working directory for a pattern whose first templated segment sits right under `/` (`splitAtFirstWildcard("/day=*")` gives the root `""`), so a record there is never found | shown by a surviving mutant (`lastSep <= 0`, the same directory), held for the user | 19 |
 
+## Plans 20-34: the 2026-11-09 survey
+
+After the perf rounds (plans/perf/13-16) the user asked what more the engine
+could borrow from other database projects' testing, and where the tests'
+coverage ends. The survey measured line coverage for the first time, ran
+every whole-suite configuration at HEAD (c1540f4), read the main code
+against its tests one subsystem at a time (nine audits, each probing the
+built jar), and checked outside corpora and techniques at their sources. It
+proposed eleven kinds of check and found about twenty defects on the way.
+The user asked for plans for all of it:
+
+| # | Survey category | Borrowed from | Plans |
+|---|---|---|---|
+| 1 | The opt-in checks run on a schedule and leave a record | every project's nightly runs; SQLite's release checklist | 20 |
+| 2 | Every size is a draw | CockroachDB's metamorphic constants; ClickHouse's randomized settings | 21 |
+| 3 | The same rows, with and without their metadata | Radar (PVLDB 2024) | 22 |
+| 4 | Bytes the engine did not write, mutated | SQLite's malformed-file tests; Arrow's and DuckDB's fuzzer finds; JSONTestSuite | 23 (parquet), 24 (text) |
+| 5 | The engine's own writer under generated data | Velox's writer fuzzer | 25 |
+| 6 | A failure at every I/O call, and a heap too small | SQLite's I/O-error and out-of-memory loops; LevelDB's fault-injection environment | 26 |
+| 7 | Every way a vector can hold the same values | DuckDB's `verify_vectors`; CockroachDB's `colexec` test harness; Velox's encodings | 27 |
+| 8 | A reference where the engine is compared only with itself | pivoted query synthesis (OSDI 2020) | 28 (names), 29 (values) |
+| 9 | The GUI | IdeaVim replaying its tests in Neovim | 31 |
+| 10 | The product as a process, and the docs as tests | psql's regress output; DuckDB's shell tests | 32 |
+| 11 | Coverage, dead code and mutation again | SQLite's coverage discipline | 33 |
+| | The job runner's audit (defects beside the categories) | | 30 |
+| | Answers from outside, continued from plans 10-14 | | 34 |
+
+**What the survey measured.** The default suite runs 96.0% of the engine's
+lines (everything but `gui/` and `viewer/`), 42% of `gui/` and 23% of
+`viewer/`, with all 29 JavaFX classes at 0% (plan
+[33](33-coverage-and-mutation-again.md) has the table and how it was taken).
+Of the nine configurations, `leaks`, `sharded` and `batch2` were green,
+`batch1` failed seventeen targets on one defect, and `verify`, `serial`,
+`zone`, `hashzero` and `chaos` had timeouts and no assertion failure on a busy
+machine (plan [20](20-opt-in-checks-run-and-are-recorded.md) has the table,
+the reruns alone and two fresh-seed campaign blocks, both green). A
+prototype of category 7, adversarial values under NULL bits and past a
+batch's rows over the existing query generators, agreed on 40,596
+comparisons (plan [27](27-vector-representations.md)).
+
+**Order.** 20 first: it fixes the red configuration and gives every later
+plan a ledger to record its runs in. Then what answers wrong or fails on
+valid input: 22 (two silent wrong answers), 28 (a job that fails on valid
+SQL), 24's W1 (a hang), 30's W1 and W2. Then 21, which 23, 25, 27 and 29
+build on. 26, 31, 32 and 34 depend on little and fit any gap. 33 last, to
+measure the net the others built; its W1, the coverage tool, can land at any
+time.
+
+Two sessions should not run plans that edit the same files at once. The
+parquet reader is shared by 22, 23 and 25. The fuzz generators are shared by
+21, 27 and 29. The SQL logic test runner is shared by 27, 29 and 34.
+`DataJob` is shared by 26 and 30, and `LogicalBuilder` by 27 (its decision 1)
+and 28. Every plan edits `docs/testing.md`.
+
+**Decisions.** Each plan lists its open decisions, each with a recommended
+option. None is taken: unlike the 2026-11-01 round, there is no standing
+instruction to take the recommended options, so a session stops and asks.
+
+**Defects the survey found**, each in the plan that fixes it. "Reproduced" is
+by the survey's author with the built jar; "audit" is an audit's own probe,
+not run again; "read" is by reading the code.
+
+| Defect | How known | Plan |
+|---|---|---|
+| Every window query fails at `transformer.batch_capacity=1` (`WindowExec.MaxChunks` is `1 << 31`), since b0f1742; `--config=batch1` fails seventeen targets | reproduced | 20 |
+| The `perf`-tagged spill-on jaffle guard runs unspilled: `DataJob.forceSpill` is read once a JVM | read | 20 |
+| A pushed `>` or `>=` on a float column drops NaN rows when the file's statistics leave NaN out, as pyarrow's do | reproduced, on the repo's own fixture | 22 |
+| A parquet column whose name holds a dot returns no rows under any pushed predicate | reproduced | 22 |
+| `NOT` and `NOT IN` never prune, a pruning failure is swallowed, and a literal the binder cast is never pushed | audit | 22 |
+| One mutated 4.8 KB parquet file ends in `OutOfMemoryError`: a length is allocated before it is checked | audit (4,800 mutants) | 23 |
+| `CAST('1e100000000' AS DECIMAL(10,2))` does not return, from a CSV cell too | reproduced | 24 |
+| Two JSON parsers that have diverged; `config.json` errors in Java's words; 200,000 nested `[` overflow the stack | audit | 24 |
+| A non-UTF-8 `--file` dies with a Java stack trace; a byte-order mark fails a SQL file and a `config.json`; invalid UTF-8 on standard input is replaced silently | reproduced | 24 |
+| A CSV column reads `T24:00:00Z` and a leap second where CAST refuses them | reproduced | 24 |
+| A template's quarter offset wraps where a month's is refused | audit | 24 |
+| A failed file operation's message is only a path | audit | 26 |
+| `--spill` does not bound a GROUP BY or a DISTINCT: runs are folded back into one heap map, where README offers spill as the remedy | audit; read | 26 |
+| Nothing is synced before a committing rename, so a `halt` models a killed process and not a power cut | read | 26 |
+| A window that fails leaves its spill directory | seen under `batch1`, not isolated | 26 |
+| A task whose CTE has the name of the table it reads loses the dependency: `View 'stg' is not registered` | reproduced, three runs of three | 28 |
+| `GROUP BY x = 'NaN'` with the same select item is refused; `COALESCE(x,'-0.0') ... GROUP BY COALESCE(x,'0.0')` is accepted and prints `0.0` | reproduced | 28 |
+| `> ALL (1, 2)` fails as `Unknown function 'ALL(int,int)'` | reproduced | 28 |
+| A path holding `[`, `]`, `{` or `}` matches no file | reproduced | 30 |
+| `--output s3a://...` (and `GS://`, `hdfs://`, `file:///`) is taken for a local path and the job reports success | reproduced for `s3a://` | 30 |
+| A parse error in one table fails the job and names no task; output-path collision is compared as text; a record's `schemaVersion` is never read; `perfManifest` is relative | audit | 30 |
+| Vim mode: a bracket text object at the end of the text throws; a count before a register is typed into the buffer; seven departures from Neovim | audit (2,000 key sequences against Neovim 0.11.4) | 31 |
+| A dozen methods nothing calls (`VecOps.and` and `or`, `KeyCodec.boxedToLong`, four spill overloads and others) | coverage, confirmed by search | 33 |
+
+**Considered and left out.** Replayable interleavings at the chaos points (a
+PCT scheduler, or Fray, which is Apache-2.0 but wired through build plugins):
+`chaos` found no race at five seeds and no audit found a concurrency defect,
+and plan 17 declined jcstress, Lincheck and a bytecode agent. Trino's operator
+tests and GoogleSQL's compliance files, which need converters of their own
+(plan [34](34-more-outside-corpora.md)). A coverage-guided fuzzer, which is a
+decision inside plan [23](23-malformed-parquet.md).
+
 ## Shared module (introduced in 01, extended in 02/03)
 
 ```
@@ -196,3 +310,15 @@ regressions surface in the normal gate. Long fuzz campaigns are opt-in via a
 Each prompt is embedded at the bottom of its own plan file. Open a fresh
 session, prefer `--effort max`, and paste the prompt — the agent reads the
 plan from disk and acts.
+
+Plans 20-34 run on Opus 5.5 at max effort, at the user's instruction
+(2026-11-09). Start the session with
+
+```bash
+claude --model claude-opus-5-5 --effort max
+```
+
+or, in a session already open, `/model` to Opus 5.5 and `/effort max`. Each
+of their prompts says so again, and says that any agent the session spawns
+for the plan runs on Opus 5.5 at max effort too (the Agent tool's model
+`opus` and effort `max`).
