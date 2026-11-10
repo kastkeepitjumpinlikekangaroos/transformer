@@ -3,6 +3,7 @@ package com.transformer.sql.exec
 import com.transformer.core._
 import com.transformer.sql.plan._
 import org.junit.Assert._
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 import scala.collection.mutable
@@ -355,6 +356,11 @@ class SortExecTest {
     * ("Comparison method violates its general contract!") or returned rows
     * in no order (plans/perf/15). */
   @Test def aKeyThatReadsRandIsReadOnceARow(): Unit = {
+    // Every key hash 0 (--config=hashzero) makes the DISTINCTs of 50,000 keys
+    // below a scan per lookup: 167 s of the target's 300 there (2026-11-10),
+    // a second under every other configuration. This tests the sort's key;
+    // hash_zero_test holds DISTINCT to collisions on queries of its own.
+    assumeTrue("every key hash 0 makes a DISTINCT of 50,000 keys a scan per lookup", !KeyHash.zero)
     val n = 50000
     val t = Schema(Vector(Field("k", DataType.IntType)))
     val rows = new Random(15).shuffle((0 until n).toVector).map(i => Array[Any](i))
