@@ -87,6 +87,7 @@ object Main {
     if (!Files.isRegularFile(repo.resolve("MODULE.bazel")))
       throw new IllegalArgumentException(s"$repo is not the repo's root (no MODULE.bazel)")
     val ledger = o.ledger.getOrElse(repo.resolve(Main.LedgerPath))
+    val seedsFile = repo.resolve("src/test/scala/com/transformer/fuzz/regressions.seeds")
     val bazelrc = Files.readString(repo.resolve(".bazelrc"), StandardCharsets.UTF_8)
     val configurations = Catalog.configurations(bazelrc)
     val history = new Git(repo, Main.LedgerPath)
@@ -116,7 +117,7 @@ object Main {
             throw new IllegalArgumentException(s"no check '$n'; the checks are ${everyCheck.mkString(", ")} and all")
         }
         val today = LocalDate.now(ZoneOffset.UTC)
-        val runner = start(repo, o.logs, ledger, history)
+        val runner = start(repo, o.logs, ledger, seedsFile, history)
         val entries = checks.iterator.takeWhile(_ => !runner.isStopped).map(n =>
           runOne(runner, n, o.seed, o.seeds, o.alone, today, bazelrc)).toVector
         summary(entries)
@@ -133,7 +134,7 @@ object Main {
           try {
             val seed = Catalog.seedOfTheDay(date)
             println(s"nightly $date at ${history.head.take(10)}: campaigns from seed $seed, chaos at seed ${Catalog.chaosSeedOfTheDay(date)}")
-            val runner = start(repo, o.logs, ledger, history)
+            val runner = start(repo, o.logs, ledger, seedsFile, history)
             val entries = everyCheck.iterator.takeWhile(_ => !runner.isStopped).map { n =>
               val s = if (n == Catalog.Chaos) Some(Catalog.chaosSeedOfTheDay(date)) else if (n.startsWith("campaign:")) Some(seed) else None
               runOne(runner, n, s, None, alone = false, date, bazelrc)
@@ -150,9 +151,9 @@ object Main {
 
   /** A runner whose Bazel command is stopped with this JVM (SIGTERM,
     * Ctrl-C). */
-  private def start(repo: Path, logs: Path, ledger: Path, history: History): Runner = {
+  private def start(repo: Path, logs: Path, ledger: Path, seedsFile: Path, history: History): Runner = {
     Files.createDirectories(logs)
-    val runner = new Runner(repo, logs, ledger, history, line => { println(line); System.out.flush() })
+    val runner = new Runner(repo, logs, ledger, seedsFile, history, line => { println(line); System.out.flush() })
     Runtime.getRuntime.addShutdownHook(new Thread(() => runner.stop()))
     runner
   }

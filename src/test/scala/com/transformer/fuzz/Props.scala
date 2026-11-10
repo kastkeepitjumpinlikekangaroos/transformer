@@ -4,8 +4,10 @@ import scala.util.control.NonFatal
 
 /** The property runner shared by every fuzz property.
   *
-  * [[forAll]] enumerates `count` iterations with generator seeds
-  * `base, base + 1, ...`. Each iteration builds a value `a` from a fresh
+  * [[forAll]] runs first the seeds the replay file lists for its property
+  * ([[Replay]]: seeds a campaign found failing, kept until a named
+  * regression test distils them), then `count` iterations with generator
+  * seeds `base, base + 1, ...`. Each iteration builds a value `a` from a fresh
   * [[Rng]] and runs `prop(a)`; the first iteration whose `prop` throws is
   * greedily minimized via `shrink` and then reported through a JUnit failure
   * that prints the failing seed (the exact repro key), the minimized
@@ -51,23 +53,32 @@ object Props {
     * rather than failed and a rare one hides in the default block. */
   def probeSeedsOr(default: Int): Int = intConfig("fuzz.probe_seeds", "FUZZ_PROBE_SEEDS", default)
 
-  /** Run `prop` over `count` generated values (default: the global [[seedCount]]).
-    * On the first failure, minimize and fail the enclosing JUnit test. */
-  def forAll[A](name: String, gen: Rng => A, shrink: A => Iterator[A], count: Int = seedCount)(prop: A => Unit): Unit = {
-    val base = baseSeed
-    var i = 0
-    while (i < count) {
-      val seed = base + i
-      val value = gen(new Rng(seed))
+  /** Run `prop` over the seeds the replay file lists for `name`, then over
+    * `count` generated values (default: the global [[seedCount]]). On the
+    * first failure, minimize and fail the enclosing JUnit test. */
+  def forAll[A](name: String, gen: Rng => A, shrink: A => Iterator[A], count: Int = seedCount)(prop: A => Unit): Unit =
+    forSeeds(name, gen, shrink, seeds(name, Replay.seeds, baseSeed, count))(prop)
+
+  /** One seed a property runs, and whether it came from the replay file. */
+  private[fuzz] final case class Seed(value: Long, replayed: Boolean)
+
+  /** The seeds [[forAll]] runs for `name`: those `replayed` lists for it, in
+    * its order, then `count` from `base`. */
+  private[fuzz] def seeds(name: String, replayed: Map[String, Vector[Long]], base: Long, count: Int): Iterator[Seed] =
+    replayed.getOrElse(name, Vector.empty).iterator.map(Seed(_, replayed = true)) ++
+      Iterator.range(0, count).map(i => Seed(base + i, replayed = false))
+
+  /** [[forAll]] over the seeds given. */
+  private[fuzz] def forSeeds[A](name: String, gen: Rng => A, shrink: A => Iterator[A], seeds: Iterator[Seed])(prop: A => Unit): Unit =
+    seeds.foreach { seed =>
+      val value = gen(new Rng(seed.value))
       runProp(prop, value) match {
         case None => () // passed
         case Some(failure) =>
           val (minimized, minFailure) = minimize(prop, shrink, value, failure)
           fail(name, seed, minimized, minFailure)
       }
-      i += 1
     }
-  }
 
   /** Returns `Some(throwable)` if `prop(value)` failed, `None` if it passed.
     * Fatal throwables propagate (a VM error is not a property counterexample). */
@@ -102,11 +113,12 @@ object Props {
     (current, failure)
   }
 
-  private def fail[A](name: String, seed: Long, minimized: A, failure: Throwable): Nothing = {
-    val repro = s"--jvmopt='-Dfuzz.seed=$seed -Dfuzz.seeds=1'"
+  private def fail[A](name: String, seed: Seed, minimized: A, failure: Throwable): Nothing = {
+    val repro = s"--jvmopt='-Dfuzz.seed=${seed.value} -Dfuzz.seeds=1'"
+    val from = if (seed.replayed) s", a seed of ${Replay.Resource}, replayed before the block" else ""
     val msg =
       s"""[fuzz:$name] property failed.
-         |  seed = $seed   (reproduce: bazel test <target> $repro)
+         |  seed = ${seed.value}   (reproduce: bazel test <target> $repro$from)
          |  minimized counterexample:
          |    $minimized
          |  original failure: ${failure.getClass.getName}: ${failure.getMessage}""".stripMargin
@@ -123,4 +135,39 @@ object Props {
 
   private def rawConfig(prop: String, env: String): Option[String] =
     Option(System.getProperty(prop)).orElse(Option(System.getenv(env))).filter(_.trim.nonEmpty)
+}
+
+/** `regressions.seeds`, a resource of the fuzz library
+  * (`src/test/scala/com/transformer/fuzz/regressions.seeds`): a line a seed a
+  * campaign found failing, its property's name (as [[Props.forAll]] names it)
+  * and the seed, which `//tools/checks` appends; blank lines and lines starting
+  * `#` are comments. [[Props.forAll]] replays a property's seeds before its
+  * block in every run, the default suite's included, so a defect a night found
+  * fails the suite until it is fixed; the commit that distils a seed into a
+  * named regression test removes its line (docs/conventions.md). */
+private[fuzz] object Replay {
+
+  val Resource = "regressions.seeds"
+
+  /** Each property's seeds, in the file's order; read once a JVM. A file that
+    * is not on the classpath, or holds a line that is not a name and a whole
+    * number, fails every property. */
+  lazy val seeds: Map[String, Vector[Long]] = {
+    val in = getClass.getResourceAsStream(Resource)
+    if (in == null) throw new IllegalStateException(s"$Resource is not on the classpath beside ${getClass.getName}")
+    try parse(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8))
+    finally in.close()
+  }
+
+  def parse(text: String): Map[String, Vector[Long]] = {
+    val entries = text.linesIterator.zipWithIndex.flatMap { case (raw, i) =>
+      val line = raw.trim
+      if (line.isEmpty || line.startsWith("#")) None
+      else line.split("\\s+") match {
+        case Array(name, seed) if seed.toLongOption.isDefined => Some(name -> seed.toLong)
+        case _ => throw new IllegalArgumentException(s"$Resource line ${i + 1}: not a property's name and a seed: $raw")
+      }
+    }.toVector
+    entries.groupMap(_._1)(_._2).map { case (name, ss) => name -> ss.distinct }
+  }
 }

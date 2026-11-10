@@ -27,9 +27,10 @@ scala_binary(
 
 # The runner over a recorded build event file (each target's worst shard, its
 # timeout, the target nearest it), the ledger read and written in a scratch
-# file, status over a history of three commits, the seed of the day, and the
-# checks held to .bazelrc's configurations, the fuzz package's campaign
-# targets and the Markdown the root BUILD file exports.
+# file, status over a history of three commits, a failing seed added to a
+# scratch replay file once, the seed of the day, and the checks held to
+# .bazelrc's configurations, the fuzz package's campaign targets and the
+# Markdown the root BUILD file exports.
 scala_junit_test(
     name = "checks_test",
     srcs = ["ChecksTest.scala"],

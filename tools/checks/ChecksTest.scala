@@ -147,6 +147,26 @@ class ChecksTest {
     assertTrue(text, text.contains("  2222222222 sql/exec: a change with no test"))
   }
 
+  @Test def aFailingSeedIsAddedToTheReplayFileOnce(): Unit = {
+    val log =
+      """JUnit4 Test Runner
+        |1) fuzzTlp(com.transformer.fuzz.MetamorphicFuzzTest)
+        |java.lang.AssertionError: [fuzz:tlp] property failed.
+        |  seed = 20261110000417   (reproduce: bazel test <target> --jvmopt='-Dfuzz.seed=20261110000417 -Dfuzz.seeds=1')
+        |  minimized counterexample:
+        |2) fuzzNoRec(com.transformer.fuzz.MetamorphicFuzzTest)
+        |java.lang.AssertionError: [fuzz:norec] property failed.
+        |  seed = -3   (reproduce: ...)
+        |""".stripMargin
+    val found = Outcome.failingSeeds(log)
+    assertEquals(Vector("tlp" -> 20261110000417L, "norec" -> -3L), found)
+    val file = Files.createTempFile("regressions", ".seeds")
+    val _ = Files.writeString(file, "# a comment\nsort-parity 12")
+    assertEquals(found, Regressions.append(file, found))
+    assertEquals("already listed: nothing added", Vector.empty, Regressions.append(file, found :+ ("sort-parity" -> 12L)))
+    assertEquals("# a comment\nsort-parity 12\ntlp 20261110000417\nnorec -3\n", Files.readString(file))
+  }
+
   @Test def eachNightDrawsItsOwnSeeds(): Unit = {
     assertEquals(20261110000000L, Catalog.seedOfTheDay(LocalDate.parse("2026-11-10")))
     assertEquals(20261110L, Catalog.chaosSeedOfTheDay(LocalDate.parse("2026-11-10")))

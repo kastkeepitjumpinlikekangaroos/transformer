@@ -3,7 +3,7 @@ package com.transformer.tools.checks
 import com.transformer.tools.mutation.BuildEvents
 
 import java.nio.charset.StandardCharsets
-import java.nio.file.{Files, Path, Paths}
+import java.nio.file.{Files, Path, Paths, StandardOpenOption}
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 import scala.jdk.CollectionConverters._
@@ -29,12 +29,39 @@ object Outcome {
     }.sortBy(s => (-s.seconds.toDouble / math.max(1L, s.timeoutSeconds), -s.seconds, s.label)).headOption
     Outcome(blamed, slowest)
   }
+
+  /** The (property, seed) pairs a campaign's test log reports failing:
+    * `Props`'s `[fuzz:<name>] property failed.` and the `seed = <n>` line
+    * after it. */
+  def failingSeeds(log: String): Vector[(String, Long)] = {
+    val failure = """\[fuzz:([^\]\s]+)\] property failed\.\s*\n\s*seed = (-?\d+)""".r
+    failure.findAllMatchIn(log).map(m => m.group(1) -> m.group(2).toLong).toVector.distinct
+  }
+}
+
+/** `src/test/scala/com/transformer/fuzz/regressions.seeds`, the seeds
+  * `Props.forAll` replays before a property's fixed block: the runner adds
+  * each seed a campaign finds failing, once. */
+object Regressions {
+  def append(file: Path, found: Seq[(String, Long)]): Vector[(String, Long)] = {
+    val text = if (Files.exists(file)) Files.readString(file, StandardCharsets.UTF_8) else ""
+    val listed = text.linesIterator.map(_.trim).filter(l => l.nonEmpty && !l.startsWith("#")).map(_.split("\\s+").toSeq).collect {
+      case Seq(name, seed) => name -> seed.toLong
+    }.toSet
+    val fresh = found.filterNot(listed).distinct.toVector
+    if (fresh.nonEmpty) {
+      val lines = fresh.map { case (name, seed) => s"$name $seed\n" }.mkString
+      val sep = if (text.isEmpty || text.endsWith("\n")) "" else "\n"
+      val _ = Files.writeString(file, sep + lines, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND)
+    }
+    fresh
+  }
 }
 
 /** Runs checks in `repo` with the `bazel` on the PATH, one Bazel command at
   * a time, and records each run in the ledger. Each run's consoles, build
   * events and a line a target go to a directory of their own under `logs`. */
-final class Runner(repo: Path, logs: Path, ledger: Path, history: History, say: String => Unit) {
+final class Runner(repo: Path, logs: Path, ledger: Path, seedsFile: Path, history: History, say: String => Unit) {
 
   /** The Bazel client or example running now, stopped by [[stop]]. */
   @volatile private var running: Option[Process] = None
@@ -117,7 +144,8 @@ final class Runner(repo: Path, logs: Path, ledger: Path, history: History, say: 
     record(suite.name, seed, None, if (alone) Some(1) else None, Outcome.of(events, code, Nil), seconds, commit, dirty, dir)
   }
 
-  /** One campaign at base seed `seed` for `seeds` seeds. */
+  /** One campaign at base seed `seed` for `seeds` seeds; a property it finds
+    * failing has its seed added to the replay file. */
   def campaign(c: Check.Campaign, seed: Long, seeds: Int): Entry = {
     val commit = history.head
     val dirty = history.dirty
@@ -128,6 +156,12 @@ final class Runner(repo: Path, logs: Path, ledger: Path, history: History, say: 
     say(s"$name: ${c.target}, seeds $seed to ${seed + seeds - 1}")
     val (code, events, seconds) = bazelTest(dir, Vector(c.target), flags, c.timeoutSeconds + 1800L)
     writeTargets(dir, events)
+    val found = events.attempts.flatMap(_.log).filter(Files.isRegularFile(_))
+      .flatMap(l => Outcome.failingSeeds(Files.readString(l, StandardCharsets.UTF_8)))
+    if (found.nonEmpty) {
+      val added = Regressions.append(seedsFile, found)
+      found.foreach { case (p, s) => say(s"  $p failed at seed $s${if (added.contains(p -> s)) s", added to $seedsFile" else ""}") }
+    }
     record(name, Some(seed), Some(seeds), None, Outcome.of(events, code, Vector(c.target)), seconds, commit, dirty, dir)
   }
 

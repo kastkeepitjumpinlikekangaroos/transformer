@@ -16,7 +16,9 @@ exports_files(
 # job module (the DAG-scheduler oracle builds and runs whole DataJobs), the
 # GUI's session state (the hydration oracle reopens those runs in a JobSession;
 # `gui:session` carries no JavaFX), and the parquet reader, held against files
-# parquet-mr writes through the testonly external_parquet helper.
+# parquet-mr writes through the testonly external_parquet helper. Its resource
+# regressions.seeds holds the seeds a campaign found failing, which
+# Props.forAll replays before each property's block in every run.
 scala_library(
     name = "fuzz",
     testonly = True,
@@ -24,6 +26,8 @@ scala_library(
         ["**/*.scala"],
         exclude = ["**/*Test.scala"],
     ),
+    resource_strip_prefix = "src/test/scala",
+    resources = ["regressions.seeds"],
     visibility = ["//visibility:public"],
     deps = [
         "//src/main/scala/com/transformer/core",
@@ -37,6 +41,19 @@ scala_library(
         "//src/main/scala/com/transformer/temporal",
         "//src/test/scala/com/transformer/read/parquet:external_parquet",
         "//src/main/scala/com/transformer/write/csv",
+    ],
+)
+
+# The property runner's replay of regressions.seeds: a property's listed seeds
+# before its fixed block, in the file's order; a property with no line runs its
+# block unchanged; a replayed seed that fails says so; the file reads strictly.
+scala_junit_test(
+    name = "props_test",
+    srcs = ["PropsTest.scala"],
+    suffixes = ["Test"],
+    deps = [
+        ":fuzz",
+        "@maven//:junit_junit",
     ],
 )
 

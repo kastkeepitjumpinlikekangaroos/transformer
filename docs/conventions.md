@@ -688,6 +688,13 @@ specific traps.
   round's last commit (since its green run nothing changed but `plans/`,
   `site/`, the ledger and Markdown no test reads), testing.md "The opt-in
   checks".
+- **A failing seed is kept until a regression test distils it.** A seed a
+  campaign finds failing goes into `src/test/scala/com/transformer/fuzz/regressions.seeds`
+  (the runner adds it), and `Props.forAll` replays it before its property's
+  block in every run, so the default suite fails until the defect is fixed.
+  Its line leaves only with the commit that adds the named regression test
+  reproducing it, which lands with the fix; a line is a failing case every run
+  repeats, so the file stays short.
 
 ## Counter discipline
 

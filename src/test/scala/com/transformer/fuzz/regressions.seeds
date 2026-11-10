@@ -1,0 +1,7 @@
+# Seeds a fuzz campaign found failing, replayed by Props.forAll before its
+# property's fixed block in every run, the default suite's included, so the
+# suite fails until the defect is fixed. One a line: the property's name, as
+# Props.forAll names it, and the seed. tools/checks/checks appends what a
+# campaign finds; the commit that distils a seed into a named regression test
+# removes its line (docs/conventions.md, docs/testing.md "Property-based
+# testing").
