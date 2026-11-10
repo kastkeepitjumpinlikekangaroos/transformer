@@ -671,6 +671,103 @@ class ParquetExternalFormatTest {
     n
   }
 
+  /** The rows a query over `view` returns, and the row groups its scans
+    * skipped, as the metrics count them: a query as a user writes it, bound
+    * from its text, so a literal is what the binder made of it. */
+  private def withSkips(sql: String, view: CatalogView): (Seq[Seq[Any]], Long) = {
+    val catalog = new Catalog
+    catalog.register("t", view)
+    val q = SqlEngine.execute(sql, catalog, ExecutionOptions(metricsEnabled = true))
+    val got = rows(MaterializedView.fromQuery(q))
+    def skips(m: com.transformer.core.metrics.OperatorMetrics): Long =
+      m.counter("rowGroupsSkipped") + m.children.iterator.map(skips).sum
+    (got, q.metricsSnapshot.fold(0L)(m => skips(m.operatorTree)))
+  }
+
+  /** A file of the engine's writer holding `groups`, a row group each. */
+  private def writtenByEngine(schema: Schema, groups: Seq[Seq[Seq[Any]]]): Path = {
+    val path = newDir().resolve("engine.parquet")
+    TParquetWriter.writeAll(path, schema, groups.iterator.map { g =>
+      val b = new ColumnarBatch(schema, g.length)
+      g.zipWithIndex.foreach { case (row, r) =>
+        row.zipWithIndex.foreach { case (v, c) => if (v == null) b.column(c).setNull(r) else b.column(c).setBoxed(r, v) }
+      }
+      b.setNumRows(g.length)
+      b
+    }, Map("parquet_row_group_size" -> "1"))
+    assertEquals(groups.map(_.length.toLong), ExternalParquet.rowGroupSizes(path))
+    path
+  }
+
+  /** parquet-mr's `FilterApi` takes a column's path as dotted text and splits
+    * it at each dot, so a predicate on a column named `a.b` looked for a field
+    * `b` in a group `a`, found none, and took the column for one NULL in every
+    * row: `"a.b" = 2` and `"a.b" IS NOT NULL` skipped every row group and
+    * returned nothing (plans/testing/22, finding 2). A predicate on a column
+    * whose name holds a dot is not pushed now (decision 2); every other name
+    * reaches parquet-mr as the column it names. Each pushed shape, on columns
+    * named `a.b`, `a b`, `"q"`, `été` and `MiXed` (written `mixed` in the
+    * query, which the binder reads regardless of case, as it does every name),
+    * over a file the engine wrote and one parquet-mr wrote, answers as it does
+    * over the same rows held in memory, which nothing can skip; and every name
+    * but the dotted one still skips the row groups its statistics rule out. */
+  @Test def aPredicateOnAColumnOfAnyNameAnswersAsItsRowsDo(): Unit = {
+    import org.apache.parquet.schema.{LogicalTypeAnnotation, Types}
+    val groups: Seq[Seq[Seq[Any]]] = Seq(
+      Seq(Seq(1, "ab"), Seq(2, "ac"), Seq(3, "ad"), Seq(4, null)),
+      Seq(Seq(5, "ba"), Seq(6, "bb"), Seq(7, "bc"), Seq(8, "bd")),
+      Seq(Seq(null, null), Seq(null, null)))
+    def quoted(n: String): String = "\"" + n.replace("\"", "\"\"") + "\""
+    for (name <- Seq("a.b", "a b", "\"q\"", "été", "MiXed")) {
+      val strings = name + "_s"
+      val byEngine = writtenByEngine(Schema(Field(name, DataType.IntType), Field(strings, DataType.StringType)), groups)
+      val byParquetMr = newDir().resolve("parquet-mr.parquet")
+      ExternalParquet.writeRowGroups(byParquetMr,
+        Types.buildMessage()
+          .optional(PrimitiveTypeName.INT32).named(name)
+          .optional(PrimitiveTypeName.BINARY).as(LogicalTypeAnnotation.stringType()).named(strings)
+          .named("m"),
+        groups.map(g => (g, ExternalParquet.Layout())))
+      val n = if (name == "MiXed") "mixed" else quoted(name)
+      val s = if (name == "MiXed") "mixed_s" else quoted(strings)
+      // Each shape, and the row groups it skips where the name is pushed: the
+      // groups are 1 to 4, 5 to 8 and two rows of NULLs.
+      val shapes = Seq(
+        s"$n = 2" -> 2, s"$n <> 2" -> 0, s"$n < 3" -> 2, s"$n <= 4" -> 2, s"$n > 6" -> 2, s"$n >= 5" -> 2,
+        s"6 < $n" -> 2, s"$n IN (1, 3)" -> 2, s"$n NOT IN (1, 3)" -> 0, s"$n BETWEEN 2 AND 3" -> 2,
+        s"$n IS NULL" -> 2, s"$n IS NOT NULL" -> 1, s"$s LIKE 'b%'" -> 2, s"$s = 'bb'" -> 2, s"$s < 'b'" -> 2,
+        s"NOT ($n < 5)" -> 0, s"$n < 3 AND $s LIKE 'a%'" -> 2, s"$n < 3 OR $n > 7" -> 1)
+      for (file <- Seq(byEngine, byParquetMr); (where, skips) <- shapes) {
+        val view = ParquetReader.fromPath(file.toString, 8192, 1L)
+        val sql = s"SELECT * FROM t WHERE $where"
+        val (got, skipped) = withSkips(sql, view)
+        val (want, _) = withSkips(sql, MaterializedView.materializeInParallel(view))
+        val label = s"${file.getFileName}: $sql"
+        assertEquals(label, want, got)
+        assertEquals(s"$label: row groups skipped", if (name.contains('.')) 0L else skips.toLong, skipped)
+      }
+    }
+  }
+
+  /** A name that ends in a dot named another column to parquet-mr: the split
+    * of `n.` at its dot drops the empty field after it, leaving the path of
+    * `n`, whose statistics then judged a predicate on `n.`. */
+  @Test def aPredicateOnANameEndingInADotIsNotJudgedByAnotherColumn(): Unit = {
+    import org.apache.parquet.schema.Types
+    val groups: Seq[Seq[Seq[Any]]] = Seq(Seq(Seq(1, 50), Seq(2, 54)), Seq(Seq(5, 1), Seq(8, 4)))
+    val byEngine = writtenByEngine(Schema(Field("n.", DataType.IntType), Field("n", DataType.IntType)), groups)
+    val byParquetMr = newDir().resolve("parquet-mr.parquet")
+    ExternalParquet.writeRowGroups(byParquetMr,
+      Types.buildMessage().optional(PrimitiveTypeName.INT32).named("n.").optional(PrimitiveTypeName.INT32).named("n").named("m"),
+      groups.map(g => (g, ExternalParquet.Layout())))
+    for (file <- Seq(byEngine, byParquetMr); where <- Seq("\"n.\" = 2", "\"n.\" < 3", "\"n.\" IS NOT NULL")) {
+      val view = ParquetReader.fromPath(file.toString, 8192, 1L)
+      val sql = s"SELECT * FROM t WHERE $where"
+      assertEquals(s"${file.getFileName}: $sql", withSkips(sql, MaterializedView.materializeInParallel(view))._1,
+        withSkips(sql, view)._1)
+    }
+  }
+
   /** A file's statistics may leave NaN out of a FLOAT or DOUBLE column's
     * bounds, as Arrow's do, and the engine orders NaN above every number, so
     * a group holding 1.0, NaN and 4.0 has a maximum of 4.0 and a NaN that

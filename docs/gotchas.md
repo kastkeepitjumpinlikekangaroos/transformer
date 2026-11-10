@@ -851,7 +851,9 @@ ship a fix or move something from "not done" to "done".
   column some file stores as other bits than the engine reads it as (an
   unsigned `INT32` read as `BIGINT`, a `FLOAT16` read as `FLOAT`):
   `ParquetReader` passes the translator the columns every file stores as
-  their engine values. A date literal arrives as a `LocalDate`
+  their engine values. Nothing at all pushes on a column whose name holds a
+  dot, `IS NULL` included: parquet-mr reads the name as a path into a nested
+  column (`ParquetFilterTranslator.reachable`, below). A date literal arrives as a `LocalDate`
   (`CURRENT_DATE`, `DATE '...'`, `{d '...'}`, or a string literal compared with a
   date, all read at bind time) and is pushed as INT32 epoch days, which every
   parquet DATE is. A string literal beside a number is read as that number at
@@ -2772,6 +2774,25 @@ predicate as a literal of the column's own type.
   left-out `NaN` lies past
   (`ParquetExternalFormatTest.aPushedFloatComparisonKeepsTheNaNAFilesBoundsLeaveOut`,
   over Arrow's statistics and parquet-mr's, `ParquetTestingTest.aPushedComparisonKeepsTheNaNPyarrowsBoundsLeaveOut`).
+- **A column whose name holds a dot lost every row under a pushed
+  predicate.** `FilterApi.intColumn(name)` and its siblings take a column's
+  path as dotted text and split it at each dot (`ColumnPath.fromDotString`),
+  so a predicate on `a.b` named a field `b` inside a group `a`; a flat file
+  has none, and parquet-mr's statistics filter takes a column it cannot find
+  for one NULL in every row. So `"a.b" = 1`, `"a.b" < 5`, `"a.b" IS NOT NULL`
+  and `LIKE` skipped every row group, and `COUNT(*)` was 0 of 9, on a file the
+  engine itself had written; a name ending in a dot named another column
+  outright (`n.` split to `n`, whose statistics then judged it). Decision 2 (a),
+  taken as recommended while the user was away (2026-11-10, not yet
+  confirmed): a predicate on a column whose name holds a dot is not pushed
+  (`ParquetFilterTranslator.reachable`); parquet-mr 1.14 has no `FilterApi`
+  that takes a column's path as its parts, and decision 2 (b), the engine
+  judging the statistics itself, was not taken
+  (`ParquetExternalFormatTest.aPredicateOnAColumnOfAnyNameAnswersAsItsRowsDo`,
+  each pushed shape on `a.b`, `a b`, `"q"`, `été` and `MiXed` over a file the
+  engine wrote and one parquet-mr wrote, every name but the dotted one still
+  skipping what it rules out;
+  `aPredicateOnANameEndingInADotIsNotJudgedByAnotherColumn`).
 
 ## What the literature oracles held out (2026-11-02, held for the user)
 

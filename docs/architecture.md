@@ -1123,7 +1123,10 @@ U+FFFF meets a surrogate pair (`ordersAlike`). A FLOAT or DOUBLE column pushes
 column's bounds, as Arrow's do, and the engine orders it above every number,
 so `>`, `>=` and `<>`, judged by the maximum, could skip a group holding a
 NaN they hold for; a file also orders -0.0 below the 0.0 the engine calls
-equal to it. The translator drops unsupported
+equal to it. Nothing pushes on a column whose name holds a dot (`reachable`):
+`FilterApi` takes a column's path as dotted text and splits it, so `a.b`
+named a nested column no flat file has, which parquet-mr's statistics filter
+took for one NULL in every row, skipping every group. The translator drops unsupported
 conjuncts from the AND-chain rather than refusing to push the whole predicate;
 the residual `FilterExec` covers them.
 

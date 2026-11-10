@@ -68,13 +68,28 @@ object ParquetFilterTranslator {
   /** `comparable(c)` says whether column `c`'s row-group statistics bound
     * the engine's own values, so that a comparison on it may be pushed (a
     * `ParquetReader` knows from each file's footer). `IS NULL` needs no such
-    * promise: a null count means the same however the values are stored. */
+    * promise: a null count means the same however the values are stored.
+    * Nothing is pushed on a column parquet-mr would not find by its name
+    * ([[reachable]]). */
   def translate(predicate: Expr, comparable: String => Boolean = _ => true): Option[FilterPredicate] = {
     val conjuncts = splitAnd(predicate)
-    val translated = conjuncts.flatMap(translateOne(_, comparable))
+    val pushable = (name: String) => reachable(name) && comparable(name)
+    val translated = conjuncts.flatMap(translateOne(_, pushable))
     if (translated.isEmpty) None
     else Some(translated.reduceLeft((a, b) => FilterApi.and(a, b)))
   }
+
+  /** Whether parquet-mr finds column `name` by it. `FilterApi` takes a
+    * column's path as text and splits it at each dot
+    * (`ColumnPath.fromDotString`), so it looked for a column named `a.b` as a
+    * field `b` inside a group `a`, which a flat file does not have, and took
+    * the column it did not find for one NULL in every row: `"a.b" = 1` and
+    * `"a.b" IS NOT NULL` skipped every row group and returned nothing
+    * (plans/testing/22, finding 2). A name ending in a dot named another
+    * column, the split dropping the empty field after it. A predicate on a
+    * column whose name holds a dot is not pushed (decision 2 (a)); any other
+    * name is one field, the one parquet-mr's path names. */
+  private def reachable(name: String): Boolean = name.indexOf('.') < 0
 
   private def splitAnd(e: Expr): Seq[Expr] = e match {
     case BinOpExpr("AND", l, r, _) => splitAnd(l) ++ splitAnd(r)
@@ -105,7 +120,7 @@ object ParquetFilterTranslator {
       // Swap the comparator so it reads "column OP literal" — e.g. `5 > x`
       // becomes `x < 5`.
       compareToLiteral(name, dt, swap(op), v)
-    case IsNullExpr(ColRefExpr(_, name, dt), negated) =>
+    case IsNullExpr(ColRefExpr(_, name, dt), negated) if reachable(name) =>
       nullPredicate(name, dt, negated)
     case InListExpr(ColRefExpr(_, name, dt), items, negated) if comparable(name) =>
       translateInList(name, dt, items, negated)

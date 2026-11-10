@@ -1180,9 +1180,14 @@ InputFilePath("data.csv",
   column against a literal with a character at or past U+D800, since a file
   orders strings by their UTF-8 bytes and the engine by UTF-16 code unit, and
   the two disagree where a character from U+E000 to U+FFFF meets one past
-  U+FFFF, and on a `FLOAT` or `DOUBLE` column `>`, `>=` and `<>`, and any
-  comparison with zero or `NaN`) drop through as residual filtering.
-  `IS NULL` pushes on any column but a decimal.
+  U+FFFF, on a `FLOAT` or `DOUBLE` column `>`, `>=` and `<>`, and any
+  comparison with zero or `NaN`, and every predicate on a column whose name
+  holds a dot, which parquet-mr reads as a path into a nested column) drop
+  through as residual filtering. `IS NULL` pushes on any column but a decimal
+  or one whose name holds a dot. A dotted name reached parquet-mr as the
+  path of a column no flat file has, which it took for one NULL in every row:
+  `WHERE "a.b" = 1` and `WHERE "a.b" IS NOT NULL` skipped every row group and
+  returned nothing.
 - The float rule. A file's statistics may leave `NaN` out of a column's
   minimum and maximum (the format says to, and Arrow does), and the engine
   orders `NaN` above every number, so a row group of `1.0`, `NaN` and `4.0`
