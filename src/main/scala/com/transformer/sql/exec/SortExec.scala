@@ -782,13 +782,20 @@ private[exec] final class SortRun(layout: SortLayout, countsBytes: Boolean) {
 private[exec] object SortRun {
   /** Rows a chunk holds: a batch's. */
   val Cap: Int = ColumnarBatch.DefaultCapacity
-  /** The bits of a row's number within its chunk: those of the next power of
-    * two at or above [[Cap]]. */
-  val Shift: Int = 32 - Integer.numberOfLeadingZeros(Cap - 1)
+  /** The bits of a row's number within its chunk ([[shiftOf]]). */
+  val Shift: Int = shiftOf(Cap)
   val Mask: Int = (1 << Shift) - 1
-  /** The most rows a partition holds: an array's, and as many as `Int`
-    * names of chunks of [[Cap]] rows can name. */
-  val MaxRows: Int = math.min(Int.MaxValue.toLong, (1L << (31 - Shift)) * Cap).toInt
+  /** The most rows a partition holds ([[maxRows]]). */
+  val MaxRows: Int = maxRows(Shift, Cap)
+
+  /** The bits of a row's number within a chunk of `cap` rows: those of the
+    * next power of two at or above `cap`, 0 for a chunk of one row. */
+  def shiftOf(cap: Int): Int = 32 - Integer.numberOfLeadingZeros(cap - 1)
+
+  /** The most rows a partition of chunks of `cap` rows holds: an array's,
+    * and as many as the non-negative `Int` names `chunk << shift | row` can
+    * name, 2^(31 - shift) chunks of `cap` rows each. */
+  def maxRows(shift: Int, cap: Int): Int = math.min(Int.MaxValue.toLong, (1L << (31 - shift)) * cap).toInt
 
   /** The `Int`s sorting a run takes a row: its name, and [[IndexSort]]'s
     * auxiliary array while it sorts. */

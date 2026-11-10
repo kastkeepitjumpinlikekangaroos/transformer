@@ -324,6 +324,23 @@ scala_junit_test(
     ],
 )
 
+# The window tests at a batch capacity of 1, read once a JVM, so every window
+# chunk holds one row and a row's name is its chunk's number (SortRun.Shift is
+# 0). Every window failed so from b0f1742 until plans/testing/20, which only
+# --config=batch1 would have shown.
+scala_junit_test(
+    name = "window_exec_batch1_test",
+    srcs = ["WindowExecSpillTest.scala"],
+    suffixes = ["Test"],
+    jvm_flags = ["-Dtransformer.batch_capacity=1"],
+    deps = [
+        "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/sql/exec",
+        "//src/main/scala/com/transformer/sql/plan",
+        "@maven//:junit_junit",
+    ],
+)
+
 # Plan 09 Phase 8 stress test. Pushes each spill-capable operator through
 # many spill rounds against a synthetic dataset and verifies output via
 # closed-form analytical checks (no in-memory oracle). Stays under ~20s

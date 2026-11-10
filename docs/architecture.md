@@ -608,8 +608,8 @@ a column for each key that is no plain column reference. `SortLayout` says
 where each key is read: a column in place, any other key evaluated once a batch
 with `evalVec` into its column, so a key is read once a row whatever reads it,
 and a key that reads `RAND()` is one value a row. A row is named by the `Int`
-`chunk << shift | row`; past `SortRun.MaxRows` (`Int.MaxValue`) rows a
-partition fails. `IndexSort` sorts those `Int`s stably, a merge sort through
+`chunk << shift | row`, a non-negative `Int`; past `SortRun.MaxRows` (the
+largest `Int` at the default capacity) rows a partition fails. `IndexSort` sorts those `Int`s stably, a merge sort through
 an `IntComparator` that compares the rows' keys through each key's typed order
 (`SortKey.order`, a `KeyOrder`: `compare(a, i, b, j)` over two vectors of the
 key's type, `SortKey.compare`'s twin, §5). A first key of an integer, a date, a
@@ -1865,7 +1865,9 @@ of N recursive `Expr.eval` calls.
 - **`WindowExec`** holds its rows as a sort does (`SortRun`: copied into
   chunks of a batch's capacity, each spec's partition and order keys beside
   them, a computed key evaluated once a batch, `SortLayout`), and names a row
-  `chunk << SortRun.Shift | row`. Each spec groups the names by partition key
+  `chunk << SortRun.Shift | row`, holding as many chunks as those names tell
+  apart (`WindowExec.maxChunks`; at a capacity of 1 a name is its chunk's
+  number). Each spec groups the names by partition key
   (`KeyedRows.partitions`, hashed a column at a time, a NULL equal to a NULL),
   sorts each partition stably by its order keys (a `NameSorter` a spec, its
   comparators made once: the first key gathered once a partition into longs

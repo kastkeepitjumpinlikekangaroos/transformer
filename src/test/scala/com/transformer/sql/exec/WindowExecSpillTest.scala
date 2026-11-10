@@ -469,4 +469,38 @@ class WindowExecSpillTest {
   @Test def signedZeroOrderKeysArePeers(): Unit =
     assertRanks("-0.0 and 0.0 are peers", Map(1 -> (1L, 1L), 0 -> (1L, 1L)),
       Seq(0.0, -0.0), asc = true)
+
+  // ---- The chunks a window holds ---------------------------------------------
+
+  /** A window names a row `chunk << SortRun.Shift | row`, a non-negative
+    * `Int`, and holds as many chunks as those names tell apart. At a batch
+    * capacity of 1 the shift is 0, where the limit was `1 << 31`,
+    * `Int.MinValue`, so every window failed, over no rows too ("a window holds
+    * at most -2147483648 chunks of rows a partition", plans/testing/20);
+    * `window_exec_batch1_test` runs this file at that capacity. A sort's limit
+    * and a top-n's slot names come from the same arithmetic. */
+  @Test def aWindowHoldsAsManyChunksAsItsNamesTellApart(): Unit = {
+    assertEquals(Int.MaxValue, WindowExec.maxChunks(0))
+    assertEquals(1 << 30, WindowExec.maxChunks(1))
+    assertEquals(1 << 18, WindowExec.maxChunks(13))
+    assertEquals(WindowExec.maxChunks(SortRun.Shift), WindowExec.MaxChunks)
+    // Capacities 1, 2 and 3 and the default: the shift, the last name of the
+    // last chunk (a non-negative Int) and the rows a sort holds.
+    for ((cap, shift) <- Seq(1 -> 0, 2 -> 1, 3 -> 2, 8192 -> 13)) {
+      assertEquals(s"the shift at a capacity of $cap", shift, SortRun.shiftOf(cap))
+      val chunks = WindowExec.maxChunks(shift)
+      val lastName = ((chunks - 1).toLong << shift) | ((1L << shift) - 1)
+      assertTrue(s"the last name at a capacity of $cap is $lastName", chunks > 0 && lastName <= Int.MaxValue)
+      val rows = SortRun.maxRows(shift, cap)
+      assertTrue(s"a sort holds $rows rows at a capacity of $cap", rows > 0 && rows.toLong <= chunks.toLong * cap)
+    }
+    assertEquals(Int.MaxValue, SortRun.maxRows(0, 1))
+    assertEquals(Int.MaxValue, SortRun.maxRows(1, 2))
+    assertEquals(3 << 29, SortRun.maxRows(2, 3))
+    assertEquals(Int.MaxValue, SortRun.maxRows(13, 8192))
+    // A top-n names a kept row `partition << SlotShift | slot`, whatever the
+    // capacity: a slot below MaxRows, and a positive count of partitions.
+    assertTrue((1 << TopNExec.SlotShift) >= TopNExec.MaxRows)
+    assertTrue((1 << (31 - TopNExec.SlotShift)) > 0)
+  }
 }

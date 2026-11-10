@@ -2670,6 +2670,34 @@ left open, and the close protocol (architecture §3h, decision 4) releases it:
   tests set nothing now, and their `@After` checks that no operator's
   directory is left (`Spill.operatorDirsLeft`) rather than deleting it.
 
+## Defects the opt-in checks found (2026-11-10)
+
+The 2026-11-09 survey ran every whole-suite configuration again, for the
+first time since the round-3 merge
+([plans/testing/20](../plans/testing/20-opt-in-checks-run-and-are-recorded.md)):
+
+- **Every window failed at a batch capacity of 1.** A window holds its rows
+  as a sort does, in chunks of a batch's capacity, each row named `chunk <<
+  SortRun.Shift | row` in a non-negative `Int`, and refuses more chunks than
+  those names tell apart. The limit was `1 << (31 - SortRun.Shift)`: at a
+  capacity of 1 the shift is 0, and `1 << 31` is `Int.MinValue`, so every
+  window query failed whatever it read, no rows included, with `a window holds
+  at most -2147483648 chunks of rows a partition`. README's Settings table
+  documents a capacity of 1 and `--config=batch1` runs the suite at it, but
+  b0f1742 (2026-11-08), which brought the limit in, ran the default suite,
+  jaffle and polymarket and no configuration; the survey's `batch1` run
+  failed seventeen targets on it, its message 1,697 times in the log, where
+  the suite is green at capacity 1 with the limit fixed. `WindowExec.maxChunks`
+  gives the largest `Int` at a shift of 0
+  (`WindowExecSpillTest.aWindowHoldsAsManyChunksAsItsNamesTellApart`), and
+  `sql/exec:window_exec_batch1_test` runs the window tests at capacity 1 in
+  the default suite, so the default suite fails if it returns. The same
+  arithmetic held in `SortRun.MaxRows`, which computes in a `Long` and caps
+  at the largest `Int`, and in `TopNExec.SlotShift`, which a top-n's own row
+  limit sets, not the capacity. The failing windows also left the spill
+  directory of the first one that had spilled, which every later test's
+  check then reported: a failure path plans/testing/26 owns.
+
 ## What the literature oracles held out (2026-11-02, held for the user)
 
 Three findings of [plans/testing/16](../plans/testing/16-literature-oracles.md)'s

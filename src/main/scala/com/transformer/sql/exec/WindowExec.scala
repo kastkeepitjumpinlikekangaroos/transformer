@@ -671,8 +671,14 @@ private[exec] final class RowArgs(agg: AggExpr) {
 
 object WindowExec {
   /** The most chunks a window holds: as many as names `chunk << Shift | row`
-    * can tell apart. */
-  private[exec] val MaxChunks: Int = 1 << (31 - SortRun.Shift)
+    * can tell apart ([[maxChunks]]). */
+  private[exec] val MaxChunks: Int = maxChunks(SortRun.Shift)
+
+  /** The most chunks names `chunk << shift | row` tell apart, each name a
+    * non-negative `Int`: 2^(31 - shift), or, at a shift of 0 (a chunk of one
+    * row, where a name is its chunk's number), the largest `Int`, since
+    * 2^31 is one past it, and as `1 << 31` was `Int.MinValue`. */
+  private[exec] def maxChunks(shift: Int): Int = math.min(Int.MaxValue.toLong, 1L << (31 - shift)).toInt
 
   // ---- Counter indices ------------------------------------------------------
   // In-memory path counters.
