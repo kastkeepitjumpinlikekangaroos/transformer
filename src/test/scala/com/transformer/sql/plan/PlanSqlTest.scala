@@ -189,6 +189,35 @@ class PlanSqlTest {
     ).foreach(sql => assertTrue(sql, PlanRoundTrip.check(sql, catalog).isInstanceOf[PlanRoundTrip.Same]))
   }
 
+  /** A minus written right before 9223372036854775808 belongs to the number,
+    * the smallest BIGINT, and any other minus negates what follows it, so
+    * `-(9223372036854775808)` is the negation of a DECIMAL(19,0). The printer
+    * wrote that negation, and the DECIMAL literal of its value, bare, as
+    * `-9223372036854775808`, which bound again as the BIGINT (found by the
+    * first nightly `plan_roundtrip` campaign at seed 20261110026533,
+    * `plan-roundtrip-text`, plans/testing/20). */
+  @Test def theNegationOfTheSmallestBigintsMagnitudeStaysADecimal(): Unit = {
+    Seq(
+      "SELECT -(9223372036854775808) AS n",
+      "SELECT -(-(9223372036854775808)) AS n",
+      "SELECT -9223372036854775808 AS n",
+      "SELECT m FROM t WHERE m > -(9223372036854775808)"
+    ).foreach { sql =>
+      PlanRoundTrip.check(sql, catalog) match {
+        case PlanRoundTrip.Same(printed) => assertSameAnswer(sql, printed, optimize = true)
+        case other => fail(s"$sql\n  did not round trip: $other")
+      }
+    }
+    assertEquals("SELECT -(9223372036854775808) AS n",
+      PlanSql.print(LogicalBuilder.build("SELECT -(9223372036854775808) AS n", catalog), catalog))
+    assertEquals("the BIGINT stays one", "SELECT -9223372036854775808 AS n",
+      PlanSql.print(LogicalBuilder.build("SELECT -9223372036854775808 AS n", catalog), catalog))
+    assertEquals("-(9223372036854775808)",
+      PlanSql.expression(LitExpr(dec("-9223372036854775808"), DataType.DecimalType(19, 0)), _ => "c"))
+    assertEquals("-9223372036854775809",
+      PlanSql.expression(LitExpr(dec("-9223372036854775809"), DataType.DecimalType(19, 0)), _ => "c"))
+  }
+
   @Test def aPlanThePrinterCannotWriteSaysWhy(): Unit = {
     val built = LogicalBuilder.build("WITH c AS (SELECT a FROM t) SELECT x.a FROM c x JOIN c y ON x.a = y.a", catalog)
     val resolved = CteResolver.resolve(built, ExecutionOptions.Default)

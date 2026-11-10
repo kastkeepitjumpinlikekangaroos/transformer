@@ -2716,6 +2716,21 @@ first time since the round-3 merge
   (benchmarking.md §5). A setting read once a JVM is a target's `jvm_flags`,
   never a `System.setProperty` in a test.
 
+The first night of `tools/checks/checks nightly` (2026-11-10, at 4bb3d89, the
+campaigns at seed 20261110000000) found these, each fixed with a named
+regression test and its seed taken out of the replay file again:
+
+- **The plan printer wrote the negation of the DECIMAL 9223372036854775808
+  bare.** A minus written right before 9223372036854775808 belongs to the
+  number, the smallest BIGINT (`LogicalBuilder`'s `IntegerLiteral`), and any
+  other minus negates what follows it, so `SELECT -(9223372036854775808)` is
+  the negation of a DECIMAL(19,0). `PlanSql` printed that negation, and a
+  DECIMAL literal of its value, as `-9223372036854775808`, which bound again
+  as the BIGINT, so the printed plan answered `long` where the query answered
+  `decimal(19,0)` (`plan-roundtrip-text`, seed 20261110026533). It keeps the
+  operand in parentheses now
+  (`PlanSqlTest.theNegationOfTheSmallestBigintsMagnitudeStaysADecimal`).
+
 ## What the literature oracles held out (2026-11-02, held for the user)
 
 Three findings of [plans/testing/16](../plans/testing/16-literature-oracles.md)'s

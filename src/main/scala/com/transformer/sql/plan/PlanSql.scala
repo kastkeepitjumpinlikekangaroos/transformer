@@ -155,7 +155,7 @@ object PlanSql {
       Fragment(s"CAST(${castOperand(c, scope)} AS DECIMAL(${t.precision},${t.scale}))", Atomic)
     case UnaryOpExpr("-", c, _) =>
       val inner = expr(c, scope)
-      Fragment("-" + (if (inner.prec == Atomic) inner.text else parens(inner)), Unary)
+      Fragment("-" + (if (inner.prec == Atomic && inner.text != SmallestBigintMagnitude) inner.text else parens(inner)), Unary)
     // NOT negates what follows it whole, but the binder refuses one the
     // parser hangs on an operator's left side, so its operand is in
     // parentheses unless it is atomic.
@@ -290,6 +290,13 @@ object PlanSql {
     check(e, count(e))
   }
 
+  /** The one number a minus written right before it joins, as the smallest
+    * BIGINT (`LogicalBuilder`'s `IntegerLiteral`): every other minus negates
+    * what follows it, so a negation of this number, a DECIMAL, keeps its
+    * operand in parentheses, `-(9223372036854775808)`, where written bare it
+    * bound again as the BIGINT. */
+  private val SmallestBigintMagnitude = "9223372036854775808"
+
   /** A value as a literal that binds to its own type wherever it stands. */
   private def literal(v: Any, t: DataType): Fragment = {
     def atomic(s: String) = Fragment(s, Atomic)
@@ -321,7 +328,9 @@ object PlanSql {
       case _: DataType.DecimalType =>
         val d = v.asInstanceOf[java.math.BigDecimal]
         val digits = (if (d.scale < 0) d.setScale(0) else d).abs.toPlainString
-        if (d.signum < 0) negation(digits) else atomic(digits)
+        if (d.signum < 0 && digits == SmallestBigintMagnitude) Fragment(s"-($digits)", Unary)
+        else if (d.signum < 0) negation(digits)
+        else atomic(digits)
       case DataType.DateType => atomic(s"DATE '$v'")
       case DataType.TimestampType => atomic(s"TIMESTAMP '$v'")
       case other => throw new UnprintablePlanException(s"No literal writes a ${other.name.toUpperCase(Locale.ROOT)}")
