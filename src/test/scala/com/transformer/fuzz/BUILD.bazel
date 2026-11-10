@@ -125,9 +125,14 @@ scala_junit_test(
 # Mode-differential fuzzer: one (data, query) under spill on/off, metrics on/off,
 # and several partition/batch layouts must agree on the result multiset. Default
 # budget is small (the engine runs once per mode), part of `bazel test //...`.
+# Two shards split its methods between JVMs: in the parallel suite the class
+# took 164 s of its 300 on a quiet machine, a minute alone, most of it coverage
+# guards whose queries use every core alone and about one beside seven other
+# test JVMs; split, 117 s (plans/testing/20, W5).
 scala_junit_test(
     name = "mode_differential_fuzz_test",
     srcs = ["ModeDifferentialFuzzTest.scala"],
+    shard_count = 2,
     suffixes = ["Test"],
     deps = [
         ":fuzz",
@@ -144,10 +149,15 @@ scala_junit_test(
 # decomposition (one-shot == group-then-re-aggregate, which drives the
 # partial/final merge and AggState spill serde). Finds SEMANTIC bugs (wrong
 # answers every execution mode agrees on). Default budget is small (each case
-# runs the engine several times), part of `bazel test //...`.
+# runs the engine several times), part of `bazel test //...`. Two shards
+# split its methods between JVMs: in the parallel suite the class took 165 s
+# of its 300 on a quiet machine (195 s under batch1), 37 s alone, most of it
+# coverage guards whose queries use every core alone and about one beside
+# seven other test JVMs; split, 117 s (plans/testing/20, W5).
 scala_junit_test(
     name = "metamorphic_fuzz_test",
     srcs = ["MetamorphicFuzzTest.scala"],
+    shard_count = 2,
     suffixes = ["Test"],
     deps = [
         ":fuzz",

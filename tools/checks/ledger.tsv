@@ -1,1 +1,4 @@
 utc	commit	tree	check	seed	seeds	jobs	outcome	seconds	slowest
+2026-11-10T14:05:02Z	392d062f3555b868116f6792c08c2a19c85b8ece	clean	default	-	-	1	green	482	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 61/300s 20%
+2026-11-10T14:13:10Z	392d062f3555b868116f6792c08c2a19c85b8ece	clean	verify	-	-	1	green	487	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 60/300s 20%
+2026-11-10T14:22:02Z	392d062f3555b868116f6792c08c2a19c85b8ece	clean	serial	-	-	1	green	532	//src/test/scala/com/transformer/slt:slt_test 65/300s 22%
