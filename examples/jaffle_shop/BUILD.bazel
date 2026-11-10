@@ -1,4 +1,4 @@
-load("@rules_scala//scala:scala.bzl", "scala_binary")
+load("@rules_scala//scala:scala.bzl", "scala_binary", "scala_junit_test")
 
 scala_binary(
     name = "jaffle_shop",
@@ -27,4 +27,21 @@ filegroup(
     name = "jaffle_job_data",
     srcs = glob(["job/**"]),
     visibility = ["//visibility:public"],
+)
+
+# The job as CLAUDE.md's second step runs it, in the default suite and so
+# under every whole-suite configuration: every task Succeeded, so every
+# validation found no row, and each task's rows the job's own.
+scala_junit_test(
+    name = "jaffle_shop_test",
+    srcs = ["src/test/scala/com/example/jaffle/JaffleShopTest.scala"],
+    data = glob(["job/**"]),
+    suffixes = ["Test"],
+    deps = [
+        # job.run() returns a type from core.
+        "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/job",
+        "//src/main/scala/com/transformer/temporal",
+        "@maven//:junit_junit",
+    ],
 )

@@ -1,4 +1,4 @@
-load("@rules_scala//scala:scala.bzl", "scala_binary")
+load("@rules_scala//scala:scala.bzl", "scala_binary", "scala_junit_test")
 
 scala_binary(
     name = "directory_example",
@@ -9,5 +9,22 @@ scala_binary(
         "//src/main/scala/com/transformer/core",
         "//src/main/scala/com/transformer/job",
         "//src/main/scala/com/transformer/temporal",
+    ],
+)
+
+# The job as its deploy jar runs it, in the default suite and so under every
+# whole-suite configuration: both tasks Succeeded, the validation passing,
+# each task's rows, and the output directory templated by the day.
+scala_junit_test(
+    name = "directory_app_test",
+    srcs = ["src/test/scala/com/example/directory/DirectoryJobTest.scala"],
+    data = glob(["job/**"]),
+    suffixes = ["Test"],
+    deps = [
+        # job.run() returns a type from core.
+        "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/job",
+        "//src/main/scala/com/transformer/temporal",
+        "@maven//:junit_junit",
     ],
 )

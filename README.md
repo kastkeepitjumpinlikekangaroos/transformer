@@ -2007,7 +2007,12 @@ in a string literal ends, is text.
 
 Every example below is a job directory you can run with the `transformer`
 jar. Each also has its own launcher target, which the end-to-end checks
-use.
+use, and `jaffle_shop` and `directory_app` are tests of the default suite too
+(`//examples/jaffle_shop:jaffle_shop_test`,
+`//examples/directory_app:directory_app_test`): every task Succeeded, every
+validation passing and each table's rows, under every whole-suite
+configuration (jaffle-shop's but `hashzero`, where every key hash is 0 and
+its hash maps of 90,000 keys take minutes).
 
 | Example | What it shows |
 |---|---|
