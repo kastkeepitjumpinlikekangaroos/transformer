@@ -30,13 +30,15 @@ scala_library(
 # Every script under src/test/slt, each a JUnit case, each query under every
 # verification mode, each skipped record once in the baseline to check that
 # it still diverges as the rule its skip cites in docs/gotchas.md's ledger
-# says. Four shards split the scripts between four JVMs. Part of
+# says. Eight shards split the scripts between eight JVMs, a script a shard in
+# turn: at four, the slowest shard took from 110 to 173 s of its 300 in the
+# parallel suite on a quiet machine, 41 s alone (plans/testing/20, W5). Part of
 # `bazel test //...`.
 scala_junit_test(
     name = "slt_test",
     srcs = ["SltTest.scala"],
     suffixes = ["Test"],
-    shard_count = 4,
+    shard_count = 8,
     data = [
         "//:docs/gotchas.md",
         "//src/test/slt:scripts",

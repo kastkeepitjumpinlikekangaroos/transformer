@@ -518,25 +518,42 @@ given a longer one (plans/testing/20, decision 4, taken as recommended while
 the user was away, 2026-11-10, not yet confirmed): a long timeout hides a hang
 for fifteen minutes. The ledger's `slowest` column keeps the measure in view,
 and `--alone` measures each target on its own. Alone, on the quiet 8-core
-machine at 392d062, no target came near: the suite took 482 s one test at a
+machine, no target comes near: at 392d062 the suite took 482 s one test at a
 time in the default configuration, 487 s under `verify` and 532 s under
-`serial`, and its slowest target was `mode_differential_fuzz_test` at 61 s of
-300 (60 s under `verify`), and under `serial` `slt_test`'s slowest shard at
-65 s, 22%. The 2026-11-09 survey's slow targets alone (145 s, 257 s) were
-measured beside another project's build. The parallel suite is where targets
-near their limit: eight test JVMs at once, each with a pool of twice the cores,
-so a test whose queries use every core alone gets about one, and runs three to
-five times its time alone. Uncached on the same machine the default suite took
-238 s from first test to last, `metamorphic_fuzz_test` 165 s and
-`mode_differential_fuzz_test` 164 s, 55% each (195 s and 164 s under `batch1`),
-most of it coverage guards whose queries use every core (the survey's reading,
-that they run no query, holds for the cheap ones only). Each is now two shards,
-Bazel's split of a class's methods between JVMs, which leaves every seed block
-and so every guard's bound as it was: 117 s each, every target under 40% of
-its limit, for 246 s in all. More shards cost more than they save: four, six
-and eight shards over five targets put the suite at 286 to 306 s, its summed
-test time up 25 to 40%, since every JVM starts and warms the engine's JIT
-again, and `slt_test` at six or eight shards had a shard as slow as at four.
+`serial`, its slowest target `mode_differential_fuzz_test` at 61 s of 300 (60 s
+under `verify`) and under `serial` `slt_test`'s slowest shard at 65 s, 22%; at
+9888829, 490, 500 and 543 s, every target at most 22% (the ledger's first six
+lines). The 2026-11-09 survey's slow targets alone (145 s, 257 s) were measured
+beside another project's build. The parallel suite is where targets near their
+limit: eight test JVMs at once, each with a pool of twice the cores, so a test
+whose queries use every core alone gets about one, and takes three to five and
+a half times its time alone, by what runs beside it. Uncached on the same
+machine (each row one run but where two are given):
+
+| shards (metamorphic, mode_differential, slt, eet, frontend) | first test to last | the slowest targets |
+|---|---:|---|
+| 1, 1, 4, 1, 1 (as at 93b537d) | 238 s, 241 s | metamorphic 165 s and 173 s, mode_differential 164 s and 144 s, slt 123 s and 138 s |
+| 2, 2, 4, 1, 1 (9888829) | 246 s, 255 s | metamorphic and mode_differential 117 s; then slt 173 s, 58% |
+| 2, 2, 8, 1, 1 | 271 s, 272 s | metamorphic 159 s and 142 s, mode_differential 133 s and 116 s, frontend 130 s, slt 116 s and 106 s |
+| 3, 4, 8, 2, 2 | 283 s, 321 s | slt 120 s and 133 s, metamorphic 122 s and 104 s, frontend 120 s |
+| 8, 6, 8, 2, 3 | 306 s | slt 123 s, metamorphic 73 s, frontend 72 s |
+
+Each shard is a JVM that starts and warms the engine's JIT again (summed test
+time 1,677 s unsharded, 2,348 s in the last row), and adds a heavy JVM beside
+every other, so cutting finer lowers the worst target only slowly and costs
+every run of the suite: no setting tried kept every target under 40% in every
+run. The suite runs at `2, 2, 8, 1, 1`: the two classes past half their limit
+in every run before, each two shards (Bazel's split of a class's methods
+between JVMs, which leaves every seed block, and so every guard's bound, as it
+was; their coverage guards do run queries, where the survey read that they ran
+none), and `slt_test` eight, whose slowest shard reached 173 s at four. Fewer
+test JVMs at once is the other lever, and the stronger: at `2, 2, 8, 1, 1` with
+`--local_test_jobs=4` the suite took 268 s from first test to last, as at
+eight, its summed test time halved (1,081 s), and every target stayed under 30%
+of its limit (`mode_differential_fuzz_test` 87 s, `metamorphic_fuzz_test` 73 s,
+`slt_test` 66 s). It is not one of decision 4's options and changes every run
+of the suite, so `.bazelrc` leaves it out, for the user (plans/testing/20,
+Outcome).
 
 **The schedule** is this machine's (plans/testing/20, decision 1, taken as
 recommended while the user was away, 2026-11-10, not yet confirmed): the
