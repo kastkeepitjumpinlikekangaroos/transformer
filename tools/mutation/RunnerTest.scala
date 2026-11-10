@@ -215,14 +215,15 @@ class RunnerTest {
         "</testsuite></testsuites>")
     def attempt(label: String, shard: Int, status: String, ms: Int) =
       s"""{"id":{"testResult":{"label":"$label","run":1,"shard":$shard,"attempt":1}},"testResult":""" +
-        s"""{"testActionOutput":[{"name":"test.xml","uri":"file://$xml"}],"testAttemptDurationMillis":"$ms","status":"$status"}}"""
+        s"""{"testActionOutput":[{"name":"test.log","uri":"file://$dir/test.log"},{"name":"test.xml","uri":"file://$xml"}],""" +
+        s""""testAttemptDurationMillis":"$ms","status":"$status"}}"""
     val bep = dir.resolve("bep.json")
     val _ = java.nio.file.Files.writeString(bep, Seq(
       attempt("//s:slt_test", 1, "PASSED", 900),
       attempt("//s:slt_test", 2, "FAILED", 1200),
       attempt("//a:unit_test", 1, "PASSED", 50),
       """{"id":{"targetCompleted":{"label":"//b:broken_test"}},"aborted":{"reason":"ANALYSIS_FAILURE"}}""",
-      """{"id":{"targetCompleted":{"label":"//a:unit_test"}},"completed":{"success":true}}""",
+      """{"id":{"targetCompleted":{"label":"//a:unit_test"}},"completed":{"success":true,"testTimeoutSeconds":"300","testTimeout":"300s"}}""",
       // The last line cut short, as a stopped command leaves it: no event.
       """{"id":{"testResult":{"label":"//c:cut_test","run":1,"shard":1,"at""").mkString("\n"))
     val events = BuildEvents.read(bep)
@@ -230,5 +231,7 @@ class RunnerTest {
       events.statuses)
     assertEquals(Map("//s:slt_test" -> 1200L, "//a:unit_test" -> 50L), events.millis)
     assertEquals(Vector("p.ATest.bad"), BuildEvents.failedTests(xml))
+    assertEquals("each target's timeout", Map("//a:unit_test" -> 300L), events.timeouts)
+    assertEquals("each attempt's log", Set(Some(dir.resolve("test.log"))), events.attempts.map(_.log).toSet)
   }
 }

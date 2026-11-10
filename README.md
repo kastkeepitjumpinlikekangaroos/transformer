@@ -2512,7 +2512,12 @@ file, a spill directory or an engine thread behind, and `chaos` perturbs every
 handoff between threads by a seed. A mutation campaign (`//tools/mutation`)
 measures what the suite would catch: it plants small defects in the engine's
 sources, one at a time, and lists each one no test fails on
-([docs/testing.md](docs/testing.md#mutation-testing)). Before landing a
+([docs/testing.md](docs/testing.md#mutation-testing)). `tools/checks/checks`
+runs what `bazel test //...` leaves out (each configuration, every fuzz
+campaign at seeds that change every night, the examples' deploy jars), one
+Bazel command at a time, records each run in `tools/checks/ledger.tsv`, and
+says where each check last passed (`status`;
+[docs/testing.md](docs/testing.md#the-opt-in-checks)). Before landing a
 change, also run the jaffle-shop example (see [Examples](#examples)).
 [docs/testing.md](docs/testing.md) has the details.
 

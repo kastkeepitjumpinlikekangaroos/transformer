@@ -221,7 +221,8 @@ manifest that could not reach a Failed or Skipped task's `_run.json` — and, re
 | `bytecode/classfile_test` | The class-file reader every test over compiled classes shares (`bytecode:classfile`, `ClassFile.scala`: hand-written from JVMS chapter 4, no bytecode library). In a fixture compiled with the test, a `Double.compare` call, a raw `<` between two doubles, a comparison with `0.0` on either side and with an Int constant widened by `i2d` (`x > 3`), a string `match` (a switch on `hashCode`), a field read and a string constant are each found in the method that holds them, with its source line, and a call in a lambda in the lambda's `$anonfun$` method, its handle in the method that makes it; hand-assembled code decodes `tableswitch` and `lookupswitch` at each of the four paddings and `wide` before a load and an `iinc`; every method of the Scala library and of `java.base` decodes to its last byte, and every reference their pools hold is found in some method |
 | `bytecode/bytecode_rules_test` | The rules of `BytecodeRules.scala` (plans/testing/18), held under tr-TR over the compiled classes of every module a job runs (core, sql, read, write, job, temporal, cli, gui:session) and of the desktop GUI and the data viewer (gui:vim, gui:chart, gui:components, gui, viewer:model, viewer, read at run time through `runtime_deps`). **R1**: no module a job runs calls a default-locale `toLowerCase()`, `toUpperCase()`, `String.format`, `formatted`, `f"..."`, `DateTimeFormatter.ofPattern(p)` or `NumberFormat.getInstance()`, and no desktop module folds case in the default locale (their display text may format a number in the user's locale, plans/testing/04). In the engine (core, sql, read, write, job, temporal): **R2**, no `Double.compare`, `Float.compare`, boxed `compareTo` or `equals`, and no raw float comparison between two values (`dcmpg` and the rest, neither side a constant), but in `Ops.floatCompare`, `MinMaxState`'s and `pickByOrdering`'s decided tie-breaks and five comparisons of no SQL value; **R3**, no float's raw bits (`doubleToLongBits` and the rest) but in `KeyCodec`'s key bits, `HashPartitioner.decimalHash` and the parquet `ColumnEncoder`'s dictionary, which stores values (-0.0 apart from 0.0); **R4**, no string ordering (`String.compareTo`, `<` on strings) but in `Ops.stringCompare`, which `Ops.cmp` and a sort's typed order call; **R9**, no `toEpochDay`, `getEpochSecond`, `getNano` or `ChronoUnit.between` but in `DateVector.epochDay` and `TimestampVector.epochMicros`. In every module a job runs: **R5**, no wall-clock read (`System.currentTimeMillis`, a `java.time` `now()`, `Clock.system*`) but `CURRENT_DATE`'s statement start, the default execution time (`TemporalVariables`, the CLI's, the GUI session's) and a run's record stamps (`DataJob`); **R6**, no random source (`Random`, `ThreadLocalRandom`, `SplittableRandom`, `Math.random`, `UUID.randomUUID`) but `RAND()`'s, the chaos points' held for the user. In the engine again: **R8**, no `System.getProperty`, `System.getenv`, `Boolean.getBoolean`, `sys.props` or `sys.env`, and no `transformer.*` or `TRANSFORMER_*` name, but in `core/Settings` (decision 3); **R7**, no printing, exiting or sleeping (`System.out`, `System.err`, `println`, `printStackTrace`, `System.exit`, `Runtime.halt`, `Thread.sleep`) but the fault hook's armed halt, the leak audit's exit report held for the user. In every module, the desktop's too: **R10**, no default charset or zone (`String.getBytes()`, `new String(bytes)`, a reader, writer or `PrintStream` without a charset, `Charset.defaultCharset`, `TimeZone.getDefault`, `ZoneId.systemDefault`, `Clock.systemDefaultZone`). A failure names the rule, each site with its source line and what to write instead, and the rule's advice; an allowlist entry whose method no longer does what its rule bans fails as stale. Also: each module is a jar of its own; every `com.transformer` class a scanned class names is in a scanned module, so a new module cannot go unread; every reference a pool holds is found in a method; an entry covers its method's lambdas, and `*` its class |
 | `//tools/mutation:mutator_test` | The [mutation tool](#mutation-testing)'s lexer and mutator over fixtures under `tools/mutation/testdata/`: a string (an escaped quote, a triple-quoted one with quotes before its end, an interpolation with braces and strings of its own and one inside another), a character literal such as `'<'`, a nested block comment and a backquoted name are each one token and hold no site; numbers; an unclosed string fails naming its line; each of the eight operators finds the sites of its fixture and none of the look-alikes beside them (`<-`, `=>`, `<:`, `<<`, a `*` of repeated parameters, a `+` beside a string, a sign after an `if` header, a call that continues on the next line or is a block's value); every mutant is its source with its site's tokens replaced and nothing else, a token operator's site one token; a sample deals each file's quota an operator at a time and is fixed by its seed; the ledger leaves out an equivalent mutant by its line's text, wherever the line moved, and an entry whose line went is stale; the repository's `equivalent.tsv` reads, each entry naming an operator and its reason, one entry per change and line |
-| `//tools/mutation:runner_test` | The mutation runner's decisions over a scripted executor and a file held in memory: a target that fails only on the mutant kills it at its stage, after a rerun on the unmutated file without the cache, and the later stages do not run; a target that fails on the unmutated file too kills nothing; one that fails at random over 400 mutants kills one only when its rerun passes; a timeout, a mutant that does not compile (no test runs) and a test target that does not build with it; the file put back when a test run throws, and by `restore` mid-mutant (a stopped campaign's shutdown hook); a mutant whose site the file no longer holds refused; the build event protocol read for each target's worst shard, its longest attempt, a target that did not build, and a `test.xml`'s failed tests |
+| `//tools/mutation:runner_test` | The mutation runner's decisions over a scripted executor and a file held in memory: a target that fails only on the mutant kills it at its stage, after a rerun on the unmutated file without the cache, and the later stages do not run; a target that fails on the unmutated file too kills nothing; one that fails at random over 400 mutants kills one only when its rerun passes; a timeout, a mutant that does not compile (no test runs) and a test target that does not build with it; the file put back when a test run throws, and by `restore` mid-mutant (a stopped campaign's shutdown hook); a mutant whose site the file no longer holds refused; the build event protocol read for each target's worst shard, its longest attempt, a target that did not build, each target's timeout and each attempt's log, and a `test.xml`'s failed tests |
+| `//tools/checks:checks_test` | [The opt-in checks](#the-opt-in-checks)' runner without Bazel: a recorded build event file (three targets of a default run, `slt_test`'s four shards among them) green, its slowest shard named with its share of its timeout, and edited red (a failed shard, a timeout, a target that did not build, one never reported, and a command that failed with no target to blame); a ledger line read back as written, a scratch ledger appended to under one header, and every malformed line refused, naming it; `status` over a history of three commits (green at HEAD, green before a `src/main` change, a green run on a dirty tree that counts for nothing, a commit on no ancestor of HEAD); the seed of the day, and every nightly count below a day's block; the configurations held to `.bazelrc`'s nine and the campaigns to the fuzz package's `*_fuzz_campaign` targets and their classes |
 | `job/json_test` | The stdlib JSON parser in `job/Json.scala` — scalars, escapes, nested objects, arrays, type errors, trailing content, scalar→string coercion for the option map; **`Json.escape` writes any string as JSON text UTF-8 holds and `parse` reads back unchanged**: every control character, a surrogate pair as itself, and half of one or a reversed pair as `\u` escapes (written raw, half a pair failed the whole file's write); **a key written twice in one object** is an error naming it, where the second value won (`errorsOnAKeyWrittenTwice`, plans/robustness/27) |
 | `job/job_files_test` | The GUI's job-directory writes (`JobFiles`): names, collisions, minimal and full configs, relative and cloud paths, updates, deletes, JSON that parses back, and **what the loader would refuse is refused before writing** (`addInput_rejectsWhatTheLoaderWould`: an unknown option, a value its option cannot take and a format that is none, for an input and a table, leave nothing on disk, plans/robustness/27) |
 | `job/directory_job_loader_test` | End-to-end `DirectoryJobLoader.load(...)`: basic run, relative vs absolute input paths, validations dir (success + failure), templated input paths + outputDir, alphabetical chaining, default outputDir, JSON scalar→option-map coercion, error cases (no/multiple `.json`, missing `main.sql`, missing jobDir), **per-table `output.json` `partitionBy` extends output path, absent leaves path unchanged, malformed throws**, **default `jobRunOutput` lands at `<outputDir>/job.json`**; **a key, option or value the loader cannot read fails the load** (`aKeyOrValueTheLoaderCannotReadFailsTheLoad`: each row of plan 27's table, an unknown input key, a misspelt CSV option, `"header": "yes"`, an unknown format, a key written twice, a misspelt `output.json` key, `"spill": "yes"`, a size with a unit, an option of the other format and an unknown compression, each naming the file, the key and what it takes, while a config of every accepted key loads, plans/robustness/27); a CSV input takes `read_partition_size_bytes` too, a whole number of 1 or more |
@@ -402,6 +403,128 @@ minutes each). It found no race and no hang, and no test asserted a timing it
 upset. A failure under it does not replay exactly from its seed, as the
 threads that reach a point and their order are the run's: the DAG fuzzer's
 thread dump names the last chaos points each thread passed.
+
+## The opt-in checks
+
+`bazel test //...` leaves out the checks that cost the most: the nine
+whole-suite configurations (above), the `fuzz`-tagged campaigns
+([below](#property-based-testing-fuzz)) and the examples' deploy jars.
+`//tools/checks` runs them, one Bazel command at a time, and records every run
+in `tools/checks/ledger.tsv` (plans/testing/20):
+
+```bash
+tools/checks/checks list                        # every check and what it runs
+tools/checks/checks run batch1 verify           # the suite under each configuration named
+tools/checks/checks run campaign:metamorphic    # a campaign at the seed of the day and its nightly count
+tools/checks/checks run campaign:sort_parity --seed 910000 --seeds 20000
+tools/checks/checks run examples                # jaffle-shop's deploy jar; polymarket's when its data is here
+tools/checks/checks run default --alone         # one test at a time: each target's time is its own
+tools/checks/checks run all                     # what a night runs
+tools/checks/checks nightly                     # default, every configuration, examples, every campaign
+tools/checks/checks status [--since <ref>]      # each check's last green commit; src/main commits with no test
+```
+
+`tools/checks/checks` builds `//tools/checks:checks_deploy.jar`, copies it out
+of `bazel-bin` (a check rebuilds the tree it runs in) and runs it from the
+repo's root with the output base's JDK 21. Nothing else may build in the tree
+while it runs, and the machine should be quiet: the 2026-11-09 survey's
+timeouts were slow targets beside another project's build, not defects.
+
+**A run** builds its targets, then tests them uncached
+(`--nocache_test_results`), so a green line means the tests ran at that
+commit and the tests' time is their own. Bazel's results are read from its
+build event protocol (`//tools/mutation:build_events`, which the mutation
+runner reads too), never from the console. Each run's consoles, build events
+and `targets.tsv` (each target's status, seconds and timeout) go to a
+directory of their own under `--logs`, by default `<tmp>/transformer-checks`.
+A configuration is `bazel test //... --config=<name>`, read from `.bazelrc`'s
+`test:<name>` lines, so a new configuration is a check with no code; `chaos`
+takes `--seed`. `--ledger <file>` records in another file, to try the runner.
+
+**A campaign** runs its `*_fuzz_campaign` target filtered to its class's
+`fuzz*` methods, the properties (a coverage guard would read the campaign's
+seed count too), at a base seed and a count: by default the seed of the day,
+the date's digits and six zeros (`20261110000000` on 2026-11-10), so no two
+days draw the same block, and the campaign's nightly count
+(`Catalog.Campaigns`, below a million), set so the campaign takes about ten
+minutes alone (the table below).
+
+| campaign | the properties of | seconds a 1,000 seeds alone | a night's seeds |
+|---|---|---:|---:|
+| `expr_parity` | `ExprParityFuzzTest` | 0.5 | 900,000 |
+| `sort_parity` | `SortParityFuzzTest` | 4.9 | 120,000 |
+| `mode_differential` | `ModeDifferentialFuzzTest` | 44 (`fuzzKeyEquality` 23 of it) | 12,000 |
+| `plan_roundtrip` | `PlanRoundTripFuzzTest` | 19 | 30,000 |
+| `eet` | `EetFuzzTest` | 39 | 15,000 |
+| `forced_plan` | `ForcedPlanFuzzTest` | 15 | 40,000 |
+| `join_truth` | `JoinTruthFuzzTest` | 1.6 | 360,000 |
+| `metamorphic` | `MetamorphicFuzzTest` | 22 | 25,000 |
+| `sharded_mode` | `ShardedModeFuzzTest`, the sharding gates on | 19 | 30,000 |
+| `frontend` | `FrontendFuzzTest` | 3.7 | 150,000 |
+| `parquet` | `ParquetFuzzTest` | 39 | 15,000 |
+| `csv` | `CsvFuzzTest` | 4.5 | 120,000 |
+| `dag_scheduler` | `DagSchedulerFuzzTest` | 24 | 24,000 |
+| `sharded_dag_scheduler` | `DagSchedulerFuzzTest`, the sharding gates on | 24 | 24,000 |
+| `starved_dag_scheduler` | `DagSchedulerFuzzTest`, two threads | 24 | 24,000 |
+| `dag_crash` | `DagCrashFuzzTest`, a child JVM a case | 450 | 1,300 |
+
+The seconds were measured on 2026-11-10 on the 8-core machine with nothing
+else running, each from one block of a tenth of the night's count or so at
+seed 20261109000000, all seventeen green (`fuzzKeyEquality` timed alone, at
+300 seeds); a property's seconds a seed hardly change with the block's size,
+since seeds are independent, so a night's campaigns take about two and three
+quarter hours, and the suite, its nine configurations and the examples about
+another hour.
+
+**`examples`** runs jaffle-shop's deploy jar, as CLAUDE.md's second step
+does by hand (exit 0, every task Succeeded, as many as the job has tables),
+and polymarket's when the data its inputs read is under
+`~/Downloads/archive/` (exit 0, which its launcher gives only on its expected
+pattern), each with the runner's own JDK 21 and a wall limit (600 s and
+1,800 s), its output deleted afterwards.
+
+**The ledger**, a line a run, is written only by the runner: `utc` (when the
+run ended), `commit`, `tree` (`dirty` when the tree held a change other than
+the ledger's, so what ran was not the commit), `check`, `seed` and `seeds` (a
+campaign's base seed and count, or `chaos`'s seed), `jobs` (`1` under
+`--alone`), `outcome` (`green`, or `red` and each target that was not,
+`<label>=<status>`), `seconds` (the tests') and `slowest`, the target that
+took the largest share of its timeout: its seconds over its timeout, and the
+share. It is committed with the commits it records (docs/conventions.md).
+
+**`status`** prints each check's line: whether it is green at HEAD (since its
+last green run on a clean tree nothing has changed but `plans/`, `site/`, the
+ledger and Markdown no test reads, every `*.md` but README.md and
+docs/gotchas.md, which the root BUILD file exports as test data), its last
+green commit, how many commits touching `src/main` have landed since, and its
+last run. Then,
+as a report and not a gate, the commits since `--since` (by default `main`)
+that touch `src/main` and no file under `src/test`: CLAUDE.md asks a test of
+every change, and 4b779af and 276a0e3 changed 305 lines of the sort and the
+window with none (`status --since b0f1742` lists exactly those two).
+
+**The schedule** is this machine's (plans/testing/20, decision 1, taken as
+recommended while the user was away, 2026-11-10, not yet confirmed): the
+campaigns and `batch1` want the eight cores, and polymarket its data.
+`tools/checks/nightly.plist` is a launchd agent that runs
+`tools/checks/checks nightly` at 01:30 under `caffeinate -i`; nothing in the
+repo installs it. To install it for the user who owns the checkout:
+
+```bash
+sed -e "s|@REPO@|$PWD|g" -e "s|@HOME@|$HOME|g" tools/checks/nightly.plist \
+  > ~/Library/LaunchAgents/com.transformer.checks.nightly.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.transformer.checks.nightly.plist
+# Its output: ~/Library/Logs/transformer-checks.log. To remove it:
+launchctl bootout gui/$(id -u)/com.transformer.checks.nightly
+rm ~/Library/LaunchAgents/com.transformer.checks.nightly.plist
+```
+
+On Linux, a crontab line does the same:
+`30 1 * * * cd <repo> && tools/checks/checks nightly >> $HOME/transformer-checks.log 2>&1`.
+A night holds the tree's Bazel server for its whole run, so a session working
+in the tree then waits for it; `nightly` refuses to start beside another
+(`<logs>/nightly.lock`). Its rows stay uncommitted in the ledger until a commit
+takes them, with the round they record.
 
 ## SQL logic tests
 
@@ -1775,7 +1898,8 @@ pieces:
 The default `bazel test //...` runs each property over a **small fixed-seed
 batch**, so it is deterministic and fast (the `*_fuzz_test` targets; the
 mode-differential default is smaller still since it runs the engine ~7× per
-case). Run a longer campaign against the `fuzz`-tagged `*_fuzz_campaign` targets.
+case). Run a longer campaign against the `fuzz`-tagged `*_fuzz_campaign` targets, through
+`tools/checks/checks run campaign:<name>` (which records it), or by hand:
 Two flags matter: `--test_tag_filters=` clears the default `-perf,-fuzz` filter
 (otherwise the tagged campaign is excluded even when named explicitly), and the
 `--test_env` (env-var) budget reliably re-runs the action, whereas `--jvmopt`

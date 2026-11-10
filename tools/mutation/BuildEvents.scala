@@ -5,13 +5,21 @@ import scala.jdk.CollectionConverters._
 
 /** One test attempt Bazel reported: a target, the shard (0 when the target
   * has one), its status (`PASSED`, `FAILED`, `TIMEOUT`, ...), how long it ran,
-  * and where its JUnit XML is. */
-final case class TestAttempt(label: String, shard: Int, status: String, millis: Long, cached: Boolean, xml: Option[Path])
+  * and where its JUnit XML and its log are. */
+final case class TestAttempt(
+    label: String,
+    shard: Int,
+    status: String,
+    millis: Long,
+    cached: Boolean,
+    xml: Option[Path],
+    log: Option[Path])
 
 /** What one `bazel test` reported in its build event protocol file
-  * (`--build_event_json_file`): each test attempt, and each target that did not
-  * build. */
-final case class BuildEvents(attempts: Vector[TestAttempt], unbuilt: Vector[String]) {
+  * (`--build_event_json_file`): each test attempt, each target that did not
+  * build, and each test target's timeout in seconds. Read by the mutation
+  * runner and by `//tools/checks`. */
+final case class BuildEvents(attempts: Vector[TestAttempt], unbuilt: Vector[String], timeouts: Map[String, Long]) {
   /** Each target's status: its worst attempt's, so one failing shard fails
     * the target. */
   def statuses: Map[String, String] = attempts.groupBy(_.label).map { case (label, as) =>
@@ -34,6 +42,7 @@ object BuildEvents {
   def read(file: Path): BuildEvents = {
     val attempts = Vector.newBuilder[TestAttempt]
     val unbuilt = Vector.newBuilder[String]
+    val timeouts = Map.newBuilder[String, Long]
     if (Files.exists(file)) Files.readAllLines(file).asScala.foreach { line =>
       // A line cut short (a command stopped as it wrote) is no event.
       val parsed =
@@ -46,8 +55,8 @@ object BuildEvents {
           case MiniJson.Obj(_) =>
             val ident = id.field("testResult")
             val result = event.field("testResult")
-            val xml = result.field("testActionOutput").elements.collectFirst {
-              case o if o.field("name").string == "test.xml" => o.field("uri").string
+            def output(name: String): Option[Path] = result.field("testActionOutput").elements.collectFirst {
+              case o if o.field("name").string == name => o.field("uri").string
             }.filter(_.startsWith("file://")).map(u => Paths.get(java.net.URI.create(u)))
             attempts += TestAttempt(
               ident.field("label").string,
@@ -55,19 +64,23 @@ object BuildEvents {
               result.field("status").string,
               result.field("testAttemptDurationMillis").number.toLong,
               result.field("cachedLocally").boolean,
-              xml)
+              output("test.xml"),
+              output("test.log"))
           case _ =>
         }
         id.field("targetCompleted") match {
           case MiniJson.Obj(_) =>
             val completed = event.field("completed")
+            val label = id.field("targetCompleted").field("label").string
             val failed = completed.field("success") != MiniJson.True || event.field("aborted") != MiniJson.Null
-            if (failed) unbuilt += id.field("targetCompleted").field("label").string
+            if (failed) unbuilt += label
+            val timeout = completed.field("testTimeoutSeconds").number.toLong
+            if (timeout > 0) timeouts += label -> timeout
           case _ =>
         }
       }
     }
-    BuildEvents(attempts.result(), unbuilt.result().distinct)
+    BuildEvents(attempts.result(), unbuilt.result().distinct, timeouts.result())
   }
 
   /** The tests a JUnit XML file reports failed or in error, as

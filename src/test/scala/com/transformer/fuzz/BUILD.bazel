@@ -1,5 +1,12 @@
 load("@rules_scala//scala:scala.bzl", "scala_junit_test", "scala_library")
 
+# The campaign targets below, which the opt-in checks' runner holds its table
+# of campaigns to (//tools/checks:checks_test).
+exports_files(
+    ["BUILD.bazel"],
+    visibility = ["//tools/checks:__pkg__"],
+)
+
 # Shared property-based testing harness (Rng, Props, Shrinker, RowOracle) plus
 # the generators (ExprGen, DataGen, QueryGen, MetaQueryGen, SqlTextGen,
 # JobDagGen, ParquetGen) and the oracles. testonly so it never leaks into a

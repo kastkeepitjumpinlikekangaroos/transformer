@@ -22,6 +22,17 @@ exports_files(
     ],
 )
 
+# The configurations the opt-in checks' runner reads from .bazelrc, which its
+# test holds to the nine docs/testing.md lists, and this file, whose exported
+# Markdown its test holds to the docs the runner counts as test data.
+exports_files(
+    [
+        ".bazelrc",
+        "BUILD.bazel",
+    ],
+    visibility = ["//tools/checks:__pkg__"],
+)
+
 # The one jar a user needs: `bazel build //:transformer_deploy.jar`, then
 # `java -jar bazel-bin/transformer_deploy.jar run <jobDir>` (headless) or
 # `... gui [jobDir]` (desktop GUI). See README.md "Command line".

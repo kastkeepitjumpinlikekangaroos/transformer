@@ -679,6 +679,15 @@ specific traps.
   test that would fail on it lands. No more than a quarter of a file's
   survivors go to the ledger; a file that seems to need more is a sign the
   reasons are wrong.
+- **A round closes on a green `status`.** The checks `bazel test //...`
+  leaves out (each whole-suite configuration, every fuzz campaign, the
+  examples' deploy jars) run through `tools/checks/checks`, which records each
+  run in `tools/checks/ledger.tsv`; nothing else writes the ledger, and its
+  rows are committed with the commits they record. A round of work does not
+  close until `tools/checks/checks status` shows every check green at the
+  round's last commit (since its green run nothing changed but `plans/`,
+  `site/`, the ledger and Markdown no test reads), testing.md "The opt-in
+  checks".
 
 ## Counter discipline
 

@@ -1,0 +1,48 @@
+load("@rules_scala//scala:scala.bzl", "scala_binary", "scala_junit_test", "scala_library")
+
+# The opt-in checks' runner (docs/testing.md, "The opt-in checks"): the checks
+# `bazel test //...` leaves out, each .bazelrc configuration, every fuzz
+# campaign at a seed that changes every night, and the examples' deploy jars,
+# run one Bazel command at a time and recorded in ledger.tsv; and `status`,
+# each check's last green commit. Run it with tools/checks/checks, which copies
+# the jar out of bazel-bin first. It links nothing of the engine.
+scala_library(
+    name = "checks_lib",
+    srcs = [
+        "Checks.scala",
+        "History.scala",
+        "Ledger.scala",
+        "Runner.scala",
+        "Status.scala",
+    ],
+    deps = ["//tools/mutation:build_events"],
+)
+
+scala_binary(
+    name = "checks",
+    srcs = ["Main.scala"],
+    main_class = "com.transformer.tools.checks.Main",
+    deps = [":checks_lib"],
+)
+
+# The runner over a recorded build event file (each target's worst shard, its
+# timeout, the target nearest it), the ledger read and written in a scratch
+# file, status over a history of three commits, the seed of the day, and the
+# checks held to .bazelrc's configurations, the fuzz package's campaign
+# targets and the Markdown the root BUILD file exports.
+scala_junit_test(
+    name = "checks_test",
+    srcs = ["ChecksTest.scala"],
+    data = [
+        "testdata/bep.json",
+        "//:.bazelrc",
+        "//:BUILD.bazel",
+        "//src/test/scala/com/transformer/fuzz:BUILD.bazel",
+    ],
+    suffixes = ["Test"],
+    deps = [
+        ":checks_lib",
+        "//tools/mutation:build_events",
+        "@maven//:junit_junit",
+    ],
+)

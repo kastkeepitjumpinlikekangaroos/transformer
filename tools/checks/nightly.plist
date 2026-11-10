@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The opt-in checks every night at 01:30 (docs/testing.md, "The opt-in
+  checks"): a launchd agent template, not installed by anything in the repo.
+  Install it for the user who owns the checkout, with the checkout's path and
+  the home directory written in:
+
+    sed -e "s|@REPO@|$PWD|g" -e "s|@HOME@|$HOME|g" tools/checks/nightly.plist \
+      > ~/Library/LaunchAgents/com.transformer.checks.nightly.plist
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.transformer.checks.nightly.plist
+
+  and remove it with
+
+    launchctl bootout gui/$(id -u)/com.transformer.checks.nightly
+    rm ~/Library/LaunchAgents/com.transformer.checks.nightly.plist
+
+  caffeinate keeps the machine from sleeping while the checks run; a night
+  the machine slept through runs when it wakes. PATH must reach bazel and git.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.transformer.checks.nightly</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/caffeinate</string>
+    <string>-i</string>
+    <string>@REPO@/tools/checks/checks</string>
+    <string>nightly</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>@REPO@</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>1</integer>
+    <key>Minute</key>
+    <integer>30</integer>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>@HOME@/Library/Logs/transformer-checks.log</string>
+  <key>StandardErrorPath</key>
+  <string>@HOME@/Library/Logs/transformer-checks.log</string>
+</dict>
+</plist>

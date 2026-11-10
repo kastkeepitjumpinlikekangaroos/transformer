@@ -8,7 +8,6 @@ load("@rules_scala//scala:scala.bzl", "scala_binary", "scala_junit_test", "scala
 scala_library(
     name = "mutation",
     srcs = [
-        "BuildEvents.scala",
         "Campaign.scala",
         "Ledger.scala",
         "Lexer.scala",
@@ -17,6 +16,16 @@ scala_library(
         "Runner.scala",
         "Sample.scala",
     ],
+    deps = [":build_events"],
+)
+
+# What a `bazel test` reported in its build event protocol file: each test
+# attempt's status, time, JUnit XML and log, each target's timeout, and the
+# targets that did not build. The opt-in checks' runner reads it too.
+scala_library(
+    name = "build_events",
+    srcs = ["BuildEvents.scala"],
+    visibility = ["//tools/checks:__pkg__"],
 )
 
 # `bazel build //tools/mutation:mutate_deploy.jar`, then run the jar with JDK 21
@@ -50,6 +59,7 @@ scala_junit_test(
     srcs = ["RunnerTest.scala"],
     suffixes = ["Test"],
     deps = [
+        ":build_events",
         ":mutation",
         "@maven//:junit_junit",
     ],

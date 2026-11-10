@@ -1493,6 +1493,32 @@ in the BUILD files:
 Then sample, run and triage as docs/testing.md says, and add the file to the
 next campaign's list there.
 
+## Add a check to the runner
+
+`//tools/checks` (docs/testing.md, "The opt-in checks") runs what `bazel test
+//...` leaves out and records each run in its ledger; a new kind of opt-in
+check joins it, so it runs at night and `status` shows where it last passed:
+
+- **A whole-suite configuration** is a `test:<name>` line in `.bazelrc`,
+  which the runner reads: it is a check as soon as it is there. Add its row to
+  testing.md's table of configurations and its name to
+  `ChecksTest.theConfigurationsAreTheBazelrcs`, which holds the runner's list
+  to the file.
+- **A fuzz campaign** is a `*_fuzz_campaign` target in
+  `src/test/scala/com/transformer/fuzz/BUILD.bazel` and an entry of
+  `Catalog.Campaigns` (`tools/checks/Checks.scala`): its name, its class, the
+  property methods it runs (`fuzz.*`, its properties; one that costs far more
+  a seed than the rest can be an entry of its own over the same target) and
+  its nightly count, set so the campaign takes about ten minutes alone (`run
+  campaign:<name> --seeds <n>` and the ledger's seconds), and its row in
+  testing.md's table of campaigns. `ChecksTest.everyCampaignTargetIsACheckAndRunsItsOwnClassesProperties`
+  fails until the target and the entry agree.
+- **Anything else** (another example, a perf guard) is a case of `Check`, a
+  method of `Runner` that runs it and returns the `Entry` it appends, and its
+  name in `Main`'s list of every check. A run reads Bazel's outcome from the
+  build event protocol (`Outcome.of`), never the console, and names a target
+  that is not green by its label and status.
+
 ## Add cloud support (v1.1 work)
 
 The interfaces are already in place:

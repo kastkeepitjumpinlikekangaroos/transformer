@@ -1,0 +1,210 @@
+package com.transformer.tools.checks
+
+import com.transformer.tools.mutation.BuildEvents
+
+import java.nio.charset.StandardCharsets
+import java.nio.file.{Files, Path, Paths}
+import java.time.Instant
+import java.util.concurrent.TimeUnit
+import scala.jdk.CollectionConverters._
+
+/** What a run of tests gave: the targets that were not green, and the one
+  * nearest its timeout. */
+final case class Outcome(red: Vector[Red], slowest: Option[Slowest])
+
+object Outcome {
+
+  /** The outcome of a `bazel test` from its build events: every target that
+    * did not pass (a target's worst shard), each of `expected` with no result
+    * at all, and, when the command failed with no target to blame, `bazel`
+    * itself; the target that took the largest share of its timeout, a
+    * sharded target by its slowest shard. */
+  def of(events: BuildEvents, exitCode: Int, expected: Seq[String]): Outcome = {
+    val statuses = events.statuses
+    val red = statuses.toVector.filter(_._2 != "PASSED").sortBy(_._1).map { case (l, s) => Red(l, s) } ++
+      expected.filterNot(statuses.contains).sorted.map(Red(_, "NO_STATUS"))
+    val blamed = if (red.isEmpty && exitCode != 0) Vector(Red("bazel", s"EXIT_$exitCode")) else red
+    val slowest = events.millis.toVector.flatMap { case (label, ms) =>
+      events.timeouts.get(label).map(t => Slowest(label, (ms + 500) / 1000, t))
+    }.sortBy(s => (-s.seconds.toDouble / math.max(1L, s.timeoutSeconds), -s.seconds, s.label)).headOption
+    Outcome(blamed, slowest)
+  }
+}
+
+/** Runs checks in `repo` with the `bazel` on the PATH, one Bazel command at
+  * a time, and records each run in the ledger. Each run's consoles, build
+  * events and a line a target go to a directory of their own under `logs`. */
+final class Runner(repo: Path, logs: Path, ledger: Path, history: History, say: String => Unit) {
+
+  /** The Bazel client or example running now, stopped by [[stop]]. */
+  @volatile private var running: Option[Process] = None
+  @volatile private var stopped = false
+
+  /** Stops what runs now and every run after it; Bazel's server cancels the
+    * command its client was running. */
+  def stop(): Unit = {
+    stopped = true
+    running.foreach(_.destroy())
+  }
+
+  def isStopped: Boolean = stopped
+
+  private val common = Vector("--color=no", "--curses=no", "--noshow_progress", "--keep_going")
+
+  /** Runs `command` with its console to `out`: its exit code, or -1 when it
+    * ran past `wallSeconds` and was stopped. */
+  private def process(command: Seq[String], out: Path, wallSeconds: Long): Int = {
+    val p = new ProcessBuilder(command.asJava).directory(repo.toFile).redirectErrorStream(true).redirectOutput(out.toFile).start()
+    running = Some(p)
+    try {
+      if (p.waitFor(wallSeconds, TimeUnit.SECONDS)) p.exitValue()
+      else {
+        p.destroy()
+        if (!p.waitFor(30, TimeUnit.SECONDS)) { val _ = p.destroyForcibly() }
+        -1
+      }
+    } finally running = None
+  }
+
+  private def runDir(check: String): Path = {
+    val stamp = Instant.now().toString.replace(":", "").takeWhile(_ != '.')
+    val dir = logs.resolve(s"$stamp-${check.replace(':', '-')}")
+    Files.createDirectories(dir)
+  }
+
+  /** Builds, then tests, `targets` with `flags`: everything is built before a
+    * test starts, so a test's time is its own. */
+  private def bazelTest(dir: Path, targets: Seq[String], flags: Seq[String], wallSeconds: Long): (Int, BuildEvents, Long) = {
+    val built = process(Vector("bazel", "build") ++ common ++ flags ++ targets, dir.resolve("build.log"), wallSeconds)
+    if (built != 0) say(s"  the build exited $built; the tests run for what built (${dir.resolve("build.log")})")
+    val bep = dir.resolve("bep.json")
+    val started = System.nanoTime()
+    val code = process(Vector("bazel", "test") ++ common ++ Vector("--nocache_test_results", s"--build_event_json_file=$bep") ++
+      flags ++ targets, dir.resolve("test.log"), wallSeconds)
+    val seconds = (System.nanoTime() - started) / 1000000000L
+    (code, BuildEvents.read(bep), seconds)
+  }
+
+  private def writeTargets(dir: Path, events: BuildEvents): Unit = {
+    val statuses = events.statuses
+    val millis = events.millis
+    val rows = statuses.keys.toVector.sorted.map { l =>
+      val s = millis.get(l).fold("-")(ms => ((ms + 500) / 1000).toString)
+      Seq(l, statuses(l), s, events.timeouts.get(l).fold("-")(_.toString)).mkString("\t")
+    }
+    val _ = Files.writeString(dir.resolve("targets.tsv"), ("label\tstatus\tseconds\ttimeout" +: rows).mkString("", "\n", "\n"))
+  }
+
+  private def record(check: String, seed: Option[Long], seeds: Option[Int], jobs: Option[Int], o: Outcome, seconds: Long,
+      commit: String, dirty: Boolean, dir: Path): Entry = {
+    val e = Entry(Instant.now(), commit, dirty, check, seed, seeds, jobs, o.red, seconds, o.slowest)
+    Ledger.append(ledger, e)
+    say(s"$check: ${e.outcome} in ${seconds}s${o.slowest.fold("")(s => s", nearest its timeout ${s.text}")}")
+    say(s"  logs: $dir")
+    e
+  }
+
+  /** The whole suite under `suite`'s flags; `alone` runs one test at a time
+    * (`--local_test_jobs=1`), to measure each target's time on its own. */
+  def suite(suite: Check.Suite, seed: Option[Long], alone: Boolean): Entry = {
+    val commit = history.head
+    val dirty = history.dirty
+    val dir = runDir(suite.name)
+    val jobs = if (alone) Vector("--local_test_jobs=1") else Vector.empty
+    say(s"${suite.name}: bazel test //... ${(suite.flags ++ jobs).mkString(" ")}")
+    val (code, events, seconds) = bazelTest(dir, Vector("//..."), suite.flags ++ jobs, 6L * 3600)
+    writeTargets(dir, events)
+    record(suite.name, seed, None, if (alone) Some(1) else None, Outcome.of(events, code, Nil), seconds, commit, dirty, dir)
+  }
+
+  /** One campaign at base seed `seed` for `seeds` seeds. */
+  def campaign(c: Check.Campaign, seed: Long, seeds: Int): Entry = {
+    val commit = history.head
+    val dirty = history.dirty
+    val name = s"campaign:${c.name}"
+    val dir = runDir(name)
+    val flags = Vector("--test_tag_filters=", s"--test_env=FUZZ_SEED=$seed", s"--test_env=FUZZ_SEEDS=$seeds",
+      s"--test_filter=${c.filter}", s"--test_timeout=${c.timeoutSeconds}")
+    say(s"$name: ${c.target}, seeds $seed to ${seed + seeds - 1}")
+    val (code, events, seconds) = bazelTest(dir, Vector(c.target), flags, c.timeoutSeconds + 1800L)
+    writeTargets(dir, events)
+    record(name, Some(seed), Some(seeds), None, Outcome.of(events, code, Vector(c.target)), seconds, commit, dirty, dir)
+  }
+
+  /** The examples as a user runs them, with this JVM's own `java` (JDK 21):
+    * jaffle-shop's deploy jar, which must exit 0 with every task Succeeded,
+    * as many as its job has tables; and polymarket's, when the data its inputs
+    * name is on this machine, which exits 0 only on its expected pattern. */
+  def examples(): Entry = {
+    val commit = history.head
+    val dirty = history.dirty
+    val dir = runDir(Check.Examples.name)
+    val polymarket = Examples.polymarketData.forall(p => Files.isDirectory(Paths.get(p)))
+    val jars = Vector("//examples/jaffle_shop:jaffle_shop_deploy.jar") ++
+      (if (polymarket) Vector("//examples/polymarket:polymarket_deploy.jar") else Vector.empty)
+    val built = process(Vector("bazel", "build") ++ common ++ jars, dir.resolve("build.log"), 3600)
+    val java = Paths.get(System.getProperty("java.home"), "bin", "java").toString
+    val started = System.nanoTime()
+    val red = Vector.newBuilder[Red]
+    var slowest = Option.empty[Slowest]
+    def note(s: Slowest): Unit =
+      if (slowest.forall(o => s.percent > o.percent)) slowest = Some(s)
+    if (built != 0) red += Red("build", s"EXIT_$built")
+    else {
+      val tables = Examples.tablesOf(repo.resolve("examples/jaffle_shop/job"))
+      val out = dir.resolve("jaffle-out")
+      val (code, secs) = timed(Vector(java, "-Xmx2g", "-jar", "bazel-bin/examples/jaffle_shop/jaffle_shop_deploy.jar",
+        "examples/jaffle_shop/job", out.toString), dir.resolve("jaffle.log"), Examples.JaffleSeconds)
+      val log = Files.readString(dir.resolve("jaffle.log"), StandardCharsets.UTF_8)
+      val succeeded = log.linesIterator.count(_.contains("status=Succeeded"))
+      val tasks = log.linesIterator.count(_.contains(" status="))
+      say(s"  jaffle: exit $code, $succeeded of $tasks tasks Succeeded, the job has $tables tables, ${secs}s")
+      if (code == -1) red += Red("jaffle", "TIMEOUT")
+      else if (code != 0 || succeeded != tables || tasks != tables || !log.contains("Job SUCCEEDED")) red += Red("jaffle", "FAILED")
+      note(Slowest("jaffle", secs, Examples.JaffleSeconds))
+      Examples.delete(out)
+      if (polymarket) {
+        val pout = dir.resolve("polymarket-out")
+        val (pcode, psecs) = timed(Vector(java, "-Xmx12g", "-jar", "bazel-bin/examples/polymarket/polymarket_deploy.jar",
+          "examples/polymarket/job", pout.toString), dir.resolve("polymarket.log"), Examples.PolymarketSeconds)
+        say(s"  polymarket: exit $pcode, ${psecs}s")
+        if (pcode == -1) red += Red("polymarket", "TIMEOUT") else if (pcode != 0) red += Red("polymarket", "FAILED")
+        note(Slowest("polymarket", psecs, Examples.PolymarketSeconds))
+        Examples.delete(pout)
+      } else say(s"  polymarket: skipped, its data is not at ${Examples.polymarketData.mkString(", ")}")
+    }
+    val seconds = (System.nanoTime() - started) / 1000000000L
+    record(Check.Examples.name, None, None, None, Outcome(red.result(), slowest), seconds, commit, dirty, dir)
+  }
+
+  private def timed(command: Seq[String], out: Path, limit: Long): (Int, Long) = {
+    val t0 = System.nanoTime()
+    val code = process(command, out, limit)
+    (code, (System.nanoTime() - t0) / 1000000000L)
+  }
+}
+
+object Examples {
+  /** The wall seconds an example may take: jaffle about 2 s, polymarket
+    * about 20 s, on an 8-core machine with nothing else running. */
+  val JaffleSeconds: Long = 600
+  val PolymarketSeconds: Long = 1800
+
+  /** The directories polymarket's inputs read (its `inputs/<view>/config.json`
+    * paths). */
+  def polymarketData: Vector[String] = {
+    val archive = System.getProperty("user.home") + "/Downloads/archive"
+    Vector("orderbook", "snapshots", "features", "labels").map(d => s"$archive/$d")
+  }
+
+  /** The tables of the job directory `job`, a directory each under `tables/`. */
+  def tablesOf(job: Path): Int = {
+    val list = Files.list(job.resolve("tables"))
+    try list.iterator.asScala.count(Files.isDirectory(_)) finally list.close()
+  }
+
+  def delete(dir: Path): Unit = if (Files.exists(dir)) {
+    val walk = Files.walk(dir)
+    try walk.iterator.asScala.toVector.reverse.foreach(p => Files.deleteIfExists(p)) finally walk.close()
+  }
+}
