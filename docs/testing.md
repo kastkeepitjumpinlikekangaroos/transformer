@@ -345,6 +345,25 @@ bazel test //... --test_env=JAVA_TOOL_OPTIONS=-Dtransformer.chaos=2   # another 
 | `leaks` | `transformer.audit_leaks=true` | what each test JVM leaves open at its exit (`LeakAudit`, plans/testing/17): every file a CSV or parquet reader reads and a writer writes, spill runs included, and every operator spill directory registers when it opens, with the stack that opened it, and leaves when it closes; at exit the audit waits for the pool to go quiet, then reports each still open with its stack, each directory left in the JVM's spill directory, and each thread the engine started (`transformer-*`, not the pool's) still alive, and ends the JVM with status 117, so Bazel fails the target. The close protocol it holds the engine to (architecture §3h) releases what a query opened however its consumer stops: a LIMIT, a failure, a stop |
 | `chaos` | `transformer.chaos=<seed>` | interleavings on purpose (`Chaos`, plans/testing/17): at each handoff between threads, a pool task about to run and a wait for one, a shared result's claim and publish (an exchange's shards, a broadcast join's build side), the job runner's event queue and task submissions, a partitioned writer's commit, a spill directory made and a task's output read back, the passing thread does nothing, yields or sleeps 0 to 2 ms, a third each, by a generator of its own seeded from the seed and the thread; an interleaving does not replay from its seed, so each thread keeps the last points it passed, which the DAG fuzzer's watchdog prints in its thread dump. On demand only, at several seeds |
 
+Each configuration's last measured run, uncached on the quiet 8-core machine
+through `tools/checks/checks run` (the ledger keeps every run; the whole suite
+in parallel, so a target's time is what eight test JVMs at once give it; see
+the time limits under [The opt-in checks](#the-opt-in-checks)):
+
+| configuration | at b01ff36 | seconds | the target nearest its timeout |
+|---|---|---:|---|
+| `default` | green | 274 | fuzz:mode_differential_fuzz_test 135/300s 45% |
+| `batch1` | green | 323 | slt:slt_test 207/300s 69% |
+| `batch2` | green | 284 | slt:slt_test 125/300s 42% |
+| `sharded` | green | 300 | fuzz:mode_differential_fuzz_test 156/300s 52% |
+| `serial` | green | 283 | slt:slt_test 174/300s 58% |
+| `zone` | green | 279 | fuzz:metamorphic_fuzz_test 146/300s 49% |
+| `hashzero` | green | 364 | fuzz:mode_differential_fuzz_test 121/300s 40% |
+| `verify` | green | 277 | fuzz:frontend_fuzz_test 134/300s 45% |
+| `leaks` | green | 279 | fuzz:mode_differential_fuzz_test 134/300s 45% |
+| `chaos (seed 1)` | green | 315 | fuzz:metamorphic_fuzz_test 180/300s 60% |
+| `examples` | green | 22 | polymarket 19/1800s 1% |
+
 Each config sets settings of README's [Settings](../README.md#settings)
 table, which `core/Settings` reads, each also from its environment twin:
 `--test_env=TRANSFORMER_HASH_ZERO=true` does what `--config=hashzero` does.
@@ -485,9 +504,10 @@ The seconds were measured on 2026-11-10 on the 8-core machine with nothing
 else running, each from one block of a tenth of the night's count or so at
 seed 20261109000000, all seventeen green (`fuzzKeyEquality` timed alone, at
 300 seeds); a property's seconds a seed hardly change with the block's size,
-since seeds are independent, so a night's campaigns take about two and three
-quarter hours, and the suite, its nine configurations and the examples about
-another hour. A property that fails has its seed added to the replay file
+since seeds are independent. The first night (2026-11-10, at 4bb3d89) took
+3 h 14 min: the suite, its nine configurations and the examples 50 min, the
+sixteen campaigns 2 h 24 min (425 to 607 s each), and two of them found a
+defect each (gotchas.md, "Defects the opt-in checks found"). A property that fails has its seed added to the replay file
 ([below](#property-based-testing-fuzz)).
 
 **`examples`** runs jaffle-shop's deploy jar, as CLAUDE.md's second step

@@ -1,6 +1,15 @@
 # Plan 20: the opt-in checks run, and leave a record
 
-> Status: **not started** · from the 2026-11-09 test survey, category 1 of 11
+> Status: **done** 2026-11-10 on `testing-round-4`: 2d6c88c W1, c0b853b W2
+> and W3, bd16778 W4, 0a4718c W6, 392d062 W7, db0f95b a W2 fix, 9888829,
+> 4bb3d89 and 397f49e W5, 673fef0 and b01ff36 the two defects the first night
+> found, and the ledger with this file; see [Outcome](#outcome). The four
+> decisions taken as recommended while the user was away (2026-11-10), not yet
+> confirmed; W8 not done (decision 1 (a)); every configuration and the
+> examples green at b01ff36, and at 4bb3d89 under `tools/checks/checks
+> nightly` with all sixteen campaigns, two of which found the defects;
+> CLAUDE.md's two edits and fewer test JVMs at once left for the user · from
+> the 2026-11-09 test survey, category 1 of 11
 > (what runs, and when) · Effort: 3-4 days · Risk: low (one small engine fix; the
 > rest is a tool, a ledger and BUILD changes) · Depends on: none; land first,
 > every later plan records its runs in this plan's ledger · Run on: Opus 5.5 at
@@ -204,7 +213,10 @@ cheapest configurations on a push.
 
 ## Decisions for the user
 
-1. **Where the schedule lives.**
+1. **Where the schedule lives.** *Taken as recommended while the user was
+   away (2026-11-10), not yet confirmed: (a). `tools/checks/nightly.plist` is a
+   launchd template and docs/testing.md gives the crontab line; neither is
+   installed on this machine, and W8 is not done.*
    - (a) On this machine: a documented `launchd` or `cron` entry runs
      `tools/checks nightly`, and the ledger is committed with a round's last
      commit **(recommended)**: the campaigns and `batch1` want the 8 cores, and
@@ -212,15 +224,20 @@ cheapest configurations on a push.
    - (b) GitHub Actions for `bazel test //...` and the cheap configurations on
      every push, the heavy checks still local.
    - (c) Both.
-2. **Fresh seeds in the default run.**
+2. **Fresh seeds in the default run.** *Taken as recommended while the user
+   was away (2026-11-10), not yet confirmed: (a).*
    - (a) No: the default block stays fixed, the night rotates, and a failing
      seed joins the replay file **(recommended)**: a gate that cannot be rerun
      to the same state is not a gate.
    - (b) Yes: every `bazel test //...` draws a fresh block, printing its base.
 3. **Where the ledger is kept.** (a) In the repo, `tools/checks/ledger.tsv`
    **(recommended)**: a reviewer sees what ran before a commit; (b) outside it.
+   *Taken as recommended while the user was away (2026-11-10), not yet
+   confirmed: (a).*
 4. **A target near its limit.** (a) Split it **(recommended)**; (b) give it
-   `timeout = "long"`, which hides a hang for fifteen minutes.
+   `timeout = "long"`, which hides a hang for fifteen minutes. *Taken as
+   recommended while the user was away (2026-11-10), not yet confirmed: (a);
+   no timeout was raised.*
 
 ## Decisions already made
 
@@ -260,6 +277,243 @@ README.md only if the Settings table's wording on `batch_capacity` changes.
   re-measure each guard's bound after the split (memory note
   `fuzzer-generator-gates`).
 - A remote gate on smaller runners will hit the same three time limits first.
+
+## Outcome
+
+Done 2026-11-10 on `testing-round-4`, from 93b537d, one commit a workstream,
+each with `bazel test //...` green and jaffle-shop 15 of 15 at it (each tested
+as committed, the later workstreams' changes stashed):
+
+| commit | workstream | what is now true |
+|---|---|---|
+| 2d6c88c | W1 | A window holds its rows at a batch capacity of 1 (`WindowExec.maxChunks`: the largest `Int` at a shift of 0), and `sql/exec:window_exec_batch1_test` runs the window tests at that capacity in the default suite; it failed 14 of 14 tests at the base, checked in place before the fix was written |
+| c0b853b | W2, W3 | `tools/checks/checks run`, `nightly`, `status` and `list`, and the ledger `tools/checks/ledger.tsv` the runner alone appends to; `//tools/mutation:build_events` shared; `nightly.plist`, a launchd template nothing installs |
+| bd16778 | W4 | `fuzz/regressions.seeds`, replayed by `Props.forAll` before each property's block in every run; the runner adds what a failing campaign reports |
+| 0a4718c | W6 | `//examples/jaffle_shop:jaffle_shop_test` and `//examples/directory_app:directory_app_test` in the default suite |
+| 392d062 | W7 | `bench:jaffle_regression_test` and `bench:jaffle_spill_regression_test`, each JVM with its own settings, the spill-on one failing an unspilled iteration; both baselines captured again; the macro bench's `bazel run` capture fixed |
+| db0f95b | W2 | A configuration's build step leaves `--config=` out, which `bazel build` refused |
+| 9888829 | W5 | `metamorphic_fuzz_test` and `mode_differential_fuzz_test` two shards each |
+| 4bb3d89 | W5 | `slt_test` eight shards; docs/testing.md's every shard setting measured |
+| 397f49e | W5 | `SortExecTest.aKeyThatReadsRandIsReadOnceARow` skips `hashzero` (`assumeTrue`), 167 s of its target's 300 there |
+| 673fef0 | the first night | the printer keeps `-(9223372036854775808)` a DECIMAL (`plan-roundtrip-text`, seed 20261110026533, distilled) |
+| b01ff36 | the first night | the forced-plan oracle takes a failure on the data as the plan is made for the query's own (`forced-strategies`, seed 20261110027679, distilled) |
+
+### Findings, before and after
+
+1. **Every window failed at a batch capacity of 1.** Before: reproduced with
+   the jar (`ROW_NUMBER() OVER (ORDER BY id)` at capacity 1), and the new
+   `window_exec_batch1_test` failed all 14 of its tests at the base. After:
+   fixed (2d6c88c); the jar answers at capacities 1, 2 and 3; `batch1` green.
+   Seventeen targets had failed on it under `batch1`; with the fix the whole
+   suite passed there (100 of 100, 4 min 42 s, before the runner existed).
+2. **Engine commits with no test.** `tools/checks/checks status --since
+   b0f1742` lists exactly 4b779af and 276a0e3 (a report, not a gate).
+3. **The default seeds never change.** Unchanged on purpose (decision 2): the
+   default block stays at base 0; a night draws its own block (the seed of the
+   day), and a failing seed joins `fuzz/regressions.seeds`, which every run
+   replays first. Seen end to end with a planted defect.
+4. **Runs lived in prose.** Every run since c0b853b is a line of
+   `tools/checks/ledger.tsv`; the nightly at 4bb3d89 recorded every
+   configuration, the examples and every campaign.
+5. **Targets near their limit.** Alone (W5's measure), none: at most 22% of
+   the timeout before and after W5, the survey's alone numbers having been
+   taken beside another build. The parallel suite is where they near it: eight
+   test JVMs at once, so a test whose queries use every core alone gets about
+   one and takes three to five and a half times its time alone, by what runs
+   beside it. Unsharded, `metamorphic_fuzz_test` and
+   `mode_differential_fuzz_test` took 55% of their limit in the default
+   configuration on a quiet machine; two shards each brought them to 39-45%,
+   and `slt_test` eight shards (from four, its worst shard at 58% in the
+   night's default run). Finer shards cost more than they save (each JVM warms
+   the JIT again: four settings up to nineteen JVMs, 271 to 321 s against
+   238, the worst target still 40-58%). At b01ff36 the worst target of each
+   configuration ran at 40 to 69% of its limit, every configuration green: a
+   single vendored script sets `slt_test`'s worst shard under `batch1`
+   (`tpch/tpch.test`, 151 s of the shard's 207) and under `serial`
+   (`postgres/window.test`, 160 s at 4bb3d89), which no shard splits, and
+   `metamorphic_fuzz_test`'s heavy shard ran 60% under `chaos`. Two tests that
+   depend on the default hash for their time skip `hashzero` with
+   `assumeTrue` (`jaffle_shop_test`, and `sort_exec_test`'s RAND()-key test,
+   397f49e). Four test JVMs at once (`--local_test_jobs=4`) kept every target
+   under 30% in the default configuration at the same wall time (268 s):
+   held for the user, as it is not one of decision 4's options and changes
+   every run of the suite.
+6. **No example ran under `bazel test //...`.** `//examples/jaffle_shop:jaffle_shop_test`
+   and `//examples/directory_app:directory_app_test` (0a4718c), green under
+   every configuration; jaffle skips `hashzero` with `assumeTrue` (286 s of its
+   300 there, every hash map a scan per lookup on one core).
+7. **The spill-on guard ran unspilled.** Reproduced by running: the old test's
+   spill-on iterations printed the property `true` and `DataJob.forceSpill`
+   `false`; the May spill baseline had every spill counter at 0. After: two
+   targets, the spill-on one failing an unspilled iteration (jaffle's hash
+   joins spill with spill on); both baselines captured again (392d062).
+8. **A failing window leaves its spill directory.** Isolated at the base in
+   `window_exec_batch1_test`: the first spilling window that threw left its
+   directory, which every later test's check reported (7 of the 21 failures).
+   Left to plans/testing/26, which owns the failure paths.
+
+Found on the way, fixed: the macro bench's documented `bazel run` capture failed
+in the runner's runfiles directory (`Unable to access jarfile
+bazel-bin/examples/jaffle_shop/jaffle_shop_deploy.jar`; it resolves its paths
+against `BUILD_WORKING_DIRECTORY` now, 392d062); the runner's own build step
+refused `--config=<name>`, which `.bazelrc` defines for `bazel test` alone
+(db0f95b).
+
+### Each configuration at the final commit (b01ff36)
+
+`tools/checks/checks run default batch1 batch2 sharded serial zone hashzero
+verify leaks chaos examples campaign:plan_roundtrip campaign:forced_plan`, on the
+quiet 8-core machine, every check its own Bazel command, uncached:
+
+| check | tree | outcome | seconds | the target nearest its timeout |
+|---|---|---|---:|---|
+| `default` | clean | green | 274 | fuzz:mode_differential_fuzz_test 135/300s 45% |
+| `batch1` | clean | green | 323 | slt:slt_test 207/300s 69% |
+| `batch2` | clean | green | 284 | slt:slt_test 125/300s 42% |
+| `sharded` | clean | green | 300 | fuzz:mode_differential_fuzz_test 156/300s 52% |
+| `serial` | clean | green | 283 | slt:slt_test 174/300s 58% |
+| `zone` | clean | green | 279 | fuzz:metamorphic_fuzz_test 146/300s 49% |
+| `hashzero` | clean | green | 364 | fuzz:mode_differential_fuzz_test 121/300s 40% |
+| `verify` | clean | green | 277 | fuzz:frontend_fuzz_test 134/300s 45% |
+| `leaks` | clean | green | 279 | fuzz:mode_differential_fuzz_test 134/300s 45% |
+| `chaos (seed 1)` | clean | green | 315 | fuzz:metamorphic_fuzz_test 180/300s 60% |
+| `examples` | clean | green | 22 | polymarket 19/1800s 1% |
+| `campaign:plan_roundtrip (seed 20261110000000, 30,000 seeds)` | clean | green | 501 | fuzz:plan_roundtrip_fuzz_campaign 501/3600s 14% |
+| `campaign:forced_plan (seed 20261110000000, 40,000 seeds)` | clean | green | 566 | fuzz:forced_plan_fuzz_campaign 567/3600s 16% |
+
+### The first night (`tools/checks/checks nightly`, at 4bb3d89)
+
+The suite, every configuration (chaos at the date's seed), the examples, and
+every campaign at seed 20261110000000 with its nightly count, 3 h 14 min. A
+campaign's failing seed went into the replay file as the runner says, so the
+rows after the first failure are a dirty tree's:
+
+| check | tree | outcome | seconds | the target nearest its timeout |
+|---|---|---|---:|---|
+| `default` | clean | green | 268 | fuzz:mode_differential_fuzz_test 123/300s 41% |
+| `batch1` | clean | green | 326 | slt:slt_test 191/300s 64% |
+| `batch2` | clean | green | 293 | slt:slt_test 137/300s 46% |
+| `sharded` | clean | green | 278 | fuzz:mode_differential_fuzz_test 129/300s 43% |
+| `serial` | clean | green | 297 | slt:slt_test 220/300s 73% |
+| `zone` | clean | green | 287 | fuzz:metamorphic_fuzz_test 163/300s 54% |
+| `hashzero` | clean | green | 370 | sql/exec:sort_exec_test 169/300s 56% |
+| `verify` | clean | green | 272 | fuzz:metamorphic_fuzz_test 145/300s 48% |
+| `leaks` | clean | green | 283 | fuzz:mode_differential_fuzz_test 139/300s 46% |
+| `chaos (seed 20261110)` | clean | green | 311 | slt:slt_test 155/300s 52% |
+| `examples` | clean | green | 21 | polymarket 17/1800s 1% |
+| `campaign:expr_parity (seed 20261110000000, 900,000 seeds)` | clean | green | 425 | fuzz:expr_parity_fuzz_campaign 426/3600s 12% |
+| `campaign:sort_parity (seed 20261110000000, 120,000 seeds)` | clean | green | 547 | fuzz:sort_parity_fuzz_campaign 548/3600s 15% |
+| `campaign:mode_differential (seed 20261110000000, 12,000 seeds)` | clean | green | 546 | fuzz:mode_differential_fuzz_campaign 546/3600s 15% |
+| `campaign:plan_roundtrip (seed 20261110000000, 30,000 seeds)` | clean | red fuzz:plan_roundtrip_fuzz_campaign=FAILED | 483 | fuzz:plan_roundtrip_fuzz_campaign 484/3600s 13% |
+| `campaign:eet (seed 20261110000000, 15,000 seeds)` | dirty | green | 529 | fuzz:eet_fuzz_campaign 529/3600s 15% |
+| `campaign:forced_plan (seed 20261110000000, 40,000 seeds)` | dirty | red fuzz:forced_plan_fuzz_campaign=FAILED | 437 | fuzz:forced_plan_fuzz_campaign 437/3600s 12% |
+| `campaign:join_truth (seed 20261110000000, 360,000 seeds)` | dirty | green | 588 | fuzz:join_truth_fuzz_campaign 589/3600s 16% |
+| `campaign:metamorphic (seed 20261110000000, 25,000 seeds)` | dirty | green | 531 | fuzz:metamorphic_fuzz_campaign 531/3600s 15% |
+| `campaign:sharded_mode (seed 20261110000000, 30,000 seeds)` | dirty | green | 553 | fuzz:sharded_mode_fuzz_campaign 554/3600s 15% |
+| `campaign:frontend (seed 20261110000000, 150,000 seeds)` | dirty | green | 545 | fuzz:frontend_fuzz_campaign 545/3600s 15% |
+| `campaign:parquet (seed 20261110000000, 15,000 seeds)` | dirty | green | 607 | fuzz:parquet_fuzz_campaign 607/3600s 17% |
+| `campaign:csv (seed 20261110000000, 120,000 seeds)` | dirty | green | 562 | fuzz:csv_fuzz_campaign 562/3600s 16% |
+| `campaign:dag_scheduler (seed 20261110000000, 24,000 seeds)` | dirty | green | 561 | fuzz:dag_scheduler_fuzz_campaign 561/3600s 16% |
+| `campaign:sharded_dag_scheduler (seed 20261110000000, 24,000 seeds)` | dirty | green | 568 | fuzz:sharded_dag_scheduler_fuzz_campaign 569/3600s 16% |
+| `campaign:starved_dag_scheduler (seed 20261110000000, 24,000 seeds)` | dirty | green | 558 | fuzz:starved_dag_scheduler_fuzz_campaign 558/3600s 16% |
+| `campaign:dag_crash (seed 20261110000000, 1,300 seeds)` | dirty | green | 598 | fuzz:dag_crash_fuzz_campaign 599/3600s 17% |
+
+### Each target alone, before and after W5
+
+`tools/checks/checks run default verify serial --alone`, one test at a time,
+at 392d062 (before) and 9888829 (after W5's first commit; `slt_test` was still
+four shards there, and is eight since 4bb3d89, not measured alone). Seconds,
+a sharded target's slowest shard; every other target took at most 13 s alone
+in every configuration, and none passed 22% of its timeout:
+
+| target | default before | after | verify before | after | serial before | after |
+|---|---:|---:|---:|---:|---:|---:|
+| `fuzz:mode_differential_fuzz_test` | 61 | 40 | 60 | 41 | 60 | 39 |
+| `slt:slt_test` | 40 | 41 | 41 | 41 | 65 | 66 |
+| `fuzz:metamorphic_fuzz_test` | 37 | 30 | 38 | 30 | 37 | 30 |
+| `fuzz:eet_fuzz_test` | 29 | 29 | 30 | 30 | 30 | 30 |
+| `fuzz:frontend_fuzz_test` | 23 | 23 | 22 | 23 | 22 | 22 |
+| `fuzz:expr_parity_fuzz_test` | 16 | 16 | 16 | 17 | 17 | 16 |
+| `fuzz:forced_plan_fuzz_test` | 15 | 14 | 14 | 14 | 15 | 14 |
+| `fuzz:parquet_fuzz_test` | 15 | 15 | 15 | 15 | 15 | 15 |
+| `sql/exec:streaming_join_test` | 12 | 12 | 12 | 12 | 13 | 12 |
+| `sql/exec:sql_engine_test` | 11 | 11 | 11 | 11 | 11 | 11 |
+| `fuzz:plan_roundtrip_fuzz_test` | 11 | 10 | 11 | 11 | 11 | 11 |
+| `fuzz:sharded_forced_plan_fuzz_test` | 10 | 10 | 10 | 10 | 11 | 11 |
+
+### The ledger's first lines
+
+```
+utc	commit	tree	check	seed	seeds	jobs	outcome	seconds	slowest
+2026-11-10T14:05:02Z	392d062f3555b868116f6792c08c2a19c85b8ece	clean	default	-	-	1	green	482	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 61/300s 20%
+2026-11-10T14:13:10Z	392d062f3555b868116f6792c08c2a19c85b8ece	clean	verify	-	-	1	green	487	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 60/300s 20%
+2026-11-10T14:22:02Z	392d062f3555b868116f6792c08c2a19c85b8ece	clean	serial	-	-	1	green	532	//src/test/scala/com/transformer/slt:slt_test 65/300s 22%
+2026-11-10T15:01:49Z	988882929410a6597d87c4d5e20a2f246e293ce2	clean	default	-	-	1	green	490	//src/test/scala/com/transformer/slt:slt_test 41/300s 14%
+```
+
+### Calls made here, not the plan's
+
+- **The split is by shards, not a `*_guards_test`.** The plan read the two
+  classes' coverage guards as running no query; the costly ones do, and alone
+  the classes take 37 and 61 s, far under half their limit. What nears it is
+  the parallel suite, where a guard whose queries use every core alone gets
+  about one. Bazel's `shard_count` splits a class's methods between JVMs with no
+  code moved and every seed block, so every guard's bound, unchanged; moving
+  the guards into a class of their own would have left the guards' JVM with
+  most of the work.
+- **`status`'s "green at HEAD"**: nothing changed since the check's green run
+  but `plans/`, `site/`, the ledger and Markdown no test reads (every `*.md`
+  but README.md and docs/gotchas.md, which the root BUILD exports as test
+  data; `checks_test` holds the list to the exports). So a round's last commit
+  can carry the ledger, the plan and the docs' numbers.
+- **The ledger's columns** add `jobs` (`1` under `--alone`) to the plan's, and
+  `slowest` is the target with the largest share of its timeout, not the
+  longest.
+- **Two tests skip `hashzero`** with `assumeTrue` and the reason, their time
+  being the default hash's: `jaffle_shop_test` (286 s of 300 there) and
+  `SortExecTest.aKeyThatReadsRandIsReadOnceARow` (167 s of 300), which
+  docs/testing.md's rule for a configuration asks.
+- **The first night's two defects were fixed here**, not held: the printer's
+  is no choice of semantics (the binder's reading stays; the printer now
+  writes what binds back to it), and the oracle's is a test's.
+- **One campaign a target** (16): `fuzzKeyEquality`, which costs about what the
+  class's other properties do a seed now, needs no campaign of its own.
+- **The spill-on guard has no threshold of its own**: with spill on, jaffle's
+  hash joins spill today, so the plan's assertion holds at the default
+  threshold, and the macro bench needs no new flag. (The May baseline spilled
+  nothing because the engine then did not.)
+- **CLAUDE.md is not edited.** The plan's Docs list two CLAUDE.md changes, and
+  a subagent does not edit CLAUDE.md on an agent's instruction. Left for the
+  user, suggested: in step 2, after the deploy-jar commands, "The default suite
+  runs the same job as `//examples/jaffle_shop:jaffle_shop_test` (15/15
+  Succeeded, every validation passing, each table's rows); the run by hand
+  stays for the deploy jar." and, under "Required workflow", "A round of work
+  closes only when `tools/checks/checks status` shows every check green at the
+  round's last commit (docs/conventions.md)." docs/testing.md's copy of the
+  workflow names the test already.
+
+### Left undone
+
+- W8, a remote gate: decision 1 (a) puts the schedule on this machine.
+- The launchd entry is written (`tools/checks/nightly.plist`) and documented,
+  not installed.
+- Fewer test JVMs at once (`--local_test_jobs=4` in `.bazelrc`), which kept
+  every target under 30% of its limit at the same wall time: held for the
+  user. Without it the parallel suite runs its worst target at 40 to 69% of the
+  limit under the configurations (finding 5), green on a quiet machine, and a
+  busy machine can still turn one red for no defect.
+- Finding 8, a failing window's spill directory: plans/testing/26.
+
+### How a later plan records its runs
+
+`tools/checks/checks run <check>...` (for example `tools/checks/checks run
+batch1 campaign:metamorphic`, or `run all`) appends a line a check to
+`tools/checks/ledger.tsv`, which the plan commits with its own commits.
+`tools/checks/checks status [--since <ref>]` prints, for each of the 27 checks
+(default, nine configurations, examples, sixteen campaigns), whether it is
+green at HEAD, its last green commit on a clean tree, the commits touching
+`src/main` since and its last run, then the commits since `<ref>` that touch
+`src/main` and no file under `src/test`.
 
 ## Launch prompt
 
