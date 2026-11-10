@@ -61,6 +61,30 @@ class ParquetTestingTest {
     assertTrue(problems.mkString("\n"), problems.isEmpty)
   }
 
+  /** pyarrow left NaN out of `floats.parquet`'s bounds, so each float column's
+    * maximum is Infinity while a row holds NaN, which the engine orders above
+    * it: a pushed `"double" > 'Infinity'` was judged by that maximum, skipped
+    * the only row group and returned nothing where `"double" + 0 >
+    * 'Infinity'` returned the NaN (plans/testing/22, finding 1). */
+  @Test def aPushedComparisonKeepsTheNaNPyarrowsBoundsLeaveOut(): Unit = {
+    val catalog = new Catalog
+    catalog.register("t", ParquetReader.fromPath(Root.resolve("pyarrow/floats.parquet").toString))
+    def find(sql: String): Seq[Double] =
+      SqlEngine.execute(sql, catalog, ExecutionOptions.Default).batches.flatMap { b =>
+        (0 until b.numRows).map(r => b.column(0).getBoxed(r).asInstanceOf[Number].doubleValue)
+      }.toSeq
+    def same(want: Seq[Double], got: Seq[Double]): Boolean =
+      want.length == got.length && want.zip(got).forall { case (a, b) => java.lang.Double.compare(a, b) == 0 }
+    for (c <- Seq("float", "double", "half"); (op, want) <- Seq(
+        ">" -> Seq(Double.NaN), ">=" -> Seq(Double.NaN, Double.PositiveInfinity), "<>" -> Seq(1.5, Double.NaN,
+          Double.NegativeInfinity, -0.0, if (c == "float") Float.MinPositiveValue.toDouble else if (c == "double")
+            Double.MinPositiveValue else 5.9604645E-8f.toDouble))) {
+      val sql = s"""SELECT "$c" FROM t WHERE "$c" $op 'Infinity'"""
+      val got = find(sql)
+      assertTrue(s"$sql gave $got, not $want", same(want, got))
+    }
+  }
+
   /** What is wrong with `l`'s file against its line, if anything. */
   private def check(l: Line): Option[String] = {
     val path = Root.resolve(l.file)

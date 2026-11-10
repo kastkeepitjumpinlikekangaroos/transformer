@@ -818,9 +818,17 @@ ship a fix or move something from "not done" to "done".
     `u8 > '-1'` skipped every group (the binder reads the quoted `'-1'` as the
     INT -1; a bare `-1` is a negation, which is not pushed). Its decoding
     (`UnsignedNarrowInts`) pushes no comparison.
-  Floats were probed too and are right: a group holding `NaN` is kept for
-  `d > x`, as the engine's total order (`NaN` above everything) needs, and a
-  group holding one signed zero is kept for a bound at the other.
+  - A float column's bounds may leave `NaN` out. The format says a writer
+    should, Arrow does (pyarrow's `floats.parquet` has a maximum of
+    `Infinity` beside a `NaN`), and parquet-mr does not: it keeps `NaN` as
+    the maximum, and its reader then sets the bounds aside. The engine orders
+    `NaN` above every number, so a pushed `d > x`, judged by the maximum, skipped
+    a group of Arrow's whose `NaN` it holds for (finding 1 of
+    [plans/testing/22](../plans/testing/22-pushdown-soundness.md)). A float
+    column pushes only `<`, `<=` and `=` now
+    (`ParquetFilterTranslator.floatComparisonPushes`). The floats were probed
+    when the string order was found, against parquet-mr's files alone, whose
+    bounds a `NaN` never lies outside.
 - **Predicate pushdown into parquet is best-effort partial.** The translator
   in `ParquetFilterTranslator` handles `c <op> lit` and its swapped form,
   `c IS NULL` / `c IS NOT NULL`, `c IN (lit, lit, …)` / `c NOT IN (…)` over
@@ -830,9 +838,10 @@ ship a fix or move something from "not done" to "done".
   logic on NULL-in-list interacts with row-group skipping in a way the
   current translator can't safely approximate; let the residual FilterExec
   handle it. Computed expressions (`a - b > 0`), two-column predicates
-  (`a > b`), `LIKE`, decimal columns, `IN` with non-literal items and a float
-  comparison with a zero or `NaN` literal (a file orders `-0.0` below `0.0`,
-  which the engine calls equal, and may leave `NaN` out of its statistics) are
+  (`a > b`), `LIKE`, decimal columns, `IN` with non-literal items, `>`, `>=`
+  and `<>` on a float column, and a float comparison with a zero or `NaN`
+  literal (a file orders `-0.0` below `0.0`, which the engine calls equal, and
+  may leave `NaN` out of its statistics: the float rule above) are
   also dropped from the AND-chain, and so is any comparison on a timestamp
   column, whatever the literal (an `Instant` from `CURRENT_TIMESTAMP` or a
   count): a parquet TIMESTAMP's statistics are in the unit its file stores,
@@ -2739,6 +2748,30 @@ regression test and its seed taken out of the replay file again:
   property's own guard already counted such a plan as "failed on its data";
   the oracle does too now
   (`ForcedPlanFuzzTest.regressionAFailureOnItsDataAsThePlanIsMadeIsTheQuerysOwn`).
+
+## Wrong answers parquet pushdown gave (2026-11-10, fixed)
+
+The 2026-11-09 survey's parquet audit found a pushed predicate skipping row
+groups that held rows it keeps, with no error
+([plans/testing/22](../plans/testing/22-pushdown-soundness.md)). No test could
+see it: `ParquetDifferential` judged pushdown against statistics parquet-mr
+wrote, the vendored files were read whole, and every pushdown test built its
+predicate as a literal of the column's own type.
+
+- **A pushed `>`, `>=` or `<>` on a float column dropped `NaN` rows.** Arrow
+  leaves `NaN` out of a float column's bounds, as the format says to, and the
+  engine orders `NaN` above every number, so a row group of 1.0, `NaN` and
+  4.0 had a maximum of 4.0, and `x >= 4.5`, judged by it, skipped the group
+  and lost the `NaN`; `"double" > 'Infinity'` returned no row of pyarrow's
+  `floats.parquet`, and `x <> 4.0` lost the `NaN` of a group whose bounds were
+  both 4.0. `ordersFloatsAlike` refused a zero or `NaN` literal only, though
+  its own comment said a file may leave `NaN` out. Decision 1 (a) of the
+  plan, taken as recommended while the user was away (2026-11-10, not yet
+  confirmed): a float column pushes `<`, `<=` and `=` only
+  (`ParquetFilterTranslator.floatComparisonPushes`), each judged by a bound no
+  left-out `NaN` lies past
+  (`ParquetExternalFormatTest.aPushedFloatComparisonKeepsTheNaNAFilesBoundsLeaveOut`,
+  over Arrow's statistics and parquet-mr's, `ParquetTestingTest.aPushedComparisonKeepsTheNaNPyarrowsBoundsLeaveOut`).
 
 ## What the literature oracles held out (2026-11-02, held for the user)
 

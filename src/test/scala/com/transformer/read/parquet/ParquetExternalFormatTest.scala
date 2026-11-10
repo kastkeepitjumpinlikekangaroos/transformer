@@ -656,6 +656,75 @@ class ParquetExternalFormatTest {
     assertEquals(Seq(emoji), find(s"s = '$emoji'"))
   }
 
+  /** The row groups the statistics let `view`'s pushed filter skip, over a
+    * read of every partition. */
+  private def rowGroupsSkipped(view: CatalogView): Long = {
+    var n = 0L
+    val recorder = new ParquetReader.MetricsRecorder {
+      def addBytesRead(b: Long): Unit = ()
+      def addRowGroupsRead(g: Long): Unit = ()
+      def addRowGroupsSkipped(g: Long): Unit = n += g
+      def addPredicatePushedDown(x: Long): Unit = ()
+    }
+    val r = view.asInstanceOf[ParquetReader]
+    (0 until r.numPartitions).foreach(p => r.readPartitionWithMetrics(p, recorder).foreach(_ => ()))
+    n
+  }
+
+  /** A file's statistics may leave NaN out of a FLOAT or DOUBLE column's
+    * bounds, as Arrow's do, and the engine orders NaN above every number, so
+    * a group holding 1.0, NaN and 4.0 has a maximum of 4.0 and a NaN that
+    * `x >= 4.5` holds for. A pushed `>`, `>=` or `<>` was judged by that
+    * maximum and skipped the group, NaN and all: `x >= 4.5` returned nothing
+    * and `x <> 4.0` lost the NaN of a group whose bounds were both 4.0
+    * (plans/testing/22, finding 1). None of the three is pushed on a float
+    * column now; `<`, `<=` and `=`, which no left-out NaN can hold for, still
+    * skip the groups they rule out. parquet-mr keeps a NaN as the maximum,
+    * and its reader then sets the bounds aside, so its own files answered
+    * right: both kinds of file, and both float types, are held to the
+    * answer. */
+  @Test def aPushedFloatComparisonKeepsTheNaNAFilesBoundsLeaveOut(): Unit = {
+    import com.transformer.sql.plan._
+    for (physical <- Seq("double", "float"); arrow <- Seq(true, false)) {
+      def value(d: Double): Any = if (physical == "float") d.toFloat else d
+      val groups = Seq(Seq(1.0, Double.NaN, 4.0), Seq(4.0, Double.NaN), Seq(10.0, 20.0)).map(_.map(value))
+      val path = newDir().resolve("nan.parquet")
+      ExternalParquet.writeRowGroups(path, ExternalParquet.schema(s"message m { optional $physical x; }"),
+        groups.map(g => (g.map(v => Seq[Any](v)), ExternalParquet.Layout())))
+      if (arrow) ExternalParquet.rewriteStatistics(path)((g, _, _) => ExternalParquet.arrowFloatStatistics(groups(g)))
+      val label = s"$physical, ${if (arrow) "Arrow's" else "parquet-mr's"} statistics"
+      val view = ParquetReader.fromPath(path.toString, 8192, 1L)
+      // A quoted literal is read as the column's type, so it reaches the
+      // translator as a literal of it on either column.
+      def find(where: String): Seq[Double] =
+        query(s"SELECT x FROM t WHERE $where", "t" -> view).map(_.head.asInstanceOf[Number].doubleValue)
+      def same(want: Seq[Double], got: Seq[Double]): Boolean =
+        want.length == got.length && want.zip(got).forall { case (a, b) => java.lang.Double.compare(a, b) == 0 }
+      for ((where, want) <- Seq(
+          "x >= '4.5'" -> Seq(Double.NaN, Double.NaN, 10.0, 20.0),
+          "x > '4.0'" -> Seq(Double.NaN, Double.NaN, 10.0, 20.0),
+          "x > 'Infinity'" -> Seq(Double.NaN, Double.NaN),
+          "'4.5' <= x" -> Seq(Double.NaN, Double.NaN, 10.0, 20.0),
+          "x <> '4.0'" -> Seq(1.0, Double.NaN, Double.NaN, 10.0, 20.0),
+          "x < '4.5'" -> Seq(1.0, 4.0, 4.0),
+          "x <= '4.0'" -> Seq(1.0, 4.0, 4.0),
+          "x = '20.0'" -> Seq(20.0))) {
+        val got = find(where)
+        assertTrue(s"$label: $where gave $got, not $want", same(want, got))
+      }
+      def cmp(op: String, v: Double): Expr =
+        BinOpExpr(op, ColRefExpr(0, "x", view.schema.fields(0).dataType), LitExpr(value(v), view.schema.fields(0).dataType),
+          DataType.BooleanType)
+      for (op <- Seq(">", ">=", "<>"))
+        assertEquals(s"$label: x $op 4.5", None, view.withPushdownFilter(cmp(op, 4.5)))
+      // What is still pushed skips what it rules out: `x < 4.5` the group of
+      // 10 and 20, which both writers bound; `x = 20` the two groups holding
+      // a NaN, which only Arrow's statistics bound.
+      assertEquals(s"$label: x < 4.5", 1L, rowGroupsSkipped(view.withPushdownFilter(cmp("<", 4.5)).get))
+      assertEquals(s"$label: x = 20", if (arrow) 2L else 0L, rowGroupsSkipped(view.withPushdownFilter(cmp("=", 20.0)).get))
+    }
+  }
+
   /** `s LIKE 'prefix%'` skips the row groups whose statistics bound no string
     * that starts with the prefix, and keeps every match: one group a range of
     * strings (ASCII, two-byte characters whose last byte the successor bound

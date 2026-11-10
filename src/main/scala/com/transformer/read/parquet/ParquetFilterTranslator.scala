@@ -56,9 +56,10 @@ import org.apache.parquet.io.api.Binary
   *     point and the engine by UTF-16 code unit, which disagree there (see
   *     [[ordersAlike]])
   *   - decimal columns
-  *   - a comparison of a float or double column with a zero or NaN literal:
-  *     parquet orders -0.0 below 0.0 where the engine calls them equal, and a
-  *     file's statistics may hold or leave out NaN (see [[ordersFloatsAlike]])
+  *   - on a float or double column, `>`, `>=` and `<>`, and any comparison
+  *     with a zero or NaN literal: a file's statistics may leave NaN out of a
+  *     column's bounds, and may hold either zero as one (see
+  *     [[floatComparisonPushes]])
   *
   * Returns None when nothing could be pushed.
   */
@@ -230,21 +231,41 @@ object ParquetFilterTranslator {
     Some(if (negated) FilterApi.not(disjunction) else disjunction)
   }
 
+  /** Whether `c op lit`, on a FLOAT or DOUBLE column `c`, may be judged
+    * against a file's statistics: the rule every float comparison is pushed
+    * by.
+    *
+    * The engine orders floats with NaN above every number and equal to
+    * itself, and -0.0 equal to 0.0 (`Ops.floatCompare`). A file's statistics
+    * order them as `Double.compare` does, and may leave NaN out of a column's
+    * minimum and maximum: the format says to, and Arrow does (parquet-mr
+    * keeps a NaN as the maximum, and its reader then sets the bounds aside).
+    * So a row group's maximum may lie below a NaN the group holds, and its
+    * minimum is never above a value it holds but NaN, which is above them
+    * all:
+    *
+    *   - `<` and `<=` are judged by the minimum, and are pushed: a group whose
+    *     minimum is at or past `lit` holds no value below it, a NaN included.
+    *   - `=` is judged by both bounds, and is pushed: a NaN equals no number.
+    *   - `>`, `>=` and `<>` are not: each is judged by the maximum (`<>` by the
+    *     minimum equal to the maximum), which may have left out a NaN that
+    *     holds them. A `>` on `x > 4.5` skipped a group of 1.0, NaN and 4.0
+    *     whose maximum was 4.0, and lost the NaN.
+    *   - a zero or NaN literal is pushed by no operator: a file orders -0.0
+    *     below 0.0, which the engine calls equal, so `x = 0.0` could skip a
+    *     group of -0.0s, and NaN is no bound a file need keep.
+    *
+    * Away from zero and NaN the two orders agree on which side of `lit` every
+    * number lies. */
+  private def floatComparisonPushes(op: String, lit: Double): Boolean =
+    lit != 0.0 && !lit.isNaN && (op == "<" || op == "<=" || op == "=")
+
   /** Build a parquet `FilterPredicate` for `<column> <op> <literal>`.
     *
     * Returns None for type/op combinations that don't translate (decimal
     * columns, unsupported operators, null literals, etc.) so the caller can
     * drop the conjunct.
     */
-  /** Whether parquet judges a comparison with the float `lit` as the engine
-    * does. Parquet orders floats as `Double.compare` does, and its statistics
-    * may keep a -0.0 or a 0.0 as a bound, or leave NaN out, while the engine
-    * calls -0.0 and 0.0 equal and NaN equal to NaN (`Ops.floatCompare`): so
-    * `x = 0.0` could drop a row group whose values are all -0.0. Away from
-    * zero and NaN the two orders agree on which side of `lit` every value
-    * lies. */
-  private def ordersFloatsAlike(lit: Double): Boolean = lit != 0.0 && !lit.isNaN
-
   private def compareToLiteral(name: String, dt: DataType, op: String, value: Any): Option[FilterPredicate] = {
     if (value == null) return None
     dt match {
@@ -285,27 +306,21 @@ object ParquetFilterTranslator {
       case DataType.FloatType =>
         val col = FilterApi.floatColumn(name)
         val lit = java.lang.Float.valueOf(value.asInstanceOf[Number].floatValue)
-        if (!ordersFloatsAlike(lit.doubleValue)) return None
+        if (!floatComparisonPushes(op, lit.doubleValue)) return None
         op match {
           case "=" => Some(FilterApi.eq(col, lit))
-          case "!=" | "<>" => Some(FilterApi.notEq(col, lit))
           case "<" => Some(FilterApi.lt(col, lit))
           case "<=" => Some(FilterApi.ltEq(col, lit))
-          case ">" => Some(FilterApi.gt(col, lit))
-          case ">=" => Some(FilterApi.gtEq(col, lit))
           case _ => None
         }
       case DataType.DoubleType =>
         val col = FilterApi.doubleColumn(name)
         val lit = java.lang.Double.valueOf(value.asInstanceOf[Number].doubleValue)
-        if (!ordersFloatsAlike(lit.doubleValue)) return None
+        if (!floatComparisonPushes(op, lit.doubleValue)) return None
         op match {
           case "=" => Some(FilterApi.eq(col, lit))
-          case "!=" | "<>" => Some(FilterApi.notEq(col, lit))
           case "<" => Some(FilterApi.lt(col, lit))
           case "<=" => Some(FilterApi.ltEq(col, lit))
-          case ">" => Some(FilterApi.gt(col, lit))
-          case ">=" => Some(FilterApi.gtEq(col, lit))
           case _ => None
         }
       case DataType.BooleanType =>

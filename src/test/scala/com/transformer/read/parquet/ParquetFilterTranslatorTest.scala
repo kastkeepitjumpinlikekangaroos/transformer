@@ -78,19 +78,26 @@ class ParquetFilterTranslatorTest {
   // Translator-level: shape coverage.
   // ─────────────────────────────────────────────────────────────────────
 
-  /** A float comparison with a zero or NaN literal is not pushed: a file's
-    * statistics order -0.0 below 0.0 and may leave NaN out, where the engine
-    * calls the two zeros equal and NaN equal to NaN, so `x = 0.0` could drop a
-    * row group of -0.0s (plans/robustness/21). Away from zero it still pushes. */
-  @Test def doesNotTranslateAFloatComparisonWithAZeroOrNaN(): Unit = {
-    for (t <- Seq(DataType.DoubleType, DataType.FloatType); op <- Seq("=", "<>", "<", "<=", ">", ">=")) {
-      val zero = if (t == DataType.FloatType) java.lang.Float.valueOf(0.0f) else java.lang.Double.valueOf(0.0)
-      val negZero = if (t == DataType.FloatType) java.lang.Float.valueOf(-0.0f) else java.lang.Double.valueOf(-0.0)
-      val nan = if (t == DataType.FloatType) java.lang.Float.valueOf(Float.NaN) else java.lang.Double.valueOf(Double.NaN)
-      val one = if (t == DataType.FloatType) java.lang.Float.valueOf(1.5f) else java.lang.Double.valueOf(1.5)
-      for (v <- Seq[Any](zero, negZero, nan))
-        assertEquals(s"$t $op $v", None, ParquetFilterTranslator.translate(BinOpExpr(op, col("x", t), lit(v, t), DataType.BooleanType)))
-      assertTrue(s"$t $op 1.5", ParquetFilterTranslator.translate(BinOpExpr(op, col("x", t), lit(one, t), DataType.BooleanType)).isDefined)
+  /** The rule a float comparison is pushed by. A file's statistics may leave
+    * NaN out of a column's maximum, which the engine orders above every
+    * number, so `>`, `>=` and `<>` on a FLOAT or DOUBLE column, each judged by
+    * the maximum, are not pushed (decision 1 of plans/testing/22); `<`, `<=`
+    * and `=` are. No comparison with a zero or NaN literal is pushed: a file
+    * orders -0.0 below 0.0, which the engine calls equal, so `x = 0.0` could
+    * drop a row group of -0.0s (plans/robustness/21). The swapped form is the
+    * comparison it reads as: `1.5 > x` is `x < 1.5`. */
+  @Test def aFloatComparisonPushesOnlyWhereNoBoundCanLeaveOutARowItHoldsFor(): Unit = {
+    for (t <- Seq(DataType.DoubleType, DataType.FloatType); op <- Seq("=", "<>", "!=", "<", "<=", ">", ">=")) {
+      def box(d: Double): Any = if (t == DataType.FloatType) java.lang.Float.valueOf(d.toFloat) else java.lang.Double.valueOf(d)
+      def push(e: Expr) = ParquetFilterTranslator.translate(e)
+      for (v <- Seq[Any](box(0.0), box(-0.0), box(Double.NaN)))
+        assertEquals(s"$t $op $v", None, push(BinOpExpr(op, col("x", t), lit(v, t), DataType.BooleanType)))
+      val pushed = Set("=", "<", "<=")
+      for (v <- Seq(1.5, -1.5, Double.PositiveInfinity, Double.NegativeInfinity)) {
+        assertEquals(s"$t $op $v", pushed(op), push(BinOpExpr(op, col("x", t), lit(box(v), t), DataType.BooleanType)).isDefined)
+        val swapped = Map(">" -> "<", ">=" -> "<=", "<" -> ">", "<=" -> ">=").getOrElse(op, op)
+        assertEquals(s"$v $op $t", pushed(swapped), push(BinOpExpr(op, lit(box(v), t), col("x", t), DataType.BooleanType)).isDefined)
+      }
     }
   }
 

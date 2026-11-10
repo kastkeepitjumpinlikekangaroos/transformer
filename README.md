@@ -1180,10 +1180,21 @@ InputFilePath("data.csv",
   column against a literal with a character at or past U+D800, since a file
   orders strings by their UTF-8 bytes and the engine by UTF-16 code unit, and
   the two disagree where a character from U+E000 to U+FFFF meets one past
-  U+FFFF, and a comparison of a `FLOAT` or `DOUBLE` column with zero or `NaN`,
-  since a file orders `-0.0` below the `0.0` the engine calls equal to it and
-  may leave `NaN` out of its statistics) drop through as residual filtering.
+  U+FFFF, and on a `FLOAT` or `DOUBLE` column `>`, `>=` and `<>`, and any
+  comparison with zero or `NaN`) drop through as residual filtering.
   `IS NULL` pushes on any column but a decimal.
+- The float rule. A file's statistics may leave `NaN` out of a column's
+  minimum and maximum (the format says to, and Arrow does), and the engine
+  orders `NaN` above every number, so a row group of `1.0`, `NaN` and `4.0`
+  may have a maximum of `4.0` and still hold a row `x >= 4.5` keeps. So on a
+  `FLOAT` or `DOUBLE` column only `<`, `<=` and `=` are pushed: `<` and
+  `<=` are judged by the minimum, which no `NaN` lies below, and `=` by both
+  bounds, which a `NaN` equals neither of. `>`, `>=` and `<>` are judged by
+  the maximum, and stay in the residual filter. No comparison with zero or
+  `NaN` is pushed: a file orders `-0.0` below the `0.0` the engine calls
+  equal to it. A pushed `>` on a float column lost the `NaN` rows of every
+  row group whose bounds left them out (`"double" > 'Infinity'` returned no
+  row of pyarrow's `floats.parquet`, where it holds a `NaN`).
 - Write: vectorized. Each batch's vectors go to parquet-mr's column writers
   a column at a time, and a full row group's pages to its file writer: no
   record call per row, no `SimpleGroup`, no boxing per cell. A row group ends

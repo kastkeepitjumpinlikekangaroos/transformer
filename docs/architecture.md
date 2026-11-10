@@ -1117,7 +1117,13 @@ every file's statistics judge a comparison as the engine would
 literal but a range only against one with every character below U+D800, since
 its statistics are in UTF-8 (code point) order and the engine compares UTF-16
 code units, and the two orders differ only where a character from U+E000 to
-U+FFFF meets a surrogate pair (`ordersAlike`). The translator drops unsupported
+U+FFFF meets a surrogate pair (`ordersAlike`). A FLOAT or DOUBLE column pushes
+`<`, `<=` and `=` only, and none against a zero or NaN literal
+(`floatComparisonPushes`): a file's statistics may leave NaN out of a
+column's bounds, as Arrow's do, and the engine orders it above every number,
+so `>`, `>=` and `<>`, judged by the maximum, could skip a group holding a
+NaN they hold for; a file also orders -0.0 below the 0.0 the engine calls
+equal to it. The translator drops unsupported
 conjuncts from the AND-chain rather than refusing to push the whole predicate;
 the residual `FilterExec` covers them.
 

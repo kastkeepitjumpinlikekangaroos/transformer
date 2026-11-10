@@ -6,7 +6,7 @@ import org.apache.parquet.column.ParquetProperties
 import org.apache.parquet.column.ParquetProperties.WriterVersion
 import org.apache.parquet.example.data.Group
 import org.apache.parquet.example.data.simple.SimpleGroupFactory
-import org.apache.parquet.format.{FileMetaData, Util}
+import org.apache.parquet.format.{FileMetaData, Statistics, Util}
 import org.apache.parquet.hadoop.{ParquetFileWriter, ParquetReader => MrReader}
 import org.apache.parquet.hadoop.example.{ExampleParquetWriter, GroupReadSupport}
 import org.apache.parquet.hadoop.metadata.CompressionCodecName
@@ -205,6 +205,63 @@ object ExternalParquet {
       Util.writeFileMetaData(metadata, footer)
       footer.toByteArray
     }
+
+  /** Rewrite each column chunk's statistics in the footer of the file at
+    * `path` in place, as another writer would have written them: `edit(group,
+    * column, statistics)` takes the format's own Thrift record of the
+    * statistics of chunk `column` of row group `group` (null where it has
+    * none) and gives the record to write instead, null for none. A chunk's
+    * pages, and the statistics each page header carries, are left as they
+    * are. */
+  def rewriteStatistics(path: Path)(edit: (Int, Int, Statistics) => Statistics): Unit =
+    rewriteFooter(path) { metadata =>
+      metadata.getRow_groups.asScala.zipWithIndex.foreach { case (rowGroup, g) =>
+        rowGroup.getColumns.asScala.zipWithIndex.foreach { case (chunk, c) =>
+          val meta = chunk.getMeta_data
+          val edited = edit(g, c, if (meta.isSetStatistics) meta.getStatistics else null)
+          if (edited == null) meta.unsetStatistics() else meta.setStatistics(edited)
+        }
+      }
+    }
+
+  /** The statistics Arrow writes for a FLOAT or DOUBLE column chunk holding
+    * `values` (each a `Float`, a `Double` or null): the NULLs it counts, and
+    * bounds over the values that are not NaN, a minimum of 0.0 written as
+    * -0.0 and a maximum of -0.0 as 0.0, or no bounds when no value is a
+    * number (`CleanStatistic` in Arrow's `statistics.cc`, as pyarrow 26
+    * writes them; the format says to leave NaN out of a bound). parquet-mr
+    * keeps a NaN as the maximum, and its reader then sets the bounds aside. */
+  def arrowFloatStatistics(values: Seq[Any]): Statistics = {
+    val s = new Statistics()
+    s.setNull_count(values.count(_ == null).toLong)
+    val floats = values.exists(_.isInstanceOf[Float])
+    val numbers = values.collect { case f: Float => f.toDouble; case d: Double => d }.filterNot(_.isNaN)
+    if (numbers.nonEmpty) {
+      val min = numbers.min(Ordering.Double.TotalOrdering)
+      val max = numbers.max(Ordering.Double.TotalOrdering)
+      // Either zero orders as the other: the bound that could be either is
+      // the one that keeps both.
+      val (lo, hi) = (if (min == 0.0) -0.0 else min, if (max == 0.0) 0.0 else max)
+      def bytes(d: Double): Array[Byte] =
+        if (floats) plain(d.toFloat) else plain(d)
+      s.setMin_value(bytes(lo)); s.setMax_value(bytes(hi))
+      s.setMin(bytes(lo)); s.setMax(bytes(hi))
+    }
+    s
+  }
+
+  /** `v` as PLAIN encodes it, which is how a footer's statistics hold a
+    * bound: an `Int`, `Long`, `Float` or `Double` little-endian, a `String`
+    * as its UTF-8 bytes, a byte array as it is. */
+  def plain(v: Any): Array[Byte] = v match {
+    case i: Int => ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(i).array
+    case l: Long => ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(l).array
+    case f: Float => ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putFloat(f).array
+    case d: Double => ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putDouble(d).array
+    case s: String => s.getBytes(StandardCharsets.UTF_8)
+    case b: Array[Byte] => b
+    case other => throw new IllegalArgumentException(s"no PLAIN bytes for ${other.getClass.getName}")
+  }
 
   /** Rewrite the footer of the file at `path` in place as bytes: `edit`
     * takes the footer's compact Thrift and gives the footer to write, which
