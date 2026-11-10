@@ -1,18 +1,19 @@
 load("@rules_scala//scala:scala.bzl", "scala_junit_test")
 
-# Perf-tagged regression guard for the jaffle workload.
+# Perf-tagged regression guards for the jaffle workload, one target a mode,
+# since `DataJob.forceSpill` and `MetricsCollector.globalDefault` are read once
+# a JVM: each target's JVM starts with its own settings (plans/testing/20).
 #
-# Tagged `perf` so it's opt-in via `bazel test //... --test_tag_filters=perf`.
-# The default `bazel test //...` invocation does NOT run this — it's slow
-# (~10s in-process per iteration × 5 iterations × 2 modes ≈ 100s) and the
-# baselines it compares against are machine-dependent. Re-capture the
-# baselines via the procedure in docs/benchmarking.md before relying on the
-# regression numbers on a new machine.
+# Tagged `perf` so they're opt-in via `bazel test //... --test_tag_filters=perf`.
+# The default `bazel test //...` invocation does NOT run them: the baselines
+# they compare against are machine-dependent. Re-capture the baselines via the
+# procedure in docs/benchmarking.md before relying on the regression numbers
+# on a new machine.
 #
 # Pulls in:
 #   - //src/main/scala/com/transformer/job — DirectoryJobLoader for
-#     in-process jaffle invocation.
-#   - //src/main/scala/com/transformer/core — Settings.ForceSpill, and
+#     in-process jaffle invocation, and DataJob.forceSpill.
+#   - //src/main/scala/com/transformer/core — MetricsCollector, and
 #     TaskMetricsRecord for reading the `_perf.json` files written into each
 #     iteration's output dir.
 #   - //src/main/scala/com/transformer/temporal — TemporalVariables for the
@@ -22,27 +23,46 @@ load("@rules_scala//scala:scala.bzl", "scala_junit_test")
 #     for the bench library.
 #   - data = jaffle job files + checked-in baselines, so they live in the
 #     runfiles tree.
+JAFFLE_REGRESSION_DEPS = [
+    "//benchmarks/macro:macro_bench_lib",
+    "//src/main/scala/com/transformer/core",
+    "//src/main/scala/com/transformer/job",
+    "//src/main/scala/com/transformer/temporal",
+    "@maven//:junit_junit",
+]
+
+JAFFLE_REGRESSION_DATA = [
+    "//benchmarks/baseline:baseline_files",
+    "//examples/jaffle_shop:jaffle_job_data",
+]
+
+# Spill off, against benchmarks/baseline/jaffle_shop.json, 20%.
 scala_junit_test(
     name = "jaffle_regression_test",
-    srcs = ["JaffleRegressionTest.scala"],
-    suffixes = ["Test"],
-    # `perf` tag plus the default `--test_tag_filters=-perf` in .bazelrc:
-    # the default `bazel test //...` invocation excludes this target;
-    # opt-in via `bazel test //... --test_tag_filters=perf`. See the
-    # comment in `.bazelrc` for the rationale.
-    tags = ["perf"],
     size = "large",
-    data = [
-        "//benchmarks/baseline:baseline_files",
-        "//examples/jaffle_shop:jaffle_job_data",
+    srcs = ["JaffleRegressionTest.scala"],
+    data = JAFFLE_REGRESSION_DATA,
+    jvm_flags = ["-Dtransformer.metrics.enabled=true"],
+    suffixes = ["Test"],
+    tags = ["perf"],
+    deps = JAFFLE_REGRESSION_DEPS,
+)
+
+# Spill on for every task, where every iteration must spill (a spill counter
+# above zero: jaffle's hash joins spill, grace hash), against
+# benchmarks/baseline/jaffle_shop_spill.json, 25%.
+scala_junit_test(
+    name = "jaffle_spill_regression_test",
+    size = "large",
+    srcs = ["JaffleRegressionTest.scala"],
+    data = JAFFLE_REGRESSION_DATA,
+    jvm_flags = [
+        "-Dtransformer.macro.force_spill=true",
+        "-Dtransformer.metrics.enabled=true",
     ],
-    deps = [
-        "//benchmarks/macro:macro_bench_lib",
-        "//src/main/scala/com/transformer/core",
-        "//src/main/scala/com/transformer/job",
-        "//src/main/scala/com/transformer/temporal",
-        "@maven//:junit_junit",
-    ],
+    suffixes = ["Test"],
+    tags = ["perf"],
+    deps = JAFFLE_REGRESSION_DEPS,
 )
 
 # What one small spill file costs to write and read back, held under 2 ms

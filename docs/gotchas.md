@@ -2697,6 +2697,24 @@ first time since the round-3 merge
   limit sets, not the capacity. The failing windows also left the spill
   directory of the first one that had spilled, which every later test's
   check then reported: a failure path plans/testing/26 owns.
+- **The spill-on jaffle guard ran with spill off.** `JaffleRegressionTest`
+  set `transformer.macro.force_spill` (and `transformer.metrics.enabled`)
+  inside each test method, but `DataJob.forceSpill` and
+  `MetricsCollector.globalDefault` are read once a JVM, when their objects
+  load. JUnit ran the spill-off method first, so the spill-on method ran with
+  `DataJob.forceSpill` false in every iteration (printed on 2026-11-10: the
+  property `true`, the flag `false`) and was compared with the spill-on
+  baseline, which had not spilled either: captured on 2026-05-20, it has
+  every spill counter at 0. The guard is two targets now, each JVM started
+  with its own settings (`bench:jaffle_regression_test`,
+  `bench:jaffle_spill_regression_test`), the spill-on one failing an
+  iteration whose operators spilled nothing; with spill on today jaffle's hash
+  joins spill (grace hash) and its aggregates stay under their 64 MiB floor.
+  Both baselines were captured again, through the macro bench's documented
+  `bazel run` command, which had failed in the runner's runfiles directory
+  until it resolved its paths against `BUILD_WORKING_DIRECTORY`
+  (benchmarking.md §5). A setting read once a JVM is a target's `jvm_flags`,
+  never a `System.setProperty` in a test.
 
 ## What the literature oracles held out (2026-11-02, held for the user)
 

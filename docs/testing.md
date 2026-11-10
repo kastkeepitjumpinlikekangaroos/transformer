@@ -17,7 +17,7 @@ corresponding `src/test/scala/...` target. New behaviour without a test is
 not done — find the relevant target in the [test inventory](#test-inventory)
 below.
 
-The default `bazel test //...` excludes the perf-tagged regression test
+The default `bazel test //...` excludes the perf-tagged regression tests
 under `//src/test/scala/com/transformer/bench` via the
 `--test_tag_filters=-perf` line in `.bazelrc`. Opt in via
 `bazel test //... --test_tag_filters=perf` after changes that intentionally
@@ -248,7 +248,7 @@ manifest that could not reach a Failed or Skipped task's `_run.json` — and, re
 | `core/metrics/metrics_collector_test` | Sub-plan 1 of the instrumentation work — disabled-path identity (planner returns un-wrapped operators given default `ExecutionOptions`), enabled-path shape (`OperatorMetrics` tree for a Scan→Filter→Project query), `TaskMetricsRecord` round-trip including the operator tree + per-task CPU / allocation / GC fields, partial-counts survival on a failed task. Also covers `MetricsCollector.parseBool` semantics + `globalDefault` resolution + ThreadMXBean `isInstanceOf` guard; **a `_perf.json` round-trips a task name holding half a surrogate pair** (it was never written) |
 | `core/metrics/operator_counters_test` | Sub-plan 2 — per-operator custom counters across HashAggregate / HashJoin / Sort / Distinct / Window / Scan / Exchange. Index-drift asserts (`IdxCounterNames.length == highest Idx + 1`) for each operator catch counter-array vs index-constant mismatches; per-operator populated-counter tests build a small fixture, drain through a `MetricsNode`, assert `groupCount` / `buildSideRows` / `comparatorCalls` / `partitionCount` / `bytesRead` / `rowsRoutedShard*` populate to the expected values. Covers the spill-on path for HashAggregate too — a tiny-threshold spill fixture asserts non-zero `spillEvents` + `bytesSpilled`. From the 2026-11-02 mutation campaign (plans/testing/19): **a hash join built without saying which side builds its right one** (`hashJoinExecBuildsItsRightSideByDefault`); its `buildNanos` is a duration within the run, not a reading of the clock; and **an aggregate over no rows buffers no bytes** under spill on the codec path (`hashAggregateExecOverNoRowsBuffersNoBytes`) |
 | `sql/exec/metrics_plan_wrap_test` | `PhysicalPlanner.plan` wrap path — confirms that when `opts.metricsEnabled = true` every operator in the returned tree carries a `metricsNode`, ids are pre-order indices, and the wrapped tree's `execute(p)` chains through `MeteredIterator`. When `metricsEnabled = false` the planner returns the un-wrapped tree byte-for-byte (object-identity gate on the operator references). |
-| `bench/jaffle_regression_test` | **Perf-tagged.** Opt-in via `bazel test //... --test_tag_filters=perf`. Runs jaffle twice (spill-off and spill-on), parses each iteration's `_perf.json` files, asserts no task's median wall time regressed by more than 20% (spill-off) or 25% (spill-on) against `benchmarks/baseline/jaffle_shop{,_spill}.json`. Excluded from the default `bazel test //...` invocation via `.bazelrc`'s `--test_tag_filters=-perf` because the baselines are machine-dependent — see [Performance regression guard](#performance-regression-guard) |
+| `bench/jaffle_regression_test`, `bench/jaffle_spill_regression_test` | **Perf-tagged.** Opt-in via `bazel test //... --test_tag_filters=perf`. One target a mode, each JVM started with its own `transformer.macro.force_spill` and metrics setting, both read once a JVM (plans/testing/20, finding 7: one target that set them inside each test method ran its spill-on mode with spill off). Each runs jaffle in-process, parses each iteration's `_perf.json` files, asserts no task's median wall time regressed by more than 20% (spill-off) or 25% (spill-on) against `benchmarks/baseline/jaffle_shop{,_spill}.json` (both captured again on 2026-11-10), and the spill-on one that every iteration spilled (a `bytesSpilled` counter above zero). Excluded from the default `bazel test //...` invocation via `.bazelrc`'s `--test_tag_filters=-perf` because the baselines are machine-dependent — see [Performance regression guard](#performance-regression-guard) |
 
 `JobSession` is not thin UI: it opens a job directory and rebuilds a finished run
 from its records, and `gui/job_session_test` plus the `Hydration` oracle in
@@ -2366,8 +2366,8 @@ the perf-tagged regression test. Short summary:
   (spill-off) and `benchmarks/baseline/jaffle_shop_spill.json` (spill-on).
   Polymarket is dev-local (`benchmarks/baseline/local.polymarket.json`,
   gitignored).
-- `jaffle_regression_test` is the perf-tagged JUnit guard. Opt-in via
-  `--test_tag_filters=perf`. Re-capture baselines after intentional perf
+- `jaffle_regression_test` and `jaffle_spill_regression_test` are the
+  perf-tagged JUnit guards, one a mode. Opt-in via `--test_tag_filters=perf`. Re-capture baselines after intentional perf
   changes — see the procedure in
   [`docs/benchmarking.md` §5](benchmarking.md#5-regression-guard).
 - `bench/spill_file_cost_test`, also perf-tagged, holds one small spill file's

@@ -156,8 +156,8 @@ object MacroBenchRunner {
       iterations = iterations,
       warmup = warmup,
       forceSpill = forceSpill,
-      outputPath = Paths.get(resolvedOutput),
-      benchOutputDir = outputDir.map(Paths.get(_)),
+      outputPath = fromCaller(resolvedOutput),
+      benchOutputDir = outputDir.map(fromCaller),
       executionTime = executionTime,
       xmx = xmx)
   }
@@ -174,19 +174,29 @@ object MacroBenchRunner {
     case "jaffle" =>
       val jar = deployJar.getOrElse("bazel-bin/examples/jaffle_shop/jaffle_shop_deploy.jar")
       val dir = jobDir.getOrElse("examples/jaffle_shop/job")
-      (Paths.get(jar), Paths.get(dir))
+      (fromCaller(jar), fromCaller(dir))
     case "polymarket" =>
       val jar = deployJar.getOrElse("bazel-bin/examples/polymarket/polymarket_deploy.jar")
       val dir = jobDir.getOrElse("examples/polymarket/job")
-      (Paths.get(jar), Paths.get(dir))
+      (fromCaller(jar), fromCaller(dir))
     case "custom" =>
       val jar = deployJar.getOrElse(
         throw new IllegalArgumentException("--workload custom requires --deploy-jar"))
       val dir = jobDir.getOrElse(
         throw new IllegalArgumentException("--workload custom requires --job-dir"))
-      (Paths.get(jar), Paths.get(dir))
+      (fromCaller(jar), fromCaller(dir))
     case other =>
       throw new IllegalArgumentException(s"unknown --workload '$other' (expected jaffle / polymarket / custom)")
+  }
+
+  /** A path the command line gave, against the directory `bazel run` was run
+    * from (`BUILD_WORKING_DIRECTORY`), since `bazel run` starts the runner in
+    * its runfiles, where the workloads' relative jar and job paths, and a
+    * relative `--output`, name nothing; run outside Bazel, against the working
+    * directory. */
+  private def fromCaller(path: String): Path = {
+    val p = Paths.get(path)
+    Option(System.getenv("BUILD_WORKING_DIRECTORY")).filter(_ => !p.isAbsolute).fold(p)(d => Paths.get(d).resolve(p))
   }
 
   private def printUsage(): Unit = {

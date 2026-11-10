@@ -4,7 +4,7 @@ build --java_language_version=21
 build --tool_java_language_version=21
 
 # Two tag families are excluded from the default `bazel test //...`:
-#  - `perf`: the perf-tagged regression test under
+#  - `perf`: the perf-tagged regression tests under
 #    //src/test/scala/com/transformer/bench, opt-in via
 #    `bazel test //... --test_tag_filters=perf` — its machine-dependent
 #    baselines make the assertion meaningless off the machine that captured them.

@@ -4,15 +4,15 @@
   "iterations": 5,
   "warmup": 1,
   "forceSpill": false,
-  "capturedAt": "2026-05-20T17:16:40.222942Z",
+  "capturedAt": "2026-11-10T13:50:41.414442Z",
   "_comment": "Machine-dependent baseline. Re-capture by running `bazel run //benchmarks/macro:macro_bench_runner -- --workload jaffle --iterations 5 --output benchmarks/baseline/jaffle_shop.json` and committing the result. See docs/benchmarking.md for the full procedure.",
   "tasks": [
     {
       "taskName": "customer_orders_summary",
-      "wallNanosMedian": 50567000,
-      "wallNanosP95": 52204000,
-      "wallNanosStddev": 2204970,
-      "wallNanosSamples": [47092000, 50567000, 48894000, 52204000, 52183000],
+      "wallNanosMedian": 24670000,
+      "wallNanosP95": 29497000,
+      "wallNanosStddev": 2788524,
+      "wallNanosSamples": [24966000, 22302000, 23121000, 24670000, 29497000],
       "operatorTreeMedian": {
     "id": 0,
     "name": "ProjectExec",
@@ -21,7 +21,7 @@
     "rowsOut": 935,
     "batchesIn": 1,
     "batchesOut": 1,
-    "wallNanos": 806167,
+    "wallNanos": 744499,
     "counters": {},
     "children": [
       {
@@ -32,20 +32,20 @@
         "rowsOut": 935,
         "batchesIn": 1,
         "batchesOut": 1,
-        "wallNanos": 783292,
+        "wallNanos": 722042,
         "counters": {
           "groupCount": 935,
           "hashMapPeakSize": 935,
-          "keyCodecPath": 2,
-          "mergeNanos": 9958,
-          "partialAggregateNanos": 29865000,
+          "keyCodecPath": 3,
+          "mergeNanos": 16041,
+          "partialAggregateNanos": 16309292,
           "spillEvents": 0,
           "bytesSpilled": 0,
           "spillRunsWritten": 0,
           "spillRunsRead": 0,
           "serdeWriteNanos": 0,
           "serdeReadNanos": 0,
-          "mergeFromSpillNanos": 5208,
+          "mergeFromSpillNanos": 9125,
           "peakInMemoryBytes": 0
         },
         "children": [
@@ -57,9 +57,9 @@
             "rowsOut": 61948,
             "batchesIn": 8,
             "batchesOut": 8,
-            "wallNanos": 15467998,
+            "wallNanos": 8067457,
             "counters": {
-              "bytesRead": 3197475,
+              "bytesRead": 3187506,
               "rowGroupsRead": 1,
               "rowGroupsSkipped": 0,
               "predicatePushedDownCount": 0
@@ -73,10 +73,10 @@
     },
     {
       "taskName": "customers",
-      "wallNanosMedian": 47798000,
-      "wallNanosP95": 53031000,
-      "wallNanosStddev": 2757786,
-      "wallNanosSamples": [47798000, 45637000, 47484000, 48949000, 53031000],
+      "wallNanosMedian": 24146000,
+      "wallNanosP95": 24333000,
+      "wallNanosStddev": 747389,
+      "wallNanosSamples": [23657000, 22543000, 24146000, 24333000, 24280000],
       "operatorTreeMedian": {
     "id": 0,
     "name": "ProjectExec",
@@ -85,7 +85,7 @@
     "rowsOut": 935,
     "batchesIn": 1,
     "batchesOut": 1,
-    "wallNanos": 220499,
+    "wallNanos": 1145959,
     "counters": {},
     "children": [
       {
@@ -96,15 +96,15 @@
         "rowsOut": 935,
         "batchesIn": 1,
         "batchesOut": 1,
-        "wallNanos": 64167,
+        "wallNanos": 1005624,
         "counters": {
           "buildSideRows": 935,
           "probeSideRows": 935,
           "matchedRows": 935,
           "unmatchedRows": 0,
-          "buildNanos": 3541958,
-          "probeNanos": 2815542,
-          "keyCodecPath": 2,
+          "buildNanos": 1241750,
+          "probeNanos": 963208,
+          "keyCodecPath": 3,
           "bucketCount": 0,
           "bytesSpilledBuild": 0,
           "bytesSpilledProbe": 0,
@@ -120,9 +120,9 @@
             "rowsOut": 935,
             "batchesIn": 1,
             "batchesOut": 1,
-            "wallNanos": 355542,
+            "wallNanos": 899125,
             "counters": {
-              "bytesRead": 43659,
+              "bytesRead": 43724,
               "rowGroupsRead": 1,
               "rowGroupsSkipped": 0,
               "predicatePushedDownCount": 0
@@ -137,9 +137,9 @@
             "rowsOut": 935,
             "batchesIn": 1,
             "batchesOut": 1,
-            "wallNanos": 764457,
+            "wallNanos": 1098708,
             "counters": {
-              "bytesRead": 62505,
+              "bytesRead": 62342,
               "rowGroupsRead": 1,
               "rowGroupsSkipped": 0,
               "predicatePushedDownCount": 0
@@ -153,10 +153,10 @@
     },
     {
       "taskName": "locations",
-      "wallNanosMedian": 27913000,
-      "wallNanosP95": 33284000,
-      "wallNanosStddev": 2997190,
-      "wallNanosSamples": [30472000, 27913000, 33284000, 25542000, 27486000],
+      "wallNanosMedian": 6377000,
+      "wallNanosP95": 7477000,
+      "wallNanosStddev": 676503,
+      "wallNanosSamples": [6674000, 5635000, 6377000, 7477000, 6207000],
       "operatorTreeMedian": {
     "id": 0,
     "name": "ProjectExec",
@@ -165,7 +165,7 @@
     "rowsOut": 6,
     "batchesIn": 1,
     "batchesOut": 1,
-    "wallNanos": 3201791,
+    "wallNanos": 1748292,
     "counters": {},
     "children": [
       {
@@ -176,9 +176,9 @@
         "rowsOut": 6,
         "batchesIn": 1,
         "batchesOut": 1,
-        "wallNanos": 3183959,
+        "wallNanos": 1737710,
         "counters": {
-          "bytesRead": 565,
+          "bytesRead": 563,
           "rowGroupsRead": 1,
           "rowGroupsSkipped": 0,
           "predicatePushedDownCount": 0
@@ -190,10 +190,10 @@
     },
     {
       "taskName": "order_items",
-      "wallNanosMedian": 425447000,
-      "wallNanosP95": 461038000,
-      "wallNanosStddev": 19415309,
-      "wallNanosSamples": [420925000, 416658000, 461038000, 425447000, 449303000],
+      "wallNanosMedian": 157550000,
+      "wallNanosP95": 160702000,
+      "wallNanosStddev": 3123797,
+      "wallNanosSamples": [158931000, 160702000, 153738000, 153732000, 157550000],
       "operatorTreeMedian": {
     "id": 0,
     "name": "ProjectExec",
@@ -202,7 +202,7 @@
     "rowsOut": 90900,
     "batchesIn": 12,
     "batchesOut": 12,
-    "wallNanos": 7024541,
+    "wallNanos": 32444334,
     "counters": {},
     "children": [
       {
@@ -213,15 +213,15 @@
         "rowsOut": 90900,
         "batchesIn": 12,
         "batchesOut": 12,
-        "wallNanos": 6863582,
+        "wallNanos": 32350956,
         "counters": {
           "buildSideRows": 10,
           "probeSideRows": 90900,
-          "matchedRows": 10,
+          "matchedRows": 90900,
           "unmatchedRows": 0,
-          "buildNanos": 3450708,
-          "probeNanos": 149883583,
-          "keyCodecPath": 2,
+          "buildNanos": 358292,
+          "probeNanos": 31558958,
+          "keyCodecPath": 3,
           "bucketCount": 0,
           "bytesSpilledBuild": 0,
           "bytesSpilledProbe": 0,
@@ -237,15 +237,15 @@
             "rowsOut": 90900,
             "batchesIn": 12,
             "batchesOut": 12,
-            "wallNanos": 6323750,
+            "wallNanos": 27348501,
             "counters": {
               "buildSideRows": 10,
               "probeSideRows": 90900,
-              "matchedRows": 10,
+              "matchedRows": 90900,
               "unmatchedRows": 0,
-              "buildNanos": 3067875,
-              "probeNanos": 112014958,
-              "keyCodecPath": 2,
+              "buildNanos": 1083333,
+              "probeNanos": 25731250,
+              "keyCodecPath": 3,
               "bucketCount": 0,
               "bytesSpilledBuild": 0,
               "bytesSpilledProbe": 0,
@@ -261,15 +261,15 @@
                 "rowsOut": 90900,
                 "batchesIn": 12,
                 "batchesOut": 12,
-                "wallNanos": 4348249,
+                "wallNanos": 22929836,
                 "counters": {
                   "buildSideRows": 61948,
                   "probeSideRows": 90900,
-                  "matchedRows": 61465,
+                  "matchedRows": 90900,
                   "unmatchedRows": 0,
-                  "buildNanos": 27839916,
-                  "probeNanos": 49511125,
-                  "keyCodecPath": 2,
+                  "buildNanos": 14752292,
+                  "probeNanos": 22611167,
+                  "keyCodecPath": 3,
                   "bucketCount": 0,
                   "bytesSpilledBuild": 0,
                   "bytesSpilledProbe": 0,
@@ -285,9 +285,9 @@
                     "rowsOut": 90900,
                     "batchesIn": 12,
                     "batchesOut": 12,
-                    "wallNanos": 31249250,
+                    "wallNanos": 17512167,
                     "counters": {
-                      "bytesRead": 5658805,
+                      "bytesRead": 5650133,
                       "rowGroupsRead": 1,
                       "rowGroupsSkipped": 0,
                       "predicatePushedDownCount": 0
@@ -302,9 +302,9 @@
                     "rowsOut": 61948,
                     "batchesIn": 8,
                     "batchesOut": 8,
-                    "wallNanos": 11563875,
+                    "wallNanos": 10795415,
                     "counters": {
-                      "bytesRead": 2994149,
+                      "bytesRead": 2985453,
                       "rowGroupsRead": 1,
                       "rowGroupsSkipped": 0,
                       "predicatePushedDownCount": 0
@@ -321,9 +321,9 @@
                 "rowsOut": 10,
                 "batchesIn": 1,
                 "batchesOut": 1,
-                "wallNanos": 311126,
+                "wallNanos": 910501,
                 "counters": {
-                  "bytesRead": 1079,
+                  "bytesRead": 1082,
                   "rowGroupsRead": 1,
                   "rowGroupsSkipped": 0,
                   "predicatePushedDownCount": 0
@@ -340,7 +340,7 @@
             "rowsOut": 10,
             "batchesIn": 1,
             "batchesOut": 1,
-            "wallNanos": 280792,
+            "wallNanos": 301625,
             "counters": {
               "bytesRead": 201,
               "rowGroupsRead": 1,
@@ -356,10 +356,10 @@
     },
     {
       "taskName": "order_items_summary",
-      "wallNanosMedian": 142289000,
-      "wallNanosP95": 198835000,
-      "wallNanosStddev": 34494970,
-      "wallNanosSamples": [198835000, 182150000, 141604000, 113028000, 142289000],
+      "wallNanosMedian": 97370000,
+      "wallNanosP95": 101463000,
+      "wallNanosStddev": 4891843,
+      "wallNanosSamples": [97370000, 100108000, 89336000, 94051000, 101463000],
       "operatorTreeMedian": {
     "id": 0,
     "name": "ProjectExec",
@@ -368,7 +368,7 @@
     "rowsOut": 61465,
     "batchesIn": 8,
     "batchesOut": 8,
-    "wallNanos": 3570831,
+    "wallNanos": 7383289,
     "counters": {},
     "children": [
       {
@@ -379,39 +379,52 @@
         "rowsOut": 61465,
         "batchesIn": 8,
         "batchesOut": 8,
-        "wallNanos": 3490959,
+        "wallNanos": 7337709,
         "counters": {
           "groupCount": 61465,
           "hashMapPeakSize": 61465,
-          "keyCodecPath": 2,
-          "mergeNanos": 10584,
-          "partialAggregateNanos": 62020750,
+          "keyCodecPath": 3,
+          "mergeNanos": 8208,
+          "partialAggregateNanos": 55938458,
           "spillEvents": 0,
           "bytesSpilled": 0,
           "spillRunsWritten": 0,
           "spillRunsRead": 0,
           "serdeWriteNanos": 0,
           "serdeReadNanos": 0,
-          "mergeFromSpillNanos": 6667,
+          "mergeFromSpillNanos": 6000,
           "peakInMemoryBytes": 0
         },
         "children": [
           {
             "id": 2,
-            "name": "ScanExec",
+            "name": "ProjectExec",
             "partition": 0,
             "rowsIn": 90900,
             "rowsOut": 90900,
             "batchesIn": 12,
             "batchesOut": 12,
-            "wallNanos": 34815666,
-            "counters": {
-              "bytesRead": 6264594,
-              "rowGroupsRead": 1,
-              "rowGroupsSkipped": 0,
-              "predicatePushedDownCount": 0
-            },
-            "children": []
+            "wallNanos": 25392210,
+            "counters": {},
+            "children": [
+              {
+                "id": 3,
+                "name": "ScanExec",
+                "partition": 0,
+                "rowsIn": 90900,
+                "rowsOut": 90900,
+                "batchesIn": 12,
+                "batchesOut": 12,
+                "wallNanos": 25329170,
+                "counters": {
+                  "bytesRead": 6249374,
+                  "rowGroupsRead": 1,
+                  "rowGroupsSkipped": 0,
+                  "predicatePushedDownCount": 0
+                },
+                "children": []
+              }
+            ]
           }
         ]
       }
@@ -420,10 +433,10 @@
     },
     {
       "taskName": "order_supplies_summary",
-      "wallNanosMedian": 37354000,
-      "wallNanosP95": 41786000,
-      "wallNanosStddev": 3014231,
-      "wallNanosSamples": [41786000, 35562000, 35585000, 37354000, 41203000],
+      "wallNanosMedian": 8328000,
+      "wallNanosP95": 10274000,
+      "wallNanosStddev": 1089654,
+      "wallNanosSamples": [8328000, 7617000, 10274000, 9410000, 8021000],
       "operatorTreeMedian": {
     "id": 0,
     "name": "ProjectExec",
@@ -432,7 +445,7 @@
     "rowsOut": 10,
     "batchesIn": 1,
     "batchesOut": 1,
-    "wallNanos": 106167,
+    "wallNanos": 39834,
     "counters": {},
     "children": [
       {
@@ -443,20 +456,20 @@
         "rowsOut": 10,
         "batchesIn": 1,
         "batchesOut": 1,
-        "wallNanos": 86500,
+        "wallNanos": 27459,
         "counters": {
           "groupCount": 10,
           "hashMapPeakSize": 10,
-          "keyCodecPath": 2,
-          "mergeNanos": 13000,
-          "partialAggregateNanos": 9069916,
+          "keyCodecPath": 3,
+          "mergeNanos": 6417,
+          "partialAggregateNanos": 1511125,
           "spillEvents": 0,
           "bytesSpilled": 0,
           "spillRunsWritten": 0,
           "spillRunsRead": 0,
           "serdeWriteNanos": 0,
           "serdeReadNanos": 0,
-          "mergeFromSpillNanos": 7583,
+          "mergeFromSpillNanos": 3834,
           "peakInMemoryBytes": 0
         },
         "children": [
@@ -468,9 +481,9 @@
             "rowsOut": 65,
             "batchesIn": 1,
             "batchesOut": 1,
-            "wallNanos": 2422666,
+            "wallNanos": 1161584,
             "counters": {
-              "bytesRead": 1521,
+              "bytesRead": 1519,
               "rowGroupsRead": 1,
               "rowGroupsSkipped": 0,
               "predicatePushedDownCount": 0
@@ -484,10 +497,10 @@
     },
     {
       "taskName": "orders",
-      "wallNanosMedian": 273131000,
-      "wallNanosP95": 299451000,
-      "wallNanosStddev": 14977057,
-      "wallNanosSamples": [263788000, 262930000, 299451000, 280374000, 273131000],
+      "wallNanosMedian": 107544000,
+      "wallNanosP95": 112479000,
+      "wallNanosStddev": 3333073,
+      "wallNanosSamples": [110242000, 107544000, 112479000, 104474000, 105409000],
       "operatorTreeMedian": {
     "id": 0,
     "name": "ProjectExec",
@@ -496,7 +509,7 @@
     "rowsOut": 61948,
     "batchesIn": 8,
     "batchesOut": 8,
-    "wallNanos": 10076084,
+    "wallNanos": 18453167,
     "counters": {},
     "children": [
       {
@@ -507,15 +520,15 @@
         "rowsOut": 61948,
         "batchesIn": 8,
         "batchesOut": 8,
-        "wallNanos": 7852874,
+        "wallNanos": 17924795,
         "counters": {
           "buildSideRows": 61465,
           "probeSideRows": 61948,
           "matchedRows": 61465,
-          "unmatchedRows": 0,
-          "buildNanos": 25682791,
-          "probeNanos": 49278083,
-          "keyCodecPath": 2,
+          "unmatchedRows": 483,
+          "buildNanos": 11834542,
+          "probeNanos": 16480127,
+          "keyCodecPath": 3,
           "bucketCount": 0,
           "bytesSpilledBuild": 0,
           "bytesSpilledProbe": 0,
@@ -531,9 +544,9 @@
             "rowsOut": 61948,
             "batchesIn": 8,
             "batchesOut": 8,
-            "wallNanos": 19812668,
+            "wallNanos": 8314963,
             "counters": {
-              "bytesRead": 2994149,
+              "bytesRead": 2985453,
               "rowGroupsRead": 1,
               "rowGroupsSkipped": 0,
               "predicatePushedDownCount": 0
@@ -548,9 +561,9 @@
             "rowsOut": 61465,
             "batchesIn": 8,
             "batchesOut": 8,
-            "wallNanos": 14472168,
+            "wallNanos": 8060459,
             "counters": {
-              "bytesRead": 2399687,
+              "bytesRead": 2395791,
               "rowGroupsRead": 1,
               "rowGroupsSkipped": 0,
               "predicatePushedDownCount": 0
@@ -564,10 +577,10 @@
     },
     {
       "taskName": "products",
-      "wallNanosMedian": 28125000,
-      "wallNanosP95": 33685000,
-      "wallNanosStddev": 4899184,
-      "wallNanosSamples": [33685000, 28595000, 28125000, 21871000, 22393000],
+      "wallNanosMedian": 7977000,
+      "wallNanosP95": 8907000,
+      "wallNanosStddev": 723348,
+      "wallNanosSamples": [6958000, 7647000, 7977000, 8267000, 8907000],
       "operatorTreeMedian": {
     "id": 0,
     "name": "ProjectExec",
@@ -576,7 +589,7 @@
     "rowsOut": 10,
     "batchesIn": 1,
     "batchesOut": 1,
-    "wallNanos": 1051334,
+    "wallNanos": 1834207,
     "counters": {},
     "children": [
       {
@@ -587,9 +600,9 @@
         "rowsOut": 10,
         "batchesIn": 1,
         "batchesOut": 1,
-        "wallNanos": 977167,
+        "wallNanos": 1813292,
         "counters": {
-          "bytesRead": 1079,
+          "bytesRead": 1082,
           "rowGroupsRead": 1,
           "rowGroupsSkipped": 0,
           "predicatePushedDownCount": 0
@@ -601,10 +614,10 @@
     },
     {
       "taskName": "stg_customers",
-      "wallNanosMedian": 672198000,
-      "wallNanosP95": 736481000,
-      "wallNanosStddev": 42334064,
-      "wallNanosSamples": [736481000, 666294000, 672198000, 715764000, 629661000],
+      "wallNanosMedian": 293552000,
+      "wallNanosP95": 315122000,
+      "wallNanosStddev": 15008587,
+      "wallNanosSamples": [283267000, 315122000, 285380000, 293552000, 312552000],
       "operatorTreeMedian": {
     "id": 0,
     "name": "ProjectExec",
@@ -613,7 +626,7 @@
     "rowsOut": 935,
     "batchesIn": 1,
     "batchesOut": 1,
-    "wallNanos": 787876,
+    "wallNanos": 247209,
     "counters": {},
     "children": [
       {
@@ -624,7 +637,7 @@
         "rowsOut": 935,
         "batchesIn": 1,
         "batchesOut": 1,
-        "wallNanos": 4959,
+        "wallNanos": 9249,
         "counters": {
           "bytesRead": 0,
           "rowGroupsRead": 0,
@@ -638,10 +651,10 @@
     },
     {
       "taskName": "stg_locations",
-      "wallNanosMedian": 684880000,
-      "wallNanosP95": 750037000,
-      "wallNanosStddev": 42502616,
-      "wallNanosSamples": [750037000, 684880000, 682062000, 734259000, 645222000],
+      "wallNanosMedian": 326979000,
+      "wallNanosP95": 346750000,
+      "wallNanosStddev": 11259425,
+      "wallNanosSamples": [326979000, 341623000, 321658000, 323941000, 346750000],
       "operatorTreeMedian": {
     "id": 0,
     "name": "ProjectExec",
@@ -650,7 +663,7 @@
     "rowsOut": 6,
     "batchesIn": 1,
     "batchesOut": 1,
-    "wallNanos": 22375,
+    "wallNanos": 676667,
     "counters": {},
     "children": [
       {
@@ -661,7 +674,7 @@
         "rowsOut": 6,
         "batchesIn": 1,
         "batchesOut": 1,
-        "wallNanos": 999,
+        "wallNanos": 4709,
         "counters": {
           "bytesRead": 0,
           "rowGroupsRead": 0,
@@ -675,10 +688,10 @@
     },
     {
       "taskName": "stg_order_items",
-      "wallNanosMedian": 249735000,
-      "wallNanosP95": 269966000,
-      "wallNanosStddev": 13651707,
-      "wallNanosSamples": [269966000, 254049000, 231839000, 249735000, 248165000],
+      "wallNanosMedian": 150604000,
+      "wallNanosP95": 153530000,
+      "wallNanosStddev": 5073897,
+      "wallNanosSamples": [153530000, 152593000, 148291000, 150604000, 140838000],
       "operatorTreeMedian": {
     "id": 0,
     "name": "ProjectExec",
@@ -687,7 +700,7 @@
     "rowsOut": 90900,
     "batchesIn": 12,
     "batchesOut": 12,
-    "wallNanos": 139879,
+    "wallNanos": 110371,
     "counters": {},
     "children": [
       {
@@ -698,7 +711,7 @@
         "rowsOut": 90900,
         "batchesIn": 12,
         "batchesOut": 12,
-        "wallNanos": 6247,
+        "wallNanos": 6375,
         "counters": {
           "bytesRead": 0,
           "rowGroupsRead": 0,
@@ -712,10 +725,10 @@
     },
     {
       "taskName": "stg_orders",
-      "wallNanosMedian": 372521000,
-      "wallNanosP95": 432420000,
-      "wallNanosStddev": 27834678,
-      "wallNanosSamples": [379682000, 368437000, 364954000, 432420000, 372521000],
+      "wallNanosMedian": 143479000,
+      "wallNanosP95": 157745000,
+      "wallNanosStddev": 7529473,
+      "wallNanosSamples": [142675000, 149556000, 157745000, 143479000, 138294000],
       "operatorTreeMedian": {
     "id": 0,
     "name": "ProjectExec",
@@ -724,7 +737,7 @@
     "rowsOut": 61948,
     "batchesIn": 8,
     "batchesOut": 8,
-    "wallNanos": 14590042,
+    "wallNanos": 4102541,
     "counters": {},
     "children": [
       {
@@ -735,7 +748,7 @@
         "rowsOut": 61948,
         "batchesIn": 8,
         "batchesOut": 8,
-        "wallNanos": 13043,
+        "wallNanos": 7335,
         "counters": {
           "bytesRead": 0,
           "rowGroupsRead": 0,
@@ -749,10 +762,10 @@
     },
     {
       "taskName": "stg_products",
-      "wallNanosMedian": 685189000,
-      "wallNanosP95": 750580000,
-      "wallNanosStddev": 42866635,
-      "wallNanosSamples": [750580000, 685189000, 681535000, 734437000, 644791000],
+      "wallNanosMedian": 327438000,
+      "wallNanosP95": 346926000,
+      "wallNanosStddev": 11365101,
+      "wallNanosSamples": [327438000, 342056000, 321708000, 323828000, 346926000],
       "operatorTreeMedian": {
     "id": 0,
     "name": "ProjectExec",
@@ -761,7 +774,7 @@
     "rowsOut": 10,
     "batchesIn": 1,
     "batchesOut": 1,
-    "wallNanos": 1311875,
+    "wallNanos": 2495876,
     "counters": {},
     "children": [
       {
@@ -772,7 +785,7 @@
         "rowsOut": 10,
         "batchesIn": 1,
         "batchesOut": 1,
-        "wallNanos": 1000,
+        "wallNanos": 3167,
         "counters": {
           "bytesRead": 0,
           "rowGroupsRead": 0,
@@ -786,10 +799,10 @@
     },
     {
       "taskName": "stg_supplies",
-      "wallNanosMedian": 684859000,
-      "wallNanosP95": 749899000,
-      "wallNanosStddev": 42784884,
-      "wallNanosSamples": [749899000, 684859000, 681618000, 734186000, 644307000],
+      "wallNanosMedian": 327908000,
+      "wallNanosP95": 346044000,
+      "wallNanosStddev": 10943807,
+      "wallNanosSamples": [327908000, 341624000, 321675000, 323869000, 346044000],
       "operatorTreeMedian": {
     "id": 0,
     "name": "ProjectExec",
@@ -798,7 +811,7 @@
     "rowsOut": 65,
     "batchesIn": 1,
     "batchesOut": 1,
-    "wallNanos": 1568752,
+    "wallNanos": 2840417,
     "counters": {},
     "children": [
       {
@@ -809,7 +822,7 @@
         "rowsOut": 65,
         "batchesIn": 1,
         "batchesOut": 1,
-        "wallNanos": 750,
+        "wallNanos": 4833,
         "counters": {
           "bytesRead": 0,
           "rowGroupsRead": 0,
@@ -823,10 +836,10 @@
     },
     {
       "taskName": "supplies",
-      "wallNanosMedian": 25299000,
-      "wallNanosP95": 30122000,
-      "wallNanosStddev": 4685797,
-      "wallNanosSamples": [30122000, 19162000, 29472000, 22217000, 25299000],
+      "wallNanosMedian": 8500000,
+      "wallNanosP95": 8813000,
+      "wallNanosStddev": 911890,
+      "wallNanosSamples": [8554000, 6579000, 7695000, 8813000, 8500000],
       "operatorTreeMedian": {
     "id": 0,
     "name": "ProjectExec",
@@ -835,7 +848,7 @@
     "rowsOut": 65,
     "batchesIn": 1,
     "batchesOut": 1,
-    "wallNanos": 1537292,
+    "wallNanos": 3007375,
     "counters": {},
     "children": [
       {
@@ -846,9 +859,9 @@
         "rowsOut": 65,
         "batchesIn": 1,
         "batchesOut": 1,
-        "wallNanos": 1526374,
+        "wallNanos": 2995250,
         "counters": {
-          "bytesRead": 1521,
+          "bytesRead": 1519,
           "rowGroupsRead": 1,
           "rowGroupsSkipped": 0,
           "predicatePushedDownCount": 0

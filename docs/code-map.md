@@ -238,7 +238,7 @@ navigation hint, not a comprehensive directory listing.
   `TRANSFORMER_METRICS_ENABLED=1`, aggregates per-task wall-time stats
   (median / p95 / stddev) and emits a single result JSON. `BenchDiff`
   compares two of those JSONs and exits non-zero on regression. Driven
-  by the perf-tagged regression test under
+  by the perf-tagged regression tests under
   `//src/test/scala/com/transformer/bench/` and by the manual baseline
   regeneration procedure documented in `docs/benchmarking.md`.
 - `benchmarks/baseline/` — checked-in macro-bench baselines.

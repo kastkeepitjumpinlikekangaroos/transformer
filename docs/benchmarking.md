@@ -254,7 +254,17 @@ git add benchmarks/baseline/jaffle_shop.json benchmarks/baseline/jaffle_shop_spi
 ```
 
 The `--force-spill` flag sets the JVM sysprop
-`transformer.macro.force_spill=true` on each spawned subprocess. The runner
+`transformer.macro.force_spill=true` on each spawned subprocess. Spill on is
+not spilling: an operator spills past its threshold, at least 64 MiB by
+default (`Spill.effectiveThresholdBytes`). On 2026-11-10 jaffle's hash joins
+spilled with spill on (grace hash, 16 buckets, up to 10 MB a side) and its
+aggregates did not; the spill-on baseline captured on 2026-05-20 had every
+spill counter at 0. The runner resolves a relative `--output`, `--job-dir`,
+`--deploy-jar` and the workloads' default paths against the directory
+`bazel run` was run from (`BUILD_WORKING_DIRECTORY`), since `bazel run`
+starts it in its runfiles; until 2026-11-10 these commands failed there with
+`Unable to access jarfile bazel-bin/examples/jaffle_shop/jaffle_shop_deploy.jar`.
+The runner
 ([`DataJob.buildExecutionOptions`](../src/main/scala/com/transformer/job/DataJob.scala))
 honors that sysprop globally: every task's `ExecutionOptions.spillEnabled`
 becomes true regardless of the per-task `output.json` config. This mirrors
@@ -334,16 +344,32 @@ echo "Exit: $?"  # 0
 
 The perf-tagged JUnit test
 [`JaffleRegressionTest`](../src/test/scala/com/transformer/bench/JaffleRegressionTest.scala)
-runs jaffle twice (spill-off and spill-on), parses the `_perf.json` files,
-and asserts no task regressed by more than the per-mode threshold.
+runs jaffle in-process, two warmups and three measured iterations, parses the
+`_perf.json` files, and asserts no task regressed by more than its mode's
+threshold. It is two targets, one a mode, since `DataJob.forceSpill` and
+`MetricsCollector.globalDefault` are read once a JVM: each JVM starts with
+its own settings (`jvm_flags`). `jaffle_regression_test` runs with spill off;
+`jaffle_spill_regression_test` with `transformer.macro.force_spill=true`, and
+fails an iteration whose operators spilled nothing (`bytesSpilled` counters, a
+join's two sides included), so it cannot compare an unspilled run with the
+spill-on baseline. Until plans/testing/20 one target set both settings inside
+each test method: the spill-off method ran first, so the spill-on one ran
+with `DataJob.forceSpill` false in every iteration (seen by printing it,
+2026-11-10), against a spill-on baseline that had not spilled either.
 
 ```bash
 # Opt-in via the perf tag filter:
 bazel test //... --test_tag_filters=perf
 
-# Or target the test directly:
+# Or target one mode directly:
 bazel test //src/test/scala/com/transformer/bench:jaffle_regression_test --test_tag_filters=perf
+bazel test //src/test/scala/com/transformer/bench:jaffle_spill_regression_test --test_tag_filters=perf
 ```
+
+Both baselines were captured again on 2026-11-10 (plans/testing/20), on the
+8-core machine with nothing else running: the ones before dated from
+2026-05-20, before the perf rounds, and the spill-off guard passed against
+them by a wide margin, as a guard against a slower engine cannot fail.
 
 Default `bazel test //...` excludes the test via the
 `--test_tag_filters=-perf` line in [`.bazelrc`](../.bazelrc) — the
