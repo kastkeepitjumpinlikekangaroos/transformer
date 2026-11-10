@@ -55,6 +55,17 @@ class ForcedPlanFuzzTest {
       count = Props.seedCountOr(DefaultStrategySeeds)
     ) { c => ForcedPlans.checkStrategies(c.value, strategies(c)); () }
 
+  /** A CTE read more than once is computed as its plan is made
+    * (`CteResolver`), so a failure on its data, here `-(c1)` over the smallest
+    * BIGINT, stopped `ForcedPlans.joinPaths` before any join ran, and the
+    * property took it for its own failure, where the query's answer meets it
+    * as the query's (found by the first nightly `forced_plan` campaign at
+    * seed 20261110027679, plans/testing/20; the case is that seed's). */
+  @Test def regressionAFailureOnItsDataAsThePlanIsMadeIsTheQuerysOwn(): Unit = {
+    val c = generate(new Rng(20261110027679L))
+    assertTrue("the strategies ran", ForcedPlans.checkStrategies(c.value, strategies(c)).nonEmpty)
+  }
+
   /** Runs of three inner tables or more are written in other orders, of four
     * or more too, and both runs of an order check something: over a block of
     * seeds, the cases a run binds in and is layout-invariant, and the orders

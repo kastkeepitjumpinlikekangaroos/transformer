@@ -340,6 +340,10 @@ object ForcedPlans {
         val paths =
           try joinPaths(catalog, text, s.options)
           catch {
+            // A CTE read more than once is computed as the plan is made
+            // (CteResolver), so a failure on its data stops the planning
+            // here; the answer below meets it as the query's own.
+            case scala.util.control.NonFatal(e) if CleanRejection.isDataError(e) => Vector.empty
             case e: IllegalArgumentException => throw new AssertionError(
               s"[forced-plans] the plan respelled as $s does not plan: ${e.getMessage}\n  query:   $sql\n  printed:\n$text", e)
           }

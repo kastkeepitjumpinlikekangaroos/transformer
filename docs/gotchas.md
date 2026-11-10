@@ -2730,6 +2730,15 @@ regression test and its seed taken out of the replay file again:
   `decimal(19,0)` (`plan-roundtrip-text`, seed 20261110026533). It keeps the
   operand in parentheses now
   (`PlanSqlTest.theNegationOfTheSmallestBigintsMagnitudeStaysADecimal`).
+- **The forced-plan oracle took a CTE's failure on its data for its own.** A
+  CTE read more than once is computed as its plan is made (`CteResolver`), so
+  `ForcedPlans.joinPaths`, which plans a respelled query to read its joins'
+  paths, met `-(c1)` overflowing on the smallest BIGINT before any join ran,
+  and the exception left the property, where the query's answer meets the
+  same failure as its own (`forced-strategies`, seed 20261110027679). The
+  property's own guard already counted such a plan as "failed on its data";
+  the oracle does too now
+  (`ForcedPlanFuzzTest.regressionAFailureOnItsDataAsThePlanIsMadeIsTheQuerysOwn`).
 
 ## What the literature oracles held out (2026-11-02, held for the user)
 
