@@ -40,6 +40,13 @@ import java.time.temporal.{ChronoUnit, JulianFields}
   * is laid out its own way ([[Layout]]): dictionary or plain, a dictionary
   * that overflows into plain pages, pages of one row, data pages v1 or v2,
   * byte-stream-split floats, and every codec the classpath carries.
+  *
+  * A column's name may hold what a path into the file could misread: a dot,
+  * a dot at its end (parquet-mr's split at dots drops the empty field after
+  * it, which can leave another column's name), a space, a double quote, a
+  * character past ASCII, or capitals a query writes in lower case. A file's
+  * footer says what its writer's statistics say ([[Stats]]): parquet-mr's,
+  * Arrow's, none, or a string's bounds cut short.
   */
 object ParquetGen {
 
@@ -425,15 +432,59 @@ object ParquetGen {
   /** A column of one file: its name, how the file stores it, and whether the
     * file forbids NULLs in it. */
   final case class FileColumn(name: String, kind: Kind, required: Boolean) {
-    def footerLine: String = s"${if (required) "required" else "optional"} ${kind.physical} $name${kind.annotation};"
+    def footerLine: String = s"${if (required) "required" else "optional"} ${kind.physical} ${shownName(name)}${kind.annotation};"
   }
+
+  /** A name as [[PqFile.schemaText]] shows it: as it is when parquet-mr's
+    * schema text could read it back, else in double quotes. */
+  private def shownName(name: String): String =
+    if (name.nonEmpty && name.forall(ch => ch.isLetterOrDigit || ch == '_' || ch == '.')) name
+    else "\"" + name.replace("\"", "\"\"") + "\""
 
   /** Rows of one row group, each one stored value (or null) per file column,
     * and how the group is laid out. */
   final case class RowGroup(rows: Vector[Vector[Any]], layout: Layout)
 
-  final case class PqFile(name: String, columns: Vector[FileColumn], groups: Vector[RowGroup]) {
+  /** What a file's footer says of each column chunk's values, as one of the
+    * writers that write parquet says it. */
+  sealed trait Stats
+  object Stats {
+    /** parquet-mr's: each chunk's bounds, a float's NaN kept as its maximum
+      * (which its reader then sets aside). */
+    case object Written extends Stats
+    /** Arrow's: a FLOAT or DOUBLE chunk's bounds leave NaN out, as the
+      * format says to, a 0.0 minimum written -0.0 and a -0.0 maximum 0.0, and
+      * none where no value is a number
+      * ([[ExternalParquet.arrowFloatStatistics]]); the rest as parquet-mr's. */
+    case object Arrow extends Stats
+    /** None, as a writer with statistics off writes a footer. */
+    case object Absent extends Stats
+    /** A string or byte column's bounds cut to `length` bytes, as parquet-mr
+      * cuts them with a statistics truncate length: the minimum a prefix of
+      * itself, the maximum raised past every value it bounds. */
+    final case class Truncated(length: Int) extends Stats
+  }
+
+  final case class PqFile(name: String, columns: Vector[FileColumn], groups: Vector[RowGroup],
+      statistics: Stats = Stats.Written) {
+    /** The schema as the footer's text spells it, a name in quotes: what a
+      * failure message shows. A name may hold a space, which ends a name in
+      * the text parquet-mr parses, so the file is written from
+      * [[messageType]]. */
     def schemaText: String = columns.map(_.footerLine).mkString("message m { ", " ", " }")
+    /** The file's schema, each column under its own name. */
+    def messageType: org.apache.parquet.schema.MessageType = {
+      import org.apache.parquet.schema.{MessageType, PrimitiveType, Type, Types}
+      val placeholders = ExternalParquet.schema(
+        columns.indices.map(i => columns(i).copy(name = s"f$i").footerLine).mkString("message m { ", " ", " }"))
+      val named: Vector[Type] = columns.indices.map { i =>
+        val p = placeholders.getType(i).asPrimitiveType
+        val b = Types.primitive(p.getPrimitiveTypeName, p.getRepetition)
+        if (p.getPrimitiveTypeName == PrimitiveType.PrimitiveTypeName.FIXED_LEN_BYTE_ARRAY) b.length(p.getTypeLength)
+        (if (p.getLogicalTypeAnnotation != null) b.as(p.getLogicalTypeAnnotation) else b).named(columns(i).name): Type
+      }.toVector
+      new MessageType("m", named: _*)
+    }
     def numRows: Int = groups.iterator.map(_.rows.length).sum
   }
 
@@ -467,7 +518,8 @@ object ParquetGen {
       val fs = files.map { f =>
         val groups = f.groups.map(g => s"${g.rows.length}${if (g.layout == Layout()) "" else g.layout.toString}")
         val preview = f.groups.iterator.flatMap(_.rows).take(4).map(_.map(show).mkString("(", ", ", ")")).mkString("; ")
-        s"  ${f.name}: ${f.schemaText}\n    groups=[${groups.mkString(", ")}] rows=[$preview${if (f.numRows > 4) " ..." else ""}]"
+        s"  ${f.name}: ${f.schemaText}\n    statistics=${f.statistics} groups=[${groups.mkString(", ")}] " +
+          s"rows=[$preview${if (f.numRows > 4) " ..." else ""}]"
       }
       val pushdown = read.pushdown.fold("none")(showPred)
       s"ParquetCase(\n${fs.mkString("\n")}\n  read: batchSize=${read.batchSize} targetBytes=${read.targetBytes} " +
@@ -503,7 +555,7 @@ object ParquetGen {
 
     val numCols = shapeRng.weighted((2, 1), (4, 2), (3, 3), (2, 4), (1, 6))
     val types: Vector[DataType] = Vector.fill(numCols)(drawEngineType(shapeRng))
-    val names = Vector.tabulate(numCols)(i => s"c$i")
+    val names = (0 until numCols).foldLeft(Vector.empty[String])((earlier, i) => earlier :+ drawName(shapeRng, i, earlier))
     val numFiles = shapeRng.weighted((6, 1), (3, 2), (1, 3))
 
     val files = Vector.tabulate(numFiles) { f =>
@@ -514,10 +566,23 @@ object ParquetGen {
         if (f > 0 && shapeRng.bool(0.15)) Vector(FileColumn(s"extra$f", drawKind(shapeRng, drawEngineType(shapeRng)), false))
         else Vector.empty
       val ordered = if (f > 0 && shapeRng.bool(0.3)) shuffle(shapeRng, own ++ extra) else own ++ extra
-      PqFile(s"f$f.parquet", ordered, drawGroups(shapeRng, dataRng, ordered))
+      PqFile(s"f$f.parquet", ordered, drawGroups(shapeRng, dataRng, ordered), drawStats(shapeRng))
     }
     ParquetCase(files, drawRead(readRng, files, names))
   }
+
+  /** Column `i`'s name, after the `earlier` columns': plain, or holding one
+    * thing a path into the file could misread. Each draws on `i`, so no two
+    * columns of a case have the same name in any case, but one: a name
+    * ending in a dot may be the plain name before it with the dot, which
+    * parquet-mr's split at dots would leave as that column's. */
+  private def drawName(rng: Rng, i: Int, earlier: Vector[String]): String = rng.weighted(
+    (12, s"c$i"), (2, s"c.$i"), (1, s"c$i."),
+    (1, if (earlier.lastOption.contains(s"c${i - 1}")) s"c${i - 1}." else s"c$i."),
+    (1, s"c $i"), (1, "\"c" + i + "\""), (1, s"\u00e7$i"), (1, s"C$i"))
+
+  private def drawStats(rng: Rng): Stats =
+    rng.weighted((4, Stats.Written), (3, Stats.Arrow), (2, Stats.Absent), (2, Stats.Truncated(rng.between(1, 8))))
 
   private val Decimals: Seq[(Int, Int)] = Seq((1, 0), (5, 2), (9, 2), (9, 9), (10, 3), (18, 4), (18, 0), (20, 0),
     (25, 10), (38, 18), (38, 0))
@@ -725,10 +790,26 @@ object ParquetGen {
     case Pred.Or(l, r) => columnsOf(l) ++ columnsOf(r)
   }
 
-  /** The case written to `dir`, one file per [[PqFile]]. */
+  /** The case written to `dir`, one file per [[PqFile]], by parquet-mr, its
+    * footer's statistics as [[PqFile.statistics]] says. */
   def writeTo(dir: java.nio.file.Path, c: ParquetCase): Unit =
     c.files.foreach { f =>
-      ExternalParquet.writeRowGroups(dir.resolve(f.name), ExternalParquet.schema(f.schemaText),
-        f.groups.map(g => (g.rows, g.layout)))
+      val path = dir.resolve(f.name)
+      val truncated = f.statistics match {
+        case Stats.Truncated(n) => (l: Layout) => l.copy(statisticsTruncateLength = n)
+        case _ => (l: Layout) => l
+      }
+      ExternalParquet.writeRowGroups(path, f.messageType, f.groups.map(g => (g.rows, truncated(g.layout))))
+      f.statistics match {
+        case Stats.Arrow =>
+          ExternalParquet.rewriteStatistics(path) { (g, col, written) =>
+            f.columns(col).kind match {
+              case Kind.Float32 | Kind.Float64 => ExternalParquet.arrowFloatStatistics(f.groups(g).rows.map(_(col)))
+              case _ => written
+            }
+          }
+        case Stats.Absent => ExternalParquet.rewriteStatistics(path)((_, _, _) => null)
+        case _ => ()
+      }
     }
 }

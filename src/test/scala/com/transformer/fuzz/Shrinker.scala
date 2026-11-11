@@ -673,6 +673,10 @@ object Shrinker {
       }
     }
 
+    val plainStatistics = files.indices.iterator.filter(files(_).statistics != Stats.Written).map { i =>
+      updatedFile(i)(_.copy(statistics = Stats.Written))
+    }
+
     val r = c.read
     val plainRead = Iterator(
       if (r.pushdown.isDefined) Some(r.copy(pushdown = None)) else None,
@@ -692,7 +696,18 @@ object Shrinker {
 
     val size = parquetSize(c)
     (dropFile ++ dropViewColumn ++ dropExtraColumn ++ dropGroup ++ halveGroup ++ dropRow ++ simplerPredicate ++
-      plainRead ++ plainLayout).filter(parquetSize(_) < size)
+      plainRead ++ plainLayout ++ plainStatistics).filter(parquetSize(_) < size)
+  }
+
+  /** Strictly-smaller pushdown cases: fewer queries, then a smaller glob, by
+    * the parquet case's own steps. A query naming a column a step drops
+    * fails to bind over both views alike, which passes, so such a step is
+    * never taken. */
+  def pushdownCase(c: PushdownGen.PushdownCase): Iterator[PushdownGen.PushdownCase] = {
+    val dropQuery =
+      if (c.queries.length <= 1) Iterator.empty
+      else c.queries.indices.iterator.map(i => c.copy(queries = c.queries.patch(i, Nil, 1)))
+    dropQuery ++ parquetCase(c.data).map(d => c.copy(data = d))
   }
 
   /** The strict-decrease measure: files, then columns, then row groups, then
@@ -707,6 +722,7 @@ object Shrinker {
     }
     val r = c.read
     val choices = c.files.iterator.flatMap(_.groups).count(_.layout != ExternalParquet.Layout()) +
+      c.files.count(_.statistics != Stats.Written) +
       r.pushdown.fold(0)(predSize) + r.projection.fold(0)(_ => 1) +
       (if (r.batchSize != ColumnarBatch.DefaultCapacity) 1 else 0) +
       (if (r.targetBytes != ParquetReader.DefaultTargetBytesPerPartition) 1 else 0) + (if (r.reversed) 1 else 0)

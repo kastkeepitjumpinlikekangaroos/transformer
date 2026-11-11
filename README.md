@@ -2530,7 +2530,10 @@ DataFusion's logic tests with theirs, eleven TPC-H queries with
 RisingWave's, and some 3,000 queries the fuzz generators drew with the answers
 PostgreSQL and DuckDB agree on. Files other programs wrote are each held to a line of a
 manifest under `src/test/data/`: apache/parquet-testing's parquet and files
-pyarrow wrote, read as pyarrow reads them or refused cleanly, naming the file;
+pyarrow wrote, read as pyarrow reads them or refused cleanly, naming the file,
+and every predicate pushed into one answering as the file's rows held in
+memory do, as it must over generated files under each writer's statistics
+(`fuzz/parquet_pushdown_fuzz_test`);
 and DuckDB's CSV files (its AFL crash inputs among them), PapaParse's cases
 and csv-spectrum's, read as the other parser reads them, otherwise by a rule
 of the ledger, or refused cleanly. The suite reruns

@@ -41,6 +41,11 @@ scala_library(
         "//src/main/scala/com/transformer/temporal",
         "//src/test/scala/com/transformer/read/parquet:external_parquet",
         "//src/main/scala/com/transformer/write/csv",
+        # The engine's writer, whose files the pushdown property reads.
+        "//src/main/scala/com/transformer/write/parquet",
+        # The footer's Thrift record of a chunk's statistics, which ParquetGen
+        # rewrites as Arrow writes them, or leaves out.
+        "@maven//:org_apache_parquet_parquet_format_structures",
     ],
 )
 
@@ -370,6 +375,30 @@ scala_junit_test(
     ],
 )
 
+# A pushed predicate answers as the unpushed one, through SQL: ParquetGen's
+# globs, written by parquet-mr with statistics as parquet-mr, Arrow or no
+# writer leaves them or a string's bounds cut short, or by the engine's own
+# writer, their columns named with dots, spaces, quotes and capitals; queries
+# whose WHERE clauses PushdownSql draws from each column's values and bounds,
+# each against the same query over the rows held in memory, and parquet-mr's
+# reader over the engine's files. Default budget part of `bazel test //...`.
+scala_junit_test(
+    name = "parquet_pushdown_fuzz_test",
+    srcs = ["ParquetPushdownFuzzTest.scala"],
+    # A row group whose statistics cannot judge the pushed filter fails the
+    # read here, rather than being read and counted (decision 3 of
+    # plans/testing/22); and every batch is checked, as --config=verify does.
+    jvm_flags = ["-Dtransformer.verify=true"],
+    suffixes = ["Test"],
+    deps = [
+        ":fuzz",
+        "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/read/parquet",
+        "//src/test/scala/com/transformer/read/parquet:external_parquet",
+        "@maven//:junit_junit",
+    ],
+)
+
 # CSV round trips: data CsvWriter writes under any option bag, read back as a job
 # re-reads a task's output; CSV text with its fields known, read through the
 # parser and the reader; and inference, held to the narrowest type its sample
@@ -557,6 +586,21 @@ scala_junit_test(
     deps = [
         ":fuzz",
         "//src/main/scala/com/transformer/core",
+        "//src/test/scala/com/transformer/read/parquet:external_parquet",
+        "@maven//:junit_junit",
+    ],
+)
+
+scala_junit_test(
+    name = "parquet_pushdown_fuzz_campaign",
+    srcs = ["ParquetPushdownFuzzTest.scala"],
+    jvm_flags = ["-Dtransformer.verify=true"],
+    suffixes = ["Test"],
+    tags = ["fuzz"],
+    deps = [
+        ":fuzz",
+        "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/read/parquet",
         "//src/test/scala/com/transformer/read/parquet:external_parquet",
         "@maven//:junit_junit",
     ],

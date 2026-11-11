@@ -1146,6 +1146,14 @@ used to be taken for "keep the group" without a word, which is how every
 keeps the group and bumps the scan's `pruningFailures` counter (decision 3 of
 plans/testing/22).
 
+What holds the translation to its soundness is an oracle that needs no
+reference: the same query over the parquet view and over the view's rows held
+in a `MaterializedView`, which nothing can skip, must answer alike
+(`fuzz/oracle/PushdownDifferential`). `fuzz/parquet_pushdown_fuzz_test` runs it
+over generated files under four writers' statistics and the engine's own
+files, with queries bound from SQL text, under `transformer.verify`;
+`read/parquet/parquet_testing_test` over every vendored file that reads.
+
 ### 3e. Skip materialize re-read when no downstream consumes
 
 When a task with `outputFile` set has neither validations nor a downstream

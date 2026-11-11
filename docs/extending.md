@@ -226,7 +226,14 @@ a window function takes one argument but an offset function's.
    If the reader pushes predicates down, add pushdown soundness to the
    differential: the rows a predicate keeps must not change when the reader
    skips parts of the file by their statistics. Two parquet defects were in
-   the order the statistics are kept in.
+   the order the statistics are kept in. Judge it through SQL text, as a
+   user's query binds (a literal the binder cast reaches the reader otherwise
+   than one built by hand), against the same rows held in memory, and over
+   statistics as every writer leaves them, not only the one the test writes
+   with: Arrow leaves a float's NaN out of its bounds, which parquet-mr keeps,
+   and two wrong answers hid behind statistics parquet-mr wrote and
+   predicates built as literals of the column's own type
+   (`fuzz/parquet_pushdown_fuzz_test`, plans/testing/22).
 
 ## Add an external fixture
 

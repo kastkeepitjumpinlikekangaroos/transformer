@@ -6,6 +6,8 @@ import org.apache.parquet.column.ParquetProperties
 import org.apache.parquet.column.ParquetProperties.WriterVersion
 import org.apache.parquet.example.data.Group
 import org.apache.parquet.example.data.simple.SimpleGroupFactory
+import org.apache.parquet.filter2.compat.FilterCompat
+import org.apache.parquet.filter2.predicate.FilterPredicate
 import org.apache.parquet.format.{FileMetaData, Statistics, Util}
 import org.apache.parquet.hadoop.{ParquetFileWriter, ParquetReader => MrReader}
 import org.apache.parquet.hadoop.example.{ExampleParquetWriter, GroupReadSupport}
@@ -52,7 +54,11 @@ object ExternalParquet {
     *     in the delta encodings rather than PLAIN.
     *   - `byteStreamSplit` stores FLOAT and DOUBLE values byte-plane by
     *     byte-plane.
-    *   - `codec` compresses each page. */
+    *   - `codec` compresses each page.
+    *   - `statisticsTruncateLength` cuts a byte or string column's bounds in
+    *     the footer to that many bytes, the minimum to a prefix of itself and
+    *     the maximum to one raised past every value it bounds, as parquet-mr's
+    *     `BinaryTruncator` does (a string at a character's end). */
   final case class Layout(
       dictionary: Boolean = ParquetProperties.DEFAULT_IS_DICTIONARY_ENABLED,
       dictionaryPageSize: Int = ParquetProperties.DEFAULT_DICTIONARY_PAGE_SIZE,
@@ -60,7 +66,8 @@ object ExternalParquet {
       pageRowLimit: Int = ParquetProperties.DEFAULT_PAGE_ROW_COUNT_LIMIT,
       writerVersion: WriterVersion = WriterVersion.PARQUET_1_0,
       byteStreamSplit: Boolean = ParquetProperties.DEFAULT_IS_BYTE_STREAM_SPLIT_ENABLED,
-      codec: CompressionCodecName = CompressionCodecName.UNCOMPRESSED) {
+      codec: CompressionCodecName = CompressionCodecName.UNCOMPRESSED,
+      statisticsTruncateLength: Int = ParquetProperties.DEFAULT_STATISTICS_TRUNCATE_LENGTH) {
 
     /** Only what differs from parquet-mr's defaults, so a failure message
       * shows the choices that were made. */
@@ -73,7 +80,9 @@ object ExternalParquet {
         if (pageRowLimit != d.pageRowLimit) Some(s"pageRowLimit=$pageRowLimit") else None,
         if (writerVersion != d.writerVersion) Some(s"$writerVersion") else None,
         if (byteStreamSplit != d.byteStreamSplit) Some("byteStreamSplit") else None,
-        if (codec != d.codec) Some(s"$codec") else None
+        if (codec != d.codec) Some(s"$codec") else None,
+        if (statisticsTruncateLength != d.statisticsTruncateLength)
+          Some(s"statisticsTruncateLength=$statisticsTruncateLength") else None
       ).flatten.mkString("Layout(", ", ", ")")
     }
   }
@@ -101,6 +110,7 @@ object ExternalParquet {
       .withWriterVersion(layout.writerVersion)
       .withByteStreamSplitEncoding(layout.byteStreamSplit)
       .withCompressionCodec(layout.codec)
+      .withStatisticsTruncateLength(layout.statisticsTruncateLength)
       .build()
     try {
       rows.foreach { row =>
@@ -279,6 +289,31 @@ object ExternalParquet {
     out.write(magic.getBytes(StandardCharsets.US_ASCII))
     Files.write(path, out.toByteArray)
   }
+
+  /** The values of INT32 column `id` in every row parquet-mr's own reader
+    * gives of the file at `path` when it skips what `filter` lets its
+    * statistics, dictionary and column-index filters skip, and filters no row
+    * itself: the rows a reader that trusts the file's footer reads. */
+  def idsRead(path: Path, filter: FilterPredicate, id: String): Set[Int] = {
+    val reader = MrReader.builder(new GroupReadSupport(), new HPath(path.toUri)).withConf(conf)
+      .withFilter(FilterCompat.get(filter))
+      .useStatsFilter(true).useDictionaryFilter(true).useColumnIndexFilter(true).useRecordFilter(false)
+      .build()
+    val out = Set.newBuilder[Int]
+    try {
+      var g: Group = reader.read()
+      while (g != null) {
+        out += g.getInteger(id, 0)
+        g = reader.read()
+      }
+    } finally reader.close()
+    out.result()
+  }
+
+  /** The statistics of every column chunk of `path`, as parquet-mr's reader
+    * makes them of its footer: by row group, then column, in file order. */
+  def statistics(path: Path): Seq[Seq[org.apache.parquet.column.statistics.Statistics[_]]] =
+    footer(path).getBlocks.asScala.map(_.getColumns.asScala.map(c => c.getStatistics: org.apache.parquet.column.statistics.Statistics[_]).toSeq).toSeq
 
   /** The footer schema of `path`, as parquet-mr reads it. */
   def footerSchema(path: Path): MessageType = footer(path).getFileMetaData.getSchema

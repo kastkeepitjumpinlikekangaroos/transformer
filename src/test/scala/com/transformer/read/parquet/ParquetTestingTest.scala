@@ -1,7 +1,8 @@
 package com.transformer.read.parquet
 
-import com.transformer.core.{Catalog, ExecutionOptions}
-import com.transformer.fuzz.oracle.CleanRejection
+import com.transformer.core.{Catalog, ColumnarBatch, ExecutionOptions, MaterializedView}
+import com.transformer.fuzz.{PushdownGen, PushdownSql, Rng}
+import com.transformer.fuzz.oracle.{CleanRejection, PushdownDifferential}
 import com.transformer.slt.Ledger
 import com.transformer.sql.exec.SqlEngine
 import com.transformer.write.csv.{CsvRowWriter, CsvWriteOptions}
@@ -83,6 +84,43 @@ class ParquetTestingTest {
       val got = find(sql)
       assertTrue(s"$sql gave $got, not $want", same(want, got))
     }
+  }
+
+  /** A pushed predicate answers as the unpushed one over each file that
+    * reads (plans/testing/22, W3). Other programs wrote these files, so
+    * their statistics are as their writers leave them: pyarrow's with NaN
+    * out of a float's bounds, parquet-mr's with it in, Impala's, Spark's,
+    * parquet-rs's. For each file, a few predicates `PushdownSql` draws from
+    * its columns' values and its footer's bounds, and each one's mirror, run
+    * over the file's parquet view, a partition a row group, against the same
+    * query over its rows held in memory, which nothing can skip
+    * (`oracle/PushdownDifferential`). Before plans/testing/22 every file was
+    * read whole, and no predicate was pushed into one. */
+  @Test def aPushedPredicateAnswersAsEachFilesRowsDo(): Unit = {
+    val started = System.nanoTime
+    var queries, refused, pushed, skipping = 0
+    manifest.collect { case Line(f, Reads(_, _), _) => f }.foreach { f =>
+      val path = Root.resolve(f)
+      val view = ParquetReader.fromPath(path.toString, ColumnarBatch.DefaultCapacity, 1L)
+      val held = MaterializedView.materializeInParallel(view)
+      val columns = PushdownGen.columnsOfFile(path, held)
+      val rng = new Rng(f.hashCode.toLong)
+      (0 until math.min(12, 3 * columns.length)).foreach { _ =>
+        val p = PushdownSql.draw(rng, columns)
+        Seq(p.sql, p.mirror).distinct.foreach { where =>
+          val o = PushdownDifferential.check(s"SELECT * FROM t WHERE $where", view, held, s"$f (MANIFEST)")
+          queries += 1
+          if (o.rejected) refused += 1
+          if (o.pushed) pushed += 1
+          if (o.skipped > 0) skipping += 1
+        }
+      }
+    }
+    println(s"[parquet-testing] pushdown: $queries queries in ${(System.nanoTime - started) / 1000000} ms, " +
+      s"$pushed pushed, $skipping skipping row groups, $refused refused by the binder")
+    assertTrue(s"$refused of $queries refused", refused * 10 <= queries)
+    assertTrue(s"$pushed of $queries pushed", pushed * 5 >= queries)
+    assertTrue(s"$skipping of $queries skipping", skipping >= 20)
   }
 
   /** What is wrong with `l`'s file against its line, if anything. */

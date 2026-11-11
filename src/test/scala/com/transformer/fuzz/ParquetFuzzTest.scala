@@ -267,7 +267,9 @@ class ParquetFuzzTest {
     }
     println(s"[parquet-differential] over $n read cases: projectedPastFirstGroup=$projectedLater " +
       s"pushed=$pushed pushdownSkippedRows=$skipped multiPartition=$multiPartition")
-    // Measured over 200 cases: 11, 66, 23 and 92.
+    // Measured over 400 cases on 2026-11-11 (plans/testing/22), with dotted
+    // names drawn and neither a dotted name nor a float's `>` pushed: 33, 85,
+    // 36 and 202.
     assertTrue(s"projectedPastFirstGroup=$projectedLater of $n", projectedLater >= n / 50)
     assertTrue(s"pushed=$pushed of $n", pushed >= n / 10)
     assertTrue(s"pushdownSkippedRows=$skipped of $n", skipped >= n / 50)
