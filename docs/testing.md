@@ -2114,9 +2114,10 @@ alone takes about fifteen minutes beside two others, and 30000 seeds were green
 on 2026-10-14 once both pushdown fixes landed (the blocks before them found the
 second). `parquet_pushdown_fuzz_campaign` holds pushed queries to the rows in
 memory (plans/testing/22): 27.5 seconds a thousand seeds alone, under its own
-`transformer.verify` (10,000 seeds at 2000000 green in 275 s on 2026-11-11, the
-night's 20,000 about nine minutes); 2,000 seeds at 1000000 had found a name the
-generator gave two columns, fixed before it landed. `csv_fuzz_campaign` is cheaper, about 2.7 minutes for a 20000-seed
+`transformer.verify` (10,000 seeds at 2000000 green in 275 s on 2026-11-11, and
+the runner's first night's count, 20,000 at 20261111000000, in 556 s); 2,000
+seeds at 1000000 had found a name the generator gave two columns, fixed before
+it landed. `csv_fuzz_campaign` is cheaper, about 2.7 minutes for a 20000-seed
 block of all three properties, and was green at 60000 seeds of each. Run either
 from a snapshot of its launcher with `TESTBRIDGE_TEST_ONLY` set to the property
 (`com.transformer.fuzz.ParquetFuzzTest#fuzzExternalParquet`, or
