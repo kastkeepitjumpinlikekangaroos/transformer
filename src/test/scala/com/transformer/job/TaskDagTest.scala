@@ -206,6 +206,32 @@ class TaskDagTest {
     assertTrue(unknown, unknown.startsWith("Task 'd' references unknown view 'p'."))
   }
 
+  /** A window frame written as its start alone reads as one written with
+    * BETWEEN. `TablesNamesFinder` reads every frame as BETWEEN ... AND ...,
+    * and threw a NullPointerException on `ROWS 1 PRECEDING`, which failed
+    * the job at its start naming no task (found by plans/testing/28's
+    * property). */
+  @Test def aWindowFrameWrittenAsItsStartAloneReadsItsTables(): Unit = {
+    Seq("ROWS 1 PRECEDING", "ROWS UNBOUNDED PRECEDING", "ROWS CURRENT ROW", "RANGE UNBOUNDED PRECEDING",
+      "ROWS BETWEEN 1 PRECEDING AND CURRENT ROW").foreach { frame =>
+      assertEquals(frame, Set("events"), TaskDag.viewsRead(s"SELECT SUM(x) OVER (ORDER BY id $frame) AS s FROM events"))
+    }
+    val dag = TaskDag.build(Seq(task("SELECT SUM(x) OVER (ORDER BY id ROWS 1 PRECEDING) AS s FROM events", "w")),
+      Set("events"), vars)
+    assertEquals(Set("events"), dag.nodes(0).inputDeps)
+  }
+
+  /** A CTE that changes a table holds no query. `TablesNamesFinder` took its
+    * statement for one and threw a ClassCastException, which failed the job
+    * at its start naming no task; it reads the tables the statement names,
+    * and the binder refuses it by name when the task runs (found by
+    * plans/testing/28's property). */
+  @Test def aCteThatChangesATableReadsTheTablesItNames(): Unit = {
+    val sql = "WITH c AS (INSERT INTO events VALUES (1) RETURNING id) SELECT id FROM c"
+    assertEquals(Set("events"), TaskDag.viewsRead(sql))
+    assertEquals(Set("events"), TaskDag.build(Seq(task(sql, "w")), Set("events"), vars).nodes(0).inputDeps)
+  }
+
   /** A task whose SQL nests past the limit reads no tables here, so the DAG
     * still builds and the rest of the job runs; its own run refuses it (see
     * DataJobTest). Finding its tables recursed through the whole expression,

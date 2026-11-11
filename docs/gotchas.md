@@ -220,6 +220,15 @@ ship a fix or move something from "not done" to "done".
     reference is spelled exactly as the CTE (`WITH Q ... FROM q` and `WITH "q"
     ... FROM q` named `q` a table, and the job failed as an unknown view), so
     `TaskDag` unquotes what it returns and takes the CTE names out itself.
+- **`TablesNamesFinder` reads every window frame as `BETWEEN ... AND ...`,
+  and every CTE as a query.** It throws a `NullPointerException` on a frame
+  written as its start alone (`ROWS 1 PRECEDING`, `ROWS UNBOUNDED PRECEDING`),
+  which failed a job at its start naming no task, `CREATE VIEW` in
+  `transformer query`, and a query reading a view or a viewer table; and a
+  `ClassCastException` on a CTE that changes a table (`WITH c AS (INSERT
+  ...)`, which `WithItem.getSelect` casts), where the binder's refusal names
+  the clause. `TaskDag`'s subclass of the finder reads a window's parts and a
+  CTE's statement itself (plans/testing/28's property found both).
   - An `Alias` can be a string literal: `SELECT 'a' 'b'` parses as `'a' AS
     'b'`, and `FROM t AS 'x'` and `SELECT a AS 'x y'` parse too, `getName`
     returning the quotes. The binder refuses each.
@@ -2838,6 +2847,29 @@ predicate as a literal of the column's own type.
   counts the row groups each shape README lists skips through SQL; over the
   translator of 3d8b65d a cast literal, a negative one, a widened column and a
   `NOT` skipped none, and decision 1 gave up a float column's `>`.
+
+## Defects in the names a query reads and groups by (2026-11-11, fixed)
+
+Three questions about names were answered in more than one place, and the
+answers differed: which views a statement reads, whether two expressions are
+the same, and what a name in scope refers to
+([plans/testing/28](../plans/testing/28-names-a-query-reads-and-groups-by.md)).
+
+- **A window frame written as its start alone failed a job at its start.**
+  `TaskDag.viewsRead` read a task's tables with JSqlParser's
+  `TablesNamesFinder`, which reads every frame as `BETWEEN ... AND ...` and
+  threw a `NullPointerException` on `ROWS 1 PRECEDING`: the job printed `Job
+  FAILED ()` and the exception's message, naming no task; in `transformer
+  query` such a `CREATE VIEW` failed so, and a statement with one reading a
+  view, or a viewer query with one, went without its views ("View 'v' is not
+  registered"). Found by the plan's W1 property at its 61st seed;
+  `TaskDag`'s subclass of the finder reads a window's parts itself
+  (`TaskDagTest.aWindowFrameWrittenAsItsStartAloneReadsItsTables`,
+  `QuerySessionTest.aWindowFrameWrittenAsItsStartAloneIsReadInAViewAndBesideOne`,
+  `QueryCatalogTest.aWindowFrameWrittenAsItsStartAloneReadsItsTable`). The
+  same property found the finder casting a CTE that changes a table to a
+  query, a `ClassCastException` where the binder refuses the clause by name
+  (`TaskDagTest.aCteThatChangesATableReadsTheTablesItNames`).
 
 ## What the literature oracles held out (2026-11-02, held for the user)
 

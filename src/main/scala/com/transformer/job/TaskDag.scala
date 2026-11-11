@@ -3,7 +3,9 @@ package com.transformer.job
 import com.transformer.sql.parse.{NestingLimitException, SqlParser}
 import com.transformer.temporal.{TemplateRenderer, TemporalVariables}
 
-import net.sf.jsqlparser.statement.select.{ParenthesedSelect, Select, SetOperationList}
+import net.sf.jsqlparser.expression.{AnalyticExpression, Expression, ExpressionVisitor}
+import net.sf.jsqlparser.statement.{ParenthesedStatement, StatementVisitor}
+import net.sf.jsqlparser.statement.select.{ParenthesedSelect, Select, SetOperationList, WithItem}
 import net.sf.jsqlparser.util.TablesNamesFinder
 
 import java.util.Locale
@@ -215,8 +217,42 @@ object TaskDag {
       case s: Select => cteNames(s)
       case _ => Set.empty[String]
     }
-    new TablesNamesFinder().getTables(stmt).asScala.iterator
+    new TableNames().getTables(stmt).asScala.iterator
       .map(name => SqlParser.unquote(name).toLowerCase(Locale.ROOT)).filterNot(ctes).toSet
+  }
+
+  /** The statement a CTE names: a query, or one that changes a table. */
+  private def statementOf(item: WithItem[_]): ParenthesedStatement =
+    item.getParenthesedStatement.asInstanceOf[ParenthesedStatement]
+
+  /** [[TablesNamesFinder]], reading a window's frame as it is written, and a
+    * CTE that changes a table. The finder reads every frame as BETWEEN ...
+    * AND ..., and threw a NullPointerException on one written as its start
+    * alone (`ROWS 1 PRECEDING`), which failed the job naming no task, and a
+    * view in `transformer query` or a query in the viewer reading one; and it
+    * reads every CTE's statement as a query, and threw a ClassCastException
+    * on `WITH c AS (INSERT ...)`, which the binder refuses by name. */
+  private final class TableNames extends TablesNamesFinder[Void] {
+    private def asExpressionVisitor: ExpressionVisitor[Void] = this
+    private def asStatementVisitor: StatementVisitor[Void] = this
+
+    override def visit[S](item: WithItem[_], context: S): Void =
+      statementOf(item).accept(asStatementVisitor, context)
+
+    override def visit[S](window: AnalyticExpression, context: S): Void = {
+      def visitAll(expressions: Iterable[Expression]): Unit =
+        expressions.foreach(e => if (e != null) e.accept(asExpressionVisitor, context))
+      visitAll(Seq(window.getExpression, window.getDefaultValue, window.getOffset, window.getFilterExpression))
+      Option(window.getKeep).foreach(_.accept(asExpressionVisitor, context))
+      Option(window.getPartitionExpressionList).foreach(list =>
+        visitAll(list.asScala.map(_.asInstanceOf[Expression])))
+      Option(window.getOrderByElements).foreach(list => visitAll(list.asScala.map(_.getExpression)))
+      Option(window.getWindowElement).foreach { frame =>
+        val offsets = Option(frame.getRange).toSeq.flatMap(r => Seq(r.getStart, r.getEnd)) ++ Option(frame.getOffset)
+        visitAll(offsets.flatMap(o => Option(o)).map(_.getExpression))
+      }
+      null
+    }
   }
 
   /** The names every WITH in `select` defines, nested ones included, as the
@@ -225,8 +261,15 @@ object TaskDag {
     * so `WITH Q AS (...) SELECT * FROM q` and `WITH "q" AS ...` named `q` as
     * a table, which the job then refused as an unknown view. */
   private def cteNames(select: Select): Set[String] = {
-    val own = Option(select.getWithItemsList).map(_.asScala.toSeq).getOrElse(Nil)
-      .flatMap(item => cteNames(item.getSelect) + SqlParser.unquote(item.getAlias.getName).toLowerCase(Locale.ROOT))
+    val own = Option(select.getWithItemsList).map(_.asScala.toSeq).getOrElse(Nil).flatMap { item =>
+      // A CTE that changes a table holds no query, and `getSelect` throws
+      // ClassCastException on it; the binder refuses it.
+      val inner = statementOf(item) match {
+        case query: ParenthesedSelect => cteNames(query)
+        case _ => Set.empty[String]
+      }
+      inner + SqlParser.unquote(item.getAlias.getName).toLowerCase(Locale.ROOT)
+    }
     val inner = select match {
       case s: SetOperationList => s.getSelects.asScala.flatMap(cteNames)
       case p: ParenthesedSelect => cteNames(p.getSelect)

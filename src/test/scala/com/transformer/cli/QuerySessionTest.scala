@@ -67,6 +67,20 @@ class QuerySessionTest {
     assertTrue(ok(s, "EXPLAIN SELECT * FROM total").contains("Scan t"))
   }
 
+  /** A view, and a statement reading one, with a window frame written as its
+    * start alone. Finding the views a statement reads threw a
+    * NullPointerException on such a frame, so CREATE VIEW failed with its
+    * message, and a statement reading a view went without it, "View 'v' is
+    * not registered". */
+  @Test def aWindowFrameWrittenAsItsStartAloneIsReadInAViewAndBesideOne(): Unit = {
+    val s = session()
+    ok(s, "CREATE VIEW w AS SELECT a, SUM(b) OVER (ORDER BY a ROWS 1 PRECEDING) AS s FROM t")
+    assertEquals(lines("a,s", "1,10", "2,30", "3,50"), ok(s, "SELECT * FROM w ORDER BY a"))
+    ok(s, "CREATE VIEW v AS SELECT a, b FROM t")
+    assertEquals(lines("a,s", "1,10", "2,30", "3,50"),
+      ok(s, "SELECT a, SUM(b) OVER (ORDER BY a ROWS 1 PRECEDING) AS s FROM v ORDER BY a"))
+  }
+
   @Test def aViewWithItsOwnWithAndAColumnListBindsAsWritten(): Unit = {
     val s = session()
     ok(s, "CREATE VIEW v (x, y) AS WITH q AS (SELECT a, b FROM t) SELECT a * 2, b FROM q -- doubled")

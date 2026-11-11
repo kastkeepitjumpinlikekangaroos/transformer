@@ -59,6 +59,17 @@ class QueryCatalogTest {
     assertEquals(Seq(Seq(3L)), rows(cat, "WITH t AS (SELECT * FROM report__summary) SELECT total FROM T"))
   }
 
+  /** A query with a window frame written as its start alone gets its tables.
+    * Finding them threw a NullPointerException on such a frame, and the
+    * query went without them, "View 'shop__customers' is not registered". */
+  @Test def aWindowFrameWrittenAsItsStartAloneReadsItsTable(): Unit = {
+    val root = temp("qc-frame-")
+    threeJobs(root, temp("qc-outside-"))
+    val cat = session(root).queryCatalog
+    assertEquals(Seq(Seq(1L), Seq(2L), Seq(3L)), rows(cat,
+      "SELECT COUNT(*) OVER (ORDER BY id ROWS UNBOUNDED PRECEDING) AS n FROM shop__customers ORDER BY n"))
+  }
+
   @Test def aNameTheFolderLacksSaysWhatItHas(): Unit = {
     val root = temp("qc-unknown-")
     threeJobs(root, temp("qc-outside-"))
