@@ -70,6 +70,22 @@ class QueryCatalogTest {
       "SELECT COUNT(*) OVER (ORDER BY id ROWS UNBOUNDED PRECEDING) AS n FROM shop__customers ORDER BY n"))
   }
 
+  /** A query whose CTE has the name of the table it reads gets the table:
+    * in the CTE's body the name is the table's. The catalog left the name
+    * out as the CTE's, and the query failed, "View 'shop__customers' is not
+    * registered" (plans/testing/28, finding 1). */
+  @Test def aCteNamedAsTheTableItReadsReadsTheTable(): Unit = {
+    val root = temp("qc-shadow-")
+    threeJobs(root, temp("qc-outside-"))
+    val cat = session(root).queryCatalog
+    assertEquals(Seq(Seq(2L)), rows(cat,
+      "WITH shop__customers AS (SELECT * FROM shop__customers WHERE tier = 'gold') " +
+        "SELECT COUNT(*) FROM shop__customers"))
+    assertEquals(Seq(Seq(1L)), rows(cat,
+      "WITH g AS (SELECT * FROM shop__gold), shop__gold AS (SELECT * FROM g WHERE id > 1) " +
+        "SELECT COUNT(*) FROM shop__gold"))
+  }
+
   @Test def aNameTheFolderLacksSaysWhatItHas(): Unit = {
     val root = temp("qc-unknown-")
     threeJobs(root, temp("qc-outside-"))

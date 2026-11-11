@@ -347,6 +347,30 @@ class DataJobTest {
     assertEquals("s\n150\n", readOutputDir(out))
   }
 
+  /** A task whose CTE has the name of the table it reads waits for that
+    * table. The DAG left the name out as the CTE's, so the task ran beside
+    * the table, before its rows existed, and failed with "View 'stg' is not
+    * registered" three runs of three (plans/testing/28, finding 1); the
+    * table's statement is held back here so it would every time. */
+  @Test(timeout = 60000) def aTaskWhoseCteHasTheNameOfTheTableItReadsWaitsForIt(): Unit = {
+    val inDir = tmpDir("dj-shadow-")
+    writeCsv(inDir, "src.csv", "k,v\n1,10\n2,20\n3,30\n")
+    val outDir = tmpDir("dj-shadow-out-")
+    val stg = "SELECT k, v FROM src"
+    val job = DataJob(
+      inputs = Seq(InputFilePath(inDir.resolve("src.csv").toString, viewName = "src")),
+      sql = Seq(
+        SQLTask(viewName = Some("stg"), sqlString = Some(stg),
+          outputFile = Some(OutputFilePath(outDir.resolve("stg").toString))),
+        SQLTask(viewName = Some("mart"),
+          sqlString = Some("WITH stg AS (SELECT k, v * 2 AS v FROM stg WHERE k > 1) SELECT * FROM stg"),
+          outputFile = Some(OutputFilePath(outDir.resolve("mart").toString)))))
+    val result = job.run(throwingExecutor(Map.empty, slow = Set(stg), ms = 300L), TaskProgressListener.NoOp)
+    assertEquals(Seq("Succeeded", "Succeeded"), result.tasks.map(t => statusName(t.status)))
+    val lines = readOutputDir(outDir.resolve("mart")).split('\n').toSeq
+    assertEquals(Seq("k,v", "2,40", "3,60"), lines.head +: lines.tail.sorted)
+  }
+
   /** A downstream task reads an upstream CSV output back from disk, with the
     * options it was written with. The re-read left out `escape`, so a value
     * the writer had escaped read back as something else; and a NULL in a

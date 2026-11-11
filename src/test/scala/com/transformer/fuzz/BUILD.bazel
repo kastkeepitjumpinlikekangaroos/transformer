@@ -189,6 +189,25 @@ scala_junit_test(
     ],
 )
 
+# The names a statement reads: the views TaskDag.viewsRead says a statement
+# reads are the views binding it reads, over every generator's queries with
+# CTEs named as their tables (plans/testing/28). Default budget, part of
+# `bazel test //...`.
+scala_junit_test(
+    name = "names_fuzz_test",
+    srcs = ["NamesFuzzTest.scala"],
+    suffixes = ["Test"],
+    deps = [
+        ":fuzz",
+        "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/job",
+        "//src/main/scala/com/transformer/sql/parse",
+        "//src/main/scala/com/transformer/sql/plan",
+        "@maven//:com_github_jsqlparser_jsqlparser",
+        "@maven//:junit_junit",
+    ],
+)
+
 # Value-preserving rewrites (EET): every query QueryGen, MetaQueryGen and
 # SqlTextGen (honoured clauses, spellings) write, its bound plan with up to
 # three subexpressions wrapped in forms that cannot change their values,

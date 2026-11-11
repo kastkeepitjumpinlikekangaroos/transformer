@@ -206,6 +206,57 @@ class TaskDagTest {
     assertTrue(unknown, unknown.startsWith("Task 'd' references unknown view 'p'."))
   }
 
+  /** A CTE's name is the CTE where SQL scopes it, as the binder resolves it:
+    * after its definition, in the WITH's later definitions and in its query,
+    * and not in its own body, where it is the view of that name. Every name
+    * a WITH defined was left out everywhere, so a task whose CTE had the name
+    * of the table it read lost the dependency and ran before the table had
+    * rows: "View 'stg' is not registered" (plans/testing/28, finding 1). */
+  @Test def aCteNamedAsTheViewItReadsReadsThatView(): Unit = {
+    def reads(sql: String): Set[String] = TaskDag.viewsRead(sql)
+    // A CTE reading the view whose name it takes: a table, an input.
+    assertEquals(Set("stg"), reads("WITH stg AS (SELECT k, v * 2 AS v FROM stg WHERE k > 1) SELECT * FROM stg"))
+    assertEquals(Set("src"), reads("WITH SRC AS (SELECT * FROM \"src\") SELECT * FROM src"))
+    // A definition before the one taking the name reads the view; one after
+    // reads the CTE.
+    assertEquals(Set("stg"), reads("WITH a AS (SELECT * FROM stg), stg AS (SELECT * FROM a) SELECT * FROM stg"))
+    assertEquals(Set("src"), reads("WITH stg AS (SELECT * FROM src), b AS (SELECT * FROM stg) SELECT * FROM b"))
+    // A nested WITH shadows inside its own query only: the second CTE's body
+    // reads the view its own WITH's CTE is named as, and the outer query the
+    // view too.
+    assertEquals(Set("stg"),
+      reads("WITH x AS (WITH stg AS (SELECT * FROM stg) SELECT * FROM stg) SELECT * FROM x JOIN stg ON 1 = 1"))
+    assertEquals(Set("src", "stg"),
+      reads("WITH a AS (SELECT * FROM src), b AS (WITH stg AS (SELECT * FROM stg) SELECT * FROM stg) " +
+        "SELECT * FROM a JOIN b ON 1 = 1"))
+    // A UNION's WITH is in scope in each arm, and an arm's own in that arm.
+    assertEquals(Set("stg"),
+      reads("WITH stg AS (SELECT * FROM stg) SELECT * FROM stg UNION ALL (WITH s2 AS (SELECT * FROM stg) " +
+        "SELECT * FROM s2)"))
+    // A recursive CTE reads itself, which the binder refuses when the task runs.
+    assertEquals(Set.empty[String], reads("WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM r) " +
+      "SELECT * FROM r"))
+    // EXPLAIN reads what its query does.
+    assertEquals(Set("stg"), reads("EXPLAIN WITH stg AS (SELECT * FROM stg) SELECT * FROM stg"))
+
+    // The job of finding 1, and the same over an input.
+    val stg = task("SELECT k, v FROM src", viewName = "stg")
+    val mart = task("WITH stg AS (SELECT k, v * 2 AS v FROM stg WHERE k > 1) SELECT * FROM stg", viewName = "mart")
+    val shadowsInput = task("WITH src AS (SELECT k FROM src WHERE k > 1) SELECT * FROM src", viewName = "kept")
+    val dag = TaskDag.build(Seq(stg, mart, shadowsInput), Set("src"), vars)
+    assertEquals((Set(0), Set.empty[String]), (dag.nodes(1).deps, dag.nodes(1).inputDeps))
+    assertEquals(Set(0), dag.nodes(1).mainDeps)
+    assertEquals((Set.empty[Int], Set("src")), (dag.nodes(2).deps, dag.nodes(2).inputDeps))
+    assertEquals(Set("src"), dag.nodes(2).mainInputDeps)
+    // A CTE named as the task itself reads what its body does: no self-cycle.
+    val self = task("WITH mart AS (SELECT * FROM stg) SELECT * FROM mart", viewName = "mart")
+    assertEquals(Set(0), TaskDag.build(Seq(stg, self), Set("src"), vars).nodes(1).deps)
+    // Its body reading the task's own view is one.
+    val cycle = task("WITH mart AS (SELECT * FROM mart) SELECT * FROM mart", viewName = "mart")
+    val msg = assertIae { TaskDag.build(Seq(stg, cycle), Set("src"), vars) }
+    assertTrue(msg, msg.contains("references its own viewName 'mart' (self-cycle)"))
+  }
+
   /** A window frame written as its start alone reads as one written with
     * BETWEEN. `TablesNamesFinder` reads every frame as BETWEEN ... AND ...,
     * and threw a NullPointerException on `ROWS 1 PRECEDING`, which failed
@@ -230,6 +281,14 @@ class TaskDagTest {
     val sql = "WITH c AS (INSERT INTO events VALUES (1) RETURNING id) SELECT id FROM c"
     assertEquals(Set("events"), TaskDag.viewsRead(sql))
     assertEquals(Set("events"), TaskDag.build(Seq(task(sql, "w")), Set("events"), vars).nodes(0).inputDeps)
+  }
+
+  /** The names the WITH a statement starts with defines, as the binder
+    * resolves them. */
+  @Test def theNamesAStatementsWithDefines(): Unit = {
+    assertEquals(Set("stg", "q"), TaskDag.ctesDefined("WITH Stg AS (SELECT 1), \"q\" AS (SELECT 2) SELECT 3"))
+    assertEquals(Set.empty[String], TaskDag.ctesDefined("SELECT * FROM t"))
+    assertEquals(Set.empty[String], TaskDag.ctesDefined("(WITH q AS (SELECT 1) SELECT * FROM q)"))
   }
 
   /** A task whose SQL nests past the limit reads no tables here, so the DAG

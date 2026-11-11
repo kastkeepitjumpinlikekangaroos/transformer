@@ -67,6 +67,29 @@ class QuerySessionTest {
     assertTrue(ok(s, "EXPLAIN SELECT * FROM total").contains("Scan t"))
   }
 
+  /** A statement whose CTE has the name of a view it reads gets the view: in
+    * the CTE's body, and in a definition before it, the name is the view's,
+    * as it is a table's. The view went undefined, "View 'stg' is not
+    * registered", where a table of the name answered (plans/testing/28,
+    * finding 1); defined beside the CTE, the name would be defined twice. */
+  @Test def aCteNamedAsAViewItReadsReadsTheView(): Unit = {
+    val s = session()
+    ok(s, "CREATE VIEW stg AS SELECT a AS k, b AS v FROM t")
+    val finding = "WITH stg AS (SELECT k, v * 2 AS v FROM stg WHERE k > 1) SELECT * FROM stg ORDER BY k"
+    assertEquals(lines("k,v", "2,40", "3,60"), ok(s, finding))
+    assertEquals(lines("k,v", "2,40", "3,60"),
+      ok(s, "WITH a AS (SELECT k, v FROM stg), stg AS (SELECT k, v * 2 AS v FROM a WHERE k > 1) " +
+        "SELECT * FROM stg ORDER BY k"))
+    // The same over a table of the name.
+    ok(s, s".table stg2 ${file("stg2.csv", "k,v\n1,10\n2,20\n3,30\n")}")
+    assertEquals(lines("k,v", "2,40", "3,60"), ok(s, finding.replace("stg", "stg2")))
+    // A view of the name of the statement's own CTE that the statement does
+    // not read stays out, and the CTE answers.
+    assertEquals(lines("k", "1"), ok(s, "WITH stg AS (SELECT 1 AS k) SELECT k FROM stg"))
+    s.format = OutputFormat.Table
+    assertTrue(ok(s, s"EXPLAIN $finding").contains("Scan t"))
+  }
+
   /** A view, and a statement reading one, with a window frame written as its
     * start alone. Finding the views a statement reads threw a
     * NullPointerException on such a frame, so CREATE VIEW failed with its

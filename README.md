@@ -98,7 +98,9 @@ before it writes anything, naming the columns, and asks for an `AS`. (A query
 inside it, such as a CTE, may repeat a name as SQL allows.)
 
 You never declare run order. transformer builds a DAG from each table's
-references and runs independent branches in parallel. Directories are listed
+references, read as the engine binds the SQL (a CTE's body that reads the
+table its CTE is named after reads that table), and runs independent branches
+in parallel. Directories are listed
 alphabetically, but that order is only a declared index. Numeric prefixes
 (`01_raw/`, `02_clean/`) are fine for readability.
 
@@ -273,7 +275,9 @@ java -jar transformer.jar query \
     ahead of each statement that reads it, together with the views it reads, so
     it reads the files as they are when that statement runs and a filter on it
     reaches the files it reads. Each of its columns needs a name of its own,
-    and a view may not read itself.
+    and a view may not read itself. A statement whose own `WITH` names a CTE
+    after a view and reads the view in its body (`WITH big AS (SELECT * FROM
+    big WHERE ...)`) gets the view, defined around the statement.
   - `DROP VIEW [IF EXISTS] name`.
   - `COPY (query) TO 'file'` or `COPY name TO 'file'` writes one `.csv` or
     `.parquet` file, in the format its name says or `FORMAT` names, with the
@@ -1835,8 +1839,13 @@ them in the same commit.
 
 **CTEs (`WITH`):** supported, non-recursive. `WITH a AS (...), b AS (SELECT ...
 FROM a) SELECT ... FROM b` — later CTEs may reference earlier ones, a CTE can
-carry an explicit column-alias list (`WITH c(x, y) AS (...)`), and a CTE name
-shadows a catalog view of the same name. A CTE referenced **two or more times**
+carry an explicit column-alias list (`WITH c(x, y) AS (...)`), and a CTE's
+name shadows a table or an input of the same name where SQL puts it in scope:
+in the definitions after it and in the query its `WITH` belongs to. In its own
+body, and in the definitions before it, the name is still the table's, so
+`WITH stg AS (SELECT ... FROM stg WHERE ...) SELECT * FROM stg` reads the table
+`stg`, and a job waits for that table before it runs the query; a `WITH`
+inside a CTE's body shadows inside that body only. A CTE referenced **two or more times**
 is materialized once into an in-memory result that every reference replays — so
 `FROM c x JOIN c y` executes the body once, not twice (and a non-deterministic
 body like `RAND()` yields the same rows to every reference). A CTE referenced at

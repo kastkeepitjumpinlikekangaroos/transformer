@@ -218,8 +218,10 @@ ship a fix or move something from "not done" to "done".
     link. `TablesNamesFinder`, which `TaskDag` reads a task's tables with,
     keeps the quotes too, and leaves a CTE out of the tables only where the
     reference is spelled exactly as the CTE (`WITH Q ... FROM q` and `WITH "q"
-    ... FROM q` named `q` a table, and the job failed as an unknown view), so
-    `TaskDag` unquotes what it returns and takes the CTE names out itself.
+    ... FROM q` named `q` a table, and the job failed as an unknown view), and
+    from where it first meets the definition on, its own body included, so
+    `TaskDag` unquotes what it finds and scopes each CTE's name itself, as the
+    binder does (`ScopedTableNames`).
 - **`TablesNamesFinder` reads every window frame as `BETWEEN ... AND ...`,
   and every CTE as a query.** It throws a `NullPointerException` on a frame
   written as its start alone (`ROWS 1 PRECEDING`, `ROWS UNBOUNDED PRECEDING`),
@@ -2854,6 +2856,26 @@ Three questions about names were answered in more than one place, and the
 answers differed: which views a statement reads, whether two expressions are
 the same, and what a name in scope refers to
 ([plans/testing/28](../plans/testing/28-names-a-query-reads-and-groups-by.md)).
+
+- **A task whose CTE had the name of the table it read lost the dependency.**
+  `TaskDag.viewsRead` took every name a WITH defined out of the tables
+  everywhere, but in SQL a CTE is not in scope in its own body, so in `WITH
+  stg AS (SELECT k, v * 2 AS v FROM stg WHERE k > 1) SELECT * FROM stg` the
+  inner `stg` is the table. A job with tables `stg` and `mart` (that SQL)
+  ran `mart` beside `stg` and failed it, `View 'stg' is not registered`,
+  three runs of three, while `transformer query` over a file `stg` answered;
+  over an input it was a race the input's size decided. The same name went
+  missing from a viewer query's catalog and from the views `transformer
+  query` defined ahead of a statement. `viewsRead` scopes a CTE's name as the
+  binder does, and `names_fuzz_test` holds it to binding over every
+  generator's queries with CTEs named as their tables; the rule it replaced
+  fails that property on 1011 of 1483 statements of its guard
+  (`TaskDagTest.aCteNamedAsTheViewItReadsReadsThatView`,
+  `DataJobTest.aTaskWhoseCteHasTheNameOfTheTableItReadsWaitsForIt`,
+  `QuerySessionTest.aCteNamedAsAViewItReadsReadsTheView`,
+  `QueryCatalogTest.aCteNamedAsTheTableItReadsReadsTheTable`). In `transformer
+  query` such a statement's views go in a WITH of their own around it, since
+  the statement's own WITH defines the name again.
 
 - **A window frame written as its start alone failed a job at its start.**
   `TaskDag.viewsRead` read a task's tables with JSqlParser's

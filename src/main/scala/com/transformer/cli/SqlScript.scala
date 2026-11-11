@@ -276,10 +276,15 @@ object SqlScript {
 
   /** `query` with the CTEs `definitions` (each `name AS (query)`) defined ahead
     * of everything else it reads: in its own WITH when it has one, else in a
-    * WITH put before it. */
-  def withDefinitions(query: String, definitions: Seq[String]): String = {
+    * WITH put before it. With `around`, they go in a WITH of their own, around
+    * the query in parentheses, in whose own WITH a name of theirs may be
+    * defined again, as a nested WITH may (`WITH stg AS (SELECT ... FROM stg)`
+    * reading a view `stg`); one WITH defines a name once. */
+  def withDefinitions(query: String, definitions: Seq[String], around: Boolean = false): String = {
     val lex = new Lexer(query)
     lex.next() match {
+      // On lines of their own, so a comment ending the query ends before the parenthesis.
+      case _ if around => "WITH " + definitions.mkString(",\n") + "\n(\n" + query + "\n)"
       case w: Word if w.is("WITH") =>
         val after = lex.next() match { case r: Word if r.is("RECURSIVE") => r.end; case _ => w.end }
         query.substring(0, after) + "\n" + definitions.mkString(",\n") + ",\n" + query.substring(after).trim

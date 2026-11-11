@@ -125,5 +125,8 @@ class SqlScriptTest {
       SqlScript.withDefinitions("-- c\nWITH q AS (SELECT 1) SELECT * FROM q", Seq("v AS (x)")))
     assertEquals("with recursive\nv AS (x),\nq AS (SELECT 1) SELECT 1",
       SqlScript.withDefinitions("with recursive q AS (SELECT 1) SELECT 1", Seq("v AS (x)")))
+    // Around the query, whose own WITH may define a name of theirs again.
+    assertEquals("WITH v AS (x)\n(\nWITH v AS (SELECT * FROM v) SELECT * FROM v -- c\n)",
+      SqlScript.withDefinitions("WITH v AS (SELECT * FROM v) SELECT * FROM v -- c", Seq("v AS (x)"), around = true))
   }
 }

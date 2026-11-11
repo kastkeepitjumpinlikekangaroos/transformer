@@ -4,8 +4,11 @@ import com.transformer.sql.parse.{NestingLimitException, SqlParser}
 import com.transformer.temporal.{TemplateRenderer, TemporalVariables}
 
 import net.sf.jsqlparser.expression.{AnalyticExpression, Expression, ExpressionVisitor}
+import net.sf.jsqlparser.schema.Table
 import net.sf.jsqlparser.statement.{ParenthesedStatement, StatementVisitor}
-import net.sf.jsqlparser.statement.select.{ParenthesedSelect, Select, SetOperationList, WithItem}
+import net.sf.jsqlparser.statement.select.{
+  FromItemVisitor, ParenthesedSelect, PlainSelect, Select, SelectItemVisitor, SelectVisitor, SetOperationList, WithItem
+}
 import net.sf.jsqlparser.util.TablesNamesFinder
 
 import java.util.Locale
@@ -201,51 +204,134 @@ object TaskDag {
   }
 
   /** The views `sql` reads, named as the binder resolves them: without
-    * quotes, in lower case, leaving out the CTEs it defines; an EXPLAIN's
-    * are its query's. A qualified name
-    * stays whole (`other.t`). A statement too deep to read is refused when
-    * it runs, which fails its task and skips its dependents; here it reads
-    * no views, so the rest of the job still runs. Text that does not parse
-    * throws, naming why. */
+    * quotes, in lower case; an EXPLAIN's are its query's. A name a WITH
+    * defines is the CTE's where SQL scopes it, as the binder does
+    * ([[ScopedTableNames]]), so `WITH stg AS (SELECT ... FROM stg) SELECT *
+    * FROM stg` reads the view `stg`. A qualified name stays whole
+    * (`other.t`). A statement too deep to read is refused when it runs,
+    * which fails its task and skips its dependents; here it reads no views,
+    * so the rest of the job still runs. Text that does not parse throws,
+    * naming why. */
   def viewsRead(sql: String): Set[String] = {
     // An EXPLAIN reads what its query does, without reading any rows of it.
     val query = SqlParser.explained(sql).fold(sql)(_.query)
     val stmt =
       try SqlParser.parse(query)
       catch { case _: NestingLimitException => return Set.empty }
-    val ctes = stmt match {
-      case s: Select => cteNames(s)
-      case _ => Set.empty[String]
-    }
-    new TableNames().getTables(stmt).asScala.iterator
-      .map(name => SqlParser.unquote(name).toLowerCase(Locale.ROOT)).filterNot(ctes).toSet
+    val finder = new ScopedTableNames
+    val _ = finder.getTables(stmt)
+    finder.read.toSet
+  }
+
+  /** The names the WITH that `sql` starts with defines, as the binder
+    * resolves them; none when it starts with none. Text that does not parse
+    * throws, naming why. */
+  def ctesDefined(sql: String): Set[String] = SqlParser.parse(sql) match {
+    case select: Select =>
+      Option(select.getWithItemsList).fold(Set.empty[String])(_.asScala.iterator
+        .map(item => resolvedName(item.getAlias.getName)).toSet)
+    case _ => Set.empty
   }
 
   /** The statement a CTE names: a query, or one that changes a table. */
   private def statementOf(item: WithItem[_]): ParenthesedStatement =
     item.getParenthesedStatement.asInstanceOf[ParenthesedStatement]
 
-  /** [[TablesNamesFinder]], reading a window's frame as it is written, and a
-    * CTE that changes a table. The finder reads every frame as BETWEEN ...
-    * AND ..., and threw a NullPointerException on one written as its start
-    * alone (`ROWS 1 PRECEDING`), which failed the job naming no task, and a
-    * view in `transformer query` or a query in the viewer reading one; and it
-    * reads every CTE's statement as a query, and threw a ClassCastException
-    * on `WITH c AS (INSERT ...)`, which the binder refuses by name. */
-  private final class TableNames extends TablesNamesFinder[Void] {
+  /** The name a table or a CTE written as `written` names, as the binder
+    * resolves it: without quotes, in lower case. */
+  private def resolvedName(written: String): String = SqlParser.unquote(written).toLowerCase(Locale.ROOT)
+
+  /** [[TablesNamesFinder]]'s walk, which reaches a table wherever SQL names
+    * one (FROM, a join, a subquery in any expression), with the names a WITH
+    * defines in scope where SQL puts them, as the binder resolves them
+    * (`LogicalBuilder.buildAnySelect`): a CTE's name is the CTE in the
+    * definitions after it in its WITH and in the query the WITH belongs to,
+    * and nowhere else. In its own body, and in the definitions before it,
+    * the name is the view of that name: `WITH stg AS (SELECT ... FROM stg)`
+    * reads the view `stg`. The finder alone takes a name for a CTE
+    * everywhere once it has met the definition, its own body included, so a
+    * task whose CTE had the name of the table it read lost the dependency and
+    * ran before the table had rows, failing with "View 'stg' is not
+    * registered". A WITH RECURSIVE definition has its name in scope in its
+    * own body too, as SQL has it, so the binder's refusal of it is the
+    * task's error rather than an unknown view. */
+  private final class ScopedTableNames extends TablesNamesFinder[Void] {
+    /** The views read, in the order met. */
+    val read: mutable.LinkedHashSet[String] = mutable.LinkedHashSet.empty
+    /** The CTE names in scope where the walk is. */
+    private var ctes = Set.empty[String]
+
+    private def asSelectVisitor: SelectVisitor[Void] = this
+    private def asFromItemVisitor: FromItemVisitor[Void] = this
     private def asExpressionVisitor: ExpressionVisitor[Void] = this
+    private def asSelectItemVisitor: SelectItemVisitor[Void] = this
     private def asStatementVisitor: StatementVisitor[Void] = this
 
-    override def visit[S](item: WithItem[_], context: S): Void =
-      statementOf(item).accept(asStatementVisitor, context)
+    /** `withItems` in order, each in the scope of the ones before it, then
+      * `body`, with all of them in scope; the scope is as it was after. */
+    private def scoped(withItems: java.util.List[WithItem[_]])(body: => Unit): Unit = {
+      val outer = ctes
+      try {
+        if (withItems != null) withItems.forEach { item =>
+          val name = resolvedName(item.getAlias.getName)
+          if (item.isRecursive) ctes += name
+          // A query, or a statement that changes a table, which the binder
+          // refuses; `getSelect` throws ClassCastException on the latter.
+          statementOf(item).accept(asStatementVisitor, null)
+          ctes += name
+        }
+        body
+      } finally ctes = outer
+    }
 
+    // A CTE the finder meets in a statement that is no query, which the
+    // binder refuses: what it names, and no `getSelect` (see `scoped`).
+    override def visit[S](item: WithItem[_], context: S): Void = statementOf(item).accept(asStatementVisitor, context)
+
+    // A query met as a statement or as an expression: the finder's own case
+    // walks its WITH, and then the query, whose case walks it again; the
+    // query's case below does it once, scoped.
+    override def visit[S](select: Select, context: S): Void = select.accept(asSelectVisitor, context)
+
+    override def visit[S](select: PlainSelect, context: S): Void = {
+      scoped(select.getWithItemsList) {
+        Option(select.getSelectItems).foreach(_.forEach(item => item.accept(asSelectItemVisitor, context)))
+        Option(select.getFromItem).foreach(_.accept(asFromItemVisitor, context))
+        Option(select.getJoins).foreach(_.forEach { join =>
+          join.getRightItem.accept(asFromItemVisitor, context)
+          Option(join.getOnExpressions).foreach(_.forEach(on => on.accept(asExpressionVisitor, context)))
+        })
+        Option(select.getWhere).foreach(_.accept(asExpressionVisitor, context))
+        Option(select.getHaving).foreach(_.accept(asExpressionVisitor, context))
+      }
+      null
+    }
+
+    override def visit[S](list: SetOperationList, context: S): Void = {
+      scoped(list.getWithItemsList)(list.getSelects.forEach(arm => arm.accept(asSelectVisitor, context)))
+      null
+    }
+
+    override def visit[S](parenthesized: ParenthesedSelect, context: S): Void = {
+      scoped(parenthesized.getWithItemsList)(parenthesized.getSelect.accept(asSelectVisitor, context))
+      null
+    }
+
+    override def visit[S](table: Table, context: S): Void = {
+      val name = resolvedName(extractTableName(table))
+      if (!ctes(name)) read += name
+      null
+    }
+
+    // The finder reads a window's frame as BETWEEN ... AND ..., and threw a
+    // NullPointerException on one written as its start alone (`ROWS 1
+    // PRECEDING`), which failed the job naming no task.
     override def visit[S](window: AnalyticExpression, context: S): Void = {
       def visitAll(expressions: Iterable[Expression]): Unit =
         expressions.foreach(e => if (e != null) e.accept(asExpressionVisitor, context))
       visitAll(Seq(window.getExpression, window.getDefaultValue, window.getOffset, window.getFilterExpression))
       Option(window.getKeep).foreach(_.accept(asExpressionVisitor, context))
-      Option(window.getPartitionExpressionList).foreach(list =>
-        visitAll(list.asScala.map(_.asInstanceOf[Expression])))
+      Option(window.getPartitionExpressionList).foreach(list => visitAll(list.asScala.map(_.asInstanceOf[Expression])))
       Option(window.getOrderByElements).foreach(list => visitAll(list.asScala.map(_.getExpression)))
       Option(window.getWindowElement).foreach { frame =>
         val offsets = Option(frame.getRange).toSeq.flatMap(r => Seq(r.getStart, r.getEnd)) ++ Option(frame.getOffset)
@@ -253,29 +339,6 @@ object TaskDag {
       }
       null
     }
-  }
-
-  /** The names every WITH in `select` defines, nested ones included, as the
-    * binder resolves them: without quotes, in lower case. `TablesNamesFinder`
-    * leaves out of the tables only a reference spelled as its CTE's name is,
-    * so `WITH Q AS (...) SELECT * FROM q` and `WITH "q" AS ...` named `q` as
-    * a table, which the job then refused as an unknown view. */
-  private def cteNames(select: Select): Set[String] = {
-    val own = Option(select.getWithItemsList).map(_.asScala.toSeq).getOrElse(Nil).flatMap { item =>
-      // A CTE that changes a table holds no query, and `getSelect` throws
-      // ClassCastException on it; the binder refuses it.
-      val inner = statementOf(item) match {
-        case query: ParenthesedSelect => cteNames(query)
-        case _ => Set.empty[String]
-      }
-      inner + SqlParser.unquote(item.getAlias.getName).toLowerCase(Locale.ROOT)
-    }
-    val inner = select match {
-      case s: SetOperationList => s.getSelects.asScala.flatMap(cteNames)
-      case p: ParenthesedSelect => cteNames(p.getSelect)
-      case _ => Nil
-    }
-    own.toSet ++ inner
   }
 
   private def findCycle(remaining: Set[Int], deps: IndexedSeq[Set[Int]]): Seq[Int] = {

@@ -346,7 +346,13 @@ final class QuerySession {
     else {
       // An EXPLAIN's query starts right after its keywords.
       val explain = sql.substring(0, sql.length - query.length)
-      (if (explain.isEmpty) "" else explain + "\n") + SqlScript.withDefinitions(query, needed.map(definition))
+      // A view the query's own WITH defines a CTE of the name of is read
+      // before that CTE is defined, or in its body, so it is defined around
+      // the query rather than beside the CTE.
+      val own = TaskDag.ctesDefined(query)
+      val around = needed.exists(v => own(key(v.name)))
+      (if (explain.isEmpty) "" else explain + "\n") +
+        SqlScript.withDefinitions(query, needed.map(definition), around)
     }
   }
 

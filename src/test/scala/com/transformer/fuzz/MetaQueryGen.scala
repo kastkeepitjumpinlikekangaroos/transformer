@@ -495,6 +495,15 @@ object MetaQueryGen {
     MetaCase(env, q, tlp)
   }
 
+  /** A case whose query has 1-3 CTEs, most named as a relation of its
+    * environment ([[genShadowingCtes]]), which the names a query reads are
+    * held to (`NamesFuzzTest`). */
+  def generateShadowing(rng: Rng): MetaCase = {
+    val env = genEnv(rng.split())
+    val q = genQuery(rng.split(), env, shadowing = true)
+    MetaCase(env, q, None)
+  }
+
   /** Generate a single relation + a predicate over it, for the NoREC relation. */
   def generateNoRec(rng: Rng): NoRecCase = {
     val keyType = ExprGen.pick(rng, KeyTypes)
@@ -646,14 +655,15 @@ object MetaQueryGen {
 
   // ---- query generation ---------------------------------------------------
 
-  private[fuzz] def genQuery(rng: Rng, env: RelEnv): MetaQuery = {
+  private[fuzz] def genQuery(rng: Rng, env: RelEnv, shadowing: Boolean = false): MetaQuery = {
     // CTEs are scanned by the outer query like tables. A CTE referenced twice is
     // materialized once by the engine, referenced once it is inlined — both
     // covered because the outer FROM draws CTE names from the same source pool as
     // base relations (so the same CTE can be picked for two leaves / both union
-    // arms). A CTE's body reads a base relation or a CTE defined before it.
-    val ctes = genCtes(rng, env)
-    val sources = env.relations.map(_.asSource) ++ ctes.map(_.asSource)
+    // arms). A CTE's body reads a base relation or a CTE defined before it. A
+    // relation a CTE is named as is that CTE from there on.
+    val ctes = if (shadowing) genShadowingCtes(rng, env) else genCtes(rng, env)
+    val sources = env.relations.filterNot(r => ctes.exists(_.name == r.name)).map(_.asSource) ++ ctes.map(_.asSource)
     val sizes = sourceSizes(env, ctes)
     val maxLeaves = maxLeavesOf(env)
     val q =
@@ -759,6 +769,28 @@ object MetaQueryGen {
     val src: FromSource =
       if (earlier.nonEmpty && rng.bool(0.4)) rng.oneOf(earlier).asSource
       else rng.oneOf(env.relations).asSource
+    genCteOver(rng, src, name)
+  }
+
+  /** 1-3 CTEs, each named as a relation no CTE before it is named as, on
+    * seven in ten, else `w<i>`, each reading what its name is where it is
+    * defined: a relation no CTE before it is named as, or a CTE before it.
+    * One that takes a relation's name reads that relation on half its draws,
+    * as `WITH r0 AS (SELECT ... FROM r0)` does, since a CTE's own name is not
+    * in scope in its body. */
+  private def genShadowingCtes(rng: Rng, env: RelEnv): Vector[CteDef] =
+    (0 until rng.between(1, 3)).foldLeft(Vector.empty[CteDef]) { (done, i) =>
+      val free = env.relations.map(_.name).filterNot(n => done.exists(_.name == n))
+      val name = if (free.nonEmpty && rng.bool(0.7)) rng.oneOf(free) else s"w$i"
+      val inScope = env.relations.filterNot(r => done.exists(_.name == r.name)).map(_.asSource) ++
+        done.map(_.asSource)
+      val own = inScope.find(_.name == name).filter(_ => rng.bool(0.5))
+      done :+ genCteOver(rng, own.getOrElse(rng.oneOf(inScope)), name)
+    }
+
+  /** A CTE `name` over `src`: its key columns, now and then one more, under
+    * a WHERE on half of them. */
+  private def genCteOver(rng: Rng, src: FromSource, name: String): CteDef = {
     val alias = "t0"
     val cols = src.fields.map(f => ScopeCol(alias, f.name, f.dataType))
     val keyType = cols(src.keyCols.head).dataType

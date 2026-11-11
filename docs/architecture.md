@@ -1194,11 +1194,18 @@ task indices). A task is eligible the instant both counters hit zero — so the
 `raw_orderbook` glob has loaded (which on the polymarket workload is the
 slowest input).
 
-`TaskDag.build` is still the gatekeeper: it parses each task's rendered SQL
-(main + every validation) with JSqlParser's `TablesNamesFinder` and builds
-adjacency based on task viewName references, read as the binder resolves
-names (unquoted, regardless of case, a CTE's name excluded however it is
-spelled). Setup-time validation rejects unknown refs, duplicate viewNames,
+`TaskDag.build` is still the gatekeeper: it reads the views each task's
+rendered SQL (main + every validation) reads with `TaskDag.viewsRead`, and
+builds adjacency based on task viewName references. `viewsRead` is
+JSqlParser's `TablesNamesFinder` walk with each name read as the binder
+resolves it (unquoted, regardless of case) and each CTE's name in scope where
+the binder puts it (`ScopedTableNames`, after `LogicalBuilder.buildAnySelect`):
+in the later definitions of its `WITH` and in the `WITH`'s query, and not in
+its own body or the definitions before it, where the name is the view of that
+name. A DAG is built before any view has a schema, so it cannot bind the SQL;
+`fuzz/names_fuzz_test` holds the walk to the binder instead: over every
+generator's queries, their CTEs named as their tables on purpose, the views
+`viewsRead` finds are the views binding reads. Setup-time validation rejects unknown refs, duplicate viewNames,
 self-cycles, cycles, and duplicate post-render output paths before any task
 runs. A statement nested past `SqlParser.MaxNesting` reads no tables there,
 so the DAG builds and the task fails when it runs, alone.
@@ -2465,7 +2472,10 @@ they were written:
   defines them, each after the views it reads, in a WITH ahead of it
   (`SqlScript.withDefinitions`: into the statement's own WITH when it has one,
   after an EXPLAIN's keywords when it is one), each body on lines of its own so
-  a trailing comment cannot swallow the parenthesis. The engine then binds and
+  a trailing comment cannot swallow the parenthesis. When the statement's own
+  WITH names a CTE after a view it reads (`WITH big AS (SELECT ... FROM big)`),
+  the views go in a WITH of their own around the statement in parentheses,
+  since one WITH defines a name once and a nested one may define it again. The engine then binds and
   optimizes the view inside the statement, as it would a CTE written there; a
   view read twice in one statement is materialized once, as such a CTE is
   (§6b). A view is bound when it is created, which checks it and records its
