@@ -235,6 +235,40 @@ a window function takes one argument but an offset function's.
    predicates built as literals of the column's own type
    (`fuzz/parquet_pushdown_fuzz_test`, plans/testing/22).
 
+## Add a pushed parquet shape
+
+A shape `ParquetFilterTranslator` pushes lets a parquet scan skip a row group
+by its footer's statistics, and a shape pushed wrongly drops rows with no
+error: a float's `>` lost every `NaN` an Arrow file's bounds leave out, and a
+dotted name lost every row ([plans/testing/22](../plans/testing/22-pushdown-soundness.md)).
+To push a new one:
+
+1. Translate it in `translateOne` to a predicate that holds on every row the
+   shape holds on. A superset is sound, the residual `FilterExec` deciding
+   each row; a subset is a wrong answer. A `LIKE` pushes the range of strings
+   that start with its prefix, which holds on more strings than the `LIKE`.
+2. Say what it is under a `NOT`, which the translator takes inward itself
+   (`negated`), or push nothing there: the negation of a superset is a subset,
+   so a `LIKE` under a `NOT` is not pushed. parquet-mr's own `not` must never
+   reach its statistics filter, which throws on it.
+3. Ask which bound judges it, and whether every writer's statistics hold
+   what that needs: a float's maximum may leave `NaN` out (Arrow), a string's
+   bounds may be cut short (parquet-mr's statistics truncate length), a
+   column's stored bits may not be the engine's values
+   (`Decoding.pushesComparisons`), its order may be another (an unsigned
+   integer, UTF-8 against UTF-16), and its name may not be parquet-mr's path
+   to it (`reachable`). Read the constant the binder made, not a literal only
+   (`constant`: a `CAST` of a literal, a negation), and the column as the
+   binder read it (`operand`: a widening that changes no value).
+4. Hold it to the rows in memory, through SQL: a regression in
+   `ParquetExternalFormatTest` over files written by parquet-mr and the
+   engine, with each writer's statistics (`ExternalParquet.rewriteStatistics`,
+   `arrowFloatStatistics`, `Layout.statisticsTruncateLength`), and a way for
+   `fuzz/PushdownSql` to draw it, so `fuzz/parquet_pushdown_fuzz_test` and
+   `parquet_testing_test`'s pass over the vendored files hold it too.
+5. Add its row to `ParquetPushdownShapesTest`, the row groups it skips
+   through SQL, and the shape to README's Parquet section.
+
 ## Add an external fixture
 
 Files another program wrote, vendored so the reader is held to more than its

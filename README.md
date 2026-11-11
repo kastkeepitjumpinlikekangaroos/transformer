@@ -1169,15 +1169,25 @@ InputFilePath("data.csv",
   and applied against each row group's column statistics — groups proven not
   to match are skipped entirely. The original `FilterExec` still runs above
   the scan for per-row precision (stats can prove non-matching, never
-  matching). The engine takes a `NOT` inward to what it negates (`NOT (x <
-  5)` is `x >= 5`, `NOT (a OR b)` is `NOT a AND NOT b`, `x NOT IN (1, 2)` is
+  matching). The literal may be any constant the binder makes of what a
+  query writes: `5`, `'5'` (read as the column's type), `CAST('5' AS INT)`,
+  `-5`, or a literal it casts to the column's type (`big = 5` binds as `big =
+  CAST(5 AS BIGINT)`, `d < 1` as `d < CAST(1 AS DOUBLE)`), each of which
+  pushed nothing before. A column the binder widens to meet a wider literal
+  is pushed as a comparison in its own type where the widening changes no
+  value: an `INT` read as a `BIGINT` or a `DOUBLE` (`i > 2.5` is `i > 2`), a
+  `FLOAT` read as a `DOUBLE` (`f < 0.1` against the least `FLOAT` above
+  `0.1`); a `BIGINT` read as a `DOUBLE`, which loses digits past 2^53, and a
+  bound an `INT` cannot hold (`i < 3000000000`) are not. The engine takes a
+  `NOT` inward to what it negates (`NOT (x < 5)` is `x >= 5`, `NOT (a OR b)`
+  is `NOT a AND NOT b`, `x NOT IN (1, 2)` is
   `x <> 1 AND x <> 2`), since parquet-mr's statistics filter judges no `not`
   of its own: it threw on one, the scan read the group, and a `NOT` pruned
   nothing, so `x >= 5 AND NOT (x < 5)` skipped what `NOT (x < 5) AND x >= 5`
   did not. Unsupported conjuncts (computed expressions, two-column
   predicates, `NOT LIKE` and `NOT` of a `LIKE`, whose pushed range holds on
-  more strings than the `LIKE` does, `ILIKE` and a `LIKE` pattern that starts with a
-  wildcard, `IN` with a NULL literal in the list, decimal columns,
+  more strings than the `LIKE` does, `ILIKE` and a `LIKE` pattern that starts
+  with a wildcard, `IN` with a NULL literal in the list, decimal columns,
   comparisons on a timestamp column, whose statistics are in whatever unit
   its file stores, comparisons on a column whose stored values are not
   the ones it reads as, such as an unsigned `INT32` or a `FLOAT16`, or that

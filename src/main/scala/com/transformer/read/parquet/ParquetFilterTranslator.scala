@@ -16,8 +16,10 @@ import org.apache.parquet.io.api.Binary
   * runs on top of the scan, so a dropped conjunct just means parquet doesn't
   * help us skip row groups on that condition — correctness is preserved.
   *
-  * Pushed forms (with `c` a column ref and `lit` a literal of a supported
-  * scalar type):
+  * Pushed forms (with `c` a column, or a column the binder widened without
+  * changing a value, see [[operand]], and `lit` a constant the binder made of
+  * a supported scalar type: a literal, a CAST of one, or a negation of
+  * either, see [[constant]]):
   *
   *   - `c = lit`, `c != lit`, `c < lit`, `c <= lit`, `c > lit`, `c >= lit`
   *     (and the swapped `lit OP c` forms)
@@ -47,7 +49,10 @@ import org.apache.parquet.io.api.Binary
   *     the list interact with three-valued logic in ways a row-group skip
   *     can't safely approximate (see [[translateInList]] for the bailout
   *     and the test that pins the behaviour).
-  *   - `IN (…)` with non-literal items
+  *   - `IN (…)` with an item that is no constant
+  *   - a column the binder read as a type that does not hold each of its
+  *     values exactly and in order (a BIGINT as a DOUBLE), and a comparison
+  *     with a constant of another type than the one the column is read as
   *   - comparisons on a timestamp column (`IS NULL` still pushes): its
   *     statistics are in whatever unit its file stores
   *   - comparisons on any column the caller does not call `comparable`: its
@@ -130,21 +135,131 @@ object ParquetFilterTranslator {
           case (None, y) => y
         }
         else for (x <- a; y <- b) yield FilterApi.or(x, y)
-      case BinOpExpr(op, ColRefExpr(_, name, dt), LitExpr(v, _), _) if comparable(name) =>
-        compareToLiteral(name, dt, if (negated) inverse(op) else op, v)
-      case BinOpExpr(op, LitExpr(v, _), ColRefExpr(_, name, dt), _) if comparable(name) =>
-        // Swap the comparator so it reads "column OP literal" — e.g. `5 > x`
-        // becomes `x < 5`.
-        compareToLiteral(name, dt, if (negated) inverse(swap(op)) else swap(op), v)
+      case BinOpExpr(op, l, r, _) if Comparisons(op) =>
+        (operand(l), constant(r)) match {
+          case (Some(c), Some(k)) => compare(c, if (negated) inverse(op) else op, k, comparable)
+          case _ => (constant(l), operand(r)) match {
+            // Swap the comparator so it reads "column OP literal" — e.g.
+            // `5 > x` becomes `x < 5`.
+            case (Some(k), Some(c)) => compare(c, if (negated) inverse(swap(op)) else swap(op), k, comparable)
+            case _ => None
+          }
+        }
       case IsNullExpr(ColRefExpr(_, name, dt), isNotNull) if reachable(name) =>
         nullPredicate(name, dt, isNotNull != negated)
-      case InListExpr(ColRefExpr(_, name, dt), items, notIn) if comparable(name) =>
-        translateInList(name, dt, items, notIn != negated)
-      case LikeExpr(ColRefExpr(_, name, DataType.StringType), LitExpr(pattern: String, _), notLike, syntax)
+      case InListExpr(l, items, notIn) =>
+        operand(l).flatMap(c => translateInList(c, items, notIn != negated, comparable))
+      case LikeExpr(ColRefExpr(_, name, DataType.StringType), pattern, notLike, syntax)
           if notLike == negated && comparable(name) && !syntax.caseInsensitive =>
-        likePrefix(name, pattern, syntax.escape)
+        constant(pattern).collect { case (p: String, DataType.StringType) => p }.flatMap(likePrefix(name, _, syntax.escape))
       case _ => None
     }
+  private val Comparisons: Set[String] = Set("=", "!=", "<>", "<", "<=", ">", ">=")
+
+  /** A column a comparison reads, as the binder read it: `stored` its type,
+    * `readAs` the type it is compared as. The binder casts a column to the
+    * type of a wider constant it meets (`CAST(i AS BIGINT) < 3000000000`,
+    * `CAST(f AS DOUBLE) > 0.5`); a cast that changes no value and keeps their
+    * order, an INT read as a BIGINT or a DOUBLE and a FLOAT as a DOUBLE, is
+    * pushed as a comparison of the column with a value of its own type
+    * ([[narrowed]]). A BIGINT read as a DOUBLE is not: past 2^53 two longs
+    * read as one double. */
+  private final case class Operand(name: String, stored: DataType, readAs: DataType)
+
+  private def operand(e: Expr): Option[Operand] = e match {
+    case ColRefExpr(_, name, dt) => Some(Operand(name, dt, dt))
+    case CastExpr(ColRefExpr(_, name, dt), to) if exactWidening(dt, to) => Some(Operand(name, dt, to))
+    case _ => None
+  }
+
+  private def exactWidening(from: DataType, to: DataType): Boolean = (from, to) match {
+    case (DataType.IntType, DataType.LongType | DataType.DoubleType) => true
+    case (DataType.FloatType, DataType.DoubleType) => true
+    case _ => false
+  }
+
+  /** The value `e` has on every row, and its type, when it is a constant
+    * the binder made: a literal, a CAST of one, which `Expr.constant` works
+    * out once (the binder casts a literal to the type it meets, so `big = 5`
+    * binds as `big = CAST(5 AS BIGINT)`), or the negation of either, as `-5`
+    * binds (a minus over the literal 5). A negation the engine would refuse,
+    * of the least INT or BIGINT, is no constant here: the residual filter
+    * meets it as the query does. */
+  private def constant(e: Expr): Option[(Any, DataType)] = e match {
+    case UnaryOpExpr("-", c, dt) => constant(c).flatMap { case (v, _) => negation(v, dt).map(n => (n, dt)) }
+    case _ => Expr.constant(e).map(v => (v, e.dataType))
+  }
+
+  private def negation(v: Any, dt: DataType): Option[Any] = (v, dt) match {
+    case (n: Number, DataType.IntType) => if (n.intValue == Int.MinValue) None else Some(-n.intValue)
+    case (n: Number, DataType.LongType) => if (n.longValue == Long.MinValue) None else Some(-n.longValue)
+    case (n: Number, DataType.FloatType) => Some(-n.floatValue)
+    case (n: Number, DataType.DoubleType) => Some(-n.doubleValue)
+    case _ => None
+  }
+
+  /** `c op v`, a constant `v` of the type `c` is read as, as a predicate the
+    * statistics of `c` judge. */
+  private def compare(c: Operand, op: String, k: (Any, DataType), comparable: String => Boolean): Option[FilterPredicate] = {
+    val (v, t) = k
+    if (v == null || t != c.readAs || !comparable(c.name)) None
+    else if (c.readAs == c.stored) compareToLiteral(c.name, c.stored, op, v)
+    else narrowed(c.stored, op, v).flatMap { case (o, n) => compareToLiteral(c.name, c.stored, o, n) }
+  }
+
+  /** `CAST(c AS t) op v`, for a column `c` of type `stored` that `t` holds
+    * exactly, as `c op' w` with `w` of `c`'s own type, holding for exactly
+    * the same values of `c`; None where no such comparison does (one that
+    * holds for every value, or for none, such as an INT against a bound past
+    * its range or equal to a fraction) or where the float rule pushes none.
+    *
+    * For an INT read as a BIGINT or a DOUBLE: `c < v` is `c < ceil(v)`, `c <=
+    * v` is `c <= floor(v)`, `c > v` is `c > floor(v)`, `c >= v` is `c >=
+    * ceil(v)`, and `=` and `<>` need a whole `v`. For a FLOAT read as a
+    * DOUBLE, `c < v` is `c < up(v)`, the least float at or above `v`, `c <= v`
+    * is `c <= down(v)`, the greatest at or below, and `c = v` needs a `v` a
+    * float holds; the float rule pushes nothing else. NaN and the infinities
+    * against an INT, and NaN against a FLOAT, are left to the residual
+    * filter. */
+  private def narrowed(stored: DataType, op: String, v: Any): Option[(String, Any)] = stored match {
+    case DataType.IntType =>
+      val exact: java.math.BigDecimal = v match {
+        case l: java.lang.Long => java.math.BigDecimal.valueOf(l.longValue)
+        case d: java.lang.Double if !d.isNaN && !d.isInfinite => new java.math.BigDecimal(d.doubleValue)
+        case _ => return None
+      }
+      val floor = exact.setScale(0, java.math.RoundingMode.FLOOR)
+      val ceiling = exact.setScale(0, java.math.RoundingMode.CEILING)
+      val whole = floor.compareTo(exact) == 0
+      val bound = op match {
+        case "<" | ">=" => Some(ceiling)
+        case "<=" | ">" => Some(floor)
+        case "=" | "!=" | "<>" => if (whole) Some(floor) else None
+        case _ => None
+      }
+      bound.filter(b => b.compareTo(IntMin) >= 0 && b.compareTo(IntMax) <= 0).map(b => (op, Int.box(b.intValueExact)))
+    case DataType.FloatType =>
+      v match {
+        case d: java.lang.Double if !d.isNaN =>
+          val x = d.doubleValue
+          val nearest = x.toFloat
+          // Where the float nearest `x` lies from it, in the engine's one
+          // order (neither is NaN).
+          val side = Ops.floatCompare(nearest.toDouble, x)
+          op match {
+            case "<" => Some(("<", Float.box(if (side >= 0) nearest else Math.nextUp(nearest))))
+            case "<=" => Some(("<=", Float.box(if (side <= 0) nearest else Math.nextDown(nearest))))
+            case "=" => if (side == 0) Some(("=", Float.box(nearest))) else None
+            case _ => None
+          }
+        case _ => None
+      }
+    case _ => None
+  }
+
+  private val IntMin = java.math.BigDecimal.valueOf(Int.MinValue.toLong)
+  private val IntMax = java.math.BigDecimal.valueOf(Int.MaxValue.toLong)
+
 
   /** The comparison that holds exactly where `op` does not, on every value
     * but NULL: the engine orders every type totally (a float's NaN above
@@ -244,35 +359,30 @@ object ParquetFilterTranslator {
   /** `c IN (lit1, lit2, …)` as `c = lit1 OR c = lit2 OR …`, each disjunct
     * judged by the statistics, every one of which must translate; `c NOT IN
     * (…)` (`negated`) as `c <> lit1 AND c <> lit2 AND …`, of which any that
-    * does not translate stays in the residual filter.
+    * does not translate stays in the residual filter. Each item is a
+    * constant the binder made ([[constant]]), and `c` the column as it read
+    * it ([[operand]]).
     *
     * Nothing is pushed for an empty list (the grammar has none), an item that
-    * is not a literal, or a NULL literal among the items: `x IN (1, NULL)` is
-    * NULL where `x` is not 1, and `x NOT IN (…, NULL)` NULL for every row,
-    * which the residual filter decides.
+    * is not a constant, or a NULL among the items: `x IN (1, NULL)` is NULL
+    * where `x` is not 1, and `x NOT IN (…, NULL)` NULL for every row, which
+    * the residual filter decides.
     */
   private def translateInList(
-      name: String,
-      dt: DataType,
+      c: Operand,
       items: Seq[Expr],
-      negated: Boolean
+      negated: Boolean,
+      comparable: String => Boolean
   ): Option[FilterPredicate] = {
     if (items.isEmpty) return None
-    val lits = new scala.collection.mutable.ArrayBuffer[Any](items.length)
-    val it = items.iterator
-    while (it.hasNext) {
-      it.next() match {
-        case LitExpr(null, _) => return None  // NULL in list — bail (3VL).
-        case LitExpr(v, _)    => lits += v
-        case _                => return None  // non-literal — bail.
-      }
-    }
+    val values = items.map(constant)
+    if (values.exists(k => k.isEmpty || k.get._1 == null)) return None
     if (negated) {
-      val notEqs = lits.iterator.flatMap(v => compareToLiteral(name, dt, "<>", v)).toIndexedSeq
+      val notEqs = values.flatMap(k => compare(c, "<>", k.get, comparable))
       if (notEqs.isEmpty) None else Some(notEqs.reduceLeft((a, b) => FilterApi.and(a, b)))
     } else {
-      val eqs = lits.iterator.flatMap(v => compareToLiteral(name, dt, "=", v)).toIndexedSeq
-      if (eqs.length != lits.length) None else Some(eqs.reduceLeft((a, b) => FilterApi.or(a, b)))
+      val eqs = values.map(k => compare(c, "=", k.get, comparable))
+      if (eqs.exists(_.isEmpty)) None else Some(eqs.flatten.reduceLeft((a, b) => FilterApi.or(a, b)))
     }
   }
 

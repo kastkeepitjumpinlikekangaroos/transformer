@@ -150,6 +150,93 @@ class ParquetFilterTranslatorTest {
       assertFalse(s"$e: ${pushed(e)}", pushed(e).exists(_.contains("not(")))
   }
 
+  /** A constant the binder made is pushed as the literal it is: a CAST of a
+    * literal, which the binder makes of a literal beside a column of a wider
+    * type (`big = 5` binds as `big = CAST(5 AS BIGINT)`, `d > 5` as `d >
+    * CAST(5 AS DOUBLE)`), worked out once by `Expr.constant`; and a minus over
+    * one, as `-5` binds. Before, the translator matched a bare literal only,
+    * and none of these pushed (plans/testing/22, finding 4). A negation the
+    * engine refuses, of the least INT, is no constant. */
+  @Test def aConstantTheBinderMadeIsPushedAsItsValue(): Unit = {
+    val big = col("big", DataType.LongType)
+    val d = col("d", DataType.DoubleType)
+    val x = col("x", DataType.IntType)
+    def pushed(e: Expr): Option[String] = ParquetFilterTranslator.translate(e).map(_.toString)
+    def cmp(op: String, l: Expr, r: Expr): Expr = BinOpExpr(op, l, r, DataType.BooleanType)
+    def cast(e: Expr, t: DataType): Expr = CastExpr(e, t)
+    def neg(e: Expr): Expr = UnaryOpExpr("-", e, e.dataType)
+    for ((bound, same) <- Seq[(Expr, Expr)](
+        cmp("=", big, cast(lit(5, DataType.IntType), DataType.LongType)) -> cmp("=", big, lit(5L, DataType.LongType)),
+        cmp("<", d, cast(lit(5, DataType.IntType), DataType.DoubleType)) -> cmp("<", d, lit(5.0, DataType.DoubleType)),
+        cmp(">", cast(lit(5, DataType.IntType), DataType.LongType), big) -> cmp("<", big, lit(5L, DataType.LongType)),
+        cmp("<", x, neg(lit(5, DataType.IntType))) -> cmp("<", x, lit(-5, DataType.IntType)),
+        cmp("<", d, neg(lit(1.5, DataType.DoubleType))) -> cmp("<", d, lit(-1.5, DataType.DoubleType)),
+        cmp("=", x, cast(lit("7", DataType.StringType), DataType.IntType)) -> cmp("=", x, lit(7, DataType.IntType)),
+        InListExpr(big, Seq(cast(lit(1, DataType.IntType), DataType.LongType), lit(3L, DataType.LongType)), negated = false) ->
+          InListExpr(big, Seq(lit(1L, DataType.LongType), lit(3L, DataType.LongType)), negated = false))) {
+      assertTrue(s"$same", pushed(same).isDefined)
+      assertEquals(s"$bound", pushed(same), pushed(bound))
+    }
+    // -(-2147483648) overflows, which the engine refuses: no constant.
+    assertEquals(None, pushed(cmp("<", x, neg(lit(Int.MinValue, DataType.IntType)))))
+    // A constant of another type than the column is read as is never pushed.
+    assertEquals(None, pushed(cmp("<", x, lit(5L, DataType.LongType))))
+  }
+
+  /** A column the binder widened to meet a wider constant is pushed as a
+    * comparison of the column with a value of its own type that holds for
+    * exactly the same values, where the widening changes no value and keeps
+    * their order: an INT read as a BIGINT or a DOUBLE, a FLOAT as a DOUBLE.
+    * A BIGINT read as a DOUBLE is not exact past 2^53, and is not pushed; nor
+    * is a bound an INT cannot hold, which holds for every value or none. */
+  @Test def aColumnTheBinderWidenedExactlyIsPushedInItsOwnType(): Unit = {
+    val x = col("x", DataType.IntType)
+    val f = col("f", DataType.FloatType)
+    val big = col("big", DataType.LongType)
+    def pushed(e: Expr): Option[String] = ParquetFilterTranslator.translate(e).map(_.toString)
+    def cmp(op: String, l: Expr, r: Expr): Expr = BinOpExpr(op, l, r, DataType.BooleanType)
+    def wide(c: ColRefExpr, t: DataType): Expr = CastExpr(c, t)
+    def long(v: Long): Expr = lit(v, DataType.LongType)
+    def double(v: Double): Expr = lit(v, DataType.DoubleType)
+    for ((bound, same) <- Seq[(Expr, Expr)](
+        cmp("<", wide(x, DataType.LongType), long(5)) -> cmp("<", x, lit(5, DataType.IntType)),
+        cmp(">=", wide(x, DataType.LongType), long(-2147483648L)) -> cmp(">=", x, lit(Int.MinValue, DataType.IntType)),
+        // An INT against a fraction: `x > 2.5` is `x > 2`, `x >= 2.5` is `x >= 3`.
+        cmp(">", wide(x, DataType.DoubleType), double(2.5)) -> cmp(">", x, lit(2, DataType.IntType)),
+        cmp(">=", wide(x, DataType.DoubleType), double(2.5)) -> cmp(">=", x, lit(3, DataType.IntType)),
+        cmp("<", wide(x, DataType.DoubleType), double(2.5)) -> cmp("<", x, lit(3, DataType.IntType)),
+        cmp("<=", wide(x, DataType.DoubleType), double(2.5)) -> cmp("<=", x, lit(2, DataType.IntType)),
+        cmp("=", wide(x, DataType.DoubleType), double(4.0)) -> cmp("=", x, lit(4, DataType.IntType)),
+        cmp("<", wide(x, DataType.DoubleType), double(-2.5)) -> cmp("<", x, lit(-2, DataType.IntType)),
+        // A FLOAT against a double no float holds: the least float above it
+        // for `<`, the greatest below for `<=`.
+        cmp("<", wide(f, DataType.DoubleType), double(0.1)) -> cmp("<", f, lit(0.1f, DataType.FloatType)),
+        cmp("<=", wide(f, DataType.DoubleType), double(0.1)) ->
+          cmp("<=", f, lit(Math.nextDown(0.1f), DataType.FloatType)),
+        cmp("=", wide(f, DataType.DoubleType), double(0.5)) -> cmp("=", f, lit(0.5f, DataType.FloatType)),
+        cmp("<", wide(f, DataType.DoubleType), double(1e300)) -> cmp("<", f, lit(Float.PositiveInfinity, DataType.FloatType)),
+        cmp("<", wide(f, DataType.DoubleType), double(1e-50)) -> cmp("<", f, lit(Float.MinPositiveValue, DataType.FloatType)),
+        // The swapped form and NOT.
+        cmp("<", double(2.5), wide(x, DataType.DoubleType)) -> cmp(">", x, lit(2, DataType.IntType)),
+        UnaryOpExpr("NOT", cmp(">", wide(x, DataType.DoubleType), double(2.5)), DataType.BooleanType) ->
+          cmp("<=", x, lit(2, DataType.IntType)))) {
+      assertTrue(s"$same", pushed(same).isDefined)
+      assertEquals(s"$bound", pushed(same), pushed(bound))
+    }
+    for (e <- Seq(
+        cmp("<", wide(x, DataType.LongType), long(3000000000L)),   // every INT: not pushed
+        cmp(">", wide(x, DataType.LongType), long(3000000000L)),   // no INT
+        cmp("=", wide(x, DataType.DoubleType), double(2.5)),       // no INT
+        cmp("<>", wide(x, DataType.DoubleType), double(2.5)),      // every INT
+        cmp("<", wide(x, DataType.DoubleType), double(Double.NaN)),
+        cmp("<", wide(x, DataType.DoubleType), double(Double.PositiveInfinity)),
+        cmp("=", wide(f, DataType.DoubleType), double(0.1)),       // no FLOAT is 0.1
+        cmp(">", wide(f, DataType.DoubleType), double(0.5)),       // the float rule
+        cmp("<", wide(big, DataType.DoubleType), double(1e18)),    // not exact past 2^53
+        cmp("<", CastExpr(x, DataType.FloatType), lit(1.5f, DataType.FloatType))))  // past 2^24, not exact
+      assertEquals(s"$e", None, pushed(e))
+  }
+
   @Test def translatesIsNullOnIntColumn(): Unit = {
     val out = ParquetFilterTranslator.translate(
       IsNullExpr(col("x", DataType.IntType), negated = false))

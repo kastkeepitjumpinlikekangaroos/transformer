@@ -859,7 +859,10 @@ ship a fix or move something from "not done" to "done".
   (`CURRENT_DATE`, `DATE '...'`, `{d '...'}`, or a string literal compared with a
   date, all read at bind time) and is pushed as INT32 epoch days, which every
   parquet DATE is. A string literal beside a number is read as that number at
-  bind time too, so `i = '9'` pushes exactly as `i = 9` does. The `FilterExec`
+  bind time too, so `i = '9'` pushes exactly as `i = 9` does, and since
+  plans/testing/22 so does any constant the binder makes (a CAST of a
+  literal, a negation), beside a column or a column it widened without
+  changing a value. The `FilterExec`
   always stays above the scan to catch per-row precision — stats can prove a
   row group doesn't match but can't prove it does. Don't add a "predicate is
   fully pushed, skip the FilterExec" optimization without proving the
@@ -2818,6 +2821,23 @@ predicate as a literal of the column's own type.
   `pruningFailures` otherwise (decision 3 (a), taken as recommended while the
   user was away, 2026-11-10, not yet confirmed;
   `aRowGroupItsStatisticsCannotJudgeFailsUnderVerifyAndIsCountedOtherwise`).
+- **A literal the binder cast was never pushed.** The translator matched a
+  bare `LitExpr` beside a bare column, and the binder casts a literal to the
+  type of the column it meets and a column to the type of a wider literal:
+  `big = 5` binds as `big = CAST(5 AS BIGINT)`, `d > 5` as `d > CAST(5 AS
+  DOUBLE)`, `f > 0.5` as `CAST(f AS DOUBLE) > 0.5`, and `-5` as a minus over
+  the literal 5, so none skipped a row group (finding 4, performance; and why
+  the wrong answers stayed out of sight: `"a.b" < 5` on a BIGINT answered
+  right because it was not pushed). The translator reads any constant the
+  binder made (`constant`: `Expr.constant`, which works a CAST of a literal
+  out once, and a negation of one), and a column under a widening that
+  changes no value and keeps their order (`operand`: an INT as a BIGINT or a
+  DOUBLE, a FLOAT as a DOUBLE), narrowing the bound to the column's own type
+  (`narrowed`: `i > 2.5` as `i > 2`, `f < 0.1` against the least FLOAT above
+  0.1, a bound an INT cannot hold not pushed). `ParquetPushdownShapesTest`
+  counts the row groups each shape README lists skips through SQL; over the
+  translator of 3d8b65d a cast literal, a negative one, a widened column and a
+  `NOT` skipped none, and decision 1 gave up a float column's `>`.
 
 ## What the literature oracles held out (2026-11-02, held for the user)
 

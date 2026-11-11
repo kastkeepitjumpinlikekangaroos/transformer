@@ -1089,7 +1089,12 @@ filter still has to run.
 
 `ParquetFilterTranslator.translate` is a best-effort lowering. Supported
 shapes today: `c = lit`, `c != lit`, `c < lit`, `c <= lit`, `c > lit`,
-`c >= lit` (and the swapped `lit OP c` forms); `c IS NULL` / `c IS NOT NULL`
+`c >= lit` (and the swapped `lit OP c` forms), `lit` any constant the binder
+made (`constant`: a literal, a CAST of one as `Expr.constant` works it out, a
+negation) and `c` a column or a column the binder widened without changing a
+value (`operand`: an INT read as a BIGINT or a DOUBLE, a FLOAT as a DOUBLE),
+whose bound `narrowed` turns into one of the column's own type that holds for
+exactly the same values (`i > 2.5` as `i > 2`); `c IS NULL` / `c IS NOT NULL`
 (translates to `FilterApi.eq(col, null)` / `notEq(col, null)`, so the stats
 filter uses `numNulls` / `numRows` to drop all-null or no-null groups);
 `c IN (lit, lit, …)` / `c NOT IN (…)` over a homogeneous literal list

@@ -42,6 +42,23 @@ scala_junit_test(
     ],
 )
 
+# Each shape README's Parquet section lists as pushed, bound from SQL text:
+# the row groups it skips, counted by the scan's metrics, and its rows against
+# the same rows held in memory. Uses no API newer than the parquet scan's
+# metrics, so its table can be printed over an earlier commit's translator.
+scala_junit_test(
+    name = "parquet_pushdown_shapes_test",
+    srcs = ["ParquetPushdownShapesTest.scala"],
+    suffixes = ["Test"],
+    deps = [
+        ":external_parquet",
+        "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/read/parquet",
+        "//src/main/scala/com/transformer/sql/exec",
+        "@maven//:junit_junit",
+    ],
+)
+
 # Parquet written and read by parquet-mr's own example object model, never by
 # transformer's writer or reader, so a test can hold either one against an
 # implementation that is not ours. testonly, and public so other test packages
