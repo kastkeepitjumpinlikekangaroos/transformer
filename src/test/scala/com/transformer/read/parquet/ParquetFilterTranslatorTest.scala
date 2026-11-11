@@ -101,6 +101,55 @@ class ParquetFilterTranslatorTest {
     }
   }
 
+  /** A `NOT` is taken inward by the engine, each step an equivalence in
+    * SQL's three-valued logic, to the comparison it negates, and no
+    * translated predicate holds parquet-mr's `not`: its statistics filter
+    * throws on one, which the scan took for "keep the group", so a `NOT`
+    * pruned nothing and the order of a conjunction's sides decided what was
+    * pruned (plans/testing/22, finding 3). A `LIKE` is pushed as the range of
+    * strings that start with its prefix, which holds on more rows than the
+    * `LIKE`, so its negation is not pushed. */
+  @Test def aNotIsTakenInwardToWhatItNegates(): Unit = {
+    val x = col("x", DataType.IntType)
+    val f = col("f", DataType.DoubleType)
+    val s = col("s", DataType.StringType)
+    def cmp(op: String, c: ColRefExpr, v: Any): Expr = BinOpExpr(op, c, lit(v, c.dataType), DataType.BooleanType)
+    def not(e: Expr): Expr = UnaryOpExpr("NOT", e, DataType.BooleanType)
+    def or(l: Expr, r: Expr): Expr = BinOpExpr("OR", l, r, DataType.BooleanType)
+    def in(c: ColRefExpr, negated: Boolean, vs: Any*): Expr = InListExpr(c, vs.map(lit(_, c.dataType)), negated)
+    def like(p: String, negated: Boolean): Expr = LikeExpr(s, lit(p, DataType.StringType), negated, LikeSyntax.Default)
+    def pushed(e: Expr): Option[String] = ParquetFilterTranslator.translate(e).map(_.toString)
+    val computed = BinOpExpr(">", BinOpExpr("+", x, lit(1, DataType.IntType), DataType.IntType), lit(5, DataType.IntType),
+      DataType.BooleanType)
+    for ((negation, same) <- Seq[(Expr, Expr)](
+        not(cmp("<", x, 5)) -> cmp(">=", x, 5), not(cmp("<=", x, 5)) -> cmp(">", x, 5),
+        not(cmp(">", x, 5)) -> cmp("<=", x, 5), not(cmp(">=", x, 5)) -> cmp("<", x, 5),
+        not(cmp("=", x, 5)) -> cmp("<>", x, 5), not(cmp("<>", x, 5)) -> cmp("=", x, 5),
+        not(BinOpExpr(">", lit(5, DataType.IntType), x, DataType.BooleanType)) -> cmp(">=", x, 5),
+        not(not(cmp("<", x, 5))) -> cmp("<", x, 5),
+        not(IsNullExpr(x, negated = false)) -> IsNullExpr(x, negated = true),
+        not(IsNullExpr(x, negated = true)) -> IsNullExpr(x, negated = false),
+        not(in(x, negated = false, 1, 2)) -> and(cmp("<>", x, 1), cmp("<>", x, 2)),
+        in(x, negated = true, 1, 2) -> and(cmp("<>", x, 1), cmp("<>", x, 2)),
+        not(in(x, negated = true, 1, 2)) -> or(cmp("=", x, 1), cmp("=", x, 2)),
+        not(and(cmp("<", x, 5), cmp(">", x, 9))) -> or(cmp(">=", x, 5), cmp("<=", x, 9)),
+        not(or(cmp("<", x, 5), cmp(">", x, 9))) -> and(cmp(">=", x, 5), cmp("<=", x, 9)),
+        // A conjunction keeps the side that translates; a disjunction needs both.
+        not(or(cmp("<", x, 5), computed)) -> cmp(">=", x, 5),
+        not(like("ab%", negated = true)) -> like("ab%", negated = false),
+        // The float rule holds after the negation: `NOT (f > 1.5)` is `f <= 1.5`.
+        not(cmp(">", f, 1.5)) -> cmp("<=", f, 1.5))) {
+      assertTrue(s"$same", pushed(same).isDefined)
+      assertEquals(s"$negation", pushed(same), pushed(negation))
+    }
+    for (e <- Seq(not(and(cmp("<", x, 5), computed)), not(like("ab%", negated = false)), like("ab%", negated = true),
+        not(cmp("<", f, 1.5)), not(cmp("=", f, 1.5)), not(in(f, negated = false, 1.5))))
+      assertEquals(s"$e", None, pushed(e))
+    // parquet-mr's statistics filter throws on a `not`: none is made.
+    for (e <- Seq(not(cmp("<", x, 5)), in(x, negated = true, 1, 2), not(or(cmp("<", x, 5), like("a%", negated = false)))))
+      assertFalse(s"$e: ${pushed(e)}", pushed(e).exists(_.contains("not(")))
+  }
+
   @Test def translatesIsNullOnIntColumn(): Unit = {
     val out = ParquetFilterTranslator.translate(
       IsNullExpr(col("x", DataType.IntType), negated = false))

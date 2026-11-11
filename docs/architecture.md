@@ -1093,7 +1093,7 @@ shapes today: `c = lit`, `c != lit`, `c < lit`, `c <= lit`, `c > lit`,
 (translates to `FilterApi.eq(col, null)` / `notEq(col, null)`, so the stats
 filter uses `numNulls` / `numRows` to drop all-null or no-null groups);
 `c IN (lit, lit, …)` / `c NOT IN (…)` over a homogeneous literal list
-(decomposed to an OR of equalities, wrapped in `not(...)` for NOT IN);
+(decomposed to an OR of equalities, or for NOT IN an AND of `<>`s);
 `c BETWEEN lo AND hi` (lowered by LogicalBuilder to `c >= lo AND c <= hi`
 so each half hits the comparator path); `c LIKE 'prefix%...'`,
 case-sensitive, as `c >= prefix AND c < next`, `next` the least byte string
@@ -1101,7 +1101,14 @@ past every one that starts with the prefix's UTF-8 bytes (`likePrefix`: a
 string starts with a prefix exactly when its UTF-8 bytes do, which the
 statistics' unsigned byte order bounds, whatever order the engine compares
 strings in), which skips 298 of the 324 row groups of a polymarket orderbook
-day for `market_id LIKE '0xab%'`; plus `NOT`, `AND`, `OR` over those.
+day for `market_id LIKE '0xab%'`; plus `NOT`, `AND`, `OR` over those. The
+translator takes a `NOT` inward itself (`translateOne`'s `negated`), each step
+an equivalence in SQL's three-valued logic (De Morgan, `NOT (c < v)` as `c >=
+v` in the engine's total order, `NOT (c IN ...)` as `<>`s), and makes no
+`FilterApi.not`: parquet-mr's `StatisticsFilter` throws on one (it expects
+`LogicalInverseRewriter` to have run), and its rewriter would negate a `LIKE`'s
+prefix range, which holds on more strings than the `LIKE`, into one that holds
+on fewer than `NOT LIKE` does; a `LIKE` under a `NOT` is not pushed.
 Unsupported (left as residual): computed expressions (`a - b > 0`),
 two-column predicates (`a > b`), `NOT LIKE`, `ILIKE` and a `LIKE` with no
 literal prefix, `IN` containing a NULL literal
@@ -1129,6 +1136,15 @@ named a nested column no flat file has, which parquet-mr's statistics filter
 took for one NULL in every row, skipping every group. The translator drops unsupported
 conjuncts from the AND-chain rather than refusing to push the whole predicate;
 the residual `FilterExec` covers them.
+
+`ParquetPartitionIterator.loadNextGroup` asks `StatisticsFilter.canDrop` of
+each row group. A throw there, a pushed shape the statistics cannot judge,
+used to be taken for "keep the group" without a word, which is how every
+`NOT` pruned nothing; now it fails the read under `transformer.verify`
+(`ParquetReader.pruningFailuresFail`, the same switch as
+`BatchInvariants.enabled`), naming the file and the row group, and otherwise
+keeps the group and bumps the scan's `pruningFailures` counter (decision 3 of
+plans/testing/22).
 
 ### 3e. Skip materialize re-read when no downstream consumes
 

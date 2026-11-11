@@ -833,12 +833,14 @@ ship a fix or move something from "not done" to "done".
   in `ParquetFilterTranslator` handles `c <op> lit` and its swapped form,
   `c IS NULL` / `c IS NOT NULL`, `c IN (lit, lit, …)` / `c NOT IN (…)` over
   homogeneous literal lists, `c BETWEEN lo AND hi` (because LogicalBuilder
-  already lowers it to `c >= lo AND c <= hi`), and `NOT`/`AND`/`OR` over
-  those. `IN` with a NULL literal in the list bails out — SQL three-valued
+  already lowers it to `c >= lo AND c <= hi`), `c LIKE 'prefix%'` as the
+  range of strings that start with its prefix, and `NOT`/`AND`/`OR` over
+  those, a `NOT` taken inward by the translator itself. `IN` with a NULL literal in the list bails out — SQL three-valued
   logic on NULL-in-list interacts with row-group skipping in a way the
   current translator can't safely approximate; let the residual FilterExec
   handle it. Computed expressions (`a - b > 0`), two-column predicates
-  (`a > b`), `LIKE`, decimal columns, `IN` with non-literal items, `>`, `>=`
+  (`a > b`), a `LIKE` with no literal prefix, `NOT LIKE` and `NOT` of a
+  `LIKE`, decimal columns, `IN` with non-literal items, `>`, `>=`
   and `<>` on a float column, and a float comparison with a zero or `NaN`
   literal (a file orders `-0.0` below `0.0`, which the engine calls equal, and
   may leave `NaN` out of its statistics: the float rule above) are
@@ -2793,6 +2795,29 @@ predicate as a literal of the column's own type.
   engine wrote and one parquet-mr wrote, every name but the dotted one still
   skipping what it rules out;
   `aPredicateOnANameEndingInADotIsNotJudgedByAnotherColumn`).
+- **A `NOT` pruned nothing, and a conjunction pruned by the order of its
+  sides.** The translator wrapped a negated predicate in parquet-mr's
+  `FilterApi.not`; parquet-mr's `StatisticsFilter` throws on one (it expects
+  `LogicalInverseRewriter` to have run first), and the scan caught every
+  throwable as "keep the group". So `NOT (x < 5)` and `x NOT IN (...)` skipped
+  nothing, and `And` judged left to right: on finding 1's file `x >= 4.5 AND
+  NOT (x < 4.5)` lost the `NaN` and `NOT (x < 4.5) AND x >= 4.5` did not.
+  Running the rewriter would have been worse: a `LIKE` is pushed as the range
+  of strings that start with its prefix, which holds on more strings than the
+  `LIKE` (`'日本'` is in the range of `LIKE '日'`), and its rewritten negation
+  holds on fewer than `NOT LIKE` does; parquet-mr's own reader, given the
+  engine's filter for `NOT (c LIKE '日')` over a file the engine wrote, skipped
+  two rows the query keeps (found by the pushdown property's parquet-mr pass
+  before this fix). The translator takes a `NOT` inward itself now, each step
+  an equivalence, and pushes no `LIKE` under one
+  (`ParquetFilterTranslatorTest.aNotIsTakenInwardToWhatItNegates`,
+  `ParquetExternalFormatTest.aNotPrunesAsWhatItNegatesDoesInEitherOrder`, the
+  latter failing at a5a0859 with the translator reverted). And a row group
+  whose statistics cannot judge a pushed filter is no longer read in silence:
+  it fails the read under `transformer.verify` and is counted in the scan's
+  `pruningFailures` otherwise (decision 3 (a), taken as recommended while the
+  user was away, 2026-11-10, not yet confirmed;
+  `aRowGroupItsStatisticsCannotJudgeFailsUnderVerifyAndIsCountedOtherwise`).
 
 ## What the literature oracles held out (2026-11-02, held for the user)
 

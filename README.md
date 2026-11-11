@@ -1169,8 +1169,14 @@ InputFilePath("data.csv",
   and applied against each row group's column statistics — groups proven not
   to match are skipped entirely. The original `FilterExec` still runs above
   the scan for per-row precision (stats can prove non-matching, never
-  matching). Unsupported conjuncts (computed expressions, two-column
-  predicates, `NOT LIKE`, `ILIKE` and a `LIKE` pattern that starts with a
+  matching). The engine takes a `NOT` inward to what it negates (`NOT (x <
+  5)` is `x >= 5`, `NOT (a OR b)` is `NOT a AND NOT b`, `x NOT IN (1, 2)` is
+  `x <> 1 AND x <> 2`), since parquet-mr's statistics filter judges no `not`
+  of its own: it threw on one, the scan read the group, and a `NOT` pruned
+  nothing, so `x >= 5 AND NOT (x < 5)` skipped what `NOT (x < 5) AND x >= 5`
+  did not. Unsupported conjuncts (computed expressions, two-column
+  predicates, `NOT LIKE` and `NOT` of a `LIKE`, whose pushed range holds on
+  more strings than the `LIKE` does, `ILIKE` and a `LIKE` pattern that starts with a
   wildcard, `IN` with a NULL literal in the list, decimal columns,
   comparisons on a timestamp column, whose statistics are in whatever unit
   its file stores, comparisons on a column whose stored values are not
@@ -1187,7 +1193,10 @@ InputFilePath("data.csv",
   or one whose name holds a dot. A dotted name reached parquet-mr as the
   path of a column no flat file has, which it took for one NULL in every row:
   `WHERE "a.b" = 1` and `WHERE "a.b" IS NOT NULL` skipped every row group and
-  returned nothing.
+  returned nothing. A row group whose statistics cannot judge the pushed
+  filter is read, as one they did not rule out, and counted in the scan's
+  `pruningFailures` metric; under `transformer.verify` it fails the read,
+  naming the file and the row group.
 - The float rule. A file's statistics may leave `NaN` out of a column's
   minimum and maximum (the format says to, and Arrow does), and the engine
   orders `NaN` above every number, so a row group of `1.0`, `NaN` and `4.0`
@@ -2483,7 +2492,7 @@ under each of the first four of them, as it does at a batch capacity of 1 and
 | `transformer.macro.force_spill` | `TRANSFORMER_MACRO_FORCE_SPILL` | false | spill on for every task, as the macro bench captures its spill-on baseline ([docs/benchmarking.md](docs/benchmarking.md)) |
 | `transformer.spill.dir` | `TRANSFORMER_SPILL_DIR` | `<java.io.tmpdir>/transformer-spill` | the directory each JVM's spill directory is made in |
 | `transformer.hash_zero` | `TRANSFORMER_HASH_ZERO` | false | every key hash 0 (`--config=hashzero`) |
-| `transformer.verify` | `TRANSFORMER_VERIFY` | false | every batch every operator emits checked against the schema it declares (`--config=verify`) |
+| `transformer.verify` | `TRANSFORMER_VERIFY` | false | every batch every operator emits checked against the schema it declares, and a parquet row group whose statistics cannot judge a pushed filter failing the read (`--config=verify`) |
 | `transformer.audit_leaks` | `TRANSFORMER_AUDIT_LEAKS` | false | what a JVM leaves open at its exit reported, ending it with status 117 (`--config=leaks`) |
 | `transformer.chaos` | `TRANSFORMER_CHAOS` | off | a seed, a whole number: each handoff between threads does nothing, yields or sleeps up to 2 ms (`--config=chaos`) |
 | `transformer.fault` | `TRANSFORMER_FAULT` | none | `<point>:<n>:<action>`, a fault where a run changes the disk ([docs/testing.md](docs/testing.md#fault-points-transformerfault)) |

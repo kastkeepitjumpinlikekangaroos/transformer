@@ -665,6 +665,7 @@ class ParquetExternalFormatTest {
       def addRowGroupsRead(g: Long): Unit = ()
       def addRowGroupsSkipped(g: Long): Unit = n += g
       def addPredicatePushedDown(x: Long): Unit = ()
+      def addPruningFailures(x: Long): Unit = fail("the statistics could not judge a pushed filter")
     }
     val r = view.asInstanceOf[ParquetReader]
     (0 until r.numPartitions).foreach(p => r.readPartitionWithMetrics(p, recorder).foreach(_ => ()))
@@ -736,7 +737,7 @@ class ParquetExternalFormatTest {
         s"$n = 2" -> 2, s"$n <> 2" -> 0, s"$n < 3" -> 2, s"$n <= 4" -> 2, s"$n > 6" -> 2, s"$n >= 5" -> 2,
         s"6 < $n" -> 2, s"$n IN (1, 3)" -> 2, s"$n NOT IN (1, 3)" -> 0, s"$n BETWEEN 2 AND 3" -> 2,
         s"$n IS NULL" -> 2, s"$n IS NOT NULL" -> 1, s"$s LIKE 'b%'" -> 2, s"$s = 'bb'" -> 2, s"$s < 'b'" -> 2,
-        s"NOT ($n < 5)" -> 0, s"$n < 3 AND $s LIKE 'a%'" -> 2, s"$n < 3 OR $n > 7" -> 1)
+        s"NOT ($n < 5)" -> 2, s"$n < 3 AND $s LIKE 'a%'" -> 2, s"$n < 3 OR $n > 7" -> 1)
       for (file <- Seq(byEngine, byParquetMr); (where, skips) <- shapes) {
         val view = ParquetReader.fromPath(file.toString, 8192, 1L)
         val sql = s"SELECT * FROM t WHERE $where"
@@ -746,6 +747,68 @@ class ParquetExternalFormatTest {
         assertEquals(label, want, got)
         assertEquals(s"$label: row groups skipped", if (name.contains('.')) 0L else skips.toLong, skipped)
       }
+    }
+  }
+
+  /** A `NOT` is taken inward by the engine to the comparison it negates.
+    * parquet-mr's statistics filter throws on its own `not`, which the scan
+    * took for "keep the group", so `NOT (x < 5)` skipped nothing, and a
+    * conjunction pruned by the order of its sides: `x >= 5 AND NOT (x < 5)`
+    * skipped the group of 1 to 4, judged left to right, and `NOT (x < 5) AND
+    * x >= 5` nothing (plans/testing/22, finding 3). Each now skips it, and
+    * `NOT` of a `LIKE`, whose pushed range holds on more rows than it does,
+    * still skips nothing. */
+  @Test def aNotPrunesAsWhatItNegatesDoesInEitherOrder(): Unit = {
+    val path = newDir().resolve("not.parquet")
+    ExternalParquet.writeRowGroups(path, ExternalParquet.schema("message m { optional int32 x; optional binary s (STRING); }"),
+      Seq((Seq(Seq[Any](1, "ab"), Seq[Any](4, "ac")), ExternalParquet.Layout()),
+        (Seq(Seq[Any](5, "ba"), Seq[Any](8, "bb")), ExternalParquet.Layout())))
+    val view = ParquetReader.fromPath(path.toString, 8192, 1L)
+    val held = MaterializedView.materializeInParallel(view)
+    for ((where, skips) <- Seq("NOT (x < 5)" -> 1, "NOT (x < 5) AND x >= 5" -> 1, "x >= 5 AND NOT (x < 5)" -> 1,
+        "NOT (x < 5 OR x > 8)" -> 1, "NOT (x IN (1, 2, 3, 4)) AND x >= 5" -> 1, "NOT (NOT (x >= 5))" -> 1,
+        "NOT (s LIKE 'a%')" -> 0, "NOT (s NOT LIKE 'a%')" -> 1, "NOT (s LIKE 'a')" -> 0)) {
+      val sql = s"SELECT * FROM t WHERE $where"
+      val (got, skipped) = withSkips(sql, view)
+      assertEquals(sql, withSkips(sql, held)._1, got)
+      assertEquals(s"$sql: row groups skipped", skips.toLong, skipped)
+    }
+  }
+
+  /** A row group whose statistics cannot judge the pushed filter (parquet-mr's
+    * statistics filter throws on a `not`, which the translator no longer
+    * makes) was read as one they did not rule out, and nothing said so. It
+    * fails the read under `--config=verify`, naming the file and the row
+    * group, and is counted in the scan's `pruningFailures` otherwise
+    * (decision 3 of plans/testing/22). */
+  @Test def aRowGroupItsStatisticsCannotJudgeFailsUnderVerifyAndIsCountedOtherwise(): Unit = {
+    import org.apache.parquet.filter2.predicate.FilterApi
+    val path = newDir().resolve("judged.parquet")
+    ExternalParquet.writeRowGroups(path, ExternalParquet.schema("message m { optional int32 x; }"),
+      Seq((Seq(Seq[Any](1), Seq[Any](2)), ExternalParquet.Layout()), (Seq(Seq[Any](3)), ExternalParquet.Layout())))
+    val schema = read(path).schema
+    var failures = 0L
+    val recorder = new ParquetReader.MetricsRecorder {
+      def addBytesRead(b: Long): Unit = ()
+      def addRowGroupsRead(g: Long): Unit = ()
+      def addRowGroupsSkipped(g: Long): Unit = ()
+      def addPredicatePushedDown(x: Long): Unit = ()
+      def addPruningFailures(x: Long): Unit = failures += x
+    }
+    val unjudged = FilterApi.not(FilterApi.eq(FilterApi.intColumn("x"), Integer.valueOf(1)))
+    def rowsRead(): Int = {
+      val it = new ParquetPartitionIterator(new LocalParquetFile(path), schema, 8192, startRowGroup = 0, endRowGroup = 2,
+        pushdownFilter = Some(unjudged), metricsRecorder = recorder, label = path.toString)
+      var n = 0
+      while (it.hasNext) n += it.next().numRows
+      n
+    }
+    if (BatchInvariants.enabled) {
+      val msg = failure(rowsRead())
+      assertTrue(msg, msg.startsWith(s"Parquet file '$path' row group 0: its statistics could not judge the pushed filter"))
+    } else {
+      assertEquals(3, rowsRead())
+      assertEquals(2L, failures)
     }
   }
 
@@ -805,7 +868,11 @@ class ParquetExternalFormatTest {
           "x <> '4.0'" -> Seq(1.0, Double.NaN, Double.NaN, 10.0, 20.0),
           "x < '4.5'" -> Seq(1.0, 4.0, 4.0),
           "x <= '4.0'" -> Seq(1.0, 4.0, 4.0),
-          "x = '20.0'" -> Seq(20.0))) {
+          "x = '20.0'" -> Seq(20.0),
+          // Either order of a conjunction answers alike: a `NOT` is taken to
+          // the comparison it negates (finding 3), here `x >= 4.5`.
+          "NOT (x < '4.5') AND x >= '4.5'" -> Seq(Double.NaN, Double.NaN, 10.0, 20.0),
+          "x >= '4.5' AND NOT (x < '4.5')" -> Seq(Double.NaN, Double.NaN, 10.0, 20.0))) {
         val got = find(where)
         assertTrue(s"$label: $where gave $got, not $want", same(want, got))
       }
@@ -849,6 +916,7 @@ class ParquetExternalFormatTest {
         def addRowGroupsRead(g: Long): Unit = ()
         def addRowGroupsSkipped(g: Long): Unit = n += g
         def addPredicatePushedDown(x: Long): Unit = ()
+        def addPruningFailures(x: Long): Unit = fail("the statistics could not judge a pushed filter")
       }
       val r = view.asInstanceOf[ParquetReader]
       (0 until r.numPartitions).foreach(p => r.readPartitionWithMetrics(p, recorder).foreach(_ => ()))

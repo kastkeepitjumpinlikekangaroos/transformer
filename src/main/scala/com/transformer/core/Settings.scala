@@ -97,7 +97,9 @@ object Settings {
   val HashZero: Setting[Boolean] = new Setting[Boolean]("transformer.hash_zero", "false", flag)
 
   /** Every batch every operator emits checked against its schema
-    * (`BatchInvariants.enabled`, `--config=verify`). */
+    * (`BatchInvariants.enabled`, `--config=verify`), and a parquet row group
+    * whose statistics cannot judge a pushed filter failing the read
+    * (`ParquetReader.pruningFailuresFail`). */
   val Verify: Setting[Boolean] = new Setting[Boolean]("transformer.verify", "false", flag)
 
   /** What a JVM leaves open at its exit, reported, failing it

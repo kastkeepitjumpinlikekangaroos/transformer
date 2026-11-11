@@ -24,7 +24,7 @@ trait PhysicalPlan {
   * When the wrapping [[com.transformer.sql.exec.PhysicalPlanner]] passes a
   * non-null [[MetricsNode]] and the underlying view is a [[ParquetReader]],
   * scan-side counters (bytesRead, rowGroupsRead / rowGroupsSkipped,
-  * predicatePushedDownCount) flow into the node via a per-call recorder. For
+  * predicatePushedDownCount, pruningFailures) flow into the node via a per-call recorder. For
   * non-parquet views (CSV, in-memory) the counters stay zero — those readers
   * have no row-group metadata to attribute.
   *
@@ -51,6 +51,8 @@ final case class ScanExec(view: CatalogView, metricsNode: MetricsNode = null,
             metricsNode.counters(ScanExec.IdxRowGroupsSkipped).add(n)
           def addPredicatePushedDown(n: Long): Unit =
             metricsNode.counters(ScanExec.IdxPredicatePushedDownCount).add(n)
+          def addPruningFailures(n: Long): Unit =
+            metricsNode.counters(ScanExec.IdxPruningFailures).add(n)
         })
       case _ => view.readPartition(partition)
     }
@@ -73,12 +75,14 @@ object ScanExec {
   final val IdxRowGroupsRead: Int             = 1
   final val IdxRowGroupsSkipped: Int          = 2
   final val IdxPredicatePushedDownCount: Int  = 3
+  final val IdxPruningFailures: Int           = 4
 
   val IdxCounterNames: Array[String] = Array(
     "bytesRead",
     "rowGroupsRead",
     "rowGroupsSkipped",
-    "predicatePushedDownCount")
+    "predicatePushedDownCount",
+    "pruningFailures")
 }
 
 /** Constant single-row output for the `SELECT COUNT(*) FROM <view>` fast path —

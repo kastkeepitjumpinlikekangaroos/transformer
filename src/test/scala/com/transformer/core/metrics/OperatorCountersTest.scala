@@ -69,7 +69,7 @@ class OperatorCountersTest {
   @Test def scanExecIdxCountersInSync(): Unit = {
     assertEquals(
       "ScanExec.IdxCounterNames.length must equal highest Idx + 1",
-      ScanExec.IdxPredicatePushedDownCount + 1,
+      ScanExec.IdxPruningFailures + 1,
       ScanExec.IdxCounterNames.length)
   }
 

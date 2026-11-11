@@ -28,20 +28,21 @@ import org.apache.parquet.io.api.Binary
   *     sparse columns: e.g. polymarket's `data` JSON blob is empty in many
   *     rows, so `WHERE data IS NOT NULL` skips entire row groups.
   *   - `c IN (lit1, lit2, …)` over a homogeneous literal list — lowered to
-  *     `(c = lit1) OR (c = lit2) OR …`. `NOT IN` wraps that in `FilterApi.not`.
+  *     `(c = lit1) OR (c = lit2) OR …`, and `NOT IN` to `c <> lit1 AND …`.
   *   - `c BETWEEN lo AND hi` — already lowered to `c >= lo AND c <= hi` by
   *     the LogicalBuilder, so both halves go through the standard comparator
   *     path. Verified by [[ParquetFilterTranslatorTest]].
   *   - `c LIKE 'prefix%...'`, case-sensitive, as the range of the strings
   *     that start with its literal prefix (see [[likePrefix]])
-  *   - `NOT(<above>)`
+  *   - `NOT(<above>)`, taken inward by the engine to the comparison it
+  *     negates (see [[translateOne]]), but for a `LIKE`
   *   - `<above> AND <above>`, `<above> OR <above>`
   *
   * Not pushed (left as residual in the FilterExec):
   *   - predicates over computed expressions (`a - b > 0`)
   *   - predicates referencing two columns (`a > b`)
-  *   - `NOT LIKE`, `ILIKE`, and a `LIKE` pattern that starts with a wildcard
-  *     or ends in its escape character
+  *   - `NOT LIKE` (and `NOT` of a `LIKE`), `ILIKE`, and a `LIKE` pattern
+  *     that starts with a wildcard or ends in its escape character
   *   - `IN (…)` with a NULL literal in the list — SQL semantics for NULL in
   *     the list interact with three-valued logic in ways a row-group skip
   *     can't safely approximate (see [[translateInList]] for the bailout
@@ -96,38 +97,68 @@ object ParquetFilterTranslator {
     case other => Seq(other)
   }
 
-  private def translateOne(e: Expr, comparable: String => Boolean): Option[FilterPredicate] = e match {
-    case BinOpExpr("AND", l, r, _) =>
-      (translateOne(l, comparable), translateOne(r, comparable)) match {
-        case (Some(a), Some(b)) => Some(FilterApi.and(a, b))
-        case (Some(a), None)    => Some(a)
-        case (None, Some(b))    => Some(b)
-        case _                  => None
-      }
-    case BinOpExpr("OR", l, r, _) =>
-      // OR is only safe to push when BOTH sides translate — dropping either
-      // side of an OR would over-prune (rows that match the dropped branch
-      // would be missing from the scan output). And/and-only chains have no
-      // such constraint because the residual FilterExec re-checks per row.
-      for {
-        a <- translateOne(l, comparable)
-        b <- translateOne(r, comparable)
-      } yield FilterApi.or(a, b)
-    case UnaryOpExpr("NOT", c, _) => translateOne(c, comparable).map(FilterApi.not)
-    case BinOpExpr(op, ColRefExpr(_, name, dt), LitExpr(v, _), _) if comparable(name) =>
-      compareToLiteral(name, dt, op, v)
-    case BinOpExpr(op, LitExpr(v, _), ColRefExpr(_, name, dt), _) if comparable(name) =>
-      // Swap the comparator so it reads "column OP literal" — e.g. `5 > x`
-      // becomes `x < 5`.
-      compareToLiteral(name, dt, swap(op), v)
-    case IsNullExpr(ColRefExpr(_, name, dt), negated) if reachable(name) =>
-      nullPredicate(name, dt, negated)
-    case InListExpr(ColRefExpr(_, name, dt), items, negated) if comparable(name) =>
-      translateInList(name, dt, items, negated)
-    case LikeExpr(ColRefExpr(_, name, DataType.StringType), LitExpr(pattern: String, _), false, syntax)
-        if comparable(name) && !syntax.caseInsensitive =>
-      likePrefix(name, pattern, syntax.escape)
-    case _ => None
+  /** `e`, or its negation when `negated`, as a predicate the statistics can
+    * judge: one that holds on every row `e` (or `NOT e`) holds on, so that a
+    * row group it rules out holds no row the query keeps.
+    *
+    * The engine negates; no `FilterApi.not` is made. A `NOT` is taken inward
+    * as SQL's three-valued logic allows, every step an equivalence: `NOT (a
+    * AND b)` is `NOT a OR NOT b`, `NOT (a OR b)` is `NOT a AND NOT b`, `NOT
+    * NOT a` is `a`, `NOT (c < v)` is `c >= v` in the engine's total order
+    * (NULL either way for a NULL `c`), `NOT (c IS NULL)` is `c IS NOT NULL`,
+    * and `NOT (c IN (...))` is `c <> ...` of each. parquet-mr's statistics
+    * filter throws on a `not` (it wants `LogicalInverseRewriter` run first),
+    * and the scan took the throw for "keep the group", so a `NOT` pruned
+    * nothing and the conjunct order decided what was pruned
+    * (plans/testing/22, finding 3); and its rewriter negates a `LIKE`'s
+    * prefix range, which holds on more rows than the `LIKE` does, into a
+    * range that holds on fewer than `NOT LIKE` does. A `LIKE` under a `NOT`
+    * is not pushed.
+    *
+    * Under a conjunction either side may stay in the residual filter, which
+    * makes the predicate hold on more rows; under a disjunction both sides
+    * must translate, or a row only the dropped side holds on would be lost. */
+  private def translateOne(e: Expr, comparable: String => Boolean, negated: Boolean = false): Option[FilterPredicate] =
+    e match {
+      case UnaryOpExpr("NOT", c, _) => translateOne(c, comparable, !negated)
+      case BinOpExpr(op @ ("AND" | "OR"), l, r, _) =>
+        val a = translateOne(l, comparable, negated)
+        val b = translateOne(r, comparable, negated)
+        if ((op == "AND") != negated) (a, b) match {
+          case (Some(x), Some(y)) => Some(FilterApi.and(x, y))
+          case (x, None) => x
+          case (None, y) => y
+        }
+        else for (x <- a; y <- b) yield FilterApi.or(x, y)
+      case BinOpExpr(op, ColRefExpr(_, name, dt), LitExpr(v, _), _) if comparable(name) =>
+        compareToLiteral(name, dt, if (negated) inverse(op) else op, v)
+      case BinOpExpr(op, LitExpr(v, _), ColRefExpr(_, name, dt), _) if comparable(name) =>
+        // Swap the comparator so it reads "column OP literal" — e.g. `5 > x`
+        // becomes `x < 5`.
+        compareToLiteral(name, dt, if (negated) inverse(swap(op)) else swap(op), v)
+      case IsNullExpr(ColRefExpr(_, name, dt), isNotNull) if reachable(name) =>
+        nullPredicate(name, dt, isNotNull != negated)
+      case InListExpr(ColRefExpr(_, name, dt), items, notIn) if comparable(name) =>
+        translateInList(name, dt, items, notIn != negated)
+      case LikeExpr(ColRefExpr(_, name, DataType.StringType), LitExpr(pattern: String, _), notLike, syntax)
+          if notLike == negated && comparable(name) && !syntax.caseInsensitive =>
+        likePrefix(name, pattern, syntax.escape)
+      case _ => None
+    }
+
+  /** The comparison that holds exactly where `op` does not, on every value
+    * but NULL: the engine orders every type totally (a float's NaN above
+    * every number, -0.0 equal to 0.0), so `NOT (c < v)` is `c >= v`. Any
+    * other operator has no inverse here, and is no comparison
+    * [[compareToLiteral]] pushes. */
+  private def inverse(op: String): String = op match {
+    case "<" => ">="
+    case "<=" => ">"
+    case ">" => "<="
+    case ">=" => "<"
+    case "=" => "<>"
+    case "!=" | "<>" => "="
+    case _ => ""
   }
 
   /** `c LIKE pattern` as the strings that start with the pattern's literal
@@ -210,19 +241,15 @@ object ParquetFilterTranslator {
     }
   }
 
-  /** Decompose `c IN (lit1, lit2, …)` to `c = lit1 OR c = lit2 OR …` so each
-    * disjunct can be checked against per-row-group stats. `NOT IN` wraps the
-    * disjunction in `FilterApi.not`.
+  /** `c IN (lit1, lit2, …)` as `c = lit1 OR c = lit2 OR …`, each disjunct
+    * judged by the statistics, every one of which must translate; `c NOT IN
+    * (…)` (`negated`) as `c <> lit1 AND c <> lit2 AND …`, of which any that
+    * does not translate stays in the residual filter.
     *
-    * Bails (returns None) in three cases — partial translation here would
-    * over-prune row groups:
-    *
-    *   - Empty list (SQL grammar forbids it; defensive guard).
-    *   - Any non-literal item (subqueries, expressions). Caller's residual
-    *     FilterExec handles it.
-    *   - Any NULL literal in the list. SQL three-valued logic says
-    *     `x IN (1, NULL)` is NULL when x≠1 (not false), and `x NOT IN (…NULL…)`
-    *     is NULL for every row. Pushing as an `=` chain would over-prune.
+    * Nothing is pushed for an empty list (the grammar has none), an item that
+    * is not a literal, or a NULL literal among the items: `x IN (1, NULL)` is
+    * NULL where `x` is not 1, and `x NOT IN (…, NULL)` NULL for every row,
+    * which the residual filter decides.
     */
   private def translateInList(
       name: String,
@@ -240,10 +267,13 @@ object ParquetFilterTranslator {
         case _                => return None  // non-literal — bail.
       }
     }
-    val eqs = lits.iterator.flatMap(v => compareToLiteral(name, dt, "=", v)).toIndexedSeq
-    if (eqs.length != lits.length) return None
-    val disjunction = eqs.reduceLeft((a, b) => FilterApi.or(a, b))
-    Some(if (negated) FilterApi.not(disjunction) else disjunction)
+    if (negated) {
+      val notEqs = lits.iterator.flatMap(v => compareToLiteral(name, dt, "<>", v)).toIndexedSeq
+      if (notEqs.isEmpty) None else Some(notEqs.reduceLeft((a, b) => FilterApi.and(a, b)))
+    } else {
+      val eqs = lits.iterator.flatMap(v => compareToLiteral(name, dt, "=", v)).toIndexedSeq
+      if (eqs.length != lits.length) None else Some(eqs.reduceLeft((a, b) => FilterApi.or(a, b)))
+    }
   }
 
   /** Whether `c op lit`, on a FLOAT or DOUBLE column `c`, may be judged

@@ -184,7 +184,22 @@ object ParquetReader {
       * pushdown filter set. Not per-row-group — the filter is set or unset
       * for the whole partition. */
     def addPredicatePushedDown(n: Long): Unit
+    /** Bumped for each row group whose statistics could not judge the
+      * pushed filter, which is read as one they did not rule out
+      * ([[ParquetReader.pruningFailuresFail]]). */
+    def addPruningFailures(n: Long): Unit
   }
+
+  /** Whether a row group whose statistics cannot judge the pushed filter
+    * fails the read: under `--config=verify` (`transformer.verify`, read once
+    * a JVM, as [[BatchInvariants.enabled]] is), it does, naming the file and
+    * the row group, so a test meets it. Otherwise the group is read as one
+    * the statistics did not rule out, which costs only the skip, and counted
+    * in the scan's `pruningFailures` (decision 3 of plans/testing/22). A
+    * failure there was taken for "keep the group" and never seen: every
+    * `NOT` the translator wrapped in parquet-mr's `not` failed so, and
+    * pruned nothing. */
+  private[parquet] val pruningFailuresFail: Boolean = BatchInvariants.enabled
 
   /** The Hadoop configuration parquet-mr's codecs other than SNAPPY and
     * ZSTD are made with, built once: a `new Configuration()` parses Hadoop's
@@ -648,7 +663,17 @@ final class ParquetPartitionIterator(
       val canDrop = pushdownFilter.exists { fp =>
         val block = allBlocks.get(absoluteIdx)
         val cols = block.getColumns.asInstanceOf[java.util.List[ColumnChunkMetaData]]
-        try StatisticsFilter.canDrop(fp, cols) catch { case _: Throwable => false }
+        try StatisticsFilter.canDrop(fp, cols)
+        catch {
+          case e: Throwable if NonFatal(e) =>
+            if (ParquetReader.pruningFailuresFail) {
+              closeQuietly()
+              throw new IllegalStateException(
+                s"Parquet file '$fileLabel' row group $absoluteIdx: its statistics could not judge the pushed filter $fp", e)
+            }
+            if (metricsRecorder != null) metricsRecorder.addPruningFailures(1L)
+            false
+        }
       }
       if (canDrop) {
         // Skip this group's column data without decoding: a reader not open

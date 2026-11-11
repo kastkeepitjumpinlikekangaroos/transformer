@@ -63,6 +63,7 @@ canonical inventory.
 | `rowGroupsRead` | Row groups whose column data was actually decoded. |
 | `rowGroupsSkipped` | Row groups proven non-matching by pushdown statistics (no column data read). |
 | `predicatePushedDownCount` | 1 when the scan carried a translated `FilterPredicate`; 0 otherwise. |
+| `pruningFailures` | Row groups whose statistics could not judge the pushed filter, each read as one they did not rule out (under `transformer.verify` the read fails instead, naming the file and row group). 0 on every scan the translator feeds today: a non-zero count is a pushed shape parquet-mr cannot judge. |
 
 ### HashAggregate
 
