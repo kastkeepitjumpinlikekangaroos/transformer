@@ -687,6 +687,14 @@ example written in one of the two shapes `SqlTextGen.fragmentOf` cuts — `SELEC
 `FrontendFuzzTest.noSilentDropRefusesEveryEntryEverywhere` fails, saying so,
 when an expression-level example is in neither.
 
+A new refusal, any `IllegalArgumentException` (or subclass of it) the binder,
+the parser or the plan printer raises, needs its text read: a test that asserts
+its message, or an slt `statement error` that matches it, and where neither can
+reach it, a line in `src/test/scala/com/transformer/sql/plan/refusals.tsv`
+saying why (`unreachable: ...`, `held: ...`, or how it is read another way).
+`sql/plan:refusal_messages_test` reads every refusal's text off the class files
+and names each site that has neither, with the line to write.
+
 When `unsupported_clauses_test` fails after a JSqlParser upgrade, the message
 names the new getter (or subclass). Decide whether it can change what a query
 means: if it can, add a rejection with an example that reaches it; if it cannot

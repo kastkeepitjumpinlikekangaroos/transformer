@@ -223,7 +223,46 @@ class PlanSqlTest {
     val resolved = CteResolver.resolve(built, ExecutionOptions.Default)
     val e = try { PlanSql.print(resolved, catalog); null } catch { case e: PlanSql.UnprintablePlanException => e }
     assertNotNull("a materialized CTE's scan has no SQL", e)
-    assertTrue(e.getMessage, e.getMessage.contains("no table of the catalog"))
+    assertEquals("The plan reads c, which is no table of the catalog (a CTE's materialized rows)", e.getMessage)
+  }
+
+  /** Every plan the printer cannot write, each refused in its words: plans
+    * no binder builds, which the Scala API can hand it (plans/testing/28,
+    * W4: none of these messages ran). */
+  @Test def everyPlanThePrinterCannotWriteIsRefusedInItsWords(): Unit = {
+    def refusal(print: => String): String =
+      try { print; fail("printed"); "" } catch { case e: PlanSql.UnprintablePlanException => e.getMessage }
+    def column(name: String) = ColRefExpr(0, name, DataType.IntType)
+    val tView = catalog("t")
+    val scan = LogicalScan("t", tView, None)
+    assertEquals("No literal writes a BINARY",
+      refusal(PlanSql.expression(LitExpr(Array[Byte](1), DataType.BinaryType), _ => "c")))
+    assertEquals("No literal writes the text a\\'b, which holds a backslash and a quote",
+      refusal(PlanSql.expression(LitExpr("a\\'b", DataType.StringType), _ => "c")))
+    assertEquals("No CAST writes a NULL",
+      refusal(PlanSql.expression(CastExpr(ColRefExpr(0, "c", DataType.IntType), DataType.NullType), _ => "c")))
+    assertEquals("A query returns no columns", refusal(PlanSql.print(LogicalProject(scan, Nil), catalog)))
+    val noFrom = LogicalBuilder.build("SELECT 1 AS one", catalog).main.children.head
+    assertEquals("A join reads the row of a query with no FROM", refusal(PlanSql.print(
+      LogicalProject(LogicalJoin(noFrom, scan, LitExpr(true, DataType.BooleanType), JoinKind.Inner),
+        Seq((ColRefExpr(0, "a", DataType.IntType), "a"))), catalog)))
+    val pending = new PendingCteView("c", Schema(Vector(Field("a", DataType.IntType))))
+    assertEquals("The plan reads CTE c, which it does not define",
+      refusal(PlanSql.print(LogicalProject(LogicalScan("c", pending, None), Seq((column("a"), "a"))), catalog)))
+    val other = DataGen.Dataset(Schema(Vector(Field("zz", DataType.IntType))), IndexedSeq(Array[Any](1))).singlePartition()
+    assertEquals("The plan reads columns of t the table does not have",
+      refusal(PlanSql.print(LogicalProject(LogicalScan("t", other, None), Seq((column("zz"), "zz"))), catalog)))
+    val twice = new Catalog
+    val dup = DataGen.Dataset(Schema(Vector(Field("a", DataType.IntType), Field("a", DataType.IntType))),
+      IndexedSeq(Array[Any](1, 2))).singlePartition()
+    twice.register("dup", dup)
+    assertEquals("The plan reads dup.a, a name its source has twice",
+      refusal(PlanSql.print(LogicalProject(LogicalScan("dup", dup, None), Seq((column("a"), "a"))), twice)))
+    val sameNames = LogicalProject(scan, Seq((column("a"), "x"), (ColRefExpr(1, "b", DataType.LongType), "x")))
+    assertEquals("ORDER BY reads x, a name two output columns have", refusal(PlanSql.print(
+      LogicalSort(LogicalUnion(sameNames, sameNames, all = true),
+        Seq(SortKey(BinOpExpr("+", column("x"), LitExpr(1, DataType.IntType), DataType.IntType), asc = true))),
+      catalog)))
   }
 
   /** `printed` answers as `sql` does; run with the optimizer off when

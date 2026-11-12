@@ -193,3 +193,49 @@ scala_junit_test(
         "@maven//:junit_junit",
     ],
 )
+
+# This package's sources, in which the refusal ledger's test looks for the
+# text of each message a refusal raises (sql/plan:refusal_messages_test).
+filegroup(
+    name = "sources",
+    srcs = glob(["**/*.scala"]),
+    visibility = ["//src/test/scala/com/transformer/sql/plan:__pkg__"],
+)
+
+# Every message a refusal in sql/plan and sql/parse can raise, read off their
+# class files, is read by a test or a script, or has its line in
+# refusals.tsv with the reason none can (plans/testing/28, W4).
+scala_junit_test(
+    name = "refusal_messages_test",
+    srcs = [
+        "RefusalMessages.scala",
+        "RefusalMessagesTest.scala",
+    ],
+    data = ["refusals.tsv", "//src/test/semantics:tables", "//src/test/slt:scripts"] + [
+        "//src/test/scala/com/transformer/bench:sources",
+        "//src/test/scala/com/transformer/bytecode:sources",
+        "//src/test/scala/com/transformer/cli:sources",
+        "//src/test/scala/com/transformer/core:sources",
+        "//src/test/scala/com/transformer/core/metrics:sources",
+        "//src/test/scala/com/transformer/fuzz:sources",
+        "//src/test/scala/com/transformer/gui:sources",
+        "//src/test/scala/com/transformer/job:sources",
+        "//src/test/scala/com/transformer/read/csv:sources",
+        "//src/test/scala/com/transformer/read/parquet:sources",
+        "//src/test/scala/com/transformer/slt:sources",
+        "//src/test/scala/com/transformer/sql/exec:sources",
+        "//src/test/scala/com/transformer/sql/plan:sources",
+        "//src/test/scala/com/transformer/temporal:sources",
+        "//src/test/scala/com/transformer/viewer:sources",
+        "//src/test/scala/com/transformer/write/csv:sources",
+    ],
+    suffixes = ["Test"],
+    deps = [
+        "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/sql/parse",
+        "//src/main/scala/com/transformer/sql/plan",
+        "//src/test/scala/com/transformer/bytecode:classfile",
+        "@maven//:com_github_jsqlparser_jsqlparser",
+        "@maven//:junit_junit",
+    ],
+)

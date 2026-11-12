@@ -1,0 +1,20 @@
+# The refusals in sql/plan and sql/parse whose text no test or script reads, and
+# why (plans/testing/28, W4). sql/plan:refusal_messages_test reads every message a
+# refusal can raise off the class files, and requires each to be read by a test, a
+# script or a table, or to have its line here: where (class.method), its template
+# ({} where a value goes) and the reason, one of
+#   unreachable: <why no SQL reaches it>
+#   held: <the finding it belongs to>
+#   read by <test>: <how, where no fragment of the text can be found>
+# separated by tabs. A line whose site is gone, or whose text a test reads now,
+# fails the test.
+
+Decimals.ofIntegral	 is not an integer type	unreachable: the binder asks for the DECIMAL of an INT or a BIGINT alone; a guard for a caller that does not
+Decimals.resultType	Unknown arithmetic operator '{}'	unreachable: the binder types + - * / % alone (Analyzer.arithmetic); the match's guard
+Decimals.arith	Unknown arithmetic operator '{}'	unreachable: the binder builds + - * / % alone; the match's guard
+Funcs.apply	Unsupported function '{}'	unreachable: the binder binds a call by its FunctionCatalog entry alone, each of which Funcs.apply computes, as functions-*.txt show for every entry
+LogicalBuilder.buildSetOperationList	Malformed set operation list: {} selects, {} operations	unreachable: JSqlParser parses a set operation as n arms and n - 1 operations
+LogicalBuilder.bindAgg	{}	read another way: the message is the aggregate's FunctionCatalog refused arity, COUNT()'s, which src/test/slt/refused/messages.test reads
+LogicalBuilder.bindFrameBound	A window frame bound must be UNBOUNDED PRECEDING, n PRECEDING, CURRENT ROW, n FOLLOWING or UNBOUNDED FOLLOWING	unreachable: JSqlParser 5.2 parses no frame bound as WindowOffset.Type.EXPR; the case refuses one a later version may, which unsupported_clauses_test's enum check requires
+LogicalBuilder.bindScalarFunctionWithAggs	{}	read another way: the message is the function's FunctionCatalog refused arity, LOG(x)'s or TRIM's, which src/test/slt/refused/messages.test and SqlEngineTest read
+LogicalBuilder.bindAnalytic	{}	read another way: the message is the window function's FunctionCatalog refused arity, COUNT()'s, or <F> requires an argument, which RefusalMessagesTest reads

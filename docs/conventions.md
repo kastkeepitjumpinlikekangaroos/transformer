@@ -300,6 +300,13 @@ specific traps.
   window's key to a GROUP BY key, or finds an aggregate or a window spelled
   twice; compare bound expressions with it, never by a value comparison
   (`Ops.eq`, which calls the two zeros equal) or by a printed form.
+- **A refusal's text is read by a test.** A message no test reads can say the
+  wrong thing, or name an internal, and nothing fails: `g > ALL (1, 2)` said
+  `Unknown function 'ALL(int,int)'` and `RANGE -1 PRECEDING` that the offset was
+  no number, and the message written for a negative offset could never run.
+  `sql/plan:refusal_messages_test` holds every message `sql/plan` and
+  `sql/parse` can raise to a test or a script that reads it, or to its line in
+  `refusals.tsv` with the reason none can (plans/testing/28, W4).
 - **A slot the binder makes is addressed by its position, never by a name.**
   A name the binder invents (`_agg0`, `_win0`, `_order0`) is one a query can
   write too, so a lookup by name finds the user's column first; resolve a

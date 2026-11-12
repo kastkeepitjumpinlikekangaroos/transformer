@@ -137,3 +137,11 @@ scala_junit_test(
         "@maven//:junit_junit",
     ],
 )
+
+# This package's sources, in which the refusal ledger's test looks for the
+# text of each message a refusal raises (sql/plan:refusal_messages_test).
+filegroup(
+    name = "sources",
+    srcs = glob(["**/*.scala"]),
+    visibility = ["//src/test/scala/com/transformer/sql/plan:__pkg__"],
+)

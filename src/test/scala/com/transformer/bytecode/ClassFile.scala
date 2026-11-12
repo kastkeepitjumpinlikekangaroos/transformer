@@ -28,6 +28,9 @@ object Use {
   /** An `ldc` of a string, or a string argument of a bootstrap method. */
   final case class StringConstant(value: String, offset: Int) extends Use
 
+  /** A `new` of the class `cls` (an internal name). */
+  final case class New(cls: String, offset: Int) extends Use
+
   /** `fcmpl`, `fcmpg`, `dcmpl` or `dcmpg`: two floats or doubles compared
     * raw, which a Scala `<`, `<=`, `>`, `>=`, `==` or `!=` between them
     * compiles to. `againstConstant` when one side is a constant
@@ -133,6 +136,7 @@ object ClassFile {
     final val InvokeInterface = 0xb9
     final val InvokeDynamic = 0xba
     final val Wide = 0xc4
+    final val New = 0xbb
   }
 
   /** Each opcode's length in bytes; 0 for the three whose length the code
@@ -273,6 +277,7 @@ object ClassFile {
         case op if op >= Op.GetStatic && op <= Op.InvokeInterface => out += Use.Reference(pool.member(ins.operand), ins.offset)
         case Op.InvokeDynamic => bootstrap(ins.operand, ins.offset)
         case Op.Ldc | Op.LdcW | Op.Ldc2W => pooled(ins.operand, ins.offset)
+        case Op.New => out += Use.New(pool.className(ins.operand), ins.offset)
         case op if op >= Op.Fcmpl && op <= Op.Dcmpg =>
           out += Use.FloatComparison(op, againstConstant(code, i, pool), ins.offset)
         case _ => ()
