@@ -50,7 +50,7 @@ object AddInputDialog {
     nameField.setDisable(isEdit)
 
     val pathField = new TextField()
-    pathField.setPromptText("data/orders.csv or /absolute/path or gs://...")
+    pathField.setPromptText("data/orders.csv, data/*.csv or /absolute/path")
     pathField.setText(existing.map(_.path).getOrElse(""))
     HBox.setHgrow(pathField, Priority.ALWAYS)
     val pathBrowse = new Button("Browse…")

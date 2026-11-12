@@ -1,9 +1,11 @@
 package com.transformer.job
 
-import com.transformer.core.ExecutionOptions
+import com.transformer.core.{ExecutionOptions, PathScheme}
+import com.transformer.temporal.{TemplateRenderer, TemporalVariables}
 import com.transformer.write.csv.CsvWriteOptions
 import com.transformer.write.parquet.ParquetWriter
 
+import java.nio.file.{Path, Paths}
 import java.util.Locale
 
 /** Description of one output target.
@@ -22,7 +24,10 @@ import java.util.Locale
   *     everything into a single part file (the closest thing to the old single-
   *     file behaviour).
   *
-  * Cloud destinations (`gs://`, `s3://`) are recognized but unsupported in v1.
+  * A destination with a scheme other than `file://` (`gs://`, `s3://`,
+  * `s3a://`, `hdfs://`, in any case) is recognized but unsupported in v1, and
+  * fails its task ([[com.transformer.core.PathScheme]]); a `file://` path is a
+  * local one.
   *
   * `options` holds the writer's options and the task's execution options
   * ([[ExecutionOptions.Keys]]). A format other than csv or parquet, an option
@@ -51,7 +56,12 @@ final case class OutputFilePath(
     else "csv"
   }
 
-  def isCloud: Boolean = path.startsWith("gs://") || path.startsWith("s3://")
+  /** Whether `path` is one v1 does not write: a scheme other than `file`. */
+  def isCloud: Boolean = PathScheme.isRemote(path)
+
+  /** Where the run at `vars` writes: `path` rendered, a `file://` path as its
+    * local one. A remote path throws, as it is not written. */
+  def localPath(vars: TemporalVariables): Path = Paths.get(PathScheme.local(TemplateRenderer.render(path, vars)))
 }
 
 object OutputFilePath {

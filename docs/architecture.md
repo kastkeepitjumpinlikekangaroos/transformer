@@ -41,7 +41,7 @@ keys a type at a time (§2e). See
 
 | Path | Role | Key files |
 |---|---|---|
-| `core/` | Shared types crossed by every module. Zero deps. | `DataType.scala` (`sqlName`, the one spelling every grid and listing shows a type in: `BIGINT`, `DECIMAL(10,2)`), `ExecutionOptions.scala` (per-query knobs: spill, metrics, and `stopped`, §3g), `Schema.scala`, `ColumnarBatch.scala` (with each vector's `copyRange`, `gather` and `gatherChunks`, the typed copies a sort and a join move rows with), `IndexSort.scala` (the stable sort of the `Int`s naming a sort's rows, by an `IntComparator`, §2e), `Row.scala`, `Catalog.scala`, `NumberText.scala` (the one grammar text becomes a number by, for a CSV field and a CAST alike), `Scheduler.scala` (the shared `ForkJoinPool` every parallel call site funnels through), `ParallelDrain.scala` (a whole result's partitions read on that pool, each partition's result in partition order (`eachPartition`) or every batch in order with a bounded read-ahead (`inOrder`), with no queue and no pool task waiting for the consumer, §3), `SqlExecutor.scala` (`SqlExecutorRegistry`; `ExecutedQuery`, whose `claim` gives a partition to a reader on several threads), `WrittenParts.scala` (the part files a partitioned write committed, which a run record names), `Settings.scala` (every setting the engine reads from outside the program, a `transformer.*` system property or its `TRANSFORMER_*` environment twin, each with its default and how it parses: the one place that reads a property or the environment, rule R8), `Faults.scala` (the fault points every disk change of a run calls, armed by a test or `-Dtransformer.fault`, §3a) |
+| `core/` | Shared types crossed by every module. Zero deps. | `DataType.scala` (`sqlName`, the one spelling every grid and listing shows a type in: `BIGINT`, `DECIMAL(10,2)`), `PathScheme.scala` (whether a path has a scheme, and is on this machine: §3j), `ExecutionOptions.scala` (per-query knobs: spill, metrics, and `stopped`, §3g), `Schema.scala`, `ColumnarBatch.scala` (with each vector's `copyRange`, `gather` and `gatherChunks`, the typed copies a sort and a join move rows with), `IndexSort.scala` (the stable sort of the `Int`s naming a sort's rows, by an `IntComparator`, §2e), `Row.scala`, `Catalog.scala`, `NumberText.scala` (the one grammar text becomes a number by, for a CSV field and a CAST alike), `Scheduler.scala` (the shared `ForkJoinPool` every parallel call site funnels through), `ParallelDrain.scala` (a whole result's partitions read on that pool, each partition's result in partition order (`eachPartition`) or every batch in order with a bounded read-ahead (`inOrder`), with no queue and no pool task waiting for the consumer, §3), `SqlExecutor.scala` (`SqlExecutorRegistry`; `ExecutedQuery`, whose `claim` gives a partition to a reader on several threads), `WrittenParts.scala` (the part files a partitioned write committed, which a run record names), `Settings.scala` (every setting the engine reads from outside the program, a `transformer.*` system property or its `TRANSFORMER_*` environment twin, each with its default and how it parses: the one place that reads a property or the environment, rule R8), `Faults.scala` (the fault points every disk change of a run calls, armed by a test or `-Dtransformer.fault`, §3a) |
 | `temporal/` | Date/time template variables. No deps. | `TemporalVariables.scala`, `TemplateRenderer.scala` |
 | `read/csv/` | CSV input. Stdlib only. | `CsvOptions.scala` (also `forWrittenFile`, the options a job reads back its own CSV output with, and `checkSeparators`, which the writer shares), `CsvRowParser.scala` (state machine: an unquoted null string is NULL, a blank line is flagged rather than skipped, an unclosed quote fails), `CsvByteParser.scala` (the same rows read straight off a UTF-8 file's bytes, a range of it or the whole: plain fields decoded where they lie, and a range's first line counted only when a failing row asks for it; `CsvRows`, what both parsers give), `CsvSplit.scala` (a large UTF-8 file cut into ranges where rows start, each chunk scanned in parallel from every state the parser could be in at its start), `CsvValues.scala` (the text of each type's values: what the writer prints, what the reader parses strictly, and what inference recognizes and joins), `CsvSchemaInferer.scala`, `PathGlob.scala` (what a path names: a file or directory that exists is itself whatever its name holds, the directory a relative path resolves under is never a pattern, and only a path naming nothing is a glob), `CsvReader.scala` (inference over the first rows of the glob's files in order, each later file read by its header's names, row width, blank lines as rows in a one-column file, typed parse errors naming file, line and column) |
 | `read/parquet/` | Parquet input. Depends on `parquet-hadoop` + minimal Hadoop. | `ParquetReader.scala` (each partition opens its file, through `java.nio` (`LocalParquetFile`), for just its own row groups, checked against the footer the view read once), `ColumnChunkReader.scala` (a column chunk's pages decoded in bulk, §3c), `ParquetColumns.scala` (the type each parquet column reads as and how its values decode, decided per file from that file's footer; matches a view's columns to each file's by name), `ParquetFooter.scala` (why a footer parquet-mr refused does not read, in the reader's words, from its Thrift walked leniently by `CompactThrift`), `ParquetFilterTranslator.scala` |
@@ -1334,6 +1334,31 @@ give. The threads that reach a point, and their order, are the run's, so an
 interleaving does not replay from its seed: each thread keeps the last eight
 points it passed (`Chaos.lastPointsOf`), and the DAG fuzzer's watchdog prints
 them beside each thread in its dump. Off, a point is a final val read.
+
+### 3j. What a path names, and its scheme
+
+Every path a job, the CLI or the GUI reads or writes takes two rules, each in
+one place (plans/testing/30, decisions 1 and 2):
+
+- **Its scheme** (`core/PathScheme`). A path is written with a scheme when it
+  starts with two characters or more of one and `://`. None, or `file://` in
+  any case, is a path on this machine (`PathScheme.local` gives a `file://`
+  path's own); any other is remote, which v1 refuses where it reads or writes
+  (`InputFilePath.isCloud`, `OutputFilePath.isCloud`, `PathGlob.expand`,
+  `transformer query`'s `COPY`). `OutputFilePath.localPath(vars)` is where a
+  task's output is written, its template rendered and its `file://` taken off.
+  Rule R11 of `bytecode_rules_test` holds that no other class holds a `://`
+  constant, but parquet-mr's Hadoop configuration (`file:///`).
+- **What it names** (`read/csv/PathGlob`). A path that names a file or a
+  directory that exists is that file or directory; only one that names
+  nothing is a glob, matched below its leading directories that hold no
+  pattern character. The directory a relative path resolves under,
+  `InputFilePath.baseDir` (a directory job's job directory), is never a
+  pattern, whether the path is given relative or joined to it already.
+  Whether a path is absolute is asked of its part before any pattern
+  character, as a path holding `*` is none on Windows. `TaskRunRecord.discover`
+  reads a templated output path the same way: nothing outside a `{{ ... }}` is
+  a pattern.
 
 ### 4. Run records and historical-run discovery
 

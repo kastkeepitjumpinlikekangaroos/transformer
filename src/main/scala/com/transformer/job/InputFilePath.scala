@@ -1,14 +1,16 @@
 package com.transformer.job
 
-import com.transformer.core.OptionValues
+import com.transformer.core.{OptionValues, PathScheme}
 import com.transformer.read.csv.CsvOptions
 
 import java.util.Locale
 
 /** Description of one input source.
   *
-  * `path` may be a literal file, a directory, or a glob. Cloud paths (`gs://`, `s3://`)
-  * are recognized but unsupported in v1 — they raise on job run.
+  * `path` may be a literal file, a directory, or a glob. A path with a scheme
+  * other than `file://` (`gs://`, `s3://`, `s3a://`, `hdfs://`, in any case)
+  * is recognized but unsupported in v1, and fails its load
+  * ([[com.transformer.core.PathScheme]]); a `file://` path is a local one.
   *
   * `baseDir` is the directory a relative `path` resolves under, read as it
   * is: its name is never a pattern, so a job directory under `Projects
@@ -43,7 +45,8 @@ final case class InputFilePath(
     else "csv" // pragmatic default; user can override with `format`
   }
 
-  def isCloud: Boolean = path.startsWith("gs://") || path.startsWith("s3://")
+  /** Whether `path` is one v1 does not read: a scheme other than `file`. */
+  def isCloud: Boolean = PathScheme.isRemote(path)
 }
 
 object InputFilePath {

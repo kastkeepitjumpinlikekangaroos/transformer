@@ -367,8 +367,22 @@ object BytecodeRules {
       "Every template variable is UTC (TemporalVariables); --config=zone runs the suite in a half-hour zone, but " +
       "only where a test reaches.")
 
+  val R11Schemes: Rule = Rule("R11", "a path's scheme", AllModules, Seq(
+    stringConstant("""(?s).*://.*""", "a string holding :// (gs://, file:///, or the separator alone)",
+      instead = "PathScheme.of, isRemote or local")),
+    advice = "Whether a path has a scheme, and whether the engine reads or writes it, is core/PathScheme's one rule " +
+      "(plans/testing/30, decision 2): a scheme other than file://, in any case, is refused as gs:// and s3:// are, " +
+      "and a file:// path is a path on this machine. Six classes each tested startsWith(\"gs://\") || " +
+      "startsWith(\"s3://\"), so s3a://, GS://, hdfs:// and file:/// were written under the working directory as " +
+      "relative paths, and the run said it succeeded.",
+    allowed = Seq(
+      Allow("com.transformer.core.PathScheme$", "*", "decided: the one rule, which names the schemes it reads"),
+      Allow("com.transformer.write.parquet.ParquetWriter$", "baseConf",
+        "Hadoop's own default file system, file:///, on the configuration parquet-mr's writer reads its codec " +
+          "settings from; files are written through java.nio, and no path a user wrote is in it")))
+
   val All: Seq[Rule] = Seq(R1Locale, R1DesktopFolds, R2FloatOrder, R3FloatKeyBits, R4StringOrder, R5Clock, R6Random,
-    R7Quiet, R8Settings, R9DateDoors, R10Defaults)
+    R7Quiet, R8Settings, R9DateDoors, R10Defaults, R11Schemes)
 
   // ---------------------------------------------------------------------------
   // Holding a rule

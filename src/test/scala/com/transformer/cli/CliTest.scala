@@ -98,6 +98,19 @@ class CliTest {
     assertTrue(stdout, stdout.contains("Job FAILED (1 ValidationFailed)"))
   }
 
+  /** `--output` with a scheme other than `file` fails the job and says why,
+    * in any case: `s3a://bucket/out` wrote `./s3a:/bucket/out` and the run
+    * said `Job SUCCEEDED` (plans/testing/30, finding 2). */
+  @Test def anOutputWithASchemeOtherThanFileFailsTheJob(): Unit = {
+    Seq("s3a://bucket/out", "GS://bucket/out", "hdfs://nn/out").foreach { output =>
+      val (code, stdout, _) = run(Command.Run(jobDir(), Some(output), fixedNow))
+      assertEquals(output, Cli.ExitRunFailed, code)
+      assertTrue(stdout, stdout.contains(s"Cloud output paths not yet implemented (v1.1). Got: '$output/passthrough'"))
+      assertTrue(stdout, stdout.contains("Job FAILED (1 Failed)"))
+      assertFalse(output, Files.exists(Paths.get(output.takeWhile(_ != '/'))))
+    }
+  }
+
   @Test def missingJobDirectoryExitsOne(): Unit = {
     val missing = Files.createTempDirectory("cli-missing-").resolve("nope")
     val (code, _, stderr) = run(Command.Run(missing, None, fixedNow))

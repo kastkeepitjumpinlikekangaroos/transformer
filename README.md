@@ -1266,14 +1266,24 @@ Parquet is a first-class format — `job/` depends on the parquet read/write
 modules directly, so any user of the `DataJob` API gets parquet support out
 of the box.
 
-### Cloud (`gs://` / `s3://`)
+### Cloud and other schemes (`gs://`, `s3://`, `file://`)
 
-v1: any cloud path triggers `UnsupportedOperationException` with a clear v1.1
-message. The cache directory layout (`./.transformer-cache/<sha1(path)>/`) is
-already in the design; v1.1 will populate it from GCS/S3. A cloud path as the
-job's run record (`jobRunOutput`) writes no `job.json`: the run carries a
-warning saying so (`the job-run record was not written: 'gs://...' is a cloud
-path, which v1 does not support`), and a warning never fails a run.
+v1 reads and writes only paths on this machine. A path written with any
+scheme other than `file://`, in any letter case (`gs://`, `s3://`, `S3://`,
+`s3a://`, `hdfs://`, `abfs://`, `https://`), is refused as a cloud path: an
+input's load fails (`Cloud paths are not yet implemented (v1.1). Got: ...`) and
+the tasks reading it are skipped; an output fails its task (`Cloud output paths
+not yet implemented (v1.1). Got: ...`); `transformer query`'s `--table`,
+`.read`, `COPY` and `--output` refuse it. A `file://` path is a local one:
+`file:///data/x.csv` and `file://localhost/data/x.csv` read `/data/x.csv`.
+A scheme is two characters or more before `://`, so a Windows drive (`C:/`)
+is none. Only `gs://` and a lowercase `s3://` used to count, so `--output
+s3a://bucket/out` wrote `./s3a:/bucket/out` and the run said it succeeded.
+The cache directory layout (`./.transformer-cache/<sha1(path)>/`) is already
+in the design; v1.1 will populate it from GCS/S3. A cloud path as the job's
+run record (`jobRunOutput`) writes no `job.json`: the run carries a warning
+saying so (`the job-run record was not written: 'gs://...' is a cloud path,
+which v1 does not support`), and a warning never fails a run.
 
 ## SQL features
 
@@ -2461,10 +2471,11 @@ JDK 21 or newer (tested through JDK 25).
   `*` or `?` matches nothing, its directory read as part of the pattern; a
   relative one resolves under the job directory, which is never read so, and
   an absolute path that names a file or a directory reads it.
-- **Cloud paths recognized but unimplemented**: `gs://` and `s3://` paths are
-  accepted by the config, and loading one raises a clear
-  `UnsupportedOperationException`; a cloud run-record path is a warning in the
-  run's result. See [Cloud](#cloud-gs--s3).
+- **Cloud paths recognized but unimplemented**: a path with any scheme but
+  `file://` (`gs://`, `s3a://`, `HDFS://`) is accepted by the config, and
+  loading one raises a clear `UnsupportedOperationException`; a cloud
+  run-record path is a warning in the run's result. See
+  [Cloud and other schemes](#cloud-and-other-schemes-gs-s3-file).
 - **A CSV glob's schema is inferred from its first 1000 rows**, read across its
   files in order. A later value that does not read as its column's type fails
   the read, naming the file, line, column and value; an explicit schema

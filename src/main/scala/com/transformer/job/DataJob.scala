@@ -1,6 +1,6 @@
 package com.transformer.job
 
-import com.transformer.core.{Catalog, CatalogView, Chaos, ColumnarBatch, ExecutedQuery, ExecutionOptions, Faults, MaterializedView, Scheduler, Schema, Settings, SqlExecutor, SqlExecutorRegistry}
+import com.transformer.core.{Catalog, CatalogView, Chaos, ColumnarBatch, ExecutedQuery, ExecutionOptions, Faults, MaterializedView, PathScheme, Scheduler, Schema, Settings, SqlExecutor, SqlExecutorRegistry}
 import com.transformer.core.metrics.{MetricsCollector, TaskMetricsRecord}
 import com.transformer.temporal.{TemplateRenderer, TemporalVariables}
 
@@ -436,11 +436,11 @@ final case class DataJob(
         if (ofp.isCloud) throw new UnsupportedOperationException(
           s"Cloud output paths not yet implemented (v1.1). Got: '${ofp.path}'"
         )
-        val rendered = TemplateRenderer.render(ofp.path, vars)
-        val out = new OutputDirectory(Paths.get(rendered))
+        val dir = ofp.localPath(vars)
+        val out = new OutputDirectory(dir)
         output = Some(out)
         writtenFiles = writeOutput(out, ofp, node, q, vars, enqueuedAt, started)
-        (ofp, rendered)
+        (ofp, dir.toString)
       }
 
       // The final record: `_perf.json` and the validation samples go before
@@ -700,7 +700,7 @@ final case class DataJob(
   ): Unit = node.task.outputFile.foreach { ofp =>
     if (ofp.isCloud) return
     try {
-      val out = output.getOrElse(new OutputDirectory(Paths.get(TemplateRenderer.render(ofp.path, vars))))
+      val out = output.getOrElse(new OutputDirectory(ofp.localPath(vars)))
       out.settle(TaskRunRecord(
         schemaVersion = TaskRunRecord.SchemaVersion,
         taskName = node.task.displayName,
@@ -734,8 +734,7 @@ final case class DataJob(
   ): Unit = node.task.outputFile.foreach { ofp =>
     if (ofp.isCloud) return
     try {
-      val rendered = TemplateRenderer.render(ofp.path, vars)
-      new OutputDirectory(Paths.get(rendered)).settle(TaskRunRecord(
+      new OutputDirectory(ofp.localPath(vars)).settle(TaskRunRecord(
         schemaVersion = TaskRunRecord.SchemaVersion,
         taskName = node.task.displayName,
         status = TaskRunStatus.Skipped,
@@ -913,7 +912,7 @@ final case class DataJob(
       warnings: Seq[String]
   ): Unit = jobRunOutput.filterNot(_.isCloud).foreach { ofp =>
     try {
-      val target = Paths.get(TemplateRenderer.render(ofp.path, vars))
+      val target = ofp.localPath(vars)
       val inputNames = inputs.iterator.map(in => in.viewName.toLowerCase(Locale.ROOT) -> in.viewName).toMap
       val summaries: Seq[JobTaskSummary] = results.iterator.zipWithIndex.map { case (r, i) =>
         val (status, errMsg) = r.status match {
@@ -936,8 +935,7 @@ final case class DataJob(
         // cloud path writes no record at all, so it gets no pointer.
         val runFile = sql(i).outputFile
           .filterNot(_.isCloud)
-          .map(taskOut => Paths.get(TemplateRenderer.render(taskOut.path, vars)).toAbsolutePath.normalize()
-            .resolve(TaskRunRecord.FileName).toString)
+          .map(taskOut => taskOut.localPath(vars).toAbsolutePath.normalize().resolve(TaskRunRecord.FileName).toString)
         val node = dag.nodes(i)
         JobTaskSummary(
           taskName = r.taskName,
@@ -999,11 +997,11 @@ final case class DataJob(
   }
 
   /** `path` made absolute against the working directory, as the run reads and
-    * writes it; a cloud path, or one that is no path here (a glob on
-    * Windows), as it is. */
+    * writes it, a `file://` path as its local one; a remote path, or one that
+    * is no path here (a glob on Windows), as it is. */
   private def absolute(path: String): String =
-    if (path.startsWith("gs://") || path.startsWith("s3://")) path
-    else try Paths.get(path).toAbsolutePath.normalize().toString catch { case NonFatal(_) => path }
+    if (PathScheme.isRemote(path)) path
+    else try Paths.get(PathScheme.local(path)).toAbsolutePath.normalize().toString catch { case NonFatal(_) => path }
 
   /** How a failed input load reads in the run's records: the reason a task
     * that reads the input is skipped with, and the input's warning. */

@@ -341,6 +341,12 @@ specific traps.
   `Charset.defaultCharset`, `TimeZone.getDefault`, `ZoneId.systemDefault` or
   `Clock.systemDefaultZone`; `--config=zone` holds the zone only where a test
   reaches.
+- **A path's scheme is asked of `PathScheme`.** Whether a path is remote,
+  and a `file://` path's local one, are `PathScheme.isRemote` and
+  `PathScheme.local`; no other class tests a prefix (`startsWith("gs://")`).
+  Six copies of that test once counted only `gs://` and a lowercase `s3://`,
+  so `s3a://` was written as a relative path. Rule R11 of
+  `bytecode_rules_test` holds every module to no `://` constant outside it.
 - **A column's type is shown as `DataType.sqlName` spells it** (`BIGINT`,
   `DECIMAL(10,2)`), in every grid, listing and table header: the job GUI's, the
   data viewer's and `transformer query`'s. `DataType.name` (`long`) is the

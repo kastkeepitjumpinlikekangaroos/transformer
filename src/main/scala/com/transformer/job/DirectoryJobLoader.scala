@@ -1,5 +1,6 @@
 package com.transformer.job
 
+import com.transformer.core.PathScheme
 import com.transformer.read.csv.PathGlob
 import com.transformer.temporal.TemporalVariables
 
@@ -250,11 +251,11 @@ object DirectoryJobLoader {
   }
 
   /** `p`, an input's path as its config wrote it, joined to the job
-    * directory when relative. Whether it is relative is asked of the part
+    * directory when relative; one with a scheme is as it is. Whether it is relative is asked of the part
     * before any pattern character, as a path holding `*` is none on Windows;
     * there it is joined as text. */
   private def resolvePath(jobDir: Path, p: String): String = {
-    if (p.startsWith("gs://") || p.startsWith("s3://")) p
+    if (PathScheme.of(p).isDefined) p
     else if (PathGlob.isAbsolute(jobDir.getFileSystem, p)) p
     else try jobDir.resolve(p).toString
     catch { case _: InvalidPathException => jobDir.toString + jobDir.getFileSystem.getSeparator + p }

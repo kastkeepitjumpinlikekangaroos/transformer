@@ -1,6 +1,6 @@
 package com.transformer.job
 
-import com.transformer.core.{CatalogView, OptionValues}
+import com.transformer.core.{CatalogView, OptionValues, PathScheme}
 import com.transformer.read.csv.{CsvOptions, CsvReader, PathGlob}
 import com.transformer.read.parquet.ParquetReader
 
@@ -10,12 +10,7 @@ import java.nio.file.{Path, Paths}
 object InputResolver {
 
   def resolve(input: InputFilePath): CatalogView = {
-    if (input.isCloud) {
-      throw new UnsupportedOperationException(
-        s"Cloud paths are not yet implemented (v1.1). Got: '${input.path}'. " +
-          s"For v1, download files locally first or use a local path."
-      )
-    }
+    if (input.isCloud) throw PathScheme.refused(input.path)
     input.detectedFormat match {
       case "csv" =>
         val target = input.options.get(InputFilePath.PartitionSizeKey)

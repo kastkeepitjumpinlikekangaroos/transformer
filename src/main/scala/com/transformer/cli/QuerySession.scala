@@ -2,7 +2,7 @@ package com.transformer.cli
 
 import com.transformer.cli.SqlScript.{Piece, Statement}
 import com.transformer.core.{Catalog, CatalogView, ColumnarBatch, DataType, ExecutedQuery, ExecutionOptions,
-  OptionValues, ParallelDrain, QueryStoppedException, Schema}
+  OptionValues, ParallelDrain, PathScheme, QueryStoppedException, Schema}
 import com.transformer.gui.{JobSession, RunState, ViewKind}
 import com.transformer.job.{InputFilePath, InputResolver, TaskDag, TaskRunRecord}
 import com.transformer.read.csv.PathGlob
@@ -154,7 +154,8 @@ final class QuerySession {
   }
 
   private def readFile(name: String, path: String, format: Option[String], options: Map[String, String]): CatalogView = {
-    val dir = Paths.get(path)
+    if (PathScheme.isRemote(path)) throw PathScheme.refused(path)
+    val dir = Paths.get(PathScheme.local(path))
     val record = if (Files.isDirectory(dir)) TaskRunRecord.read(dir) else None
     record match {
       case Some(rec) =>
@@ -382,7 +383,9 @@ final class QuerySession {
 
   private def copy(c: Statement.Copy, io: Io): Unit = {
     val sql = c.source.fold(name => s"SELECT * FROM ${SqlParser.quote(name)}", identity)
-    val target = Paths.get(c.path)
+    if (PathScheme.isRemote(c.path))
+      throw new UnsupportedOperationException(s"Cloud output paths not yet implemented (v1.1). Got: '${c.path}'")
+    val target = Paths.get(PathScheme.local(c.path))
     val perPartition = c.options.collectFirst { case (k, v) if k.equalsIgnoreCase(PerPartitionKey) =>
       OptionValues.bool(PerPartitionKey, v)
     }.getOrElse(false)
@@ -591,7 +594,8 @@ final class QuerySession {
       }
       case "read" => d.args match {
         case Seq(file) =>
-          val path = Paths.get(file)
+          if (PathScheme.isRemote(file)) throw PathScheme.refused(file)
+          val path = Paths.get(PathScheme.local(file))
           if (!Files.isRegularFile(path)) throw new IllegalArgumentException(s"No file is at $file")
           if (reading >= MaxReadDepth) throw new IllegalArgumentException(
             s".read runs scripts inside each other at most $MaxReadDepth deep")

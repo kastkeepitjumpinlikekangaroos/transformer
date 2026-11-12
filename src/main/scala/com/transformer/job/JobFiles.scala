@@ -1,5 +1,7 @@
 package com.transformer.job
 
+import com.transformer.core.PathScheme
+
 import java.nio.file.{Files, Path, Paths, StandardCopyOption}
 import scala.jdk.CollectionConverters._
 import scala.util.control.NonFatal
@@ -21,7 +23,8 @@ import scala.util.control.NonFatal
   *     or maxPartitions set). Reverting to all-defaults deletes the file so the
   *     on-disk layout stays minimal.
   *   - Paths under the job directory are stored relative to it; absolute paths
-  *     outside the job dir and cloud paths (`gs://`, `s3://`) are kept verbatim.
+  *     outside the job dir and paths with a scheme (`gs://`, `file://`) are
+  *     kept verbatim.
   *     Matches the existing examples in `examples/directory_app/job/` etc.
   */
 object JobFiles {
@@ -362,11 +365,11 @@ ${parts.mkString(",\n")}
 
   /** If `path` is an absolute path under `jobDir`, return its job-dir-relative
     * form so the on-disk config stays portable when the project is moved or
-    * cloned to a new checkout. Absolute paths outside the job dir, and cloud
-    * paths, pass through unchanged.
+    * cloned to a new checkout. Absolute paths outside the job dir, and paths
+    * with a scheme, pass through unchanged.
     */
   private def relativizeIfUnder(jobDir: Path, path: String): String = {
-    if (path.startsWith("gs://") || path.startsWith("s3://")) return path
+    if (PathScheme.of(path).isDefined) return path
     try {
       val candidate = Paths.get(path).toAbsolutePath.normalize()
       val anchor = jobDir.toAbsolutePath.normalize()

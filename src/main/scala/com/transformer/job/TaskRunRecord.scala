@@ -1,6 +1,6 @@
 package com.transformer.job
 
-import com.transformer.core.{CatalogView, DataType, Faults, Field, MaterializedView, Schema}
+import com.transformer.core.{CatalogView, DataType, Faults, Field, MaterializedView, PathScheme, Schema}
 import com.transformer.read.csv.{CsvOptions, CsvReader}
 import com.transformer.read.parquet.ParquetReader
 
@@ -273,6 +273,12 @@ object TaskRunRecord {
 
   /** [[discover]] on the file system `fs`. */
   def discover(fs: FileSystem, templatedPattern: String): Seq[(Path, TaskRunRecord)] = {
+    // A remote output holds no record this machine reads.
+    if (PathScheme.isRemote(templatedPattern)) return Nil
+    discoverLocal(fs, PathScheme.local(templatedPattern, fs))
+  }
+
+  private def discoverLocal(fs: FileSystem, templatedPattern: String): Seq[(Path, TaskRunRecord)] = {
     val separators = if (fs.getSeparator == "/") "/" else "[/\\\\]"
     val segments = templatedPattern.split(separators, -1).toVector
     val firstTemplated = segments.indexWhere(isTemplated)

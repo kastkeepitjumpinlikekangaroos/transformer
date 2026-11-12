@@ -1,5 +1,6 @@
 package com.transformer.viewer
 
+import com.transformer.core.PathScheme
 import com.transformer.job.JobInputRecord
 
 import java.nio.file.{FileSystems, Files, Path, Paths}
@@ -147,7 +148,7 @@ object Lineage {
       entries.groupBy(_._1).map { case (k, v) => k -> v.map(e => (e._2, e._3, e._4)).distinct }
 
     def sourceOf(in: JobInputRecord): InputSource = {
-      if (in.path.startsWith("gs://") || in.path.startsWith("s3://")) return InputSource.External
+      if (PathScheme.isRemote(in.path)) return InputSource.External
       val found =
         if (isGlob(in.path)) globMatches(in.path)
         else spellingsOf(in.path).flatMap { p =>

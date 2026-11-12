@@ -2985,6 +2985,18 @@ and what a user is told when one SQL file is wrong
   `anInputWhoseFileNameHoldsAPatternCharacterReadsThatFile`,
   `JobSessionTest.thePartitionPickerFindsTheRunsOfAJobUnderABracketedDirectory`,
   `JobPathsTest`, `LineageTest.aPathUnderABracketedFolderIsATablesWhenItNamesIt`).
+- **Only lowercase `gs://` and `s3://` counted as cloud.** Six classes each
+  tested `startsWith("gs://") || startsWith("s3://")`, so `transformer run job
+  --output s3a://bucket/out` wrote `./s3a:/bucket/out/...` and printed `Job
+  SUCCEEDED`; so did `GS://`, `gcs://`, `hdfs://` and `file:///`, the last
+  under `./file:/`. Now (decision 2) `core/PathScheme` is the one rule: any
+  scheme but `file://`, in any case, is refused as `gs://` and `s3://` are,
+  as an input, an output, a run record, a `--table`, a `.read` and a `COPY`;
+  `file://` is a local path. Rule R11 holds that no other class names one
+  (`JobPathsTest.everySchemeButFileIsRefusedInEveryCaseAsAnInputAnOutputAndARunRecord`,
+  `aFilePathInEveryCaseIsAPathOnThisMachine`,
+  `aDirectoryJobsInputWithASchemeIsNeverJoinedToTheJobDirectory`,
+  `CliTest.anOutputWithASchemeOtherThanFileFailsTheJob`).
 
 ## What the literature oracles held out (2026-11-02, held for the user)
 

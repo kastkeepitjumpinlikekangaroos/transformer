@@ -74,13 +74,16 @@ scala_junit_test(
 
 # The paths a job builds from text (plans/testing/30): what a templated
 # output path finds for the GUI's partition picker, on the disk and on an
-# in-memory file system that can be written at its root.
+# in-memory file system that can be written at its root; and what a path's
+# scheme says, every scheme in each case as an input, an output and a record.
 scala_junit_test(
     name = "job_paths_test",
     srcs = ["JobPathsTest.scala"],
     suffixes = ["Test"],
     deps = [
+        "//src/main/scala/com/transformer/core",
         "//src/main/scala/com/transformer/job",
+        "//src/main/scala/com/transformer/temporal",
         "@maven//:com_google_jimfs_jimfs",
         "@maven//:junit_junit",
     ],

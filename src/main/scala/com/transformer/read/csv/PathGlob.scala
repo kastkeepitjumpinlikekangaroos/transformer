@@ -1,5 +1,7 @@
 package com.transformer.read.csv
 
+import com.transformer.core.PathScheme
+
 import java.nio.file.{FileSystem, FileSystems, Files, InvalidPathException, Path}
 import scala.collection.mutable
 import scala.jdk.CollectionConverters._
@@ -16,6 +18,9 @@ import scala.jdk.CollectionConverters._
   * resolves under, `base`, is never a pattern: a job under `Projects [work]/`
   * reads `data/users.csv` there, where the whole path read as a pattern
   * matched no file.
+  *
+  * A `file://` path is its local path, and a path with another scheme
+  * (`gs://`, `s3a://`) is refused ([[PathScheme]]).
   *
   * A pattern's directories are separated by `/` on every system, and by the
   * file system's own separator too. Its leading directories that hold no
@@ -36,7 +41,7 @@ object PathGlob {
     * job directory does. The file system is `base`'s, or the default one. */
   def expand(base: Option[Path], path: String): Seq[Path] = {
     val fs = base.fold(FileSystems.getDefault)(_.getFileSystem)
-    val (root, written) = split(fs, base, path)
+    val (root, written) = split(fs, base, PathScheme.local(path, fs))
     parse(root, written) match {
       case Some(p) if Files.isDirectory(p) => listed(p)
       case Some(p) if Files.exists(p) => Seq(p)

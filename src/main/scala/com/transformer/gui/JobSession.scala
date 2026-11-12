@@ -415,7 +415,7 @@ final class JobSession {
     //    `outputDir` to vary by run.
     val vars = TemporalVariables(_executionTime)
     val defaultJobRunPath: Option[Path] = job.jobRunOutput.flatMap { ofp =>
-      try Some(Paths.get(TemplateRenderer.render(ofp.path, vars)))
+      try Some(ofp.localPath(vars))
       catch { case NonFatal(_) => None }
     }
     val defaultRunDir: Option[Path] = defaultJobRunPath.flatMap(p => Option(p.getParent))
@@ -715,7 +715,7 @@ final class JobSession {
     _dataJob.foreach { job =>
       val vars = TemporalVariables(_executionTime)
       val defaultPath = job.jobRunOutput.flatMap { ofp =>
-        try Some(Paths.get(TemplateRenderer.render(ofp.path, vars)))
+        try Some(ofp.localPath(vars))
         catch { case NonFatal(_) => None }
       }
       val defaultRunDir = defaultPath.flatMap(p => Option(p.getParent))
