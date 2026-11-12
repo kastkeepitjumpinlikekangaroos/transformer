@@ -1302,7 +1302,13 @@ condition its kind takes: `JOIN`, `INNER`, `LEFT`, `RIGHT` and `FULL JOIN` one
 `ON`, and `CROSS JOIN` and a table after a comma none. So `t JOIN u` with no `ON`
 is an error, where MySQL and Spark read it as a cross join: write `CROSS JOIN`
 to pair every row. So are an `ON` after `CROSS JOIN` or a comma, and a second
-`ON` on one join, whose condition belongs in the first, joined with `AND`.
+`ON` on one join, whose condition belongs in the first, joined with `AND`. A
+`*` names no column: it writes out the columns of what it reads, in position,
+so over a relation with two columns of one name (a CTE `SELECT a AS x, b AS x`,
+or a CTE of a join of two tables that share a column's name) `SELECT *` and
+`c.*` return both, each as itself, as `GROUP BY 1, 2` and `ORDER BY 2` read
+each; only a reference by the name is ambiguous (`SELECT x`, `ORDER BY x`,
+`GROUP BY x`). A table's own output still needs a name for each column.
 
 A name in `ORDER BY` is an output column first, as SQL has it: the output column
 of that name when the SELECT list has one, an input column otherwise. So

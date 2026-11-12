@@ -67,6 +67,14 @@ object LogicalBuilder {
     * which a UNION reads its arms' written values from ([[unifyArms]]). */
   private val expandedSelects = new DynamicVariable[java.util.IdentityHashMap[PlainSelect, Seq[Expression]]](null)
 
+  /** The column of its SELECT's FROM each `*` of the statement being bound
+    * was written out as, by position: a star names no column, so of two
+    * columns of one name each reads as itself, and only a reference by name
+    * is ambiguous (decision 2 of plans/testing/28). The star was written out
+    * as names and bound by them again, so `SELECT *` over such a relation
+    * failed, `Ambiguous column reference 'x' matches 2 columns`. */
+  private val starColumns = new DynamicVariable[java.util.IdentityHashMap[Column, ColRefExpr]](null)
+
   def build(sql: String, catalog: Catalog): BuiltQuery = {
     val select = SqlParser.parseSelect(sql)
     // Everything below reads the AST through the getters it knows about, so a
@@ -77,10 +85,12 @@ object LogicalBuilder {
     // them equals a stored copy of itself on the row path too.
     statementStart.withValue(Instant.now().truncatedTo(ChronoUnit.MICROS)) {
       expandedSelects.withValue(new java.util.IdentityHashMap[PlainSelect, Seq[Expression]]()) {
-        val collector = mutable.ArrayBuffer.empty[CteDef]
-        val main = PlanValidator.bound(buildAnySelect(select, catalog, Map.empty, Some(collector)))
-        collector.foreach(cte => PlanValidator.bound(cte.body))
-        BuiltQuery(main, collector.toSeq)
+        starColumns.withValue(new java.util.IdentityHashMap[Column, ColRefExpr]()) {
+          val collector = mutable.ArrayBuffer.empty[CteDef]
+          val main = PlanValidator.bound(buildAnySelect(select, catalog, Map.empty, Some(collector)))
+          collector.foreach(cte => PlanValidator.bound(cte.body))
+          BuiltQuery(main, collector.toSeq)
+        }
       }
     }
   }
@@ -382,23 +392,31 @@ object LogicalBuilder {
     val rawSelectItems: Seq[SelectItem[_ <: Expression]] =
       Option(ps.getSelectItems).map(_.asScala.toSeq).getOrElse(Nil)
         .asInstanceOf[Seq[SelectItem[_ <: Expression]]]
+    // Each column of source `s`, as a star writes it out: a column that reads
+    // the position it stands for ([[starColumns]]).
+    val sourceStarts = sources.scanLeft(0)(_ + _._2.length)
+    def starredColumns(s: Int, table: Option[String]): Seq[(Expression, String)] =
+      sources(s)._2.fields.zipWithIndex.map { case (f, i) =>
+        val column = columnNamed(table, f.name)
+        Option(starColumns.value).foreach(_.put(column, ColRefExpr(sourceStarts(s) + i, f.name, f.dataType)))
+        (column, f.name)
+      }
     val expandedItems: Seq[(Expression, String)] = rawSelectItems.flatMap { si =>
       val expr: Expression = si.getExpression
       expr match {
         // AllTableColumns is a subtype of AllColumns; match it first.
         case atc: net.sf.jsqlparser.statement.select.AllTableColumns =>
           val tableName = unquoted(atc.getTable.getName)
-          sources.find(_._1.exists(_.equalsIgnoreCase(tableName))).map(_._2) match {
-            case Some(schema) => schema.fields.map(f => (columnNamed(Some(tableName), f.name), f.name))
-            case None =>
-              throw new IllegalArgumentException(s"Unknown table in '$tableName.*'")
+          sources.indexWhere(_._1.exists(_.equalsIgnoreCase(tableName))) match {
+            case -1 => throw new IllegalArgumentException(s"Unknown table in '$tableName.*'")
+            case s => starredColumns(s, Some(tableName))
           }
         case _: net.sf.jsqlparser.statement.select.AllColumns if ps.getFromItem == null =>
           // There is nothing to expand, and quietly dropping the star would
           // turn `SELECT *, 1 AS x` into `SELECT 1 AS x`.
           throw new IllegalArgumentException("SELECT * needs a FROM clause")
         case _: net.sf.jsqlparser.statement.select.AllColumns =>
-          sources.flatMap { case (alias, schema) => schema.fields.map(f => (columnNamed(alias, f.name), f.name)) }
+          sources.indices.flatMap(s => starredColumns(s, sources(s)._1))
         case other =>
           val alias = Option(si.getAlias).map(aliasName).getOrElse(deriveAlias(other))
           Seq((other, alias))
@@ -771,7 +789,7 @@ object LogicalBuilder {
     def groupedColumn(c: Column): Expr = {
       val qualifier = Option(c.getTable).map(t => unquoted(t.getName))
       val name = unquoted(c.getColumnName)
-      Analyzer.findColumn(qualifier, name, sources) match {
+      starColumn(c).orElse(Analyzer.findColumn(qualifier, name, sources)) match {
         case Some(input) => groupBound.indexWhere(_._1 == input) match {
           case -1 => throw new IllegalArgumentException(
             s"Column '${qualifier.fold("")(_ + ".")}$name' must appear in GROUP BY or inside an aggregate")
@@ -1009,10 +1027,12 @@ object LogicalBuilder {
     case Grouped(inner) => b(inner)
     case Resolved(resolved) => resolved
     case c: Column =>
-      val q = Option(c.getTable).map(t => unquoted(t.getName))
-      val name = unquoted(c.getColumnName)
-      Analyzer.findColumn(q, name, sources)
-        .getOrElse(throw Analyzer.unknownColumn(q, name, sources))
+      starColumn(c).getOrElse {
+        val q = Option(c.getTable).map(t => unquoted(t.getName))
+        val name = unquoted(c.getColumnName)
+        Analyzer.findColumn(q, name, sources)
+          .getOrElse(throw Analyzer.unknownColumn(q, name, sources))
+      }
     // TRUE and FALSE are literals: a column named either is written in quotes.
     case bv: BooleanValue => LitExpr(bv.getValue, DataType.BooleanType)
     case IntegerLiteral(v) => integerLiteral(v)
@@ -1921,10 +1941,14 @@ object LogicalBuilder {
     unquoted(written)
   }
 
+  /** The column of its SELECT's FROM `c` reads when a star wrote it out
+    * ([[starColumns]]). */
+  private def starColumn(c: Column): Option[ColRefExpr] = Option(starColumns.value).flatMap(m => Option(m.get(c)))
+
   /** A column the binder resolves to exactly the field `name` of the source
     * `table`, whatever characters the name holds: each part is written in
     * quotes, which binding reads off again. */
-  private def columnNamed(table: Option[String], name: String): Expression =
+  private def columnNamed(table: Option[String], name: String): Column =
     new Column((table.toSeq :+ name).map(SqlParser.quote).asJava)
 
   /** The type a CAST names, by [[FunctionCatalog.CastTargets]]. */

@@ -2895,6 +2895,17 @@ the same, and what a name in scope refers to
   `NamesFuzzTest.fuzzASelectItemWrittenAsItsGroupByKeyReadsIt`, which fails
   at seed 5 at c16026a). The plan round trip's oracle had the same rule of
   its own (`FloatBits`), which it now reads from `LitExpr`.
+- **`SELECT *` over a relation with two columns of one name was refused.**
+  The star was written out as its columns' names and bound by them again, so
+  `WITH c AS (SELECT g AS a, s AS a FROM t) SELECT * FROM c` failed with
+  `Ambiguous column reference 'a' matches 2 columns`, and so did a star over
+  a CTE of a join whose tables share a column's name. Decision 2 (a) of the
+  plan, taken as recommended while the user was away (2026-11-10, not yet
+  confirmed): a star names no column, so each column it writes out reads its
+  position (`LogicalBuilder.starColumns`), and only a reference by name is
+  ambiguous (`SqlEngineTest.aStarOverTwoColumnsOfOneNameReturnsEachAsItself`,
+  failing at 700fae9). A task's output still refuses a repeated name
+  (plans/robustness/26).
 
 - **A window frame written as its start alone failed a job at its start.**
   `TaskDag.viewsRead` read a task's tables with JSqlParser's

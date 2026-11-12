@@ -5161,6 +5161,40 @@ class SqlEngineTest {
       bindRejection("SELECT a FROM t ORDER BY COUNT(*)", cat))
   }
 
+  /** A star names no column: over a relation with two columns of one name,
+    * `SELECT *` returns each as itself, in position, as the relation does,
+    * and only a reference by name is ambiguous (decision 2 of
+    * plans/testing/28). The star was written out as the names of its columns
+    * and bound again, so `WITH c AS (SELECT a AS x, b AS x FROM t) SELECT *
+    * FROM c` failed, `Ambiguous column reference 'x' matches 2 columns`, and
+    * so did a star over a CTE of a join of two tables that share a name. */
+  @Test def aStarOverTwoColumnsOfOneNameReturnsEachAsItself(): Unit = {
+    val cat = messageCatalog() // t.a is 1, 2, 2, 3; t.b is 10, 20, NULL, 40
+    def rows(sql: String): (Seq[String], Seq[Seq[Any]]) = {
+      val q = SqlEngine.execute(sql, cat)
+      val names = q.schema.fieldNames
+      val all = scala.collection.mutable.ArrayBuffer.empty[Seq[Any]]
+      q.batches.foreach(b => (0 until b.numRows).foreach(r =>
+        all += names.indices.map(c => if (b.column(c).isNull(r)) null else b.column(c).getBoxed(r))))
+      (names, all.toSeq)
+    }
+    val twice = "WITH c AS (SELECT a AS x, b AS x FROM t WHERE b IS NOT NULL)"
+    val each = (Seq("x", "x"), Seq(Seq(1, 10), Seq(2, 20), Seq(3, 40)))
+    assertEquals(each, rows(s"$twice SELECT * FROM c ORDER BY 1"))
+    assertEquals(each, rows(s"$twice SELECT c.* FROM c ORDER BY 1"))
+    assertEquals((Seq("x", "x"), Seq(Seq(3, 40), Seq(2, 20), Seq(1, 10))), rows(s"$twice SELECT * FROM c ORDER BY 2 DESC"))
+    assertEquals((Seq("x", "x", "n"), Seq(Seq(1, 10, 1L), Seq(2, 20, 1L), Seq(3, 40, 1L))),
+      rows(s"$twice SELECT *, COUNT(*) AS n FROM c GROUP BY 1, 2 ORDER BY 1"))
+    assertEquals((Seq("a", "b", "s", "a", "b"), Seq(Seq(1, 10, "x", 1, 100), Seq(2, 20, "7", 2, 200), Seq(2, null, null, 2, 200))),
+      rows("WITH j AS (SELECT * FROM t JOIN u ON t.a = u.a) SELECT * FROM j ORDER BY 1, 2 NULLS LAST"))
+    // A name two columns have is ambiguous wherever it is written.
+    assertEquals("Ambiguous column reference 'x' matches 2 columns", bindRejection(s"$twice SELECT x FROM c", cat))
+    assertEquals("ORDER BY x is ambiguous: output columns 1 and 2 are each named x; order by the position of the one you mean",
+      bindRejection(s"$twice SELECT * FROM c ORDER BY x", cat))
+    assertEquals("Ambiguous column reference 'x' matches 2 columns",
+      bindRejection(s"$twice SELECT COUNT(*) AS n FROM c GROUP BY x", cat))
+  }
+
   /** A name two inputs have is ambiguous in a grouped query as it is in WHERE.
     * The SELECT list read it by the GROUP BY key's name, so it took `u.a`. */
   @Test def aNameTwoInputsHaveIsAmbiguousInAGroupedQuery(): Unit = {
