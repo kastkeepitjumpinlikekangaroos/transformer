@@ -1,0 +1,11 @@
+# The run records of every generation of their format, each as its own writer
+# wrote it, and the golden of today's writer: MANIFEST says how each was made.
+# Read by //src/test/scala/com/transformer/job:record_formats_test.
+filegroup(
+    name = "files",
+    srcs = glob(
+        ["**"],
+        exclude = ["BUILD.bazel"],
+    ),
+    visibility = ["//visibility:public"],
+)

@@ -341,6 +341,14 @@ specific traps.
   `Charset.defaultCharset`, `TimeZone.getDefault`, `ZoneId.systemDefault` or
   `Clock.systemDefaultZone`; `--config=zone` holds the zone only where a test
   reaches.
+- **A change of a run record's format adds a fixture generation.** Every
+  writer the project has had left records a reader of today may meet, so
+  `src/test/data/records/` keeps one output tree per generation of the
+  format, each as its own writer wrote it (taken from git history's writer,
+  never what today's writer makes of old fields), and `record_formats_test`
+  reads each; today's writer is held to a golden. A change to `serialize`
+  shows as a diff of the golden: the tree before it becomes a generation
+  (docs/extending.md, "Add a field to a run record").
 - **A path's scheme is asked of `PathScheme`.** Whether a path is remote,
   and a `file://` path's local one, are `PathScheme.isRemote` and
   `PathScheme.local`; no other class tests a prefix (`startsWith("gs://")`).

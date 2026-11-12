@@ -1375,6 +1375,17 @@ showed during the live run — validation pass/fail detail, sample failing
 rows, error messages, durations — and let the runner flag drift between disk
 state and the manifest.
 
+Every record carries `schemaVersion` 1, under which every field since the
+first was added as optional. A reader (`TaskRunRecord.load`,
+`JobRunRecord.load`) refuses a record of another version as unreadable,
+saying the version, where it read one as version 1 whatever its fields meant;
+the GUI then reopens the task from its `job.json` entry with a run-log line,
+and `transformer query` refuses the directory. Every generation of the format
+the writer has had is a fixture tree in `src/test/data/records/`, written by
+that generation's own writer and read by `job:record_formats_test`, which
+also holds today's writer to a golden and README's two examples to the
+readers.
+
 That round trip is a checked contract, not just a written format. The
 `Hydration` oracle in `fuzz/dag_scheduler_fuzz_test` reopens every generated
 run in a `JobSession` — the job written as a job directory, opened the way the

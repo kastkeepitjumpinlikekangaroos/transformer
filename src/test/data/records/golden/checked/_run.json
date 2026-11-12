@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "taskName": "checked",
+  "status": "ValidationFailed",
+  "errorMessage": null,
+  "executionTime": "2026-01-02T03:04:05Z",
+  "enqueuedAt": "<instant>",
+  "startedAt": "<instant>",
+  "finishedAt": "<instant>",
+  "writtenAt": "<instant>",
+  "rowsProduced": 3,
+  "format": "parquet",
+  "outputFiles": ["part-00000.parquet"],
+  "options": {},
+  "schema": [{"name": "k", "type": "int", "nullable": true}, {"name": "doubled", "type": "int", "nullable": true}],
+  "validations": [
+    {"name": "k_at_most_1", "passed": false, "failedRowCount": 2, "sampleFile": "_validation-k_at_most_1.csv"}
+  ],
+  "sql": "SELECT k, v * 2 AS doubled FROM kept"
+}

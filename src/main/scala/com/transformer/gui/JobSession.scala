@@ -502,7 +502,9 @@ final class JobSession {
       dir <- defaultRunDir
       if pickedRunDir.isEmpty && !activeRunDir.contains(dir) && Files.isDirectory(dir)
     } {
-      val problem = if (Files.isRegularFile(path)) s"job.json at $path is unreadable" else s"no job.json at $path"
+      val problem =
+        if (Files.isRegularFile(path)) s"job.json at $path is ${JobRunRecord.load(path).left.toOption.map(unreadable).getOrElse("unreadable")}"
+        else s"no job.json at $path"
       warnings += (activeRunDir match {
         case Some(other) => s"$problem; showing the run in $other instead"
         case None =>
@@ -538,14 +540,24 @@ final class JobSession {
       val file = Paths.get(runFile)
       val dir = file.getParent
       if (dir == null || !Files.isRegularFile(file)) Left(s"its _run.json at $runFile is missing")
-      else TaskRunRecord.read(dir) match {
-        case None                                => Left(s"its _run.json at $runFile is unreadable")
-        case Some(rec) if rec.taskName != taskName => Left(s"the _run.json at $runFile names task '${rec.taskName}'")
-        case Some(rec)                           => Right(dir -> rec)
+      else TaskRunRecord.load(dir) match {
+        case Left(why)                            => Left(s"its _run.json at $runFile is ${unreadable(why)}")
+        case Right(rec) if rec.taskName != taskName => Left(s"the _run.json at $runFile names task '${rec.taskName}'")
+        case Right(rec)                           => Right(dir -> rec)
       }
     } catch {
       case NonFatal(e) => Left(s"its _run.json at $runFile cannot be read: ${Option(e.getMessage).getOrElse(e.toString)}")
     }
+
+  /** Why a record cannot be read, as a warning says it: `unreadable`, and
+    * for a record of another schema version, which version. */
+  private def unreadable(why: String): String = {
+    val version = """.* is of (schema version .*), which this build does not read.*""".r
+    why match {
+      case version(v) => s"unreadable: it is of $v, which this build does not read"
+      case _ => "unreadable"
+    }
+  }
 
   /** The output path a reopened task shows: its run's, when it wrote one. */
   private def outputOf(state: UiTaskState): Option[String] = state match {

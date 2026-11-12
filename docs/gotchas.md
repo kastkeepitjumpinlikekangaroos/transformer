@@ -3029,6 +3029,23 @@ and what a user is told when one SQL file is wrong
   `DirectoryJobLoaderTest.aTableWhosePartitionLeadsIntoAnotherTablesDirectoryDoesNotStartTheJob`).
   Two names that differ only in their Unicode normalization, which macOS's
   volume also takes for one, are not compared so.
+- **A record's version was written and never read.** `TaskRunRecord.read` and
+  `JobRunRecord.read` took `schemaVersion` as they found it, so a version 2
+  record read as version 1 whatever its fields meant; the format had grown
+  five times at version 1 (`src/test/data/records/MANIFEST`), and the one
+  compatibility test typed an old `job.json` inline and wrote the "old"
+  `_run.json` with today's writer. Now a record of another version is
+  unreadable, saying which, by plans/robustness/15's rules: the GUI reopens
+  the task from `job.json` with a run-log line, and `transformer query`
+  refuses the directory (a damaged record too, whose part files it read as
+  plain files). One output tree per generation, each from its own writer
+  built from git history, is read by `record_formats_test`, which holds
+  today's writer to a golden and README's two examples, one of which was not
+  JSON (`...` in its task entry), to the readers. And `perfManifest` was
+  relative for a relative output (`relout/t/_perf.json`) beside an absolute
+  `runFile`, where README says every path in a record is absolute; it is now
+  (`RecordFormatsTest`, `JobSessionTest.aRecordOfAnotherSchemaVersionReopensFromItsJobJsonEntrySayingSo`,
+  `QuerySessionTest.aJobsOutputWhoseRecordCannotBeReadIsRefused`).
 
 ## What the literature oracles held out (2026-11-02, held for the user)
 

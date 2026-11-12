@@ -105,13 +105,21 @@ object JobRunRecord {
     }
   }
 
-  /** Read `file`. Returns None for missing or malformed records — callers
-    * treat both as "no cached job", same as [[TaskRunRecord.read]]. */
-  def read(file: Path): Option[JobRunRecord] = {
-    if (!Files.isRegularFile(file)) return None
+  /** Read `file`. Returns None for a missing record, a malformed one, and
+    * one of a schema version this build does not read — callers treat each
+    * as "no cached job", same as [[TaskRunRecord.read]]; [[load]] says
+    * which. */
+  def read(file: Path): Option[JobRunRecord] = load(file).toOption
+
+  /** `file`, or why it cannot be read: `missing`, or `unreadable` and why, a
+    * schema version other than [[SchemaVersion]] among the reasons, as
+    * [[TaskRunRecord.load]] has it. */
+  def load(file: Path): Either[String, JobRunRecord] = {
+    if (!Files.isRegularFile(file)) return Left("missing")
     try {
       val ctx = s"job.json at $file"
       val obj = Json.parse(Files.readString(file)).asObject(ctx)
+      TaskRunRecord.checkVersion(obj, SchemaVersion, ctx)
       val tasks = obj.get("tasks") match {
         case Some(JsonArray(items)) =>
           items.iterator.zipWithIndex.map { case (item, i) =>
@@ -169,8 +177,8 @@ object JobRunRecord {
         case Some(JsonNull)         => None
         case _                       => None
       }
-      Some(JobRunRecord(
-        schemaVersion = obj.get("schemaVersion").map(_.stringValue.toInt).getOrElse(SchemaVersion),
+      Right(JobRunRecord(
+        schemaVersion = SchemaVersion,
         succeeded = obj.optBool("succeeded", ctx).getOrElse(false),
         errorMessage = obj.optString("errorMessage", ctx),
         executionTime = Instant.parse(obj.requiredString("executionTime", ctx)),
@@ -183,7 +191,7 @@ object JobRunRecord {
         inputs = inputs
       ))
     } catch {
-      case NonFatal(_) => None
+      case NonFatal(e) => Left(s"unreadable: ${Option(e.getMessage).getOrElse(e.toString)}")
     }
   }
 

@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "taskName": "broken",
+  "status": "Failed",
+  "errorMessage": "Unknown column 'nope'. Available: [events.k, events.v]",
+  "executionTime": "2026-01-02T03:04:05Z",
+  "startedAt": "2026-11-12T19:14:14.457218Z",
+  "finishedAt": "2026-11-12T19:14:14.466568Z",
+  "writtenAt": "2026-11-12T19:14:14.467484Z",
+  "rowsProduced": 0,
+  "format": "csv",
+  "outputFiles": [],
+  "validations": []
+}

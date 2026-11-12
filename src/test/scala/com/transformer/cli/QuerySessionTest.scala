@@ -51,6 +51,27 @@ class QuerySessionTest {
     r.err
   }
 
+  /** A job's output whose `_run.json` cannot be read, of a schema version
+    * this build does not read or damaged, is refused, saying why: it was read
+    * as version 1 whatever its fields meant (plans/testing/30, finding 5). */
+  @Test def aJobsOutputWhoseRecordCannotBeReadIsRefused(): Unit = {
+    val out = dir.resolve("versioned")
+    def record(version: String): String =
+      s"""{"schemaVersion": $version, "taskName": "t", "status": "Succeeded", "errorMessage": null, """ +
+        """"executionTime": "2026-01-01T00:00:00Z", "startedAt": "2026-01-01T00:00:00Z", """ +
+        """"finishedAt": "2026-01-01T00:00:00Z", "writtenAt": "2026-01-01T00:00:00Z", "rowsProduced": 1, """ +
+        """"format": "csv", "outputFiles": ["part-00000.csv"], "validations": []}"""
+    file("versioned/part-00000.csv", "a\n1\n")
+    file("versioned/_run.json", record("1"))
+    val s = session()
+    ok(s, s".table good $out")
+    val written = file("versioned/_run.json", record("2"))
+    assertTrue(error(s, s".table bad $out").contains(s"$out is a job's output whose _run.json is unreadable: " +
+      s"_run.json at $written is of schema version 2, which this build does not read; it reads version 1"))
+    file("versioned/_run.json", "{")
+    assertTrue(error(s, s".table bad $out").contains(s"$out is a job's output whose _run.json is unreadable: "))
+  }
+
   // ---- views --------------------------------------------------------------------
 
   @Test def aViewIsDefinedAheadOfEachStatementThatReadsIt(): Unit = {

@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "succeeded": false,
+  "errorMessage": null,
+  "executionTime": "2026-01-02T03:04:05Z",
+  "startedAt": "2026-11-12T19:14:14.369477Z",
+  "finishedAt": "2026-11-12T19:14:15.165783Z",
+  "tasks": [
+    {"taskName": "kept", "status": "Succeeded", "runFile": "/private/tmp/claude-501/transformer-record-fixtures/d3c7234/out/kept/_run.json", "rowsProduced": 3, "failedValidationCount": 0, "errorMessage": null},
+    {"taskName": "checked", "status": "ValidationFailed", "runFile": "/private/tmp/claude-501/transformer-record-fixtures/d3c7234/out/checked/_run.json", "rowsProduced": 3, "failedValidationCount": 1, "errorMessage": null},
+    {"taskName": "broken", "status": "Failed", "runFile": null, "rowsProduced": 0, "failedValidationCount": 0, "errorMessage": "Unknown column 'nope'. Available: [events.k, events.v]"},
+    {"taskName": "skipped", "status": "Skipped", "runFile": null, "rowsProduced": 0, "failedValidationCount": 0, "errorMessage": "upstream failure: broken"}
+  ],
+  "warnings": []
+}

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "succeeded": false,
+  "errorMessage": null,
+  "executionTime": "2026-01-02T03:04:05Z",
+  "startedAt": "2026-11-12T19:14:31.932183Z",
+  "finishedAt": "2026-11-12T19:14:32.556691Z",
+  "tasks": [
+    {"taskName": "kept", "status": "Succeeded", "runFile": "/private/tmp/claude-501/transformer-record-fixtures/9612506/out/kept/_run.json", "rowsProduced": 3, "failedValidationCount": 0, "errorMessage": null, "startedAt": "2026-11-12T19:14:32.024635Z", "finishedAt": "2026-11-12T19:14:32.073966Z", "enqueuedAt": "2026-11-12T19:14:32.024280Z", "failedValidations": []},
+    {"taskName": "checked", "status": "ValidationFailed", "runFile": "/private/tmp/claude-501/transformer-record-fixtures/9612506/out/checked/_run.json", "rowsProduced": 3, "failedValidationCount": 1, "errorMessage": null, "startedAt": "2026-11-12T19:14:32.076345Z", "finishedAt": "2026-11-12T19:14:32.554950Z", "enqueuedAt": "2026-11-12T19:14:32.076328Z", "failedValidations": [{"name": "k_at_most_1", "failedRowCount": 2}]},
+    {"taskName": "broken", "status": "Failed", "runFile": "/private/tmp/claude-501/transformer-record-fixtures/9612506/out/broken/_run.json", "rowsProduced": 0, "failedValidationCount": 0, "errorMessage": "Unknown column 'nope'. Available: [events.k, events.v]", "startedAt": "2026-11-12T19:14:32.024642Z", "finishedAt": "2026-11-12T19:14:32.054709Z", "enqueuedAt": "2026-11-12T19:14:32.024621Z", "failedValidations": []},
+    {"taskName": "skipped", "status": "Skipped", "runFile": "/private/tmp/claude-501/transformer-record-fixtures/9612506/out/skipped/_run.json", "rowsProduced": 0, "failedValidationCount": 0, "errorMessage": "upstream failed: broken", "startedAt": "2026-11-12T19:14:32.057885Z", "finishedAt": "2026-11-12T19:14:32.057885Z", "enqueuedAt": "2026-11-12T19:14:32.057885Z", "failedValidations": []}
+  ],
+  "warnings": [],
+  "perfManifest": [
+    "/private/tmp/claude-501/transformer-record-fixtures/9612506/out/kept/_perf.json"
+  ]
+}

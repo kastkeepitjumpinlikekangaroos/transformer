@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "taskName": "checked",
+  "status": "ValidationFailed",
+  "errorMessage": null,
+  "executionTime": "2026-01-02T03:04:05Z",
+  "enqueuedAt": "2026-11-12T19:14:19.790912Z",
+  "startedAt": "2026-11-12T19:14:19.790937Z",
+  "finishedAt": "2026-11-12T19:14:20.264951Z",
+  "writtenAt": "2026-11-12T19:14:20.265946Z",
+  "rowsProduced": 3,
+  "format": "parquet",
+  "outputFiles": ["part-00000.parquet"],
+  "validations": [
+    {"name": "k_at_most_1", "passed": false, "failedRowCount": 2, "sampleFile": "_validation-k_at_most_1.csv"}
+  ]
+}

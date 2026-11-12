@@ -156,7 +156,13 @@ final class QuerySession {
   private def readFile(name: String, path: String, format: Option[String], options: Map[String, String]): CatalogView = {
     if (PathScheme.isRemote(path)) throw PathScheme.refused(path)
     val dir = Paths.get(PathScheme.local(path))
-    val record = if (Files.isDirectory(dir)) TaskRunRecord.read(dir) else None
+    // A job's output reads by its record; one that cannot be read (of a
+    // schema version this build does not read, or damaged) is refused rather
+    // than its part files read without it.
+    val record =
+      if (!Files.isDirectory(dir) || !TaskRunRecord.isMarked(dir)) None
+      else Some(TaskRunRecord.load(dir).fold(
+        why => throw new IllegalArgumentException(s"$path is a job's output whose _run.json is $why"), identity))
     record match {
       case Some(rec) =>
         if (format.nonEmpty || options.nonEmpty) throw new IllegalArgumentException(

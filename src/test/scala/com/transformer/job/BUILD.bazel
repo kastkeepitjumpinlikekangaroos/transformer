@@ -89,6 +89,26 @@ scala_junit_test(
     ],
 )
 
+# The run records as every writer the project has had wrote them, read by
+# today's readers (src/test/data/records, plans/testing/30 W5); today's writer
+# held to a golden; README's two record examples read; a record of another
+# schema version refused; and every path a job.json holds absolute.
+scala_junit_test(
+    name = "record_formats_test",
+    srcs = ["RecordFormatsTest.scala"],
+    data = [
+        "//:README.md",
+        "//src/test/data/records:files",
+    ],
+    suffixes = ["Test"],
+    deps = [
+        "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/job",
+        "//src/main/scala/com/transformer/temporal",
+        "@maven//:junit_junit",
+    ],
+)
+
 scala_junit_test(
     name = "task_dag_test",
     srcs = ["TaskDagTest.scala"],

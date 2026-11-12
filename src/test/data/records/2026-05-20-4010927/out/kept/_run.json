@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "taskName": "kept",
+  "status": "Succeeded",
+  "errorMessage": null,
+  "executionTime": "2026-01-02T03:04:05Z",
+  "enqueuedAt": "2026-11-12T19:14:25.621444Z",
+  "startedAt": "2026-11-12T19:14:25.621814Z",
+  "finishedAt": "2026-11-12T19:14:25.654282Z",
+  "writtenAt": "2026-11-12T19:14:25.654899Z",
+  "rowsProduced": 3,
+  "format": "csv",
+  "outputFiles": ["part-00000.csv"],
+  "validations": [
+    {"name": "no_negative_k", "passed": true, "failedRowCount": 0, "sampleFile": null}
+  ]
+}

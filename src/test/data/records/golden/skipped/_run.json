@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "taskName": "skipped",
+  "status": "Skipped",
+  "errorMessage": "upstream failed: broken",
+  "executionTime": "2026-01-02T03:04:05Z",
+  "enqueuedAt": "<instant>",
+  "startedAt": "<instant>",
+  "finishedAt": "<instant>",
+  "writtenAt": "<instant>",
+  "rowsProduced": 0,
+  "format": "csv",
+  "outputFiles": [],
+  "options": {},
+  "validations": [],
+  "sql": "SELECT k FROM broken"
+}

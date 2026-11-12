@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "taskName": "kept",
+  "executionTime": "2026-01-02T03:04:05Z",
+  "enqueuedAt": "2026-11-12T19:14:32.024280Z",
+  "startedAt": "2026-11-12T19:14:32.024635Z",
+  "finishedAt": "2026-11-12T19:14:32.073966Z",
+  "cpuNanos": 25787000,
+  "allocBytes": 4822912,
+  "gcDeltaCount": 0,
+  "gcDeltaNanos": 0,
+  "query": {
+  "parseNanos": 22190708,
+  "cteMaterializeNanos": 127625,
+  "optimizeNanos": 1610042,
+  "physicalPlanNanos": 2955708,
+  "executeNanos": 1074083,
+  "operatorTree": {
+    "id": 0,
+    "name": "ProjectExec",
+    "partition": 0,
+    "rowsIn": 3,
+    "rowsOut": 3,
+    "batchesIn": 1,
+    "batchesOut": 1,
+    "wallNanos": 274791,
+    "counters": {},
+    "children": [
+      {
+        "id": 1,
+        "name": "ScanExec",
+        "partition": 0,
+        "rowsIn": 3,
+        "rowsOut": 3,
+        "batchesIn": 1,
+        "batchesOut": 1,
+        "wallNanos": 2042,
+        "counters": {
+          "bytesRead": 0,
+          "rowGroupsRead": 0,
+          "rowGroupsSkipped": 0,
+          "predicatePushedDownCount": 0
+        },
+        "children": []
+      }
+    ]
+  }
+}
+}

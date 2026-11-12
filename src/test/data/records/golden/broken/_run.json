@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "taskName": "broken",
+  "status": "Failed",
+  "errorMessage": "Unknown column 'nope'. Available: [events.k, events.v]",
+  "executionTime": "2026-01-02T03:04:05Z",
+  "enqueuedAt": "<instant>",
+  "startedAt": "<instant>",
+  "finishedAt": "<instant>",
+  "writtenAt": "<instant>",
+  "rowsProduced": 0,
+  "format": "csv",
+  "outputFiles": [],
+  "options": {},
+  "validations": [],
+  "sql": "SELECT nope FROM events"
+}

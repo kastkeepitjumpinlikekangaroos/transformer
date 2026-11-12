@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "succeeded": false,
+  "errorMessage": null,
+  "executionTime": "2026-01-02T03:04:05Z",
+  "startedAt": "2026-11-12T19:14:38.831767Z",
+  "finishedAt": "2026-11-12T19:14:39.455840Z",
+  "outputTemplate": "/private/tmp/claude-501/transformer-record-fixtures/de45124/out",
+  "inputs": [
+    {"name": "events", "path": "/private/tmp/claude-501/transformer-record-fixtures/de45124/data/events.csv", "format": "csv", "options": {}}
+  ],
+  "tasks": [
+    {"taskName": "kept", "status": "Succeeded", "runFile": "/private/tmp/claude-501/transformer-record-fixtures/de45124/out/kept/_run.json", "rowsProduced": 3, "failedValidationCount": 0, "errorMessage": null, "startedAt": "2026-11-12T19:14:38.934741Z", "finishedAt": "2026-11-12T19:14:38.986399Z", "enqueuedAt": "2026-11-12T19:14:38.934255Z", "failedValidations": [], "readsInputs": ["events"], "readsTasks": []},
+    {"taskName": "checked", "status": "ValidationFailed", "runFile": "/private/tmp/claude-501/transformer-record-fixtures/de45124/out/checked/_run.json", "rowsProduced": 3, "failedValidationCount": 1, "errorMessage": null, "startedAt": "2026-11-12T19:14:38.989149Z", "finishedAt": "2026-11-12T19:14:39.453993Z", "enqueuedAt": "2026-11-12T19:14:38.989119Z", "failedValidations": [{"name": "k_at_most_1", "failedRowCount": 2}], "readsInputs": [], "readsTasks": ["kept"]},
+    {"taskName": "broken", "status": "Failed", "runFile": "/private/tmp/claude-501/transformer-record-fixtures/de45124/out/broken/_run.json", "rowsProduced": 0, "failedValidationCount": 0, "errorMessage": "Unknown column 'nope'. Available: [events.k, events.v]", "startedAt": "2026-11-12T19:14:38.934741Z", "finishedAt": "2026-11-12T19:14:38.966188Z", "enqueuedAt": "2026-11-12T19:14:38.934595Z", "failedValidations": [], "readsInputs": ["events"], "readsTasks": []},
+    {"taskName": "skipped", "status": "Skipped", "runFile": "/private/tmp/claude-501/transformer-record-fixtures/de45124/out/skipped/_run.json", "rowsProduced": 0, "failedValidationCount": 0, "errorMessage": "upstream failed: broken", "startedAt": "2026-11-12T19:14:38.970245Z", "finishedAt": "2026-11-12T19:14:38.970245Z", "enqueuedAt": "2026-11-12T19:14:38.970245Z", "failedValidations": [], "readsInputs": [], "readsTasks": ["broken"]}
+  ],
+  "warnings": [],
+  "perfManifest": [
+    "/private/tmp/claude-501/transformer-record-fixtures/de45124/out/kept/_perf.json"
+  ]
+}

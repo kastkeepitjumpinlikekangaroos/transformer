@@ -269,6 +269,23 @@ class JobSessionTest {
     Seq(0, 1, 3).foreach(i => assertEquals(result.tasks(i), hydrated(session, i)))
   }
 
+  /** A task whose record is of a schema version this build does not read
+    * reopens from its `job.json` entry, and the run log says which version:
+    * it was read as version 1, whatever its fields meant (plans/testing/30,
+    * finding 5). */
+  @Test def aRecordOfAnotherSchemaVersionReopensFromItsJobJsonEntrySayingSo(): Unit = {
+    val jobDir = writeFourStatusJob()
+    val result = run(jobDir)
+    val file = record(jobDir, "c_val")
+    Files.writeString(file, Files.readString(file).replace("\"schemaVersion\": 1,", "\"schemaVersion\": 2,"))
+    val session = reopen(jobDir)
+    assertEquals(fromEntry(result.tasks(2)), hydrated(session, 2))
+    assertEquals(Some(s"its _run.json at $file is unreadable: it is of schema version 2, which this build does not read"),
+      session.summaryReasonFor(2))
+    assertEquals(1, session.hydrationWarnings.size)
+    assertTrue(session.hydrationWarnings.head, session.hydrationWarnings.head.contains("schema version 2"))
+  }
+
   /** A record that names another task is not trusted: two swapped records each
     * reopened as the other task. Each task now reopens from its own `job.json`
     * entry, and the run log says which record named which task. */

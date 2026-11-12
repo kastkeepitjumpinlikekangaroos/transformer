@@ -1,0 +1,30 @@
+# The run records of every generation of their format, each as its own writer
+# wrote it (plans/testing/30, W5). Read by
+# //src/test/scala/com/transformer/job:record_formats_test.
+#
+# Every tree is the output of one fixed job (RecordFormatsTest.FixedJob;
+# tools/records/RecordsDriver.scala runs the same job): an input of three rows
+# and four tasks, `kept` (CSV, metrics on, a passing validation), `checked`
+# (parquet, a validation that fails on two rows), `broken` (an unknown column)
+# and `skipped` (reads `broken`), at the execution time 2026-01-02T03:04:05Z.
+# Each was built from git history, none by hand: tools/records/gen_fixtures.sh
+# compiled the engine of the commit named with scalac 2.13.16, against
+# JSqlParser 5.0 (the version those commits pinned) and today's other jars,
+# and ran the job with it on 2026-11-12 under
+# /private/tmp/claude-501/transformer-record-fixtures/<commit>, the absolute
+# paths the records hold. Before 2026-05-19 a program writing parquet loaded
+# ParquetSupport itself, as the driver does.
+#
+# directory            what the generation's writer added
+# 2026-05-18-d3c7234   the first: _run.json and job.json
+# 2026-05-19-b23364e   _run.json's enqueuedAt
+# 2026-05-20-4010927   job.json's perfManifest (and _perf.json beside a metered task's record)
+# 2026-10-15-9612506   job.json entries' startedAt, finishedAt, enqueuedAt and failedValidations,
+#                      a runFile for a failed or skipped task, and half a surrogate pair escaped
+# 2026-11-01-de45124   _run.json's options, schema and sql; job.json's outputTemplate, inputs,
+#                      readsInputs and readsTasks
+# golden/              today's writer (5c2c5bc on: a Running record may lack finishedAt), its
+#                      instants and the directory it ran in replaced by placeholders
+#
+# A change of the format is a new generation: the golden's tree, as the writer
+# before the change wrote it, joins the list (docs/conventions.md).

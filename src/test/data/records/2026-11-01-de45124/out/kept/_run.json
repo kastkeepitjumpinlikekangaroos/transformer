@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "taskName": "kept",
+  "status": "Succeeded",
+  "errorMessage": null,
+  "executionTime": "2026-01-02T03:04:05Z",
+  "enqueuedAt": "2026-11-12T19:14:38.934255Z",
+  "startedAt": "2026-11-12T19:14:38.934741Z",
+  "finishedAt": "2026-11-12T19:14:38.986399Z",
+  "writtenAt": "2026-11-12T19:14:38.986969Z",
+  "rowsProduced": 3,
+  "format": "csv",
+  "outputFiles": ["part-00000.csv"],
+  "options": {"metrics": "true"},
+  "schema": [{"name": "k", "type": "int", "nullable": true}, {"name": "v", "type": "int", "nullable": true}],
+  "validations": [
+    {"name": "no_negative_k", "passed": true, "failedRowCount": 0, "sampleFile": null}
+  ],
+  "sql": "SELECT k, v FROM events"
+}

@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "succeeded": false,
+  "errorMessage": null,
+  "executionTime": "2026-01-02T03:04:05Z",
+  "startedAt": "<instant>",
+  "finishedAt": "<instant>",
+  "outputTemplate": "<root>/out",
+  "inputs": [
+    {"name": "events", "path": "<root>/data/events.csv", "format": "csv", "options": {}}
+  ],
+  "tasks": [
+    {"taskName": "kept", "status": "Succeeded", "runFile": "<root>/out/kept/_run.json", "rowsProduced": 3, "failedValidationCount": 0, "errorMessage": null, "startedAt": "<instant>", "finishedAt": "<instant>", "enqueuedAt": "<instant>", "failedValidations": [], "readsInputs": ["events"], "readsTasks": []},
+    {"taskName": "checked", "status": "ValidationFailed", "runFile": "<root>/out/checked/_run.json", "rowsProduced": 3, "failedValidationCount": 1, "errorMessage": null, "startedAt": "<instant>", "finishedAt": "<instant>", "enqueuedAt": "<instant>", "failedValidations": [{"name": "k_at_most_1", "failedRowCount": 2}], "readsInputs": [], "readsTasks": ["kept"]},
+    {"taskName": "broken", "status": "Failed", "runFile": "<root>/out/broken/_run.json", "rowsProduced": 0, "failedValidationCount": 0, "errorMessage": "Unknown column 'nope'. Available: [events.k, events.v]", "startedAt": "<instant>", "finishedAt": "<instant>", "enqueuedAt": "<instant>", "failedValidations": [], "readsInputs": ["events"], "readsTasks": []},
+    {"taskName": "skipped", "status": "Skipped", "runFile": "<root>/out/skipped/_run.json", "rowsProduced": 0, "failedValidationCount": 0, "errorMessage": "upstream failed: broken", "startedAt": "<instant>", "finishedAt": "<instant>", "enqueuedAt": "<instant>", "failedValidations": [], "readsInputs": [], "readsTasks": ["broken"]}
+  ],
+  "warnings": [],
+  "perfManifest": [
+    "<root>/out/kept/_perf.json"
+  ]
+}

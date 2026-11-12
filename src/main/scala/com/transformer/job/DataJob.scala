@@ -960,12 +960,13 @@ final case class DataJob(
         JobInputRecord(in.viewName, absolute(rendered), in.detectedFormat, in.options)
       }
       // perfManifest collects every `_perf.json` actually written under the
-      // tasks' output directories. Populated only when at least one task
+      // tasks' output directories, each absolute, as every path in the record
+      // is: a relative output gave a relative one beside an absolute runFile. Populated only when at least one task
       // emitted a perf record — keeps `job.json`'s default shape unchanged
       // for unmetered runs.
       val perfPaths: Vector[String] = results.iterator.flatMap { r =>
         r.outputPath.flatMap { outPath =>
-          val perfFile = Paths.get(outPath).resolve(TaskMetricsRecord.FileName)
+          val perfFile = Paths.get(outPath).toAbsolutePath.normalize().resolve(TaskMetricsRecord.FileName)
           if (Files.isRegularFile(perfFile)) Some(perfFile.toString) else None
         }
       }.toVector

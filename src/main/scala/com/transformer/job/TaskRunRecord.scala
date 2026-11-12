@@ -141,14 +141,24 @@ object TaskRunRecord {
     }
   }
 
-  /** Read `<dir>/_run.json`. Returns None for missing or malformed records —
-    * callers treat both as "no cached run", same as the GUI's hydration. */
-  def read(dir: Path): Option[TaskRunRecord] = {
+  /** Read `<dir>/_run.json`. Returns None for a missing record, a malformed
+    * one, and one of a schema version this build does not read — callers
+    * treat each as "no cached run", same as the GUI's hydration;
+    * [[load]] says which. */
+  def read(dir: Path): Option[TaskRunRecord] = load(dir).toOption
+
+  /** `<dir>/_run.json`, or why it cannot be read: `missing`, or `unreadable`
+    * and why, a schema version other than [[SchemaVersion]] among the
+    * reasons. A record with no version is from before records carried one,
+    * and reads as version 1; one of another version was read as version 1,
+    * whatever its fields meant (plans/testing/30, finding 5). */
+  def load(dir: Path): Either[String, TaskRunRecord] = {
     val p = dir.resolve(FileName)
-    if (!Files.isRegularFile(p)) return None
+    if (!Files.isRegularFile(p)) return Left("missing")
     try {
       val ctx = s"_run.json at $p"
       val obj = Json.parse(Files.readString(p)).asObject(ctx)
+      checkVersion(obj, SchemaVersion, ctx)
       val statusStr = obj.requiredString("status", ctx)
       val status = TaskRunStatus.fromJson(statusStr).getOrElse(
         throw new IllegalArgumentException(s"$ctx: unknown status '$statusStr'"))
@@ -170,8 +180,8 @@ object TaskRunRecord {
           }.toVector
         case _ => Vector.empty
       }
-      Some(TaskRunRecord(
-        schemaVersion = obj.get("schemaVersion").map(_.stringValue.toInt).getOrElse(SchemaVersion),
+      Right(TaskRunRecord(
+        schemaVersion = SchemaVersion,
         taskName = obj.requiredString("taskName", ctx),
         status = status,
         errorMessage = obj.optString("errorMessage", ctx),
@@ -192,9 +202,21 @@ object TaskRunRecord {
         sql = obj.optString("sql", ctx)
       ))
     } catch {
-      case NonFatal(_) => None
+      case NonFatal(e) => Left(s"unreadable: ${Option(e.getMessage).getOrElse(e.toString)}")
     }
   }
+
+  /** A record's `schemaVersion`, when it has one, is `version`; another
+    * throws, naming it. */
+  private[job] def checkVersion(obj: JsonObject, version: Int, ctx: String): Unit =
+    obj.get("schemaVersion").foreach { v =>
+      val written = v match {
+        case n: JsonNumber => scala.util.Try(n.stringValue.toInt).toOption
+        case _ => None
+      }
+      if (!written.contains(version)) throw new IllegalArgumentException(
+        s"$ctx is of schema version ${v.stringValue}, which this build does not read; it reads version $version")
+    }
 
   /** A recorded schema, or None when there is none or a column's type is one
     * this build has no name for: the output then reads as a record without

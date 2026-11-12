@@ -378,9 +378,10 @@ Conventions baked into the loader:
   and parallelizes independent branches, so listing order does NOT constrain
   execution order. Numeric prefixes are still useful as documentation, not as
   a scheduling hint.
-- Relative input paths are resolved against the job directory before
-  `InputResolver.resolve` sees them; cloud paths (`gs://`, `s3://`) and
-  absolute paths are passed through.
+- Relative input paths are joined to the job directory, which is kept as
+  `InputFilePath.baseDir` so `PathGlob` never reads its name as a pattern;
+  paths with a scheme (`core/PathScheme`) and absolute paths are passed
+  through.
 - Default `outputDir` is `<jobDir>/output`; both `outputDir` and JSON `path`
   strings flow through `TemplateRenderer` at run time, so they may contain
   `{{ today }}` etc.
@@ -1574,11 +1575,35 @@ check joins it, so it runs at night and `status` shows where it last passed:
   build event protocol (`Outcome.of`), never the console, and names a target
   that is not green by its label and status.
 
+## Add a field to a run record
+
+`_run.json` (`TaskRunRecord`) and `job.json` (`JobRunRecord`) are read by the
+GUI, the data viewer, `transformer query` and the next run, from records any
+earlier writer wrote. A new field:
+
+1. Write it in the record's `serialize`, and read it in `load` as optional,
+   so a record from before it reads (with the field absent, not a made-up
+   value): every field since the first was added under `schemaVersion` 1.
+   A change a reader of today could not read is a new `SchemaVersion`, which
+   today's readers then refuse as unreadable, saying the version.
+2. The golden in `src/test/data/records/golden/` now differs:
+   `job:record_formats_test` saves today's records among its outputs. Before
+   copying them over the golden, add the golden's tree as the writer before
+   the change wrote it as a new generation under `src/test/data/records/`
+   (`tools/records/gen_fixtures.sh` builds it from the commit before the
+   change), with its line in that directory's MANIFEST and its row in
+   `RecordFormatsTest.Generations` saying which fields it has.
+3. README's two record examples are read by the same test; add the field to
+   them where it shows, and to the field descriptions beside them.
+
 ## Add cloud support (v1.1 work)
 
 The interfaces are already in place:
 
-- `InputFilePath.isCloud` detects `gs://` / `s3://` prefixes.
+- `core/PathScheme` is the one rule for a path's scheme: `isRemote` is any
+  scheme but `file://`, in any case, and `InputFilePath.isCloud` /
+  `OutputFilePath.isCloud` ask it. Bytecode rule R11 keeps every other class
+  from naming a scheme.
 - `InputResolver.resolve` raises `UnsupportedOperationException` for cloud
   paths today. Replace this with a download-into-cache step that writes to
   `./.transformer-cache/<sha1(path)>/` and then delegates to the local

@@ -929,15 +929,25 @@ It also records the run's lineage, which the [data viewer](#data-viewer) draws:
 
 ```json
 {
+  "schemaVersion": 1,
+  "succeeded": true,
+  "errorMessage": null,
+  "executionTime": "2026-01-02T00:00:00Z",
+  "startedAt": "2026-01-02T06:00:01.100Z",
+  "finishedAt": "2026-01-02T06:00:02.300Z",
   "outputTemplate": "/data/runs/marketing/day={{ today }}",
   "inputs": [
     {"name": "customers", "path": "/data/runs/jaffle_shop/customers", "format": "parquet", "options": {}}
   ],
   "tasks": [
     {"taskName": "customer_segments", "status": "Succeeded",
-     "runFile": "/data/runs/marketing/day=20260102/customer_segments/_run.json", ...,
+     "runFile": "/data/runs/marketing/day=20260102/customer_segments/_run.json",
+     "rowsProduced": 935, "failedValidationCount": 0, "errorMessage": null,
+     "startedAt": "2026-01-02T06:00:01.200Z", "finishedAt": "2026-01-02T06:00:02.250Z",
+     "enqueuedAt": "2026-01-02T06:00:01.150Z", "failedValidations": [],
      "readsInputs": ["customers"], "readsTasks": []}
-  ]
+  ],
+  "warnings": []
 }
 ```
 
@@ -947,8 +957,17 @@ Each task's `readsInputs` and `readsTasks` name what its main SQL reads; a
 table only a validation reads is not where its rows come from, so it is not
 listed. `outputTemplate` is the directory the record is in with its templates
 unrendered, which the runs of one job share. Every path in `job.json` is
-absolute, so a reader finds the records from any working directory. A
-`job.json` from before these fields reads without them.
+absolute, a `perfManifest` entry's too, so a reader finds the records from any
+working directory. A `job.json` from before these fields reads without them.
+
+Both records carry `schemaVersion`, 1 since the first, which every field the
+format has gained since has been added under. A record of another version is
+not read as this one: the GUI reopens such a task from its `job.json` entry and
+says the version in its run log, and `transformer query` refuses the
+directory; a record with no version reads as version 1. Each generation of the
+format, as its own writer wrote it, is a fixture the readers are tested on
+(`src/test/data/records/`), and both examples above are read by the readers
+in the same test.
 
 The manifest's `warnings` array (the same list as `JobResult.warnings`, shown
 in the GUI's run-log panel) holds what to look at before trusting the run's
