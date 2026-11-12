@@ -1377,7 +1377,13 @@ are the same when they are of one type with the same bits, every NaN one:
 `SELECT x = 'NaN' AS k ... GROUP BY x = 'NaN'` reads its key, and
 `COALESCE(x, '-0.0')` is not the key `COALESCE(x, '0.0')`, since the two zeros
 print differently; an aggregate or a window written once with each zero is two,
-each with its own value. A name two
+each with its own value. A name in `GROUP BY` and `HAVING` is an input column,
+as SQL has it: `GROUP BY` an output column's name that no input column has is
+refused as an unknown column, where Postgres, MySQL and DuckDB read the output
+column (held for the user, plans/testing/11), and an alias after a qualified
+star, `u.* AS foo`, which names no column, is dropped (held,
+plans/testing/12). [`names.txt`](src/test/semantics/names.txt) has a line for
+each. A name two
 inputs have is as ambiguous in an aggregate query as in `WHERE`. A window
 function in a grouped query reads the groups' aggregates: `SUM(COUNT(*)) OVER
 ()` adds up the groups' counts. (A key used to be matched by its text and only

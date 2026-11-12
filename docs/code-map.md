@@ -7,19 +7,21 @@ navigation hint, not a comprehensive directory listing.
 
 ## File-size hot spots
 
-- `sql/plan/LogicalBuilder.scala` (~1900 LOC) — largest file in `sql/plan`.
+- `sql/plan/LogicalBuilder.scala` (~2000 LOC) — largest file in `sql/plan`.
   Pattern matches every JSqlParser expression node, dispatches SELECT shapes,
   and (for
   outermost-scope `WITH` CTEs) emits placeholder `PendingCteView` scans +
   collects `CteDef`s into a `BuiltQuery`, which `sql/exec/CteResolver.scala`
   later inlines or materializes (see [architecture §6b](architecture.md#6b-cte-resolution-inline-vs-materialize)).
   If you're adding a syntax feature, this is probably where it lands.
-- `sql/plan/UnsupportedClauses.scala` (~890 LOC) — the rejection pass that runs
+- `sql/plan/UnsupportedClauses.scala` (~920 LOC) — the rejection pass that runs
   before binding, and its audit: for each of the ~60 JSqlParser classes the
   binder reaches, every getter the binder does not read, as a rejection (clause,
   advice, example SQL) or inert (with the reason). Most of the length is that
   table, and the second table, `Constructs`: what SQL calls each construct the
-  binder refuses by name, which `refusal` turns into its message. Teaching
+  binder refuses by name, which `refusal` turns into its message, and a third,
+  `UnnamedConstants`: the constants of an enum the binder matches on that it
+  needs no case for. Teaching
   `LogicalBuilder` a clause means deleting its entry here;
   `sql/plan:unsupported_clauses_test` enforces it (see
   [architecture §10](architecture.md#10-nothing-the-parser-accepts-is-silently-dropped)).
