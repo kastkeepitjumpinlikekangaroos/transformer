@@ -982,6 +982,9 @@ data:
   you stopped using does not go unnoticed.
 - **Consistency checks**: a declared part file missing, a referenced
   `runFile` not on disk, etc.
+- **A progress listener that threw** (a `TaskProgressListener` a program
+  embedding the engine passed to `run`): how many of its calls threw and what
+  the first threw. A display's error never fails a run; it used to vanish.
 
 A warning never fails a run on its own: `succeeded` is true iff every task
 succeeded, so a run whose only problem is an unread input that failed to load

@@ -59,13 +59,13 @@ final case class DataJob(
     TaskDag.build(sql, inputViewNames, vars)
   }
 
-  /** Run with an explicit executor and progress listener.
-    *
-    * `listener` callbacks fire from the runner's worker threads — implementations that
-    * touch UI state should marshal back to the UI thread themselves (e.g.
-    * `Platform.runLater`).
-    */
+  /** Run with an explicit executor and progress listener, which the run
+    * calls as [[TaskProgressListener]] sets out: from the runner's threads,
+    * so one that touches UI state marshals back to the UI thread itself
+    * (`Platform.runLater`); one that throws is a warning on the run, which
+    * goes on (plans/testing/30, decision 4). */
   def run(executor: SqlExecutor, listener: TaskProgressListener): JobResult = {
+    val guarded = new TaskProgressListener.Guarded(listener)
     val vars = temporalVariables.getOrElse(TemporalVariables())
     val runStarted = Instant.now()
     val catalog = new Catalog
@@ -78,10 +78,11 @@ final case class DataJob(
           return JobResult(succeeded = false, tasks = Nil, error = Some(e.getMessage))
       }
 
-    val (results, inputFailures, stopped) = runUnifiedDag(dag, executor, catalog, vars, listener)
+    val (results, inputFailures, stopped) = runUnifiedDag(dag, executor, catalog, vars, guarded)
     val runFinished = Instant.now()
 
-    val warnings = inputWarnings(dag, inputFailures) ++ runConsistencyChecks(results.toSeq) ++ cloudRecordWarning
+    val warnings = inputWarnings(dag, inputFailures) ++ runConsistencyChecks(results.toSeq) ++ cloudRecordWarning ++
+      guarded.warning
     // The tasks alone decide the verdict: a warning never fails a run. A run
     // that stopped has a task that failed it.
     val succeeded = results.forall(_.succeeded)
@@ -134,7 +135,7 @@ final case class DataJob(
       executor: SqlExecutor,
       catalog: Catalog,
       vars: TemporalVariables,
-      listener: TaskProgressListener
+      listener: TaskProgressListener.Guarded
   ): (Array[TaskResult], IndexedSeq[Option[String]], Option[String]) = {
     val nTasks = dag.nodes.size
     val taskResults = Array.ofDim[TaskResult](nTasks)
@@ -194,7 +195,7 @@ final case class DataJob(
         def call(): Unit = {
           var cause: Option[String] = Some(s"the load of input '${in.viewName}' ended without a result")
           try {
-            try listener.onInputStart(i, in.viewName) catch { case _: Throwable => () }
+            listener.onInputStart(i, in.viewName)
             cause =
               try {
                 val rendered = in.copy(path = TemplateRenderer.render(in.path, vars))
@@ -207,8 +208,7 @@ final case class DataJob(
               } catch {
                 case e: Throwable => Some(Option(e.getMessage).getOrElse(e.toString) + oomHint(e))
               }
-            try listener.onInputFinish(i, in.viewName, cause.isEmpty, cause.map(inputLoadFailure(in.viewName, _)))
-            catch { case _: Throwable => () }
+            listener.onInputFinish(i, in.viewName, cause.isEmpty, cause.map(inputLoadFailure(in.viewName, _)))
           } finally {
             Chaos.at(Chaos.JobEvent)
             events.put(InputCompleted(i, cause))
@@ -231,7 +231,7 @@ final case class DataJob(
             startedAt = enqueuedAt, finishedAt = enqueuedAt, enqueuedAt = enqueuedAt
           )
           taskResults(i) = tr
-          try listener.onTaskFinish(i, tr) catch { case _: Throwable => () }
+          listener.onTaskFinish(i, tr)
           // Propagate Skipped to downstream
           taskDependents(i).foreach { d =>
             if (!upstreamFailed(d)) {
@@ -242,8 +242,7 @@ final case class DataJob(
             maybeSubmit(d)
           }
         } else {
-          try listener.onTaskEnqueued(i, node.task.displayName)
-          catch { case _: Throwable => () }
+          listener.onTaskEnqueued(i, node.task.displayName)
           val needsView = taskDependents(i).nonEmpty
           // The task reports through `events`, whatever it throws, so its
           // handle is not kept.
@@ -263,8 +262,7 @@ final case class DataJob(
                     val now = Instant.now()
                     result = TaskResult(name, TaskStatus.Skipped(reason), 0L, None, now, now, enqueuedAt)
                   case None =>
-                    try listener.onTaskStart(i, name)
-                    catch { case _: Throwable => () }
+                    listener.onTaskStart(i, name)
                     val run = runOneTask(node, executor, catalog, vars, enqueuedAt, needsView)
                     run.stop.foreach(stopped.compareAndSet(null, _))
                     result = run.result
@@ -274,7 +272,7 @@ final case class DataJob(
                   result = failedResult(name, failureMessage(e), enqueuedAt)
                   stopReason(name, e).foreach(stopped.compareAndSet(null, _))
               } finally {
-                try listener.onTaskFinish(i, result) catch { case _: Throwable => () }
+                listener.onTaskFinish(i, result)
                 Chaos.at(Chaos.JobEvent)
                 events.put(TaskCompleted(i, result))
               }

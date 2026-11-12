@@ -1950,6 +1950,33 @@ class DataJobTest {
       Files.exists(outDir.resolve(rec.outputFiles.head)))
   }
 
+  /** A listener that throws on every call fails nothing: the run's tasks end
+    * as they do with no listener, and the run's last warning says how many
+    * calls threw and what the first threw, where every throw was swallowed
+    * and said nowhere (plans/testing/30, decision 4). */
+  @Test def aListenerThatThrowsIsAWarningAndTheRunGoesOn(): Unit = {
+    val inDir = tmpDir("dj-throwing-")
+    writeCsv(inDir, "events.csv", "id\n1\n")
+    def job = DataJob(
+      inputs = Seq(InputFilePath(inDir.resolve("events.csv").toString, viewName = "events")),
+      sql = Seq(
+        SQLTask(sqlString = Some("SELECT id FROM events"), viewName = Some("a")),
+        SQLTask(sqlString = Some("SELECT nope FROM events"), viewName = Some("b"))))
+    val quiet = job.run()
+    val throwing = new TaskProgressListener {
+      override def onTaskEnqueued(i: Int, name: String): Unit = throw new IllegalStateException("enqueued")
+      def onTaskStart(i: Int, name: String): Unit = throw new LinkageError("started")
+      def onTaskFinish(i: Int, r: TaskResult): Unit = throw new IllegalStateException("finished")
+      override def onInputStart(i: Int, name: String): Unit = throw new IllegalStateException("input started")
+      override def onInputFinish(i: Int, name: String, ok: Boolean, error: Option[String]): Unit =
+        throw new IllegalStateException("input finished")
+    }
+    val result = job.run(SqlExecutorRegistry.get, throwing)
+    assertEquals(quiet.tasks.map(_.status), result.tasks.map(_.status))
+    assertEquals(Seq("the progress listener threw on 8 calls, which the run went past; the first, onInputStart " +
+      "for input 'events': java.lang.IllegalStateException: input started"), result.warnings)
+  }
+
   @Test def progressListenerFiresInputStartAndFinishForEveryInput(): Unit = {
     val inDir = tmpDir("dj-input-listener-")
     writeCsv(inDir, "a.csv", "x\n1\n2\n")

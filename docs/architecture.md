@@ -1245,6 +1245,23 @@ historically the GUI reported only `finishedAt - startedAt`, which is why a
 `enqueuedAt` at the epoch is unknown (a record written before records carried
 it), and its queue wait is 0.
 
+### 3f'. The listener protocol
+
+`DataJob.run(executor, listener)` calls its `TaskProgressListener` as the
+trait's scaladoc specifies, which `fuzz/oracle/DagSchedule` holds every
+generated run to (its tenth invariant): an input's `onInputStart` and
+`onInputFinish` on the pool thread that loads it; a task that runs gets
+`onTaskEnqueued` on the thread that called `run` when it becomes eligible,
+then `onTaskStart` and `onTaskFinish` on the pool thread that runs it; a
+skipped task one `onTaskFinish`, on the calling thread; a task's first
+callback after the last of every task and input it reads; the result passed
+the one the run returns; and `run` returns after every callback has. The run
+calls the listener through `TaskProgressListener.Guarded`: a callback that
+throws, an `Error` too, is counted and its first failure kept, never passed
+on, and the run's last warning says so (plans/testing/30, decision 4). The
+GUI's controls panel marshals each call to the FX thread; the CLI prints a
+line under a lock.
+
 ### 3g. Stopping a query
 
 `ExecutionOptions.stopped` is asked before each batch every scan of a query

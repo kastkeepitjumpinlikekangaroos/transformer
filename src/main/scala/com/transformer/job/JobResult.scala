@@ -72,8 +72,9 @@ final case class TaskResult(
   * a task reads it (one that no task reads fails nothing, and its warning is the
   * only trace of the failure), then disk state that disagrees with the manifest
   * (e.g. a declared part file that's missing, a `runFile` reference that no
-  * longer exists). `job.json` keeps them, and the GUI's run-log panel shows
-  * them.
+  * longer exists), then a cloud run record not written, then how many calls of
+  * the run's progress listener threw. `job.json` keeps them, and the GUI's
+  * run-log panel shows them.
   */
 final case class JobResult(
     succeeded: Boolean,

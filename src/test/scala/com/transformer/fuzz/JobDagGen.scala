@@ -283,7 +283,8 @@ object JobDagGen {
       tasks: Vector[GenTask],
       layout: RunLayout,
       corruption: Option[Corruption] = None,
-      fault: Option[FaultPlan] = None) {
+      fault: Option[FaultPlan] = None,
+      listenerThrows: Boolean = false) {
 
     /** [[fault]], while it names a run the layout has: a shrink can drop one. */
     def faultPlan: Option[FaultPlan] = fault.filter(_.run < layout.runs)
@@ -537,7 +538,8 @@ object JobDagGen {
       val dir = layout.runDir.map(d => s"runs/$d").getOrElse("out")
       val corrupt = corruption.map(c => s", corruption=$c").getOrElse("")
       val stopped = faultPlan.map(f => s", fault=$f").getOrElse("")
-      s"JobCase(inputs=[$ins], tasks=[$ts], dir=$dir, runs=[${layout.executionTimes.mkString(", ")}]$corrupt$stopped)"
+      val listener = if (listenerThrows) ", listener throws" else ""
+      s"JobCase(inputs=[$ins], tasks=[$ts], dir=$dir, runs=[${layout.executionTimes.mkString(", ")}]$corrupt$stopped$listener)"
     }
   }
 
@@ -590,7 +592,8 @@ object JobDagGen {
     val named = drawStrings(rng.split(), partitioned)
     val unread = drawUnreadInput(rng.split(), nInputs)
     val rigged = drawWriteFailures(rng.split(), named)
-    JobCase(inputs ++ unread, rigged, layout, Some(corruption), drawFault(rng.split(), layout))
+    val fault = drawFault(rng.split(), layout)
+    JobCase(inputs ++ unread, rigged, layout, Some(corruption), fault, listenerThrows = rng.split().bool(0.15))
   }
 
   /** A case of [[generate]] whose fault, if it has one, halts the JVM rather

@@ -129,6 +129,33 @@ class DagSchedulerFuzzTest {
       assertTrue(s"no run overlapped two tasks in wall-clock time ($sampled sampled)", overlapped > 0)
   }
 
+  /** Coverage guard for the listener protocol (plans/testing/30, W6), which
+    * every run is held to (invariant 10): the corpus draws cases whose
+    * listener throws on every call, and a run of one ends with the warning
+    * decision 4 gives it, its statuses those of the run without it. */
+  @Test def generatorCoversThrowingListeners(): Unit = {
+    val n = Props.seedCountOr(2000)
+    var throwing = 0
+    var i = 0
+    while (i < n) {
+      if (JobDagGen.generate(new Rng(Props.baseSeed + i)).listenerThrows) throwing += 1
+      i += 1
+    }
+    var seed = Props.baseSeed
+    var warned = 0
+    while (warned < 2 && seed < Props.baseSeed + 300) {
+      val jc = JobDagGen.generate(new Rng(seed))
+      if (jc.listenerThrows && DagSchedule.check(jc).forall(_.result.warnings.lastOption.exists(
+        _.startsWith(DagSchedule.ListenerWarning)))) warned += 1
+      seed += 1
+    }
+    println(s"[dag-schedule] throwing listeners over $n seeds: $throwing; runs that warned: $warned")
+    // A bound near a third of the rate measured over the default 2000 seeds
+    // (about 300).
+    assertTrue(s"throwing=$throwing over $n", throwing > n / 20)
+    assertEquals("runs with a throwing listener that ended with its warning", 2, warned)
+  }
+
   /** Coverage guard for input failures. The run's warnings name every input
     * that failed to load, and its verdict ignores an input no task reads, so
     * the corpus must reach: inputs no task reads, broken and healthy; a case
@@ -442,7 +469,8 @@ class DagSchedulerFuzzTest {
         jc.tasks.count(_.validationTaskSrc.isDefined) + jc.inputs.map(_.rows).sum +
         jc.layout.runs + jc.layout.runDir.size + jc.tasks.count(_.output.exists(_.partitionBy.isDefined)) +
         jc.corruption.size + jc.tasks.map(t => t.name.size + t.failure.size + t.checks.length).sum +
-        jc.fault.map(f => 1 + (if (f.overEarlier) 1 else 0) + f.arming.nth).getOrElse(0)
+        jc.fault.map(f => 1 + (if (f.overEarlier) 1 else 0) + f.arming.nth).getOrElse(0) +
+        (if (jc.listenerThrows) 1 else 0)
     var i = 0
     while (i < 40) {
       val jc = JobDagGen.generate(new Rng(i.toLong))

@@ -551,6 +551,10 @@ object Shrinker {
     val dropCorruption: Iterator[JobDagGen.JobCase] =
       if (jc.corruption.isEmpty) Iterator.empty else Iterator(jc.copy(corruption = None))
 
+    // A failure that survives a listener that does not throw is not about it.
+    val quietListener: Iterator[JobDagGen.JobCase] =
+      if (!jc.listenerThrows) Iterator.empty else Iterator(jc.copy(listenerThrows = false))
+
     // A failure that survives without its fault is not about the fault; one
     // that needs it may need it over a fresh directory, or reached first.
     val simplerFault: Iterator[JobDagGen.JobCase] = jc.fault.iterator.flatMap { f =>
@@ -601,7 +605,7 @@ object Shrinker {
         jc.copy(inputs = jc.inputs.updated(i, jc.inputs(i).copy(rows = jc.inputs(i).rows - 1)))
       }
 
-    dropLastTask ++ dropUnreadInput ++ dropEdge ++ dropValidationEdge ++ healInput ++ healTask ++ dropOutput ++
+    quietListener ++ dropLastTask ++ dropUnreadInput ++ dropEdge ++ dropValidationEdge ++ healInput ++ healTask ++ dropOutput ++
       dropValidation ++ shrinkRowCount ++ dropSecondRun ++ dropRunDir ++ dropPartition ++ plainStrings ++
       dropCorruption ++ simplerFault
   }

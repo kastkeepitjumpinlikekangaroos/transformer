@@ -59,6 +59,17 @@ import scala.jdk.CollectionConverters._
   *      `--config=chaos` each thread in the dump carries the last chaos points
   *      it passed ([[Chaos.lastPoints]]): an interleaving does not replay from
   *      its seed, so they are its record.
+  *  10. '''The listener protocol''' ([[checkListener]]) — every input gets
+  *      `onInputStart` then `onInputFinish`, once each, on one pool thread;
+  *      a task that ran gets `onTaskEnqueued` on the thread that called
+  *      `run`, then `onTaskStart` and `onTaskFinish` on one pool thread; a
+  *      skipped task gets one `onTaskFinish` on the calling thread; each
+  *      task's first callback comes after the `onTaskFinish` of every task
+  *      it reads and the `onInputFinish` of every input it reads; and the
+  *      result `onTaskFinish` passes is the one the run returns. A case whose
+  *      listener throws on every call ([[JobCase.listenerThrows]]) runs as
+  *      the same run, with one more warning, last, counting every call
+  *      (decision 4 of plans/testing/30).
   *   9. '''Directories say what they hold''' ([[checkDirectories]]) —
   *      after any run, finished or stopped, each task's directory is absent or
   *      holds a record; a `Failed` or `Skipped` one holds no part file and no
@@ -161,12 +172,76 @@ object DagSchedule {
   def check(jc: JobCase): Vector[Run] = run(jc)((runs, _) => runs)
 
   /** Run the job on its own thread so a scheduler that never terminates is
-    * reported as a failure with a thread dump instead of hanging the JVM. */
+    * reported as a failure with a thread dump instead of hanging the JVM; a
+    * listener records every callback, and the run is held to the protocol
+    * (invariant 10). */
   private def runWithWatchdog(jc: JobCase, root: Path, time: Instant): JobResult = {
     val job = jc.build(root, time)
     SqlEngine.init()
     val executor = jc.executor(SqlExecutorRegistry.get)
-    watched(s"case = $jc", TimeoutMillis)(job.run(executor, TaskProgressListener.NoOp))
+    val listener = new Recording(jc.listenerThrows)
+    val (result, caller) = watched(s"case = $jc", TimeoutMillis)((job.run(executor, listener), Thread.currentThread))
+    checkListener(jc, job.inputs.size, result, listener.calls.asScala.toVector, caller)
+    result
+  }
+
+  /** One callback a run made: its order among the run's, which callback,
+    * the input or task it was for, the thread it came on, and the result an
+    * `onTaskFinish` passed. */
+  final case class Call(seq: Long, kind: String, index: Int, thread: Thread, result: Option[TaskResult])
+
+  /** A listener that records every callback, cheaply, and with `throws`
+    * then throws, an exception or an `Error` by turns. */
+  final class Recording(throws: Boolean) extends TaskProgressListener {
+    private val seq = new java.util.concurrent.atomic.AtomicLong
+    val calls = new java.util.concurrent.ConcurrentLinkedQueue[Call]()
+    private def record(kind: String, index: Int, result: Option[TaskResult] = None): Unit = {
+      val n = seq.incrementAndGet()
+      calls.add(Call(n, kind, index, Thread.currentThread, result))
+      if (throws) throw (if (n % 2 == 0) new LinkageError(s"listener $kind $index") else new IllegalStateException(s"listener $kind $index"))
+    }
+    override def onTaskEnqueued(taskIndex: Int, taskName: String): Unit = record("enqueued", taskIndex)
+    def onTaskStart(taskIndex: Int, taskName: String): Unit = record("start", taskIndex)
+    def onTaskFinish(taskIndex: Int, result: TaskResult): Unit = record("finish", taskIndex, Some(result))
+    override def onInputStart(inputIndex: Int, viewName: String): Unit = record("inputStart", inputIndex)
+    override def onInputFinish(inputIndex: Int, viewName: String, succeeded: Boolean, errorMessage: Option[String]): Unit =
+      record("inputFinish", inputIndex)
+  }
+
+  /** Invariant 10: the callbacks `calls` a run of `jc` with `inputs` inputs
+    * made, `caller` the thread that called `run`, as the protocol has them. */
+  private def checkListener(jc: JobCase, inputs: Int, result: JobResult, calls: Vector[Call], caller: Thread): Unit = {
+    def ctx = s"\n  calls = ${calls.map(c => s"${c.seq}:${c.kind}(${c.index})@${c.thread.getName}").mkString(" ")}\n  case = $jc"
+    val byInput = calls.filter(_.kind.startsWith("input")).groupBy(_.index)
+    val byTask = calls.filterNot(_.kind.startsWith("input")).groupBy(_.index)
+    assert(byInput.keySet == (0 until inputs).toSet && byTask.keySet == jc.tasks.indices.toSet,
+      s"[dag-listener] callbacks for inputs ${byInput.keySet.toSeq.sorted} and tasks ${byTask.keySet.toSeq.sorted}$ctx")
+    byInput.foreach { case (i, cs) =>
+      assert(cs.map(_.kind) == Vector("inputStart", "inputFinish") && cs.map(_.thread).distinct.size == 1 &&
+        cs.head.thread != caller, s"[dag-listener] input $i got ${cs.map(c => s"${c.kind}@${c.thread.getName}")}$ctx")
+    }
+    val tasks = result.tasks.toVector
+    jc.tasks.foreach { t =>
+      val cs = byTask(t.index)
+      val skipped = kind(tasks(t.index).status) == "Skipped"
+      val shape =
+        if (skipped) cs.map(_.kind) == Vector("finish") && cs.head.thread == caller
+        else cs.map(_.kind) == Vector("enqueued", "start", "finish") && cs.head.thread == caller &&
+          cs(1).thread == cs(2).thread && cs(1).thread != caller
+      assert(shape, s"[dag-listener] task ${t.view} (${kind(tasks(t.index).status)}) got " +
+        s"${cs.map(c => s"${c.kind}@${c.thread.getName}")}$ctx")
+      assert(cs.last.result.contains(tasks(t.index)),
+        s"[dag-listener] task ${t.view}'s onTaskFinish passed ${cs.last.result}, the run returned ${tasks(t.index)}$ctx")
+      val before = t.taskDeps.map(j => byTask(j).last.seq) ++ (t.inputSrcs ++
+        (if (t.outcome == FailsWhileWriting) Vector(jc.inputs.length) else Vector.empty)).map(i => byInput(i).last.seq)
+      assert(before.forall(_ < cs.head.seq),
+        s"[dag-listener] task ${t.view}'s first callback came before an upstream's last$ctx")
+    }
+    if (jc.listenerThrows) {
+      val warning = result.warnings.lastOption.getOrElse("")
+      assert(warning.startsWith(s"$ListenerWarning${calls.size} calls, which the run went past; the first, "),
+        s"[dag-listener] a listener that threw on all ${calls.size} calls left the warning '${shown(warning)}'$ctx")
+    }
   }
 
   /** Run `body` on a thread of its own, and fail with a thread dump, each
@@ -334,7 +409,10 @@ object DagSchedule {
       val view = jc.inputs(i).view
       if (jc.tasks.exists(_.inputSrcs.contains(i))) s"failed to load input '$view': "
       else s"failed to load input '$view', which no task reads: "
-    }.toVector
+    }.toVector ++ (if (jc.listenerThrows) Vector(ListenerWarning) else Vector.empty)
+
+  /** How the warning a throwing listener leaves begins. */
+  val ListenerWarning: String = "the progress listener threw on "
 
   private def checkWarnings(jc: JobCase, result: JobResult): Unit = {
     val expected = expectedWarnings(jc)

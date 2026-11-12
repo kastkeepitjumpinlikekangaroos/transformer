@@ -3046,6 +3046,17 @@ and what a user is told when one SQL file is wrong
   `runFile`, where README says every path in a record is absolute; it is now
   (`RecordFormatsTest`, `JobSessionTest.aRecordOfAnotherSchemaVersionReopensFromItsJobJsonEntrySayingSo`,
   `QuerySessionTest.aJobsOutputWhoseRecordCannotBeReadIsRefused`).
+- **The listener protocol was unheld.** The DAG fuzzer ran
+  `TaskProgressListener.NoOp`, and five hand tests checked sets of indices,
+  none the order of the callbacks, that each came once, the thread it came on,
+  or a listener that throws, which the run swallowed and said nowhere. The
+  scaladoc of `TaskProgressListener` now specifies the protocol, `DagSchedule`
+  holds every generated run to it with a recording listener (its tenth
+  invariant), and a share of cases draw a listener that throws on every call,
+  an exception or an `Error` by turns: the run goes on as the same run, and
+  its last warning counts the calls that threw (decision 4;
+  `DataJobTest.aListenerThatThrowsIsAWarningAndTheRunGoesOn`,
+  `DagSchedulerFuzzTest.generatorCoversThrowingListeners`).
 
 ## What the literature oracles held out (2026-11-02, held for the user)
 
