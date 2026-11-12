@@ -1103,21 +1103,25 @@ Options (passed via `InputFilePath.options` / `OutputFilePath.options`):
 | `escape` | `"` | RFC 4180 doubled-quote escape when equal to `quote`; otherwise escapes the quote and itself inside quotes. Not the delimiter |
 | `nullValue` | `""` | The null string: an unquoted field equal to it is NULL. It cannot hold the delimiter or a line break, or start with the quote |
 | `lineEnding` (output) | `\n` | `\n`, `\r\n` or `\r` |
-| `inferSchema` | `true` | If false, `columns` is required (input) |
+| `inferSchema` (input) | `true` | `false` is refused by an input, whose options cannot declare the columns' types it would read by: CAST a column whose inferred type is not the one wanted. A `CsvReader` built in Scala with `CsvOptions.columns` reads by them |
 | `read_partition_size_bytes` (input) | 256 MB of parquet row groups, 64 MB of CSV text | The bytes one partition reads, a whole number: a parquet file's row groups, or a UTF-8 CSV file's text, cut where rows start |
 | `binaryAsString` (input, parquet only) | `false` | Read each `BINARY` column with no annotation as a `STRING` of its UTF-8 bytes (Spark's option of the name), for the text older writers such as Impala and Hive stored unannotated; a value that is not UTF-8 fails the read, naming its column and its row of the file. `BSON`, `FIXED_LEN_BYTE_ARRAY` and annotated columns keep their types |
 | `charset` | `UTF-8` | Bytes it cannot decode, or characters it cannot encode, fail the read or write |
 | `parquet_row_group_size`, `parquet_write_parallelism` (output, parquet only) | 32 MB, by heap | The bytes of a row group, and how many part files are written at once, each a whole number |
 | `compression` (output, parquet only) | `snappy` | `uncompressed` / `snappy` / `gzip` — `none` is an alias for `uncompressed`. Set `uncompressed` on tables whose schema is narrow-numeric (timestamps + prices etc.) where dictionary encoding alone is enough — they pay snappy CPU for negligible disk-size savings. |
+| `spill`, `spill_threshold_bytes`, `spill_max_runs` (output, either format) | `false`, by operator, 1000 | Let the task's sorts, aggregates, joins and windows spill to disk past the threshold (bytes); an operator that would write more runs than `spill_max_runs` fails the task rather than fill the disk (see [Limitations](#limitations)) |
+| `metrics` (output, either format) | the global default | Write `_perf.json` beside the task's record (see [Performance instrumentation](#performance-instrumentation)) |
 
-When `inferSchema = false`, pass an explicit schema:
+Every key of an input's `config.json` and a table's `output.json`, and what
+each value of it loads as or how it is refused, is a line of
+[`src/test/semantics/config_keys.txt`](src/test/semantics/config_keys.txt),
+generated from the loader and held to it by a test, as this table is.
+
+A CSV is read by an inferred schema. Building a `CsvReader` in Scala, one can
+read by declared types instead:
 
 ```scala
-InputFilePath("data.csv",
-  viewName = "t",
-  options  = Map("inferSchema" -> "false", "header" -> "false"))
-// then set columns programmatically via CsvOptions if you build the reader
-// directly; or build CsvOptions from the option bag and override columns.
+new CsvReader(files, CsvOptions(header = false, inferSchema = false, columns = Some(fields)))
 ```
 
 ### Parquet
@@ -2519,8 +2523,8 @@ JDK 21 or newer (tested through JDK 25).
   [Cloud and other schemes](#cloud-and-other-schemes-gs-s3-file).
 - **A CSV glob's schema is inferred from its first 1000 rows**, read across its
   files in order. A later value that does not read as its column's type fails
-  the read, naming the file, line, column and value; an explicit schema
-  (`inferSchema = false` with `columns`) reads every file as declared. A parquet glob checks every
+  the read, naming the file, line, column and value; a `CsvReader` built in
+  Scala with `CsvOptions.columns` reads every file as declared. A parquet glob checks every
   file against the first when it is opened (see [Parquet](#parquet)).
 - **A query nests at most 256 levels deep.** An operator, a call, a CASE, a
   pair of parentheses and a SELECT each take a level of the tree the parser

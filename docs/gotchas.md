@@ -3066,6 +3066,21 @@ and what a user is told when one SQL file is wrong
   too, and a reopened run shows them in its run log
   (`DataJobTest.eachConsistencyCheckWarnsWhenWhatARecordNamesIsGone`,
   `JobSessionTest.aReopenedRunShowsItsConsistencyWarnings`).
+- **Config keys had no table, and one only failed.** The strict-key test was
+  fourteen hand cases, no job test named `inferSchema`, `lineEnding`,
+  `parquet_write_parallelism` or `binaryAsString`, and a comment in
+  `DirectoryJobLoader` said parquet output defaults to uncompressed, where the
+  writer has snappy. `src/test/semantics/config_keys.txt` now holds every key
+  from the loader's own lists with what each value loads as or how it is
+  refused, a job test reads each, and README's options table and its strict
+  paragraph are held to the lists. Writing the table showed `inferSchema:
+  false` in an input loads and then always fails the input's load, `CsvOptions.columns
+  must be set when inferSchema = false`, as nothing a config or an
+  `InputFilePath` holds can declare the columns; by the strict rule it is now
+  refused as the job loads, naming why. Held for the user: an input's `"path":
+  ""` loads, as the job directory itself, whose files it then reads
+  (`config_keys.txt`'s `path: ""` line), where `JobFiles` refuses an empty
+  path; refusing it would change what a config reads.
 
 ## What the literature oracles held out (2026-11-02, held for the user)
 

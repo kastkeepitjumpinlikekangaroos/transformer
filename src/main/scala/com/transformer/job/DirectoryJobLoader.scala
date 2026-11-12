@@ -152,11 +152,13 @@ object DirectoryJobLoader {
     *     `"csv"` if omitted.
     *   - `maxPartitions` — cap on the number of `part-*` files written. See
     *     [[OutputFilePath.maxPartitions]] for the coalescing semantics.
-    *   - `options` — flat string-keyed map forwarded to the writer. Format-
-    *     specific; for parquet the supported keys are `compression`
-    *     (`"SNAPPY"` / `"GZIP"` / `"UNCOMPRESSED"`, default uncompressed),
-    *     `parquet_row_group_size` (bytes), and `parquet_write_parallelism`.
-    *     For CSV see [[com.transformer.write.csv.CsvWriteOptions.fromMap]].
+    *   - `options` — flat string-keyed map forwarded to the writer, and the
+    *     task's execution options. Format-specific; for parquet the supported
+    *     keys are `compression` (`"snappy"` / `"gzip"` / `"uncompressed"`,
+    *     default snappy, as `ParquetWriter` has it), `parquet_row_group_size`
+    *     (bytes), and `parquet_write_parallelism`. For CSV see
+    *     [[com.transformer.write.csv.CsvWriteOptions.fromMap]]. Every key and
+    *     what each value loads as is a line of `src/test/semantics/config_keys.txt`.
     *
     * Returns an empty [[OutputConfig]] if `output.json` is absent. Throws
     * [[IllegalArgumentException]] if it exists but is malformed or holds a

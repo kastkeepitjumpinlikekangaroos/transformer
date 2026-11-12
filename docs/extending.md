@@ -369,6 +369,14 @@ To add another field, extend `loadOutputConfig` to read it and adjust the
 `SQLTask` / `OutputFilePath` construction in `loadTables`. Cover both
 presence and absence in `DirectoryJobLoaderTest`.
 
+Every key, a config file's or an option's, is a line of
+`src/test/semantics/config_keys.txt`. A new one: give it values in
+`ConfigKeyTable.Probes` (the generation fails on a key the loader lists with
+none), regenerate the tables
+(`bazel run //src/test/scala/com/transformer/sql/plan:semantics_tables -- --update`),
+name it in quotes in a job test that reads what it does, and give an option
+a row of README's options table (`semantics_tables_test` holds the last two).
+
 Conventions baked into the loader:
 - View name comes from the directory name, never from JSON. JSON `viewName` is
   silently ignored (we don't fail to keep the loader lenient).

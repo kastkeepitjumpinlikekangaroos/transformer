@@ -6,6 +6,8 @@ import com.transformer.sql.plan.Semantics.Generated
 import org.junit.Assert._
 import org.junit.Test
 
+import scala.jdk.CollectionConverters._
+
 /** The semantics tables under `src/test/semantics` ([[SemanticsTables]]):
   * each is generated in memory and must be its file line for line, a
   * difference failing with its unified diff; the row path and the vector path
@@ -33,6 +35,35 @@ class SemanticsTablesTest {
     val wrong = generated.flatMap { case (file, g) => g.diverged.map(l => s"$file: $l") }
     assertTrue(s"${wrong.size} cells whose paths disagree, or whose NULL or error its entry does not explain:\n" +
       wrong.take(20).mkString("\n"), wrong.isEmpty)
+  }
+
+  /** Every key of `config_keys.txt` is read by a job test, which names it in
+    * quotes: no job test named `inferSchema`, `lineEnding`,
+    * `parquet_write_parallelism` or `binaryAsString`. README's options table
+    * names every option key an input or an output takes, and its paragraph on
+    * strict config files every key of `config.json` and `output.json`
+    * (plans/testing/30, W8). */
+  @Test def everyConfigKeyHasAJobTestAndItsPlaceInReadme(): Unit = {
+    import ConfigKeyTable._
+    val dir = java.nio.file.Paths.get("src/test/scala/com/transformer/job")
+    val sources = {
+      val s = java.nio.file.Files.list(dir)
+      try s.iterator().asScala.filter(_.toString.endsWith(".scala")).map(java.nio.file.Files.readString).toVector
+      finally s.close()
+    }
+    val keys = Places.flatMap(_.keys).distinct
+    val untested = keys.filterNot(k => sources.exists(_.contains("\"" + k + "\"")))
+    assertTrue(s"config keys no job test names: ${untested.mkString(", ")}", untested.isEmpty)
+    val readme = java.nio.file.Files.readString(java.nio.file.Paths.get("README.md"))
+    val table = readme.linesIterator.dropWhile(!_.startsWith("Options (passed via")).drop(1)
+      .dropWhile(!_.startsWith("|")).takeWhile(_.startsWith("|")).drop(2).toVector
+    val named = table.flatMap(row => "`([A-Za-z_]+)`".r.findAllMatchIn(row.split('|')(1)).map(_.group(1))).toSet
+    val options = Places.collect { case p @ (InputOptions(_) | OutputOptions(_)) => p.keys }.flatten.toSet
+    assertEquals("README's options table", options.toSeq.sorted, named.toSeq.sorted)
+    val strict = readme.linesIterator.dropWhile(!_.startsWith("**Every config file is read strictly.**"))
+      .takeWhile(_.nonEmpty).mkString(" ")
+    (InputConfig.keys ++ OutputConfig.keys).foreach(k => assertTrue(s"README's strict paragraph names no `$k`",
+      strict.contains(s"`$k`")))
   }
 
   // ---- the coercion tables' properties -------------------------------------

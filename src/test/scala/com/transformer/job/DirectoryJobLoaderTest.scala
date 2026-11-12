@@ -205,6 +205,52 @@ class DirectoryJobLoaderTest {
     assertFalse(Files.exists(out.resolve("b")))
   }
 
+  /** The config keys no job test named, each read for what it does
+    * (plans/testing/30, finding 9): an input's `"inferSchema"` true reads typed
+    * columns, and false is refused as the job loads, as no config can declare
+    * the types it would read by, where its input always failed to load; an
+    * input's `"binaryAsString"` reads a parquet `BINARY` column as text; an
+    * output's `"lineEnding"` ends each line it writes; and
+    * `"parquet_write_parallelism"` writes every part file of a parquet output,
+    * one at a time. Every key's every value is a line of
+    * src/test/semantics/config_keys.txt. */
+  @Test def eachConfigKeyDoesWhatItSays(): Unit = {
+    val jobDir = tmpDir("djl-keys-")
+    writeFile(jobDir.resolve("data/n.csv"), "n\n1\n2\n")
+    val bytes = com.transformer.core.Schema(com.transformer.core.Field("b", com.transformer.core.DataType.BinaryType))
+    val batch = new com.transformer.core.ColumnarBatch(bytes, 1)
+    batch.column(0).setBoxed(0, "abc".getBytes(java.nio.charset.StandardCharsets.UTF_8))
+    batch.setNumRows(1)
+    Files.createDirectories(jobDir.resolve("data"))
+    com.transformer.write.parquet.ParquetWriter.writeAll(jobDir.resolve("data/b.parquet"), bytes, Iterator(batch))
+    writeFile(jobDir.resolve("inputs/n/config.json"), """{"path": "data/n.csv", "options": {"inferSchema": "true"}}""")
+    writeFile(jobDir.resolve("inputs/b/config.json"), """{"path": "data/b.parquet", "options": {"binaryAsString": "true"}}""")
+    writeFile(jobDir.resolve("tables/doubled/main.sql"), "SELECT n * 2 AS m FROM n")
+    writeFile(jobDir.resolve("tables/doubled/output.json"), """{"options": {"lineEnding": "\r\n"}}""")
+    writeFile(jobDir.resolve("tables/upper/main.sql"), "SELECT UPPER(b) AS u FROM b")
+    writeFile(jobDir.resolve("tables/wide/main.sql"), "SELECT n FROM n UNION ALL SELECT m FROM doubled")
+    writeFile(jobDir.resolve("tables/wide/output.json"),
+      """{"format": "parquet", "options": {"parquet_write_parallelism": "1"}}""")
+    val out = tmpDir("djl-keys-out-")
+    val result = DirectoryJobLoader.load(jobDir, outputDir = Some(out.toString)).run()
+    assertTrue(s"${result.warnings} ${result.tasks}", result.succeeded)
+    assertEquals("m\r\n2\r\n4\r\n", readPartFiles(out.resolve("doubled")))
+    assertEquals("u\nABC\n", readPartFiles(out.resolve("upper")))
+    val wide = TaskRunRecord.read(out.resolve("wide")).get
+    assertEquals((4L, wide.outputFiles.size), (wide.rowsProduced, TaskRunRecord.listPartFiles(out.resolve("wide")).size))
+    // Without binaryAsString the column is a BINARY, which UPPER refuses.
+    writeFile(jobDir.resolve("inputs/b/config.json"), """{"path": "data/b.parquet"}""")
+    val binary = DirectoryJobLoader.load(jobDir, outputDir = Some(tmpDir("djl-keys-out-").toString)).run()
+    assertTrue(binary.tasks.find(_.taskName == "upper").exists(_.status.isInstanceOf[TaskStatus.Failed]))
+    // inferSchema false is refused as the job loads.
+    writeFile(jobDir.resolve("inputs/n/config.json"), """{"path": "data/n.csv", "options": {"inferSchema": false}}""")
+    val refused = try { DirectoryJobLoader.load(jobDir, outputDir = Some(out.toString)); "" }
+      catch { case e: IllegalArgumentException => e.getMessage }
+    assertEquals("input 'n' (config.json): Option 'inferSchema' false reads a CSV file by declared column types, " +
+      "which an input cannot declare, so its load always failed; leave it true, and CAST a column whose inferred " +
+      "type is not the one wanted", refused)
+  }
+
   @Test def loadsValidationsFromValidationsDir(): Unit = {
     val jobDir = tmpDir("djl-val-")
     writeFile(jobDir.resolve("data/x.csv"), "id\n1\n2\n")

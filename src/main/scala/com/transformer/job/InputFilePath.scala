@@ -91,6 +91,8 @@ object InputFilePath {
     in.options.get(PartitionSizeKey).foreach(OptionValues.positiveLong(PartitionSizeKey, _))
     if (format == "parquet")
       in.options.get(ParquetBinaryAsStringKey).foreach(OptionValues.bool(ParquetBinaryAsStringKey, _))
-    else { val _ = CsvOptions.fromMap(in.options) }
+    else if (!CsvOptions.fromMap(in.options).inferSchema) throw new IllegalArgumentException(
+      "Option 'inferSchema' false reads a CSV file by declared column types, which an input cannot declare, so its " +
+        "load always failed; leave it true, and CAST a column whose inferred type is not the one wanted")
   }
 }

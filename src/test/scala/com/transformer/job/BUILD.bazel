@@ -56,6 +56,8 @@ scala_junit_test(
         "//src/main/scala/com/transformer/core",
         "//src/main/scala/com/transformer/job",
         "//src/main/scala/com/transformer/temporal",
+        # A parquet input with a BINARY column, for binaryAsString.
+        "//src/main/scala/com/transformer/write/parquet",
         "@maven//:junit_junit",
     ],
 )

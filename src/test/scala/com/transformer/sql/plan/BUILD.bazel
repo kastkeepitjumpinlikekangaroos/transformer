@@ -152,6 +152,7 @@ scala_library(
         "AggregateSweep.scala",
         "CastMatrix.scala",
         "CoercionMatrix.scala",
+        "ConfigKeyTable.scala",
         "FunctionSweep.scala",
         "NameTable.scala",
         "Semantics.scala",
@@ -163,6 +164,8 @@ scala_library(
         "//src/main/scala/com/transformer/job",
         "//src/main/scala/com/transformer/sql/exec",
         "//src/main/scala/com/transformer/sql/plan",
+        # DirectoryJobLoader's load, which config_keys.txt shows, names a TemporalVariables.
+        "//src/main/scala/com/transformer/temporal",
         "//src/test/scala/com/transformer/fuzz",
         "//src/test/scala/com/transformer/slt",
     ],
@@ -184,7 +187,11 @@ scala_binary(
 scala_junit_test(
     name = "semantics_tables_test",
     srcs = ["SemanticsTablesTest.scala"],
-    data = ["//src/test/semantics:tables"],
+    data = [
+        "//:README.md",
+        "//src/test/scala/com/transformer/job:sources",
+        "//src/test/semantics:tables",
+    ],
     suffixes = ["Test"],
     deps = [
         ":semantics",
