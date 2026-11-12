@@ -5323,6 +5323,24 @@ class SqlEngineTest {
     rowsOf("SELECT SUM(i) OVER (ORDER BY i RANGE BETWEEN 1e309 PRECEDING AND CURRENT ROW) AS s FROM s", cat)
   }
 
+  /** Every LIKE keyword but LIKE and ILIKE is refused by name. JSqlParser
+    * parses REGEXP_LIKE, MATCH_REGEXP and the MATCH_ keywords as a LIKE with
+    * that keyword, and the binder took each for LIKE: `'axb' REGEXP_LIKE
+    * 'a.b'` was false and `'axb' MATCH_ANY 'a%'` true (found by
+    * plans/testing/28's enum check). */
+  @Test def everyLikeKeywordButLikeAndIlikeIsRefusedByName(): Unit = {
+    val cat = messageCatalog()
+    val regex = "the engine has no regular-expression matching"
+    val fullText = "the engine has no full-text search; write LIKE"
+    Seq("RLIKE" -> regex, "REGEXP" -> regex, "REGEXP_LIKE" -> regex, "MATCH_REGEXP" -> regex,
+      "MATCH_ANY" -> fullText, "MATCH_ALL" -> fullText, "MATCH_PHRASE" -> fullText,
+      "MATCH_PHRASE_PREFIX" -> fullText).foreach { case (keyword, advice) =>
+      assertEquals(s"$keyword is not supported; $advice", bindRejection(s"SELECT a FROM t WHERE s $keyword 'x'", cat))
+      assertEquals(s"$keyword is not supported; $advice", bindRejection(s"SELECT a FROM t WHERE s NOT $keyword 'x'", cat))
+    }
+    assertEquals(Seq(Seq(1)), rowsOf("SELECT a FROM t WHERE s LIKE 'x' AND s ILIKE 'X'", cat))
+  }
+
   /** A RANGE offset with a sign before it is the number it is, so a negative
     * one is refused as negative: `-1 PRECEDING` was refused as no number
     * written in the query, where a minus over a number is one

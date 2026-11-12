@@ -440,14 +440,27 @@ object UnsupportedClauses {
   private val LikeAudit = audit(
     Seq(
       // The binder reads the keyword for LIKE and ILIKE; the other spellings are
-      // different operators it does not implement.
-      rejectsWhen[LikeExpression]("getLikeKeyWord")("RLIKE / REGEXP",
+      // different operators it does not implement, each refused here, since
+      // the binder reads every keyword but ILIKE as LIKE: `s REGEXP_LIKE
+      // 'a.b'` and `s MATCH_ANY 'x%'` ran as LIKE.
+      rejectsWhen[LikeExpression]("getLikeKeyWord")("RLIKE / REGEXP / REGEXP_LIKE / MATCH_REGEXP",
         advice = "the engine has no regular-expression matching",
         example = "SELECT a FROM t WHERE s RLIKE 'a.b'",
         partial = true,
         describe = lk => String.valueOf(lk.getLikeKeyWord)
       )(lk => lk.getLikeKeyWord == LikeExpression.KeyWord.RLIKE ||
-        lk.getLikeKeyWord == LikeExpression.KeyWord.REGEXP),
+        lk.getLikeKeyWord == LikeExpression.KeyWord.REGEXP ||
+        lk.getLikeKeyWord == LikeExpression.KeyWord.REGEXP_LIKE ||
+        lk.getLikeKeyWord == LikeExpression.KeyWord.MATCH_REGEXP),
+      rejectsWhen[LikeExpression]("getLikeKeyWord")("MATCH_ANY / MATCH_ALL / MATCH_PHRASE / MATCH_PHRASE_PREFIX",
+        advice = "the engine has no full-text search; write LIKE",
+        example = "SELECT a FROM t WHERE s MATCH_ANY 'x'",
+        partial = true,
+        describe = lk => String.valueOf(lk.getLikeKeyWord)
+      )(lk => lk.getLikeKeyWord == LikeExpression.KeyWord.MATCH_ANY ||
+        lk.getLikeKeyWord == LikeExpression.KeyWord.MATCH_ALL ||
+        lk.getLikeKeyWord == LikeExpression.KeyWord.MATCH_PHRASE ||
+        lk.getLikeKeyWord == LikeExpression.KeyWord.MATCH_PHRASE_PREFIX),
       rejectsWhen[LikeExpression]("getLikeKeyWord")("SIMILAR TO",
         example = "SELECT a FROM t WHERE s SIMILAR TO 'a%'",
         partial = true

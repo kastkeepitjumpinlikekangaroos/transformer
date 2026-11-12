@@ -2917,7 +2917,15 @@ the same, and what a name in scope refers to
   `A RANGE frame's PRECEDING offset must not be negative, and -1 is`
   (`SqlEngineTest.aConstructTheBinderDoesNotImplementIsRefusedByName`,
   `aNegativeRangeOffsetIsRefusedAsNegative`).
-
+- **Six LIKE keywords ran as LIKE.** JSqlParser parses `s REGEXP_LIKE 'a.b'`,
+  `s MATCH_REGEXP 'a.*'`, `s MATCH_ANY 'x%'`, `MATCH_ALL`, `MATCH_PHRASE` and
+  `MATCH_PHRASE_PREFIX` as a `LikeExpression` with that keyword. The binder
+  reads ILIKE and takes every other keyword for LIKE, and the rejection pass
+  refused RLIKE, REGEXP and SIMILAR TO only, so `'axb' REGEXP_LIKE 'a.b'` was
+  false and `'axb' MATCH_ANY 'a%'` true. Each is refused by name now
+  (`UnsupportedClauses`' LIKE entries, whose examples reach them); found by
+  W5's enum check, which lists every constant of an enum the binder matches
+  on.
 - **A window frame written as its start alone failed a job at its start.**
   `TaskDag.viewsRead` read a task's tables with JSqlParser's
   `TablesNamesFinder`, which reads every frame as `BETWEEN ... AND ...` and

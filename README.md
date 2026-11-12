@@ -1411,7 +1411,9 @@ joins, a bare `OUTER JOIN` and Oracle's `(+)`; `TOP n PERCENT`, `WITH TIES`, and
 `DISTINCT ON`, `GROUPING SETS`, `WITH ROLLUP`, and `ROLLUP (...)` or `CUBE (...)` in
 `GROUP BY`; `FILTER (WHERE ...)`,
 `WITHIN GROUP`, `IGNORE NULLS` and named `WINDOW`s; `DISTINCT` inside
-`STDDEV`, `VARIANCE`, `COUNT_IF`, `COVAR` or `CORR`; `RLIKE` / `REGEXP`, `SIMILAR TO` and
+`STDDEV`, `VARIANCE`, `COUNT_IF`, `COVAR` or `CORR`; `RLIKE` / `REGEXP` /
+`REGEXP_LIKE` / `MATCH_REGEXP`, `MATCH_ANY` / `MATCH_ALL` / `MATCH_PHRASE` /
+`MATCH_PHRASE_PREFIX` (each of which ran as `LIKE`), `SIMILAR TO` and
 `x NOTNULL`; `TRY_CAST`, array types and
 subscripts; `* EXCEPT` / `* REPLACE`; `PIVOT`, `TABLESAMPLE`, `CONNECT BY` and
 schema-qualified table names; `SELECT ... INTO`, `FOR UPDATE`, and vendor
