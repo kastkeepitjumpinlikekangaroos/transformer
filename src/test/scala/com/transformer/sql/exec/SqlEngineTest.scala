@@ -3690,6 +3690,13 @@ class SqlEngineTest {
     val refusals = Seq(
       "SELECT a FROM t WHERE EXISTS (SELECT 1 FROM u)" -> s"EXISTS is not supported; $joinIt",
       "SELECT a FROM t WHERE a = ANY (SELECT a FROM u)" -> s"ANY (subquery) is not supported; $joinIt",
+      // Over a list JSqlParser reads the word as a call: `Unknown function 'ALL(int,int)'` (plans/testing/28).
+      "SELECT a FROM t WHERE a > ALL (1, 2)" ->
+        "ALL (a list of values) is not supported; compare with each value and join the comparisons with AND",
+      "SELECT a FROM t WHERE a = ANY (1, 2)" -> ("ANY (a list of values) is not supported; write IN (...) for = ANY, " +
+        "or compare with each value and join the comparisons with OR"),
+      "SELECT a FROM t WHERE a <> SOME (1)" -> ("SOME (a list of values) is not supported; write IN (...) for = SOME, " +
+        "or compare with each value and join the comparisons with OR"),
       "SELECT a FROM t WHERE a IN (SELECT a FROM u)" -> s"IN with a subquery is not supported; $joinIt",
       "SELECT (SELECT 1) AS x FROM t" -> s"A subquery is not supported; $selectFromIt",
       "SELECT a FROM t WHERE a IN b" -> "IN takes a list of values in parentheses",
@@ -5314,6 +5321,22 @@ class SqlEngineTest {
       "1.7976931348623157E308",
       bindRejection("SELECT SUM(i) OVER (ORDER BY x RANGE BETWEEN 1e309 PRECEDING AND CURRENT ROW) AS s FROM s", cat))
     rowsOf("SELECT SUM(i) OVER (ORDER BY i RANGE BETWEEN 1e309 PRECEDING AND CURRENT ROW) AS s FROM s", cat)
+  }
+
+  /** A RANGE offset with a sign before it is the number it is, so a negative
+    * one is refused as negative: `-1 PRECEDING` was refused as no number
+    * written in the query, where a minus over a number is one
+    * (plans/testing/28, finding 4). */
+  @Test def aNegativeRangeOffsetIsRefusedAsNegative(): Unit = {
+    val cat = auditCatalog()
+    def frame(f: String) = s"SELECT SUM(i) OVER (ORDER BY i RANGE BETWEEN $f) AS s FROM s"
+    assertEquals("A RANGE frame's PRECEDING offset must not be negative, and -1 is",
+      bindRejection(frame("-1 PRECEDING AND CURRENT ROW"), cat))
+    assertEquals("A RANGE frame's FOLLOWING offset must not be negative, and -2.5 is",
+      bindRejection(frame("CURRENT ROW AND -2.5 FOLLOWING"), cat))
+    assertEquals("A RANGE frame's PRECEDING offset must be a number written in the query",
+      bindRejection(frame("1 + 1 PRECEDING AND CURRENT ROW"), cat))
+    assertEquals(rowsOf(frame("1 PRECEDING AND CURRENT ROW"), cat), rowsOf(frame("+1 PRECEDING AND CURRENT ROW"), cat))
   }
 
   /** A FROM gives each of its tables a name of its own: `x.b` read whichever

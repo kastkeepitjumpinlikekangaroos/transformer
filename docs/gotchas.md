@@ -2906,6 +2906,17 @@ the same, and what a name in scope refers to
   ambiguous (`SqlEngineTest.aStarOverTwoColumnsOfOneNameReturnsEachAsItself`,
   failing at 700fae9). A task's output still refuses a repeated name
   (plans/robustness/26).
+- **Two refusals in the wrong words.** JSqlParser reads `x > ALL (1, 2)`,
+  `= ANY (...)` and `= SOME (...)` over a list as a call of ALL, ANY or SOME,
+  so the refusal was `Unknown function 'ALL(int,int)'`, where the form over a
+  subquery is refused by name; and a RANGE offset with a minus, `-1
+  PRECEDING`, is a minus over the number, which the binder took for no
+  number written in the query, so the message for a negative offset never
+  ran. Each says what the user wrote now: `ALL (a list of values) is not
+  supported; compare with each value and join the comparisons with AND`, and
+  `A RANGE frame's PRECEDING offset must not be negative, and -1 is`
+  (`SqlEngineTest.aConstructTheBinderDoesNotImplementIsRefusedByName`,
+  `aNegativeRangeOffsetIsRefusedAsNegative`).
 
 - **A window frame written as its start alone failed a job at its start.**
   `TaskDag.viewsRead` read a task's tables with JSqlParser's

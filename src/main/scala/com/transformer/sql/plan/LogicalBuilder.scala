@@ -1404,6 +1404,8 @@ object LogicalBuilder {
                                           windowResolver: AnalyticExpression => Option[Expr]): Expr = {
     def bind(x: Expression): Expr = bindExprWithAggs(x, sources, aggResolver, windowResolver)
     val name = f.getName.toUpperCase(Locale.ROOT)
+    QuantifiedLists.get(name).foreach(advice =>
+      throw new IllegalArgumentException(s"$name (a list of values) is not supported; $advice"))
     val params: Seq[Expression] = Option(f.getParameters)
       .map(_.asInstanceOf[ExpressionList[_]].asScala.asInstanceOf[Iterable[Expression]].toSeq)
       .getOrElse(Nil)
@@ -1428,6 +1430,16 @@ object LogicalBuilder {
         FuncExpr(name, args, signature.returnType)
     }
   }
+
+  /** `x > ALL (1, 2)`, `x = ANY (1, 2)` and `x = SOME (1, 2)`, which
+    * JSqlParser reads as a call of ALL, ANY or SOME over the list, and what to
+    * write instead: no function has the name, and the refusal was `Unknown
+    * function 'ALL(int,int)'`. The form over a subquery is refused as
+    * `ALL (subquery)`. */
+  private val QuantifiedLists: Map[String, String] = Map(
+    "ALL" -> "compare with each value and join the comparisons with AND",
+    "ANY" -> "write IN (...) for = ANY, or compare with each value and join the comparisons with OR",
+    "SOME" -> "write IN (...) for = SOME, or compare with each value and join the comparisons with OR")
 
   /** The arguments `params` of a call of `name`, each bound as its parameter
     * `kinds` says, in the order written: a condition as every condition is,
@@ -1711,13 +1723,11 @@ object LogicalBuilder {
           throw new IllegalArgumentException(
             s"A RANGE frame with an offset ($side) measures a number, and this window orders by a " +
               s"${keyType.name.toUpperCase(Locale.ROOT)}; use a ROWS frame")
-        val v: java.math.BigDecimal = e match {
-          case IntegerLiteral(i) => new java.math.BigDecimal(i)
-          case d: DoubleValue => writtenDigits(d)
-          case _ => throw new IllegalArgumentException(s"A RANGE frame's $side offset must be a number written in the query")
-        }
-        if (v.signum < 0)
-          throw new IllegalArgumentException(s"A RANGE frame's $side offset must not be negative")
+        val v: java.math.BigDecimal = rangeOffset(e).getOrElse(
+          throw new IllegalArgumentException(s"A RANGE frame's $side offset must be a number written in the query"))
+        // `-1 PRECEDING` was refused as no number written in the query.
+        if (v.signum < 0) throw new IllegalArgumentException(
+          s"A RANGE frame's $side offset must not be negative, and ${Decimals.shownNumber(v.toPlainString)} is")
         // A FLOAT or DOUBLE key measures in DOUBLE, which holds no such
         // offset, as it holds no such literal: an infinite offset made an
         // infinite key's frame NaN, missing its own row.
@@ -1737,6 +1747,16 @@ object LogicalBuilder {
         throw new IllegalArgumentException("A window frame bound must be UNBOUNDED PRECEDING, n PRECEDING, " +
           "CURRENT ROW, n FOLLOWING or UNBOUNDED FOLLOWING")
     }
+  }
+
+  /** A RANGE frame's offset as written: a number, or a sign before one,
+    * which JSqlParser parses as a sign over the number. */
+  private def rangeOffset(e: Expression): Option[java.math.BigDecimal] = e match {
+    case IntegerLiteral(i) => Some(new java.math.BigDecimal(i))
+    case d: DoubleValue => Some(writtenDigits(d))
+    case s: SignedExpression if s.getSign == '-' => rangeOffset(s.getExpression).map(_.negate)
+    case s: SignedExpression if s.getSign == '+' => rangeOffset(s.getExpression)
+    case _ => None
   }
 
   private def extractNonNegativeInt(label: String)(e: Expression): Int = e match {
