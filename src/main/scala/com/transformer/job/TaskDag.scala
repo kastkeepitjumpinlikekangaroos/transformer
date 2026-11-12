@@ -163,19 +163,25 @@ object TaskDag {
       }
     }
 
-    val pathToTaskIdx = mutable.LinkedHashMap.empty[String, Int]
-    tasks.iterator.zipWithIndex.foreach { case (t, i) =>
-      t.outputFile.foreach { ofp =>
-        val rendered = TemplateRenderer.render(ofp.path, vars)
-        pathToTaskIdx.get(rendered) match {
-          case Some(prev) =>
-            throw new IllegalArgumentException(
-              s"Tasks at index $prev ('${tasks(prev).displayName}') and index $i " +
-                s"('${t.displayName}') both write to '$rendered'"
-            )
-          case None => pathToTaskIdx(rendered) = i
-        }
-      }
+    // Two tasks collide when one writes where the other does, or inside it,
+    // by the place each writes rather than its text: `a` with `partitionBy:
+    // "../b"` wrote into `b`'s directory, and the run's records of the two
+    // overwrote each other (plans/testing/30, finding 4).
+    val places: IndexedSeq[Option[(String, Vector[String])]] = tasks.map(_.outputFile.flatMap { ofp =>
+      val rendered = TemplateRenderer.render(ofp.path, vars)
+      OutputPlace.of(rendered).map(rendered -> _)
+    }).toIndexedSeq
+    for (j <- tasks.indices; (rj, pj) <- places(j); i <- 0 until j; (ri, pi) <- places(i)) {
+      def task(k: Int) = s"index $k ('${tasks(k).displayName}')"
+      if (pi == pj)
+        throw new IllegalArgumentException(
+          s"Tasks at ${task(i)} and ${task(j)} both write to '$ri'" +
+            (if (ri == rj) "" else s" ('$rj' is the same directory)"))
+      val (outer, inner) = if (pj.startsWith(pi)) (i, j) else (j, i)
+      if (pi.startsWith(pj) || pj.startsWith(pi))
+        throw new IllegalArgumentException(
+          s"Task at ${task(inner)} writes to '${if (inner == i) ri else rj}', inside the directory the task at " +
+            s"${task(outer)} writes to, '${if (outer == i) ri else rj}': give each task a directory of its own")
     }
 
     val deps: IndexedSeq[Set[Int]] = tasks.indices.map { i =>

@@ -98,6 +98,44 @@ class TaskDagTest {
     assertTrue(msg, lines(3).startsWith("  task 'c' (its main SQL): SQL parse error: "))
   }
 
+  /** Two tasks collide by the directory each writes, not by its text: `..`
+    * (`out/a/../b` is `out/b`), a link to a directory (`link/t` is `out/t`),
+    * and one directory inside the other are refused, where only equal text
+    * was (plans/testing/30, finding 4); a name that only starts as another's
+    * does (`out/t_x` beside `out/t`) is no collision. */
+  @Test def twoTasksCollideByTheDirectoryEachWritesNotItsText(): Unit = {
+    val root = java.nio.file.Files.createTempDirectory("dag-places-")
+    val out = java.nio.file.Files.createDirectories(root.resolve("out"))
+    val link = java.nio.file.Files.createSymbolicLink(root.resolve("link"), out)
+    def build(paths: String*): TaskDag =
+      TaskDag.build(paths.zipWithIndex.map { case (p, i) => task("SELECT 1 AS k", viewName = s"t$i", outputPath = p) },
+        Set.empty, vars)
+    assertEquals(s"Tasks at index 0 ('t0') and index 1 ('t1') both write to '$out/a/../b' ('$out/b' is the same " +
+      "directory)", assertIae(build(s"$out/a/../b", s"$out/b")))
+    assertEquals(s"Tasks at index 0 ('t0') and index 1 ('t1') both write to '$link/t' ('$out/t' is the same directory)",
+      assertIae(build(s"$link/t", s"$out/t")))
+    assertEquals(s"Task at index 1 ('t1') writes to '$out/a/sub', inside the directory the task at index 0 ('t0') " +
+      s"writes to, '$out/a': give each task a directory of its own", assertIae(build(s"$out/a", s"$out/a/sub")))
+    assertTrue(assertIae(build(s"$out/a/sub", s"$out/a")).startsWith("Task at index 0 ('t0') writes to"))
+    assertEquals(2, build(s"$out/t", s"$out/t_x").nodes.size)
+    assertEquals(2, build(s"$out/t", s"$root/elsewhere/t").nodes.size)
+  }
+
+  /** On a volume that does not tell case apart, macOS's default, two names
+    * that differ only by case are one directory, and two tasks writing them
+    * collide. */
+  @Test def namesDifferingOnlyByCaseCollideWhereTheVolumeIgnoresCase(): Unit = {
+    val root = java.nio.file.Files.createTempDirectory("dag-case-")
+    val probe = java.nio.file.Files.createDirectories(root.resolve("Probe"))
+    org.junit.Assume.assumeTrue("the volume tells case apart",
+      java.nio.file.Files.exists(root.resolve("probe")) && java.nio.file.Files.isSameFile(probe, root.resolve("probe")))
+    val msg = assertIae(TaskDag.build(Seq(
+      task("SELECT 1 AS k", viewName = "upper", outputPath = s"$root/out/T"),
+      task("SELECT 1 AS k", viewName = "lower", outputPath = s"$root/out/t")), Set.empty, vars))
+    assertEquals(s"Tasks at index 0 ('upper') and index 1 ('lower') both write to '$root/out/T' ('$root/out/t' is " +
+      "the same directory)", msg)
+  }
+
   @Test def independentRoots(): Unit = {
     val a = task("SELECT * FROM events", viewName = "ea")
     val b = task("SELECT * FROM users", viewName = "ub")

@@ -3015,6 +3015,20 @@ and what a user is told when one SQL file is wrong
   `aTaskWhoseSqlFileCannotBeReadIsNamedBesideTheOthers`,
   `DirectoryJobLoaderTest.aJobsSqlAndConfigFilesAreUtf8WithAByteOrderMarkSkipped`,
   `CliTest.aTableWhoseSqlDoesNotParseIsNamedAndTheJobDoesNotStart`).
+- **Two tasks' outputs were compared as text.** `TaskDag.build` refused two
+  tasks writing to the same rendered string only, so table `a` with
+  `{"partitionBy": "../b"}` beside table `b` ran: three runs gave two
+  outcomes, one of them `out/b/_run.json` naming task `a` with `a`'s rows.
+  Now two tasks collide by the directory each writes (`OutputPlace`): made
+  absolute and normalized, its existing part with links resolved, and in one
+  case on a volume that does not tell case apart (macOS's default, asked of
+  the volume by whether a name with its case changed is the same file); the
+  same directory, or one inside the other, does not start the job
+  (`TaskDagTest.twoTasksCollideByTheDirectoryEachWritesNotItsText`,
+  `namesDifferingOnlyByCaseCollideWhereTheVolumeIgnoresCase`,
+  `DirectoryJobLoaderTest.aTableWhosePartitionLeadsIntoAnotherTablesDirectoryDoesNotStartTheJob`).
+  Two names that differ only in their Unicode normalization, which macOS's
+  volume also takes for one, are not compared so.
 
 ## What the literature oracles held out (2026-11-02, held for the user)
 

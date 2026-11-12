@@ -187,6 +187,24 @@ class DirectoryJobLoaderTest {
       "at offset 18, 0xE9, is no part of a UTF-8 character; save the file as UTF-8", refused)
   }
 
+  /** A table whose `partitionBy` leads out of its directory into another
+    * table's does not start the job: `a` with `"../b"` beside `b` ran, and a
+    * run could leave `out/b/_run.json` naming `a` with `a`'s rows
+    * (plans/testing/30, finding 4). */
+  @Test def aTableWhosePartitionLeadsIntoAnotherTablesDirectoryDoesNotStartTheJob(): Unit = {
+    val jobDir = tmpDir("djl-collide-")
+    writeFile(jobDir.resolve("tables/a/main.sql"), "SELECT 1 AS k")
+    writeFile(jobDir.resolve("tables/a/output.json"), """{"partitionBy": "../b"}""")
+    writeFile(jobDir.resolve("tables/b/main.sql"), "SELECT 2 AS k")
+    val out = tmpDir("djl-collide-out-")
+    val result = DirectoryJobLoader.load(jobDir, outputDir = Some(out.toString)).run()
+    assertFalse(result.succeeded)
+    assertEquals(Nil, result.tasks)
+    assertEquals(Some(s"Tasks at index 0 ('a') and index 1 ('b') both write to '$out/a/../b' ('$out/b' is the same " +
+      "directory)"), result.error)
+    assertFalse(Files.exists(out.resolve("b")))
+  }
+
   @Test def loadsValidationsFromValidationsDir(): Unit = {
     val jobDir = tmpDir("djl-val-")
     writeFile(jobDir.resolve("data/x.csv"), "id\n1\n2\n")

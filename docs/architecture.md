@@ -1359,6 +1359,11 @@ one place (plans/testing/30, decisions 1 and 2):
   character, as a path holding `*` is none on Windows. `TaskRunRecord.discover`
   reads a templated output path the same way: nothing outside a `{{ ... }}` is
   a pattern.
+- **Where an output writes** (`job/OutputPlace`). Two tasks' outputs are
+  compared by the directory each writes, never by their text: absolute and
+  normalized, the part that exists with its links resolved, in lower case on
+  a volume that does not tell case apart. `TaskDag.build` refuses two tasks
+  writing one directory, or one inside the other's.
 
 ### 4. Run records and historical-run discovery
 
