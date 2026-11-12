@@ -149,14 +149,9 @@ object PlanRoundTrip {
   private def shape(s: Schema): Schema =
     Schema(s.fields.map(f => Field(f.name.toLowerCase(Locale.ROOT), f.dataType)))
 
-  /** A float's bits, which tell -0.0 from 0.0 and hold NaN equal to itself,
-    * where Scala's `==` on two boxed floats does neither. */
-  final case class FloatBits(bits: Long)
-
   private def erase(e: Expr): Expr = e match {
     case ColRefExpr(i, _, t) => ColRefExpr(i, "", t)
-    case LitExpr(d: java.lang.Double, t) => LitExpr(FloatBits(java.lang.Double.doubleToLongBits(d)), t)
-    case LitExpr(f: java.lang.Float, t) => LitExpr(FloatBits(java.lang.Float.floatToIntBits(f).toLong), t)
+    // Equal as LitExpr.equals has it: of one type, with the same bits.
     case l: LitExpr => l
     case CastExpr(c, t) => CastExpr(erase(c), t)
     case DecimalCastExpr(c, t) => DecimalCastExpr(erase(c), t)

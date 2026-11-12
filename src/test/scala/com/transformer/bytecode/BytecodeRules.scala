@@ -216,7 +216,11 @@ object BytecodeRules {
         "the bits of a decimal's doubleValue, which equal decimals share whatever their scales; no float key"),
       Allow("com.transformer.write.parquet.ColumnEncoder", "write",
         "a parquet column stores each FLOAT and DOUBLE as itself, -0.0 apart from 0.0 and every NaN as the one " +
-          "parquet-mr's plain writer writes: its dictionary keys values to store, not values = compares")))
+          "parquet-mr's plain writer writes: its dictionary keys values to store, not values = compares"),
+      Allow("com.transformer.sql.plan.LitExpr$", "bits",
+        "decided (plans/testing/28, decision 1): two literals are the same expression when they are of one type " +
+          "with the same bits, every NaN one, so -0.0 and 0.0, which print differently, are two; it matches " +
+          "expressions the binder reads, never two values a query compares")))
 
   val R4StringOrder: Rule = Rule("R4", "string ordering", Engine,
     membersInstead("java/lang/String", "Ops.cmp(a, b)", "compareTo", "compareToIgnoreCase") ++

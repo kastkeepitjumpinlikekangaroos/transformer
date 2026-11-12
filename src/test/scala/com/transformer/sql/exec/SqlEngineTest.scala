@@ -3805,6 +3805,49 @@ class SqlEngineTest {
       rows("SELECT UPPER(t.s) AS us, COUNT(*) AS c FROM t GROUP BY s ORDER BY 1"))
   }
 
+  /** Two bound expressions are the same expression when they are written
+    * alike, a literal the same as another of its type with the same bits,
+    * every NaN one (decision 1 of plans/testing/28). They were compared as
+    * case classes, a boxed number by `=`: a NaN is not itself there, so
+    * `GROUP BY s = 'NaN'` refused its own SELECT item, `GROUP BY 1` too, and
+    * -0.0 is 0.0, so a SELECT item read a GROUP BY key it was not, and an
+    * aggregate or a window spelled with the other zero read the first's
+    * slot and printed its zero. */
+  @Test def anExpressionIsTheSameAsOneWrittenAlikeItsNaNsAndZerosIncluded(): Unit = {
+    val cat = scalaView(DataType.DoubleType, 1.5, Double.NaN, 2.5, null, -0.0, 0.0)
+    def rows(sql: String): Seq[Seq[String]] = {
+      val q = SqlEngine.execute(sql, cat)
+      collectAllRows(q).map(r => q.schema.fieldNames.map(n => String.valueOf(r(n))))
+    }
+    val byNaN = Seq(Seq("null", "1"), Seq("false", "4"), Seq("true", "1"))
+    assertEquals(byNaN, rows("SELECT s = 'NaN' AS k, COUNT(*) AS n FROM v GROUP BY s = 'NaN' ORDER BY k"))
+    assertEquals(byNaN, rows("SELECT s = 'NaN' AS k, COUNT(*) AS n FROM v GROUP BY 1 ORDER BY 1"))
+    // Through ORDER BY, HAVING and a window's PARTITION BY.
+    assertEquals(byNaN, rows("SELECT s = 'NaN' AS k, COUNT(*) AS n FROM v GROUP BY s = 'NaN' ORDER BY s = 'NaN'"))
+    assertEquals(Seq(Seq("true", "1")),
+      rows("SELECT s = 'NaN' AS k, COUNT(*) AS n FROM v GROUP BY s = 'NaN' HAVING s = 'NaN'"))
+    assertEquals(byNaN, rows("SELECT s = 'NaN' AS k, SUM(COUNT(*)) OVER (PARTITION BY s = 'NaN') AS n FROM v " +
+      "GROUP BY s = 'NaN' ORDER BY k"))
+    assertEquals(Seq(Seq("NaN", "2")),
+      rows("SELECT COALESCE(s, CAST('NaN' AS DOUBLE)) AS k, COUNT(*) AS n FROM v " +
+        "GROUP BY COALESCE(s, CAST('NaN' AS DOUBLE)) HAVING COALESCE(s, CAST('NaN' AS DOUBLE)) > 3"))
+    // A SELECT item, an ORDER BY key or a window's key with the other zero
+    // is another expression, which reads s outside the GROUP BY key.
+    val rule = "Column 's' must appear in GROUP BY or inside an aggregate"
+    assertEquals(rule, bindRejection(
+      "SELECT COALESCE(s, '-0.0') AS k, COUNT(*) AS n FROM v GROUP BY COALESCE(s, '0.0')", cat))
+    assertEquals(rule, bindRejection(
+      "SELECT COUNT(*) AS n FROM v GROUP BY COALESCE(s, '0.0') ORDER BY COALESCE(s, '-0.0')", cat))
+    assertEquals(rule, bindRejection(
+      "SELECT SUM(COUNT(*)) OVER (PARTITION BY COALESCE(s, '-0.0')) AS w FROM v GROUP BY COALESCE(s, '0.0')", cat))
+    // An aggregate and a window spelled with each zero are two, each with its own value.
+    assertEquals(Seq(Seq("-0.0", "0.0")),
+      rows("SELECT MAX(COALESCE(s, '-0.0')) AS a, MAX(COALESCE(s, '0.0')) AS b FROM v WHERE s IS NULL"))
+    assertEquals(Seq(Seq("-0.0", "0.0")),
+      rows("SELECT MAX(COALESCE(s, '-0.0')) OVER () AS a, MAX(COALESCE(s, '0.0')) OVER () AS b FROM v " +
+        "WHERE s IS NULL"))
+  }
+
   /** A window function in a grouped query reads the groups' aggregates.
     * `SUM(COUNT(*)) OVER ()` threw `NoSuchElementException: key not found:
     * count(*)` unless the SELECT list held `COUNT(*)` too, and so did an

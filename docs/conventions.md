@@ -291,6 +291,15 @@ specific traps.
   literal. Where two spellings must be one expression, a GROUP BY key and the
   SELECT item that reads it, compare the bound expressions, which see through
   parentheses, qualifiers and case, rather than the text.
+- **Two bound expressions are the same expression when they are `==`, and
+  only then.** Every bound node is a case class, equal to another field by
+  field, and a literal is equal to another of its type with the same bits,
+  every NaN one (`LitExpr.equals`, decision 1 of plans/testing/28), so a NaN
+  key is itself and `-0.0` is not `0.0`. That is the one function the binder
+  asks wherever it matches a SELECT item, a HAVING or ORDER BY key or a
+  window's key to a GROUP BY key, or finds an aggregate or a window spelled
+  twice; compare bound expressions with it, never by a value comparison
+  (`Ops.eq`, which calls the two zeros equal) or by a printed form.
 - **A slot the binder makes is addressed by its position, never by a name.**
   A name the binder invents (`_agg0`, `_win0`, `_order0`) is one a query can
   write too, so a lookup by name finds the user's column first; resolve a

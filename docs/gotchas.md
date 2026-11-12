@@ -2876,6 +2876,25 @@ the same, and what a name in scope refers to
   `QueryCatalogTest.aCteNamedAsTheTableItReadsReadsTheTable`). In `transformer
   query` such a statement's views go in a WITH of their own around it, since
   the statement's own WITH defines the name again.
+- **Two expressions were the same when their case classes were `==`, and a
+  literal compared its boxed value by `=`.** The binder matches a SELECT
+  item, a HAVING or ORDER BY key and a window's PARTITION BY key to a GROUP BY
+  key, and an aggregate or a window spelled twice to its slot, by `==` on the
+  bound expressions, and under `=` on numbers a NaN is not itself and `-0.0`
+  is `0.0`. So `SELECT x = 'NaN' AS k, COUNT(*) FROM t GROUP BY x = 'NaN'`
+  was refused, `Column 'x' must appear in GROUP BY or inside an aggregate`,
+  and `GROUP BY 1` too, while `SELECT COALESCE(x, '-0.0') AS k ... GROUP BY
+  COALESCE(x, '0.0')` was accepted and printed `0.0` for the group its SELECT
+  item called `-0.0`; `MAX(COALESCE(x, '-0.0'))` beside `MAX(COALESCE(x,
+  '0.0'))` read one slot, and so did two windows. Decision 1 (a) of the plan,
+  taken as recommended while the user was away (2026-11-10, not yet
+  confirmed): two literals are the same when they are of one type with the
+  same bits, every NaN one (`LitExpr.equals`), so the first statement binds
+  and the second is refused
+  (`SqlEngineTest.anExpressionIsTheSameAsOneWrittenAlikeItsNaNsAndZerosIncluded`;
+  `NamesFuzzTest.fuzzASelectItemWrittenAsItsGroupByKeyReadsIt`, which fails
+  at seed 5 at c16026a). The plan round trip's oracle had the same rule of
+  its own (`FloatBits`), which it now reads from `LitExpr`.
 
 - **A window frame written as its start alone failed a job at its start.**
   `TaskDag.viewsRead` read a task's tables with JSqlParser's

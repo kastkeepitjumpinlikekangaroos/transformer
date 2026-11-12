@@ -1366,7 +1366,12 @@ says the rule, `Column 'a' must appear in GROUP BY or inside an aggregate`. A
 it is: `SELECT t.a, COUNT(*) FROM t GROUP BY a` reads the key, and so do
 `SELECT UPPER(s) || '!' ... GROUP BY UPPER(s)`, `CASE WHEN a % 2 = 0 ...` and
 `HAVING a % 2 = 1` over `GROUP BY a % 2`, and `GROUP BY (a % 2), s`; a
-different expression (`1 + a` for a key `a + 1`) is not the key. A name two
+different expression (`1 + a` for a key `a + 1`) is not the key. Two literals
+are the same when they are of one type with the same bits, every NaN one:
+`SELECT x = 'NaN' AS k ... GROUP BY x = 'NaN'` reads its key, and
+`COALESCE(x, '-0.0')` is not the key `COALESCE(x, '0.0')`, since the two zeros
+print differently; an aggregate or a window written once with each zero is two,
+each with its own value. A name two
 inputs have is as ambiguous in an aggregate query as in `WHERE`. A window
 function in a grouped query reads the groups' aggregates: `SUM(COUNT(*)) OVER
 ()` adds up the groups' counts. (A key used to be matched by its text and only

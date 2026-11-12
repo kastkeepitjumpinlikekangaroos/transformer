@@ -126,14 +126,46 @@ private[plan] object Operand {
     }
 }
 
-/** Literal. `value` must be of the type implied by `dataType` (or `null`). */
+/** Literal. `value` must be of the type implied by `dataType` (or `null`).
+  *
+  * Two literals are the same expression when they are of one type and their
+  * values are the same bit for bit, every NaN one value: `'NaN'` read as a
+  * DOUBLE is the literal another `'NaN'` is, and `-0.0` is not `0.0`, which
+  * prints otherwise (decision 1 of plans/testing/28). Every bound expression
+  * is a case class, equal to another field by field, so this is the one rule
+  * the binder reads at a literal wherever it asks whether two expressions are
+  * the same: a SELECT item, a HAVING or an ORDER BY key, or a window's
+  * PARTITION BY key, and its GROUP BY key; an aggregate or a window spelled
+  * twice, and its slot. A case class compares a boxed number by `=` on
+  * numbers, under which a NaN is not itself, so `GROUP BY x = 'NaN'` refused
+  * its own SELECT item; and under which `-0.0` is `0.0`, so `COALESCE(x,
+  * '-0.0')` read the key `COALESCE(x, '0.0')`, and printed its zero. */
 final case class LitExpr(value: Any, dataType: DataType) extends Expr {
   def eval(batch: ColumnarBatch, row: Int): Any = value
 
   override def evalVec(batch: ColumnarBatch): ColumnVector = LitExpr.broadcast(value, dataType, batch.numRows)
+
+  override def equals(other: Any): Boolean = other match {
+    case that: LitExpr =>
+      dataType == that.dataType && LitExpr.bits(value, dataType) == LitExpr.bits(that.value, dataType)
+    case _ => false
+  }
+
+  override def hashCode: Int = (dataType, LitExpr.bits(value, dataType)).##
 }
 
 object LitExpr {
+
+  /** A literal's value as [[LitExpr.equals]] compares it: a FLOAT or a
+    * DOUBLE as its bits, every NaN one; a BINARY as its bytes; any other as
+    * itself. */
+  private[plan] def bits(value: Any, t: DataType): Any = (value, t) match {
+    case (n: java.lang.Number, DataType.DoubleType) => java.lang.Double.doubleToLongBits(n.doubleValue)
+    case (n: java.lang.Number, DataType.FloatType) => java.lang.Float.floatToIntBits(n.floatValue)
+    case (b: Array[Byte], _) => scala.collection.immutable.ArraySeq.unsafeWrapArray(b)
+    case _ => value
+  }
+
   /** `value`, of `dataType`, on each of `n` rows. Specialized for primitive
     * types so the fill is one `Arrays.fill` instead of N `setBoxed` calls. */
   def broadcast(value: Any, dataType: DataType, n: Int): ColumnVector = {

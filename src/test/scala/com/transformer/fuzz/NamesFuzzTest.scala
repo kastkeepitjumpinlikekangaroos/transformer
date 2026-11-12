@@ -105,6 +105,37 @@ class NamesFuzzTest {
       oldRuleWrong.size >= GuardSeeds / 2)
   }
 
+  // ---- W2: when two expressions are the same ------------------------------------
+
+  @Test def fuzzASelectItemWrittenAsItsGroupByKeyReadsIt(): Unit =
+    Props.forAll[GroupKey](
+      name = "names-group-key",
+      gen = genGroupKey,
+      shrink = _ => Iterator.empty,
+      count = Props.seedCountOr(DefaultSeeds)
+    ) { key => keyedAlike(key); () }
+
+  /** Over a fixed sample of keys, every literal kind, NaN, both zeros and
+    * both infinities are drawn, most keys bind, and most of those carry a
+    * float zero whose other sign the property writes. */
+  @Test def theKeysHoldEveryLiteralKindAndEachSpecialFloat(): Unit = {
+    val counts = mutable.HashMap.empty[String, Int].withDefaultValue(0)
+    (0 until GuardSeeds).foreach { i =>
+      val key = genGroupKey(new Rng(GuardBase + i))
+      val verdict = keyedAlike(key)
+      counts(verdict) += 1
+      if (verdict == "bound") {
+        key.kinds.foreach(k => counts(s"kind $k") += 1)
+        counts("zero flips") += key.zeroFlips.size
+      }
+    }
+    val report = counts.toSeq.sortBy(_._1).mkString(", ")
+    println(s"[names-group-key] $report")
+    assertTrue(s"too few keys bind: $report", counts("bound") >= GuardSeeds * 3 / 4)
+    LiteralKinds.foreach(k => assertTrue(s"no bound key draws a $k literal: $report", counts(s"kind $k") >= GuardSeeds / 50))
+    assertTrue(s"too few zero flips: $report", counts("zero flips") >= GuardSeeds / 12)
+  }
+
   /** The finding, and the shapes beside it, by hand. */
   @Test def aCteNamedAsTheTableItReadsReadsTheTable(): Unit = {
     val catalog = SqlTextGen.ReferenceTables.catalog()
@@ -134,6 +165,125 @@ object NamesFuzzTest {
     (q, table) => s"WITH $table AS ($q) SELECT * FROM $table",
     (q, table) => s"WITH x AS (SELECT * FROM $table), $table AS (SELECT * FROM x), q AS ($q) SELECT * FROM q",
     (q, table) => s"WITH y AS (WITH $table AS ($q) SELECT * FROM $table) SELECT * FROM y")
+
+  // ---- W2: GROUP BY keys ----------------------------------------------------------
+
+  /** A GROUP BY key over `t`, SqlTextGen's reference table, as SQL: `sql`
+    * reads a column; `kinds` are the kinds of literal it writes
+    * ([[LiteralKinds]]); `zeroFlips` are the key once for each FLOAT or
+    * DOUBLE zero it writes, with that zero's sign the other. */
+  final case class GroupKey(sql: String, kinds: Set[String], zeroFlips: Seq[String]) {
+    override def toString: String = s"GroupKey($sql)"
+  }
+
+  /** What a key's literals are: each type's, and NaN, both zeros and both
+    * infinities of a FLOAT and a DOUBLE. */
+  val LiteralKinds: Seq[String] = Seq("INT", "BIGINT", "DECIMAL", "DOUBLE", "FLOAT", "STRING", "BOOLEAN", "DATE",
+    "TIMESTAMP", "NULL", "NaN", "0.0", "-0.0", "Infinity", "-Infinity")
+
+  /** A literal as written, its kinds, its text with a zero's sign the other
+    * when it is a FLOAT or DOUBLE zero, and whether arithmetic takes it (a
+    * string literal is read as a number beside one only where values meet,
+    * and arithmetic refuses text). */
+  private final case class Lit(sql: String, kinds: Set[String], flipped: Option[String] = None, arithmetic: Boolean = true)
+
+  /** One type a key can be of: SQL reading a column of it, and its literals. */
+  private final case class KeyType(name: String, columns: Seq[String], literals: Seq[Lit], numeric: Boolean)
+
+  private def floatLiterals(kind: String, cast: String => String, bare: Boolean): Seq[Lit] = {
+    def special(text: String, k: String, flipped: Option[String] = None): Seq[Lit] =
+      Seq(Lit(cast(text), Set(k, kind), flipped.map(cast))) ++
+        (if (bare) Seq(Lit(s"'$text'", Set(k, kind), flipped.map(f => s"'$f'"), arithmetic = false)) else Nil)
+    special("NaN", "NaN") ++ special("0.0", "0.0", Some("-0.0")) ++ special("-0.0", "-0.0", Some("0.0")) ++
+      special("Infinity", "Infinity") ++ special("-Infinity", "-Infinity") ++ special("2.5", kind)
+  }
+
+  private val KeyTypes: Seq[KeyType] = Seq(
+    KeyType("DOUBLE", Seq("f", "ABS(f)"), floatLiterals("DOUBLE", t => s"CAST('$t' AS DOUBLE)", bare = true) :+
+      Lit("1.5", Set("DOUBLE")), numeric = true),
+    KeyType("FLOAT", Seq("CAST(f AS FLOAT)"), floatLiterals("FLOAT", t => s"CAST('$t' AS FLOAT)", bare = false),
+      numeric = true),
+    KeyType("INT", Seq("a", "b"), Seq(Lit("1", Set("INT")), Lit("0", Set("INT")), Lit("-2", Set("INT"))), numeric = true),
+    KeyType("BIGINT", Seq("CAST(a AS BIGINT)"),
+      Seq(Lit("3000000000", Set("BIGINT")), Lit("CAST(7 AS BIGINT)", Set("BIGINT"))), numeric = true),
+    KeyType("DECIMAL", Seq("d"), Seq(Lit("1.50", Set("DECIMAL")), Lit("0.00", Set("DECIMAL")), Lit("-2.5", Set("DECIMAL"))),
+      numeric = true),
+    KeyType("STRING", Seq("s"), Seq(Lit("'x'", Set("STRING")), Lit("'NaN'", Set("STRING")), Lit("''", Set("STRING")),
+      Lit("'-0.0'", Set("STRING"))), numeric = false),
+    KeyType("BOOLEAN", Seq("(a > 1)"), Seq(Lit("TRUE", Set("BOOLEAN")), Lit("FALSE", Set("BOOLEAN"))), numeric = false),
+    KeyType("DATE", Seq("dt"), Seq(Lit("DATE '2024-02-29'", Set("DATE"))), numeric = false),
+    KeyType("TIMESTAMP", Seq("ts"), Seq(Lit("TIMESTAMP '2024-03-10 07:00:00'", Set("TIMESTAMP"))), numeric = false))
+
+  /** A piece of a key's text: plain SQL, or a literal. */
+  private sealed trait Piece
+  private final case class Text(sql: String) extends Piece
+  private final case class Literal(lit: Lit) extends Piece
+
+  /** A key of type `t`, `depth` levels deep: a column of it, or one of the
+    * shapes a key is written in around a smaller key and literals. */
+  private def genKeyOf(rng: Rng, t: KeyType, depth: Int): Seq[Piece] = {
+    def lit(of: KeyType, arithmetic: Boolean = false): Piece = {
+      val pool = if (arithmetic) of.literals.filter(_.arithmetic) else of.literals
+      Literal(if (!arithmetic && rng.bool(0.1)) Lit("NULL", Set("NULL")) else rng.oneOf(pool))
+    }
+    def inner(of: KeyType): Seq[Piece] = genKeyOf(rng, of, depth - 1)
+    if (depth == 0) Seq(Text(rng.oneOf(t.columns)))
+    else {
+      val boolean = KeyTypes.find(_.name == "BOOLEAN").get
+      val shapes: Seq[() => Seq[Piece]] = Seq(
+        () => Seq(Text("COALESCE(")) ++ inner(t) ++ Seq(Text(", "), lit(t), Text(")")),
+        () => Seq(Text("NULLIF(")) ++ inner(t) ++ Seq(Text(", "), lit(t), Text(")")),
+        () => Seq(Text("CASE WHEN ")) ++ inner(boolean) ++ Seq(Text(" THEN "), lit(t), Text(" ELSE ")) ++ inner(t) ++
+          Seq(Text(" END"))) ++
+        (if (t.numeric) Seq(() => inner(t) ++ Seq(Text(rng.oneOf(Seq(" + ", " * "))), lit(t, arithmetic = true))) else Nil) ++
+        (if (t.name == "BOOLEAN") Seq(
+          () => {
+            val of = rng.oneOf(KeyTypes)
+            inner(of) ++ Seq(Text(rng.oneOf(Seq(" = ", " <> ", " < ", " >= "))), lit(of))
+          },
+          () => {
+            val of = rng.oneOf(KeyTypes)
+            inner(of) ++ Seq(Text(" IN ("), lit(of), Text(", "), lit(of), Text(")"))
+          }) else Nil)
+      rng.oneOf(shapes)()
+    }
+  }
+
+  def genGroupKey(rng: Rng): GroupKey = {
+    val pieces = genKeyOf(rng, rng.oneOf(KeyTypes), rng.between(1, 3))
+    def render(flip: Int): String = pieces.zipWithIndex.map {
+      case (Text(sql), _) => sql
+      case (Literal(l), i) => if (i == flip) l.flipped.get else l.sql
+    }.mkString
+    val literals = pieces.collect { case Literal(l) => l }
+    val flips = pieces.indices.filter(i => pieces(i) match { case Literal(l) => l.flipped.isDefined; case _ => false })
+    GroupKey(render(-1), literals.flatMap(_.kinds).toSet, flips.map(render))
+  }
+
+  /** Whether a SELECT item written as its GROUP BY key `key` reads it, and
+    * one with a zero of the other sign does not: `bound` when they do, as
+    * the key binds alone; `refused` when the key does not bind alone. */
+  def keyedAlike(key: GroupKey): String = {
+    val catalog = SqlTextGen.ReferenceTables.catalog()
+    def refusal(sql: String): Option[String] =
+      try { val _ = LogicalBuilder.build(sql, catalog); None }
+      catch { case e: IllegalArgumentException => Some(e.getMessage) }
+    if (refusal(s"SELECT ${key.sql} AS k FROM t").isDefined) return "refused"
+    val k = key.sql
+    Seq(
+      s"SELECT $k AS k, COUNT(*) AS n FROM t GROUP BY $k",
+      s"SELECT $k AS k, COUNT(*) AS n FROM t GROUP BY 1",
+      s"SELECT $k AS k, COUNT(*) AS n FROM t GROUP BY $k HAVING ($k) IS NOT NULL ORDER BY $k",
+      s"SELECT $k AS k, SUM(COUNT(*)) OVER (PARTITION BY $k) AS w FROM t GROUP BY $k"
+    ).foreach { sql =>
+      refusal(sql).foreach(why => throw new AssertionError(s"a SELECT item written as its GROUP BY key is refused:\n  $sql\n  $why"))
+    }
+    key.zeroFlips.foreach { other =>
+      val sql = s"SELECT $other AS k, COUNT(*) AS n FROM t GROUP BY $k"
+      if (refusal(sql).isEmpty) throw new AssertionError(s"a SELECT item with a zero of the other sign reads the GROUP BY key:\n  $sql")
+    }
+    "bound"
+  }
 
   def queryCatalog(qc: QueryCase): Catalog = {
     val c = new Catalog
