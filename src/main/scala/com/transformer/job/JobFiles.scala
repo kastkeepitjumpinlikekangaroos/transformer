@@ -2,7 +2,7 @@ package com.transformer.job
 
 import com.transformer.core.PathScheme
 
-import java.nio.file.{Files, Path, Paths, StandardCopyOption}
+import java.nio.file.{Files, Path, StandardCopyOption}
 import scala.jdk.CollectionConverters._
 import scala.util.control.NonFatal
 
@@ -371,9 +371,12 @@ ${parts.mkString(",\n")}
   private def relativizeIfUnder(jobDir: Path, path: String): String = {
     if (PathScheme.of(path).isDefined) return path
     try {
-      val candidate = Paths.get(path).toAbsolutePath.normalize()
+      // On the job directory's own file system, and written with `/`, as a
+      // config's paths are on every system: Windows' relative path is
+      // `data\x.csv`, which another system reads as one file's name.
+      val candidate = jobDir.getFileSystem.getPath(path).toAbsolutePath.normalize()
       val anchor = jobDir.toAbsolutePath.normalize()
-      if (candidate.startsWith(anchor)) anchor.relativize(candidate).toString
+      if (candidate.startsWith(anchor)) anchor.relativize(candidate).iterator().asScala.mkString("/")
       else path
     } catch {
       case NonFatal(_) => path

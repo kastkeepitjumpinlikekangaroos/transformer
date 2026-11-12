@@ -1373,7 +1373,12 @@ one place (plans/testing/30, decisions 1 and 2):
   `InputFilePath.baseDir` (a directory job's job directory), is never a
   pattern, whether the path is given relative or joined to it already.
   Whether a path is absolute is asked of its part before any pattern
-  character, as a path holding `*` is none on Windows. `TaskRunRecord.discover`
+  character, as a path holding `*` is none on Windows, and a pattern's
+  directories are separated by `/` and the file system's own separator. A
+  pattern whose walk starts at a link to a directory walks the directory, its
+  files keeping the link's spelling. `job:job_paths_test` holds these, and
+  every other path the job module builds from text, to Windows' rules on a
+  Jimfs file system. `TaskRunRecord.discover`
   reads a templated output path the same way: nothing outside a `{{ ... }}` is
   a pattern.
 - **Where an output writes** (`job/OutputPlace`). Two tasks' outputs are

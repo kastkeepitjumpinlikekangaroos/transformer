@@ -2,7 +2,7 @@ package com.transformer.job
 
 import com.transformer.core.PathScheme
 
-import java.nio.file.{Files, Path, Paths}
+import java.nio.file.{FileSystem, FileSystems, Files, Path}
 import java.util.Locale
 import scala.jdk.CollectionConverters._
 import scala.util.control.NonFatal
@@ -18,9 +18,9 @@ object OutputPlace {
 
   /** The names from the root `rendered` writes at, the root first; None for
     * a remote path, which v1 does not write, or text that is no path here. */
-  def of(rendered: String): Option[Vector[String]] =
+  def of(rendered: String, fs: FileSystem = FileSystems.getDefault): Option[Vector[String]] =
     if (PathScheme.isRemote(rendered)) None
-    else try Some(names(Paths.get(PathScheme.local(rendered)).toAbsolutePath.normalize()))
+    else try Some(names(fs.getPath(PathScheme.local(rendered, fs)).toAbsolutePath.normalize()))
     catch { case NonFatal(_) => None }
 
   private def names(p: Path): Vector[String] = {

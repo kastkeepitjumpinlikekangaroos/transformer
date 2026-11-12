@@ -4,7 +4,9 @@ import com.transformer.core.{Catalog, CatalogView, Chaos, ColumnarBatch, Execute
 import com.transformer.core.metrics.{MetricsCollector, TaskMetricsRecord}
 import com.transformer.temporal.{TemplateRenderer, TemporalVariables}
 
-import java.nio.file.{Files, Paths}
+import com.transformer.read.csv.PathGlob
+
+import java.nio.file.{FileSystems, Files, Paths}
 import java.time.Instant
 import java.util.Locale
 import java.util.concurrent.{Callable, LinkedBlockingQueue}
@@ -996,11 +998,11 @@ final case class DataJob(
   }
 
   /** `path` made absolute against the working directory, as the run reads and
-    * writes it, a `file://` path as its local one; a remote path, or one that
-    * is no path here (a glob on Windows), as it is. */
+    * writes it, a `file://` path as its local one and a pattern's literal part
+    * normalized ([[PathGlob.absolute]]); a remote path as it is. */
   private def absolute(path: String): String =
     if (PathScheme.isRemote(path)) path
-    else try Paths.get(PathScheme.local(path)).toAbsolutePath.normalize().toString catch { case NonFatal(_) => path }
+    else try PathGlob.absolute(FileSystems.getDefault, PathScheme.local(path)) catch { case NonFatal(_) => path }
 
   /** How a failed input load reads in the run's records: the reason a task
     * that reads the input is skipped with, and the input's warning. */

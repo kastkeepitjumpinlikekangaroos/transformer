@@ -3092,6 +3092,24 @@ and what a user is told when one SQL file is wrong
   9,356 ranged inputs a task reads, beside 23,034 partitioned outputs), and a
   job test reads one in ranges, a part file a range
   (`DirectoryJobLoaderTest.aCsvInputReadInRangesIsAPartitionARange`).
+- **The ground a job stands on had no test.** No job test set a permission,
+  used a link, or a directory with a space or a letter past ASCII, and none
+  ran by Windows' rules though the jar ships JavaFX for Windows. Probing them
+  found one defect: a glob whose walk starts at a link to a directory
+  (`data/events/'*'.csv` with `data/events` a link) matched nothing, as
+  `Files.walk` follows no link, not even the one it starts at (a literal path
+  through the link was read); it now walks the directory. By Windows' rules
+  (decision 5 (a), on an in-memory Jimfs file system): a relative glob's
+  recorded path stayed relative, `Paths.get` of a `*` being no path there,
+  and `JobFiles` wrote a path under the job directory as `data\x.csv` into a
+  `config.json`; the first is made absolute up to its pattern
+  (`PathGlob.absolute`) and the second is written with `/`
+  (`JobPathsTest.aLinkedJobDirectoryAndALinkedDataDirectoryAreRead`,
+  `aJobUnderALongPathOrNamesPastAsciiRuns`,
+  `anUnwritableOutputAndAnUnreadableInputFailWhatTheyMust`,
+  `twoTablesWhoseNamesDifferOnlyByCaseAreRefused`,
+  `everyPathTheJobModuleBuildsFromTextFollowsWindowsRules`). A failed file
+  operation's message is still only its path (plans/testing/26).
 
 ## What the literature oracles held out (2026-11-02, held for the user)
 

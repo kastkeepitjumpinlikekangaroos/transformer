@@ -135,16 +135,31 @@ object PathGlob {
     val pattern = segments.drop(firstGlob).mkString("/")
     if (!Files.isDirectory(start)) return Seq.empty
     val matcher = fs.getPathMatcher(s"glob:$pattern")
+    // A start that is a link to a directory is walked as that directory, its
+    // files keeping the spelling the path was written with: the walk follows
+    // no link, so a pattern under a linked data directory matched nothing.
+    val walked = if (Files.isSymbolicLink(start)) start.toRealPath() else start
     val results = mutable.ArrayBuffer.empty[Path]
-    val stream = Files.walk(start)
+    val stream = Files.walk(walked)
     try {
       val it = stream.iterator()
       while (it.hasNext) {
         val p = it.next()
-        if (Files.isRegularFile(p) && !isHidden(p) && matcher.matches(start.relativize(p))) results += p
+        val rel = walked.relativize(p)
+        if (Files.isRegularFile(p) && !isHidden(p) && matcher.matches(rel)) results += start.resolve(rel)
       }
     } finally stream.close()
     results.sortBy(_.toString).toVector
+  }
+
+  /** `path` made absolute against the working directory of `fs` and
+    * normalized up to its first pattern character, the rest as written: a
+    * pattern is no path on Windows, where the whole was kept relative. */
+  def absolute(fs: FileSystem, path: String): String = {
+    val lead = literalLead(fs, path)
+    val rest = path.substring(lead.length)
+    val p = fs.getPath(lead).toAbsolutePath.normalize().toString
+    if (rest.isEmpty) p else p.stripSuffix(fs.getSeparator) + fs.getSeparator + rest
   }
 
   private def isHidden(p: Path): Boolean = {

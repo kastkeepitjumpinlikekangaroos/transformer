@@ -2511,6 +2511,18 @@ JDK 21 or newer (tested through JDK 25).
   `ORDER BY change_size DESC`, 16 as it sorts: its 132M rows in 13 s at
   `-Xmx4g`, past a 2 GB heap), or on disk with spill on (`transformer query
   --spill`: the same sort in 25 s at `-Xmx2g`, writing 30 sorted runs).
+- **Windows is tested by its rules, not on Windows.** The jar ships JavaFX
+  for Windows, and every path a job builds from text (an input's glob, a job
+  directory joined to it, a config's relative path, the partition picker's
+  templated path, two outputs compared) is tested against Windows' rules on an
+  in-memory file system that answers as Windows does (drive roots, `\` and
+  `/` both separators, a `*` that is no path, names that ignore case); no
+  test runs on Windows itself. A config writes a path with `/` on every
+  system.
+- **A volume that ignores case** (macOS's default, Windows') takes two names
+  that differ only by case for one: two tables whose outputs differ only so
+  are refused as writing one directory, and two tables or inputs so named are
+  one name to SQL anyway.
 - **An absolute glob is read whole.** A glob written as an absolute path
   (`/data/Projects [work]/*.csv`) under a directory whose name holds `[`, `{`,
   `*` or `?` matches nothing, its directory read as part of the pattern; a
