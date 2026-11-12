@@ -68,8 +68,37 @@ object SqlParser {
     else if (all.exists(_.isInstanceOf[TimeoutException]))
       new IllegalArgumentException("SQL parse error: the parser ran past its time limit, which deeply nested " +
         "CASTs, calls and parentheses can make it do; write the expression with less nesting", e)
-    else stackedSigns(sql).getOrElse(new IllegalArgumentException(s"SQL parse error: ${parserMessage(e)}", e))
+    else stackedSigns(sql).orElse(unknownWord(sql, e))
+      .getOrElse(new IllegalArgumentException(s"SQL parse error: ${parserMessage(e)}", e))
   }
+
+  /** The refusal of a word the grammar reads as any name and then looks up
+    * among a fixed few, finding none of them: the unit of a KSQL window,
+    * `WINDOW TUMBLING (SIZE 30 FORTNIGHTS)`, is one. Java says so in its
+    * words for an enum without that constant, `No enum constant
+    * net.sf.jsqlparser.statement.select.KSQLWindow.TimeUnit.FORTNIGHTS`, the
+    * word upper-cased after the parser's class; the refusal names the word as
+    * `sql` writes it, and where, if `sql` writes it once. */
+  private def unknownWord(sql: String, e: JSQLParserException): Option[IllegalArgumentException] =
+    parserMessage(e) match {
+      case NoEnumConstant(word) =>
+        val written = NameRun.findAllMatchIn(sql).filter(_.matched.equalsIgnoreCase(word)).toList
+        Some(new IllegalArgumentException(written match {
+          case only :: Nil =>
+            val line = 1 + sql.substring(0, only.start).count(_ == '\n')
+            val column = only.start - sql.lastIndexOf('\n', only.start - 1)
+            s"SQL parse error: unknown word '${only.matched}' at line $line, column $column"
+          case _ => s"SQL parse error: unknown word '$word'"
+        }, e))
+      case _ => None
+    }
+
+  /** Java's message for a name no constant of an enum has: the enum's class,
+    * a dot and the name. */
+  private val NoEnumConstant = """No enum constant [\w.$]+\.([^.]+)""".r
+
+  /** A run of the characters a name is written in. */
+  private val NameRun = """[\p{L}\p{N}_$#@]+""".r
 
   /** The refusal of two signs in a row, when they are why `sql` does not
     * parse: the first run of them, if the text with each run written as the

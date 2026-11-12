@@ -3674,6 +3674,26 @@ class SqlEngineTest {
     assertEquals("Only SELECT statements are supported", bindRejection("INSERT INTO t VALUES (1, 2, 'x')", cat))
   }
 
+  /** A word the parser reads as any name and then looks up among a fixed few
+    * is named as the query writes it, and where, when it is none of them: a
+    * KSQL window's unit, which the engine refuses whatever the unit. The
+    * message was Java's for an enum without the constant, `SQL parse error:
+    * No enum constant net.sf.jsqlparser.statement.select.KSQLWindow.TimeUnit.`
+    * and the word upper-cased, which the frontend campaign found at seed
+    * 20261112010373 (plans/testing/28). */
+  @Test def aWordTheParserLooksUpAndFindsNoneOfIsNamedAsWritten(): Unit = {
+    val cat = messageCatalog()
+    assertEquals("SQL parse error: unknown word 'fortnights' at line 2, column 26",
+      bindRejection("SELECT a FROM t\nWINDOW TUMBLING (SIZE 30 fortnights)", cat))
+    assertEquals("SQL parse error: unknown word 'Ω' at line 1, column 42",
+      bindRejection("SELECT a FROM t WINDOW TUMBLING (SIZE 30 Ω)", cat))
+    // Written twice, it is named as the parser reads it, and nowhere.
+    assertEquals("SQL parse error: unknown word 'WEEKS'",
+      bindRejection("SELECT a AS weeks FROM t WINDOW HOPPING (SIZE 30 SECONDS, ADVANCE BY 5 Weeks)", cat))
+    val unit = bindRejection("SELECT a FROM t WINDOW TUMBLING (SIZE 30 SECONDS)", cat)
+    assertTrue(unit, unit.startsWith("WINDOW TUMBLING / HOPPING / SESSION or EMIT CHANGES is not supported"))
+  }
+
   /** A construct the binder does not implement is refused by what SQL calls
     * it. Each message named the class JSqlParser parses it as: `Unsupported
     * expression: ExistsExpression: EXISTS (SELECT 1 FROM u)`, `Unsupported

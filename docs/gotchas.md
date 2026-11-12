@@ -2941,6 +2941,18 @@ the same, and what a name in scope refers to
   same property found the finder casting a CTE that changes a table to a
   query, a `ClassCastException` where the binder refuses the clause by name
   (`TaskDagTest.aCteThatChangesATableReadsTheTablesItNames`).
+- **A word JSqlParser looks up among a fixed few was refused in Java's
+  words.** The grammar reads a KSQL window's unit, `WINDOW TUMBLING (SIZE 30
+  fortnights)`, as any name and then as a constant of its `TimeUnit` enum,
+  so a unit it does not know was `SQL parse error: No enum constant
+  net.sf.jsqlparser.statement.select.KSQLWindow.TimeUnit.FORTNIGHTS`, the
+  parser's class and the word upper-cased, at af3aa00 as since. The refusal
+  names the word as the query writes it and where, `SQL parse error: unknown
+  word 'fortnights' at line 2, column 26`, or as the parser read it where
+  the query writes it twice
+  (`SqlEngineTest.aWordTheParserLooksUpAndFindsNoneOfIsNamedAsWritten`). A
+  KSQL window with a unit it knows is refused by name, as before. Found by
+  the frontend campaign at the plan's last checks (seed 20261112010373).
 
 ## What the literature oracles held out (2026-11-02, held for the user)
 
