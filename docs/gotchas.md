@@ -2997,6 +2997,24 @@ and what a user is told when one SQL file is wrong
   `aFilePathInEveryCaseIsAPathOnThisMachine`,
   `aDirectoryJobsInputWithASchemeIsNeverJoinedToTheJobDirectory`,
   `CliTest.anOutputWithASchemeOtherThanFileFailsTheJob`).
+- **A parse error named no task.** With three tables and one `main.sql`
+  holding `SELEC`, `transformer run` printed `Job FAILED ()` and the parser's
+  message, forty lines of the tokens it expected, naming neither the table nor
+  the file; and the line it named left out the file's leading blank lines,
+  which `SqlParser.parse` trimmed. Now (decision 3) the job does not start,
+  and `TaskDag.build` names every task whose SQL cannot be read, its main SQL
+  or a validation, its file, and the parser's line and column in it, the
+  expected tokens left out; `run` prints `Job FAILED (did not start)`. A
+  task's SQL file and a config file are read by `core/TextFile`, plans/testing/24's rule
+  (its decision 2 (a), not yet decided there): a leading byte-order mark is
+  skipped, where a `main.sql` with one failed at line 1, column 1 and a
+  `config.json` at position 0, and bytes that are not UTF-8 are refused
+  naming the file and the offset, where a Latin-1 file failed as `Input length
+  = 1`, naming none
+  (`TaskDagTest.everyTaskWhoseSqlDoesNotParseIsNamedWithItsFileAndPlace`,
+  `aTaskWhoseSqlFileCannotBeReadIsNamedBesideTheOthers`,
+  `DirectoryJobLoaderTest.aJobsSqlAndConfigFilesAreUtf8WithAByteOrderMarkSkipped`,
+  `CliTest.aTableWhoseSqlDoesNotParseIsNamedAndTheJobDoesNotStart`).
 
 ## What the literature oracles held out (2026-11-02, held for the user)
 

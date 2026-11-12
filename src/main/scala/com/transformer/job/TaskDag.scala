@@ -15,6 +15,7 @@ import java.util.Locale
 
 import scala.collection.mutable
 import scala.jdk.CollectionConverters._
+import scala.util.control.NonFatal
 
 /** A single node in the SQLTask dependency graph.
   *
@@ -102,14 +103,40 @@ object TaskDag {
       idx += 1
     }
 
-    val renderedMains = tasks.map(t => TemplateRenderer.render(t.loadSql(), vars))
-    val renderedValidations = tasks.map(t =>
-      t.validations.map(v => TemplateRenderer.render(v.loadSql(), vars))
-    )
+    // Each task's SQL read, rendered and parsed, its main SQL's and each
+    // validation's. One that cannot be is kept with its task and where it
+    // is, so the job's refusal names every such task, where a parse error
+    // failed the job in the parser's words alone, naming no task
+    // (plans/testing/30, decision 3).
+    val unreadable = mutable.ArrayBuffer.empty[(Int, String)]
+    def read(i: Int, what: String, file: Option[String])(load: => String): (String, Set[String]) =
+      try {
+        val rendered = TemplateRenderer.render(load, vars)
+        rendered -> viewsRead(rendered)
+      } catch {
+        case NonFatal(e) =>
+          val message = e match {
+            case missing: java.nio.file.NoSuchFileException => s"no file is at ${missing.getFile}"
+            case _ => oneLine(Option(e.getMessage).getOrElse(e.toString))
+          }
+          val where = file.filterNot(message.contains).fold(what)(f => s"$what, $f")
+          unreadable += i -> s"task '${nameOf(tasks, i)}' ($where): $message"
+          ("", Set.empty)
+      }
+    val mains = tasks.indices.map(i => read(i, "its main SQL", tasks(i).sqlFile)(tasks(i).loadSql()))
+    val validations = tasks.indices.map(i => tasks(i).validations.map(v =>
+      read(i, s"validation '${v.name}'", v.sqlFile)(v.loadSql())))
+    if (unreadable.nonEmpty) {
+      val n = unreadable.map(_._1).distinct.size
+      throw new IllegalArgumentException(
+        s"The job did not start: the SQL of ${if (n == 1) "1 task" else s"$n tasks"} cannot be read:\n" +
+          unreadable.map("  " + _._2).mkString("\n"))
+    }
+    val renderedMains = mains.map(_._1)
+    val renderedValidations = validations.map(_.map(_._1))
 
-    val mainRefs: IndexedSeq[Set[String]] = tasks.indices.map(i => viewsRead(renderedMains(i)))
-    val validationRefs: IndexedSeq[Set[String]] =
-      tasks.indices.map(i => renderedValidations(i).iterator.flatMap(viewsRead).toSet)
+    val mainRefs: IndexedSeq[Set[String]] = mains.map(_._2)
+    val validationRefs: IndexedSeq[Set[String]] = validations.map(_.iterator.flatMap(_._2).toSet)
 
     tasks.indices.foreach { i =>
       val selfView = tasks(i).viewName.map(_.toLowerCase(Locale.ROOT))
@@ -202,6 +229,16 @@ object TaskDag {
 
     TaskDag(nodes = nodes, dependents = dependentsAdj.map(_.toSet).toVector)
   }
+
+  /** Task `i`'s name, or its place when even its name cannot be read (a
+    * task with neither a name nor a view name is named by its SQL). */
+  private def nameOf(tasks: Seq[SQLTask], i: Int): String =
+    try tasks(i).displayName catch { case NonFatal(_) => s"at index $i" }
+
+  /** `message` on one line: the parser's position joined to what it found,
+    * and the tokens it expected left out, which ran to forty lines. */
+  private def oneLine(message: String): String =
+    message.split("\n\\s*\n\\s*Was expecting", 2)(0).replaceAll("\\s*\n\\s*", " ").trim
 
   /** The views `sql` reads, named as the binder resolves them: without
     * quotes, in lower case; an EXPLAIN's are its query's. A name a WITH

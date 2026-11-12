@@ -358,7 +358,8 @@ object Cli {
     out.println()
     result.warnings.foreach(w => out.println(s"warning: $w"))
     val counts = result.tasks.groupBy(t => statusName(t.status)).map { case (k, v) => s"${v.size} $k" }
-    out.println(s"Job ${if (result.succeeded) "SUCCEEDED" else "FAILED"} (${counts.toSeq.sorted.mkString(", ")})")
+    val outcome = if (result.tasks.isEmpty && result.error.isDefined) "did not start" else counts.toSeq.sorted.mkString(", ")
+    out.println(s"Job ${if (result.succeeded) "SUCCEEDED" else "FAILED"} ($outcome)")
     result.error.foreach(e => err.println(s"Error: $e"))
     if (result.succeeded) ExitOk else ExitRunFailed
   }

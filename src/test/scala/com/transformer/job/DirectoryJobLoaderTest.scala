@@ -146,6 +146,47 @@ class DirectoryJobLoaderTest {
     assertEquals("u,b,c\n1,2,3\n", readPartFiles(out.resolve("counts")))
   }
 
+  /** A job's SQL and config files are read as UTF-8 by plans/testing/24's
+    * rule: a leading byte-order mark is skipped, where a `main.sql` with one
+    * failed to parse at line 1, column 1 and a `config.json` with one at
+    * position 0; bytes that are not UTF-8 are refused naming the file and
+    * where, where a Latin-1 file failed as `Input length = 1`, naming none
+    * (plans/testing/30, W3). */
+  @Test def aJobsSqlAndConfigFilesAreUtf8WithAByteOrderMarkSkipped(): Unit = {
+    val bom = Array(0xef, 0xbb, 0xbf).map(_.toByte)
+    def bytes(text: String): Array[Byte] = text.getBytes(java.nio.charset.StandardCharsets.UTF_8)
+    val jobDir = tmpDir("djl-bom-")
+    writeFile(jobDir.resolve("data/x.csv"), "n\n7\n")
+    Files.createDirectories(jobDir.resolve("inputs/x"))
+    Files.write(jobDir.resolve("inputs/x/config.json"), bom ++ bytes("""{"path": "data/x.csv"}"""))
+    Files.createDirectories(jobDir.resolve("tables/t/validations"))
+    Files.write(jobDir.resolve("tables/t/main.sql"), bom ++ bytes("SELECT n * 2 AS m FROM x"))
+    Files.write(jobDir.resolve("tables/t/validations/positive.sql"), bom ++ bytes("SELECT m FROM t WHERE m < 0"))
+    Files.write(jobDir.resolve("tables/t/output.json"), bom ++ bytes("""{"format": "csv"}"""))
+    val out = tmpDir("djl-bom-out-")
+    val result = DirectoryJobLoader.load(jobDir, outputDir = Some(out.toString)).run()
+    assertTrue(s"${result.error} ${result.tasks}", result.succeeded)
+    assertEquals("m\n14\n", readPartFiles(out.resolve("t")))
+
+    // A Latin-1 main.sql: the job does not start, naming the task, the file and the byte.
+    val latin1 = jobDir.resolve("tables/t/main.sql")
+    Files.write(latin1, "SELECT 'caf\u00e9' AS m FROM x".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1))
+    val failed = DirectoryJobLoader.load(jobDir, outputDir = Some(out.toString)).run()
+    assertFalse(failed.succeeded)
+    assertEquals(Nil, failed.tasks)
+    assertEquals(Some("The job did not start: the SQL of 1 task cannot be read:\n" +
+      s"  task 't' (its main SQL): $latin1 is not UTF-8 text: the byte at offset 11, 0xE9, is no part of a UTF-8 " +
+      "character; save the file as UTF-8"), failed.error)
+
+    // A Latin-1 config.json: the load fails, naming the input, the file and the byte.
+    Files.write(jobDir.resolve("inputs/x/config.json"),
+      "{\"path\": \"data/caf\u00e9.csv\"}".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1))
+    val refused = try { DirectoryJobLoader.load(jobDir, outputDir = Some(out.toString)); "" }
+      catch { case e: IllegalArgumentException => e.getMessage }
+    assertEquals(s"input 'x' (config.json): ${jobDir.resolve("inputs/x/config.json")} is not UTF-8 text: the byte " +
+      "at offset 18, 0xE9, is no part of a UTF-8 character; save the file as UTF-8", refused)
+  }
+
   @Test def loadsValidationsFromValidationsDir(): Unit = {
     val jobDir = tmpDir("djl-val-")
     writeFile(jobDir.resolve("data/x.csv"), "id\n1\n2\n")

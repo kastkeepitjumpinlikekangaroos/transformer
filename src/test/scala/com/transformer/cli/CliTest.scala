@@ -111,6 +111,26 @@ class CliTest {
     }
   }
 
+  /** A table whose SQL does not parse: the job does not start, and the CLI
+    * says so, naming the table, its file and the place, where it printed
+    * `Job FAILED ()` and the parser's message alone (plans/testing/30,
+    * finding 3). */
+  @Test def aTableWhoseSqlDoesNotParseIsNamedAndTheJobDoesNotStart(): Unit = {
+    val dir = jobDir()
+    writeFile(dir.resolve("tables/second/main.sql"), "SELECT id FROM passthrough")
+    writeFile(dir.resolve("tables/third/main.sql"), "SELEC id FROM passthrough")
+    val out = Files.createTempDirectory("cli-out-")
+    val (code, stdout, stderr) = run(Command.Run(dir, Some(out.toString), fixedNow))
+    assertEquals(Cli.ExitRunFailed, code)
+    assertTrue(stdout, stdout.contains("Job FAILED (did not start)"))
+    val file = dir.toAbsolutePath.normalize().resolve("tables/third/main.sql")
+    assertTrue(stderr, stderr.contains(
+      s"Error: The job did not start: the SQL of 1 task cannot be read:\n  task 'third' (its main SQL, $file): " +
+        "SQL parse error: Encountered unexpected token: \"SELEC\""))
+    assertTrue(stderr, stderr.contains("at line 1, column 1."))
+    assertFalse(stderr, stderr.contains("Was expecting"))
+  }
+
   @Test def missingJobDirectoryExitsOne(): Unit = {
     val missing = Files.createTempDirectory("cli-missing-").resolve("nope")
     val (code, _, stderr) = run(Command.Run(missing, None, fixedNow))

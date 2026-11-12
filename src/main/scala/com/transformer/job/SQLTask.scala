@@ -1,6 +1,8 @@
 package com.transformer.job
 
-import java.nio.file.{Files, Paths}
+import com.transformer.core.TextFile
+
+import java.nio.file.Paths
 
 /** One SQL transform inside a [[DataJob]].
   *
@@ -28,7 +30,9 @@ final case class SQLTask(
     "Exactly one of sqlString or sqlFile must be set on SQLTask"
   )
 
-  def loadSql(): String = sqlString.getOrElse(Files.readString(Paths.get(sqlFile.get)))
+  /** The task's SQL: its string, or its file's text ([[TextFile.read]]: a
+    * byte-order mark skipped, bytes that are not UTF-8 refused). */
+  def loadSql(): String = sqlString.getOrElse(TextFile.read(Paths.get(sqlFile.get)))
 
   def displayName: String =
     name.orElse(viewName).orElse(outputFile.map(_.path)).getOrElse(loadSql().take(40))
@@ -48,5 +52,6 @@ final case class Validation(
     s"Validation '$name': exactly one of sqlString or sqlFile must be set"
   )
 
-  def loadSql(): String = sqlString.getOrElse(Files.readString(Paths.get(sqlFile.get)))
+  /** The validation's SQL, read as [[SQLTask.loadSql]] reads a task's. */
+  def loadSql(): String = sqlString.getOrElse(TextFile.read(Paths.get(sqlFile.get)))
 }

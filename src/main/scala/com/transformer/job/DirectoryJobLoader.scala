@@ -1,6 +1,6 @@
 package com.transformer.job
 
-import com.transformer.core.PathScheme
+import com.transformer.core.{PathScheme, TextFile}
 import com.transformer.read.csv.PathGlob
 import com.transformer.temporal.TemporalVariables
 
@@ -185,9 +185,10 @@ object DirectoryJobLoader {
     )
   }
 
-  /** The JSON object in `configPath`, its parse error named with the file. */
+  /** The JSON object in `configPath`, its parse error named with the file;
+    * its text read as a SQL file's is ([[TextFile.read]]). */
   private def parseConfig(configPath: Path, ctx: String): JsonObject =
-    inContext(ctx)(Json.parse(Files.readString(configPath))).asObject(ctx)
+    inContext(ctx)(Json.parse(TextFile.read(configPath))).asObject(ctx)
 
   /** A key the config does not take, which the loader used to skip, so a
     * misspelt one (`formatt`, `partiton_by`) changed nothing and said

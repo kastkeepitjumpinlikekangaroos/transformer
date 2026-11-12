@@ -57,6 +57,47 @@ class TaskDagTest {
     assertEquals((Set.empty[Int], Set("events")), (dag.nodes(0).mainDeps, dag.nodes(0).mainInputDeps))
   }
 
+  /** A job whose SQL does not parse does not start, and the refusal names
+    * every such task, its file, and the line and column in that file, a
+    * validation's too: it was the parser's message alone, naming no task, and
+    * its line left out the file's leading blank lines (plans/testing/30,
+    * finding 3, decision 3). */
+  @Test def everyTaskWhoseSqlDoesNotParseIsNamedWithItsFileAndPlace(): Unit = {
+    val dir = java.nio.file.Files.createTempDirectory("dag-unparsed-")
+    def file(name: String, text: String): String =
+      java.nio.file.Files.writeString(dir.resolve(name), text).toString
+    val a = SQLTask(sqlFile = Some(file("a.sql", "SELECT k FROM events")), viewName = Some("a"))
+    val b = SQLTask(sqlFile = Some(file("b.sql", "\n\n-- the second table\nSELEC k FROM a")), viewName = Some("b"))
+    val c = SQLTask(sqlFile = Some(file("c.sql", "SELECT k FROM a")), viewName = Some("c"),
+      validations = Seq(Validation("v", sqlFile = Some(file("v.sql", "SELECT k FROM c WHERE")))))
+    val msg = assertIae(TaskDag.build(Seq(a, b, c), Set("events"), vars))
+    val lines = msg.split("\n").toSeq
+    assertEquals(msg, "The job did not start: the SQL of 2 tasks cannot be read:", lines.head)
+    assertEquals(msg, 3, lines.size)
+    assertTrue(msg, lines(1).startsWith(s"  task 'b' (its main SQL, ${dir.resolve("b.sql")}): SQL parse error: "))
+    assertTrue(msg, lines(1).contains("\"SELEC\""))
+    assertTrue(msg, lines(1).endsWith("at line 4, column 1."))
+    assertTrue(msg, lines(2).startsWith(s"  task 'c' (validation 'v', ${dir.resolve("v.sql")}): SQL parse error: "))
+    assertTrue(msg, lines(2).endsWith("at line 1, column 17."))
+  }
+
+  /** A task whose SQL file cannot be read, or whose template does not render,
+    * is named the same way, beside one whose SQL does not parse. */
+  @Test def aTaskWhoseSqlFileCannotBeReadIsNamedBesideTheOthers(): Unit = {
+    val dir = java.nio.file.Files.createTempDirectory("dag-unread-")
+    val missing = dir.resolve("missing.sql").toString
+    val tasks = Seq(
+      SQLTask(sqlFile = Some(missing), viewName = Some("a")),
+      task("SELECT '{{ no_such_variable }}' AS k", viewName = "b"),
+      task("SELEC 1", viewName = "c"))
+    val msg = assertIae(TaskDag.build(tasks, Set.empty, vars))
+    val lines = msg.split("\n").toSeq
+    assertEquals(msg, "The job did not start: the SQL of 3 tasks cannot be read:", lines.head)
+    assertTrue(msg, lines(1).startsWith("  task 'a' (its main SQL") && lines(1).contains(missing))
+    assertTrue(msg, lines(2).startsWith("  task 'b' (its main SQL): ") && lines(2).contains("no_such_variable"))
+    assertTrue(msg, lines(3).startsWith("  task 'c' (its main SQL): SQL parse error: "))
+  }
+
   @Test def independentRoots(): Unit = {
     val a = task("SELECT * FROM events", viewName = "ea")
     val b = task("SELECT * FROM users", viewName = "ub")
@@ -180,7 +221,8 @@ class TaskDagTest {
   @Test def aSecondStatementFailsTheDag(): Unit = {
     val a = task("SELECT * FROM events; SELECT * FROM users", viewName = "result")
     val msg = assertIae { TaskDag.build(Seq(a), Set("events"), vars) }
-    assertEquals("Only one statement is supported; remove the text after ';'", msg)
+    assertEquals("The job did not start: the SQL of 1 task cannot be read:\n  task 'result' (its main SQL): " +
+      "Only one statement is supported; remove the text after ';'", msg)
     // A trailing `;` ends the one statement.
     val dag = TaskDag.build(Seq(task("SELECT * FROM events;", viewName = "result")), Set("events"), vars)
     assertEquals(Set.empty[Int], dag.nodes(0).deps)

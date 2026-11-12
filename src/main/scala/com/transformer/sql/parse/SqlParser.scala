@@ -39,8 +39,11 @@ object SqlParser {
     * the tree without recursing. A check that recurses through the tree runs
     * once its depth is known to be within the limit. */
   def parse(sql: String): Statement = {
-    val s = sql.trim
-    if (s.isEmpty) throw new IllegalArgumentException("Empty SQL statement")
+    // Only the white space after the statement goes: a line and column the
+    // refusal names are the text's own, where a file's leading blank lines
+    // were left out of the count.
+    val s = sql.stripTrailing()
+    if (s.isBlank) throw new IllegalArgumentException("Empty SQL statement")
     refuseUnbalancedParentheses(s)
     val statement =
       try CCJSqlParserUtil.parse(s)

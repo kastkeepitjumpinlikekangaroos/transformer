@@ -210,6 +210,21 @@ as `Job FAILED (1 ValidationFailed, 14 Succeeded)`. For the machine-readable
 version, read `<output>/job.json` (see
 [Run records](#run-records-and-historical-runs)).
 
+A job whose SQL cannot all be read does not start: no task runs, the summary
+is `Job FAILED (did not start)`, and the error names every table whose
+`main.sql` or validation does not parse (or whose file cannot be read, or
+whose template does not render), its file, and the parser's line and column
+in that file:
+
+```
+Error: The job did not start: the SQL of 1 task cannot be read:
+  task 'third' (its main SQL, /jobs/shop/tables/third/main.sql): SQL parse error: Encountered unexpected token: "SELEC" <S_IDENTIFIER> at line 1, column 1.
+```
+
+A job's SQL and config files are read as UTF-8: a leading byte-order mark,
+which some Windows editors write, is skipped, and bytes that are not UTF-8 are
+refused, naming the file and the offset of the first.
+
 `java -jar` uses the JVM's default heap, which is often too small for real
 workloads. Pass `-Xmx` (e.g. `-Xmx2g` for jaffle-shop, `-Xmx12g` for
 polymarket) or `-XX:MaxRAMPercentage=75.0`. The `bazel-bin/transformer` wrapper
