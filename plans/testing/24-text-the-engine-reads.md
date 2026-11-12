@@ -90,6 +90,13 @@ Found by the survey's audits of the text formats and of the command line;
   bytes.
 - The CSV reader's rules (memory note `csv-semantics-decisions`): malformed
   input fails, charsets fail, a strict parse.
+- Added by plans/testing/30 (3fea48f), ahead of this plan's decision 2:
+  `core/TextFile.read`, which a job's `main.sql`, validations, `config.json`
+  and `output.json` are read by, applies option 2 (a): a leading UTF-8
+  byte-order mark skipped, other bytes refused naming the file and the first
+  bad byte's offset (`DirectoryJobLoaderTest.aJobsSqlAndConfigFilesAreUtf8WithAByteOrderMarkSkipped`).
+  W4 can make it the one door (the CLI's `--file`, `.read` and standard input,
+  run records), or change it if decision 2 is taken otherwise.
 
 ## What to build
 
