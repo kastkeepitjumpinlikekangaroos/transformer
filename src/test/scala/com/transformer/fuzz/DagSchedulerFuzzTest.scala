@@ -129,6 +129,44 @@ class DagSchedulerFuzzTest {
       assertTrue(s"no run overlapped two tasks in wall-clock time ($sampled sampled)", overlapped > 0)
   }
 
+  /** Coverage guard for the inputs' formats (plans/testing/30, W9): the
+    * corpus reads parquet inputs beside CSV ones, CSV inputs in ranges, and
+    * task outputs in templated partitions, each where a task reads it (not
+    * broken); and a ranged input's file is cut into ranges, so the input's
+    * load submits the range scans to the pool from a pool thread, the shape
+    * the starved and serial campaigns hunt deadlocks in. */
+  @Test def generatorCoversInputFormats(): Unit = {
+    val n = Props.seedCountOr(2000)
+    var parquetRead, rangedRead, partitioned = 0
+    var i = 0
+    while (i < n) {
+      val jc = JobDagGen.generate(new Rng(Props.baseSeed + i))
+      val read = jc.tasks.iterator.flatMap(_.inputSrcs).toSet
+      jc.inputs.indices.filter(k => read(k) && !jc.inputs(k).broken).foreach { k =>
+        if (jc.inputs(k).parquet) parquetRead += 1
+        if (jc.inputs(k).rangeBytes.isDefined) rangedRead += 1
+      }
+      partitioned += jc.tasks.count(_.output.exists(_.partitionBy.isDefined))
+      i += 1
+    }
+    // A ranged input's file is cut into more than one range.
+    val root = java.nio.file.Files.createTempDirectory("dag-ranges-")
+    val (jc, in) = Iterator.from(0).map(s => JobDagGen.generate(new Rng(Props.baseSeed + s)))
+      .flatMap(c => c.inputs.find(i => i.rangeBytes.isDefined && !i.broken).map(c -> _)).next()
+    java.nio.file.Files.createDirectories(root.resolve("in"))
+    jc.writeInput(root, in)
+    val ranges = com.transformer.job.InputResolver.resolve(com.transformer.job.InputFilePath(
+      jc.inputPath(root, in), in.view, options = in.options)).numPartitions
+    println(s"[dag-schedule] input formats over $n seeds: parquetRead=$parquetRead rangedRead=$rangedRead " +
+      s"partitionedTasks=$partitioned; a ranged input of ${in.fileRows} rows in ${in.rangeBytes.get}-byte ranges " +
+      s"read as $ranges partitions")
+    // Bounds near a third of the rates measured over the default 2000 seeds.
+    assertTrue(s"parquetRead=$parquetRead over $n", parquetRead > n / 5)
+    assertTrue(s"rangedRead=$rangedRead over $n", rangedRead > n / 8)
+    assertTrue(s"partitionedTasks=$partitioned over $n", partitioned > n / 3)
+    assertTrue(s"a ranged input read as $ranges partitions", ranges > 1)
+  }
+
   /** Coverage guard for the listener protocol (plans/testing/30, W6), which
     * every run is held to (invariant 10): the corpus draws cases whose
     * listener throws on every call, and a run of one ends with the warning
@@ -470,7 +508,8 @@ class DagSchedulerFuzzTest {
         jc.layout.runs + jc.layout.runDir.size + jc.tasks.count(_.output.exists(_.partitionBy.isDefined)) +
         jc.corruption.size + jc.tasks.map(t => t.name.size + t.failure.size + t.checks.length).sum +
         jc.fault.map(f => 1 + (if (f.overEarlier) 1 else 0) + f.arming.nth).getOrElse(0) +
-        (if (jc.listenerThrows) 1 else 0)
+        (if (jc.listenerThrows) 1 else 0) +
+        jc.inputs.count(i => i.parquet || i.rangeBytes.isDefined) + jc.inputs.map(_.padRows).sum
     var i = 0
     while (i < 40) {
       val jc = JobDagGen.generate(new Rng(i.toLong))

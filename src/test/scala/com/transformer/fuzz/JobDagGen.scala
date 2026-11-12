@@ -1,8 +1,9 @@
 package com.transformer.fuzz
 
-import com.transformer.core.{Catalog, ExecutedQuery, ExecutionOptions, Faults, SqlExecutor}
+import com.transformer.core.{Catalog, ColumnarBatch, DataType, ExecutedQuery, ExecutionOptions, Faults, Field, Schema, SqlExecutor}
 import com.transformer.job.{DataJob, InputFilePath, JobFiles, JobInputRecord, JobRunRecord, OutputFilePath, SQLTask, TaskRunRecord, Validation}
 import com.transformer.temporal.{TemplateRenderer, TemporalVariables}
+import com.transformer.write.parquet.ParquetWriter
 
 import java.nio.file.{Files, Path, StandardOpenOption}
 import java.time.{Duration, Instant}
@@ -96,9 +97,21 @@ object JobDagGen {
     GenValidation("overflows", s"SELECT k FROM $view WHERE v + 2147483647 + 1 < 0")
 
   /** One generated input. `broken` points the path at a name that matches no
-    * file, so `InputResolver.resolve` throws and the load reports failure. */
-  final case class GenInput(index: Int, rows: Int, broken: Boolean) {
+    * file, so `InputResolver.resolve` throws and the load reports failure. A
+    * share of inputs are parquet files beside the CSV ones, and a share of the
+    * CSV ones are read in ranges of `rangeBytes` (`read_partition_size_bytes`),
+    * their files padded by `padRows` rows past a range, so `CsvSplit.ranges`
+    * cuts them, submitting its scans to the pool from the pool thread loading
+    * the input ([[drawInputFormats]]). */
+  final case class GenInput(index: Int, rows: Int, broken: Boolean, parquet: Boolean = false,
+      rangeBytes: Option[Int] = None, padRows: Int = 0) {
     def view: String = s"in$index"
+    def format: String = if (parquet) "parquet" else "csv"
+    /** The rows its file holds. */
+    def fileRows: Int = rows + padRows
+    /** The options it is read with. */
+    def options: Map[String, String] =
+      rangeBytes.fold(Map.empty[String, String])(b => Map(InputFilePath.PartitionSizeKey -> b.toString))
   }
 
   /** One generated task. `inputSrcs` indexes [[JobCase.inputs]], `taskSrcs`
@@ -302,7 +315,7 @@ object JobDagGen {
     /** Every input as `job.json` records it: the drawn ones, and
       * [[PoisonView]] after them when a task reads it. */
     def inputRecords(root: Path): Vector[JobInputRecord] =
-      inputs.map(in => JobInputRecord(in.view, inputPath(root, in), "csv")) ++
+      inputs.map(in => JobInputRecord(in.view, inputPath(root, in), in.format, in.options)) ++
         (if (poisoned) Vector(JobInputRecord(PoisonView, poisonGlob(root), "csv")) else Vector.empty)
 
     private def poisonGlob(root: Path): String = root.resolve("in").resolve(PoisonView).toString + "/*.csv"
@@ -386,22 +399,42 @@ object JobDagGen {
           Files.move(parked, fb)
       }
 
-    private def inputFile(root: Path, in: GenInput): Path = root.resolve("in").resolve(s"${in.view}.csv")
+    private def inputFile(root: Path, in: GenInput): Path = root.resolve("in").resolve(s"${in.view}.${in.format}")
 
     private[fuzz] def inputPath(root: Path, in: GenInput): String =
-      if (in.broken) root.resolve("in").resolve(s"${in.view}-missing.csv").toString
+      if (in.broken) root.resolve("in").resolve(s"${in.view}-missing.${in.format}").toString
       else inputFile(root, in).toString
+
+    /** `in`'s file, its rows `k, v` as every input's: CSV text, or a parquet
+      * file the engine's writer writes. */
+    private[fuzz] def writeInput(root: Path, in: GenInput): Path = {
+      val file = inputFile(root, in)
+      if (in.parquet) {
+        val schema = Schema(Vector(Field("k", DataType.IntType), Field("v", DataType.IntType)))
+        val batch = new ColumnarBatch(schema, math.max(1, in.fileRows))
+        (0 until in.fileRows).foreach { r =>
+          batch.column(0).setBoxed(r, r)
+          batch.column(1).setBoxed(r, r * 10)
+        }
+        batch.setNumRows(in.fileRows)
+        Files.deleteIfExists(file)
+        val _ = ParquetWriter.writeAll(file, schema, Iterator(batch))
+      } else {
+        val sb = new java.lang.StringBuilder("k,v\n")
+        var r = 0
+        while (r < in.fileRows) { sb.append(r).append(',').append(r * 10).append('\n'); r += 1 }
+        Files.writeString(file, sb.toString)
+      }
+      file
+    }
 
     /** Materialize the input CSVs under `root` and return the job as the run at
       * `executionTime` sees it. */
     def build(root: Path, executionTime: Instant): DataJob = {
       Files.createDirectories(root.resolve("in"))
       val jobInputs = inputs.map { in =>
-        val sb = new java.lang.StringBuilder("k,v\n")
-        var r = 0
-        while (r < in.rows) { sb.append(r).append(',').append(r * 10).append('\n'); r += 1 }
-        Files.writeString(inputFile(root, in), sb.toString)
-        InputFilePath(inputPath(root, in), viewName = in.view, cache = in.index % 2 == 0)
+        writeInput(root, in)
+        InputFilePath(inputPath(root, in), viewName = in.view, options = in.options, cache = in.index % 2 == 0)
       }
       val poison =
         if (!poisoned) Vector.empty
@@ -430,7 +463,7 @@ object JobDagGen {
       if (Files.isDirectory(dir)) return dir
       inputs.foreach { in =>
         JobFiles.addInput(dir, in.view, inputPath(root, in), format = None,
-          cache = in.index % 2 == 0, options = Map.empty)
+          cache = in.index % 2 == 0, options = in.options)
       }
       if (poisoned) JobFiles.addInput(dir, PoisonView, poisonGlob(root), format = None, cache = false, options = Map.empty)
       tasks.foreach { t =>
@@ -520,7 +553,8 @@ object JobDagGen {
       val read = tasks.iterator.flatMap(_.inputSrcs).toSet
       val ins = inputs.indices.map { k =>
         val i = inputs(k)
-        s"${i.view}(rows=${i.rows}${if (i.broken) ",BROKEN" else ""}${if (read(k)) "" else ",unread"})"
+        val format = if (i.parquet) ",parquet" else i.rangeBytes.fold("")(b => s",ranges=$b,pad=${i.padRows}")
+        s"${i.view}(rows=${i.rows}$format${if (i.broken) ",BROKEN" else ""}${if (read(k)) "" else ",unread"})"
       }.mkString(", ")
       val ts = tasks.map { t =>
         val srcs = (t.inputSrcs.map(i => inputs(i).view) ++ t.taskSrcs.map(j => s"t$j")).mkString("+")
@@ -593,8 +627,24 @@ object JobDagGen {
     val unread = drawUnreadInput(rng.split(), nInputs)
     val rigged = drawWriteFailures(rng.split(), named)
     val fault = drawFault(rng.split(), layout)
-    JobCase(inputs ++ unread, rigged, layout, Some(corruption), fault, listenerThrows = rng.split().bool(0.15))
+    val listenerThrows = rng.split().bool(0.15)
+    val formatted = drawInputFormats(rng.split(), inputs ++ unread)
+    JobCase(formatted, rigged, layout, Some(corruption), fault, listenerThrows)
   }
+
+  /** A quarter of the inputs are parquet files; a third of the rest are CSV
+    * files read in ranges of 100 to 400 bytes, padded with a row for every two
+    * or three bytes of a range, so each is cut into two ranges or more. Drawn last, from a stream of their
+    * own, so a seed's DAG is the one it always was (plans/testing/30, W9). */
+  private def drawInputFormats(rng: Rng, inputs: Vector[GenInput]): Vector[GenInput] =
+    inputs.map { in =>
+      if (rng.bool(0.25)) in.copy(parquet = true)
+      else if (rng.bool(1.0 / 3)) {
+        val bytes = rng.between(100, 400)
+        in.copy(rangeBytes = Some(bytes), padRows = rng.between(bytes / 3, bytes / 2))
+      }
+      else in
+    }
 
   /** A case of [[generate]] whose fault, if it has one, halts the JVM rather
     * than throwing, and of which every case has one: the crash campaign's.

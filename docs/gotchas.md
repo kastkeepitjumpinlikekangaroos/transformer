@@ -3081,6 +3081,17 @@ and what a user is told when one SQL file is wrong
   ""` loads, as the job directory itself, whose files it then reads
   (`config_keys.txt`'s `path: ""` line), where `JobFiles` refuses an empty
   path; refusing it would change what a config reads.
+- **No job read a CSV input in ranges.** `read_partition_size_bytes` on a CSV
+  input was only validated, "a part file per range" was pinned by nothing, and
+  the DAG fuzzer drew neither ranges nor parquet inputs, so its starved and
+  serial campaigns never met `CsvSplit.ranges` submitting its scans to the
+  pool from the pool thread loading the input. `JobDagGen` now draws a quarter
+  of its inputs as parquet files and a third of the rest as CSV files read in
+  ranges of 100 to 400 bytes, padded so each is cut, from a stream of their
+  own (`generatorCoversInputFormats`: over 20,000 seeds 9,269 parquet and
+  9,356 ranged inputs a task reads, beside 23,034 partitioned outputs), and a
+  job test reads one in ranges, a part file a range
+  (`DirectoryJobLoaderTest.aCsvInputReadInRangesIsAPartitionARange`).
 
 ## What the literature oracles held out (2026-11-02, held for the user)
 

@@ -251,6 +251,26 @@ class DirectoryJobLoaderTest {
       "type is not the one wanted", refused)
   }
 
+  /** A CSV input read in ranges (`read_partition_size_bytes`) is one
+    * partition a range, and a table over it writes a part file a partition,
+    * every row once: no job read a CSV input in ranges (plans/testing/30,
+    * finding 10). */
+  @Test def aCsvInputReadInRangesIsAPartitionARange(): Unit = {
+    val jobDir = tmpDir("djl-ranges-")
+    writeFile(jobDir.resolve("data/n.csv"), (0 until 200).map(i => s"$i,${i * 10}\n").mkString("k,v\n", "", ""))
+    writeFile(jobDir.resolve("inputs/n/config.json"),
+      """{"path": "data/n.csv", "cache": false, "options": {"read_partition_size_bytes": 300}}""")
+    writeFile(jobDir.resolve("tables/copied/main.sql"), "SELECT k, v FROM n")
+    val out = tmpDir("djl-ranges-out-")
+    val result = DirectoryJobLoader.load(jobDir, outputDir = Some(out.toString)).run()
+    assertTrue(s"${result.warnings} ${result.tasks}", result.succeeded)
+    val bytes = Files.size(jobDir.resolve("data/n.csv"))
+    val parts = TaskRunRecord.read(out.resolve("copied")).get.outputFiles
+    assertEquals(((bytes + 299) / 300).toInt, parts.size)
+    val rows = readPartFiles(out.resolve("copied")).split("\n").drop(1).map(_.split(",")(0).toInt).sorted.toSeq
+    assertEquals((0 until 200).toSeq, rows)
+  }
+
   @Test def loadsValidationsFromValidationsDir(): Unit = {
     val jobDir = tmpDir("djl-val-")
     writeFile(jobDir.resolve("data/x.csv"), "id\n1\n2\n")

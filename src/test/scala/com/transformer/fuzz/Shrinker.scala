@@ -600,12 +600,19 @@ object Shrinker {
         jc.copy(tasks = jc.tasks.updated(i, jc.tasks(i).copy(passingValidation = false)))
       }
 
+    // A CSV input read whole, then a parquet one as CSV: a failure that
+    // survives is not about how the input is read.
+    val plainInput: Iterator[JobDagGen.JobCase] =
+      jc.inputs.indices.iterator.filter(i => jc.inputs(i).parquet || jc.inputs(i).rangeBytes.isDefined).map { i =>
+        jc.copy(inputs = jc.inputs.updated(i, jc.inputs(i).copy(parquet = false, rangeBytes = None, padRows = 0)))
+      }
+
     val shrinkRowCount: Iterator[JobDagGen.JobCase] =
       jc.inputs.indices.iterator.filter(jc.inputs(_).rows > 1).map { i =>
         jc.copy(inputs = jc.inputs.updated(i, jc.inputs(i).copy(rows = jc.inputs(i).rows - 1)))
       }
 
-    quietListener ++ dropLastTask ++ dropUnreadInput ++ dropEdge ++ dropValidationEdge ++ healInput ++ healTask ++ dropOutput ++
+    quietListener ++ plainInput ++ dropLastTask ++ dropUnreadInput ++ dropEdge ++ dropValidationEdge ++ healInput ++ healTask ++ dropOutput ++
       dropValidation ++ shrinkRowCount ++ dropSecondRun ++ dropRunDir ++ dropPartition ++ plainStrings ++
       dropCorruption ++ simplerFault
   }
