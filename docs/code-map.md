@@ -68,7 +68,7 @@ navigation hint, not a comprehensive directory listing.
   DAG scheduler (`runUnifiedDag`), writeOutput, validation re-read, per-status
   `_run.json` writes + per-failure `_validation-<slug>.csv` sample writes +
   per-job `job.json` write + the run's warnings (inputs that failed to load,
-  consistency checks). The order a task's directory is written in, and what a
+  consistency checks, a progress listener that threw). The order a task's directory is written in, and what a
   failure leaves there, is `job/OutputDirectory.scala`'s, which `DataJob` and
   the GUI's `ResultPersister` both call.
 - `sql/plan/Expr.scala` (~930 LOC) — `Expr` ADT plus `eval` and `evalVec`
