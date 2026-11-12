@@ -1,6 +1,6 @@
 package com.transformer.core
 
-import java.util.concurrent.atomic.LongAdder
+import java.util.concurrent.atomic.{AtomicInteger, LongAdder}
 
 import com.transformer.core.metrics.QueryMetrics
 
@@ -54,8 +54,14 @@ final class ExecutedQuery(
 ) extends AutoCloseable {
   private val _rows = new LongAdder()
 
-  /** Whether each partition has been read or claimed, or closed unread. */
-  private val started = Array.fill(partitionSources.length)(new java.util.concurrent.atomic.AtomicBoolean(false))
+  /** Each partition's state: unread, read or claimed by a reader, or closed
+    * unread when another's read failed. A reader's first touch and [[failed]]
+    * each take a partition from unread in one step, so a partition is never
+    * closed under a reader that has begun on it: a reader that looked first
+    * saw a batch, and then read a source another failure had closed under
+    * it, `CsvPartitionIterator exhausted`, which a writer reported in place
+    * of the failure (found by plans/testing/30's DAG campaign). */
+  private val state = Array.fill(partitionSources.length)(new AtomicInteger(ExecutedQuery.Unread))
 
   /** A read of a partition failed or was stopped: the partitions no one has
     * read yet are closed, as nothing will read them now. One being read on
@@ -63,8 +69,15 @@ final class ExecutedQuery(
     * close, or [[close]]'s. */
   private def failed(): Unit =
     partitionSources.indices.foreach { j =>
-      if (started(j).compareAndSet(false, true)) Closing.close(partitionSources(j))
+      if (state(j).compareAndSet(ExecutedQuery.Unread, ExecutedQuery.ClosedUnread)) Closing.close(partitionSources(j))
     }
+
+  /** Whether partition `i` was closed unread by another's failure; once not,
+    * it is its reader's for good. */
+  private def closedUnread(i: Int): Boolean = {
+    val _ = state(i).compareAndSet(ExecutedQuery.Unread, ExecutedQuery.Reading)
+    state(i).get == ExecutedQuery.ClosedUnread
+  }
 
   // Lazy snapshot supplier. The captured operator tree is mutable and only
   // settles after the partition iterators have been drained, so we don't
@@ -86,13 +99,14 @@ final class ExecutedQuery(
   def partition(i: Int): Iterator[ColumnarBatch] = new Iterator[ColumnarBatch] with AutoCloseable {
     private val src = partitionSources(i)
     // A read that fails ends the partition, and the query: it is closed, and
-    // so is every partition no one has read yet, and the failure goes on.
-    override def hasNext: Boolean = {
-      started(i).set(true)
-      try src.hasNext catch { case t: Throwable => close(); failed(); throw t }
-    }
+    // so is every partition no one has read yet, and the failure goes on. A
+    // partition closed so before its reader began holds no batch: the query
+    // failed, which the failing partition's reader says.
+    override def hasNext: Boolean =
+      !closedUnread(i) && (try src.hasNext catch { case t: Throwable => close(); failed(); throw t })
     override def next(): ColumnarBatch = {
-      started(i).set(true)
+      if (closedUnread(i)) throw new NoSuchElementException(
+        s"partition $i was closed unread when another partition's read failed")
       val b = try src.next() catch { case t: Throwable => close(); failed(); throw t }
       _rows.add(b.numRows.toLong)
       b
@@ -106,7 +120,7 @@ final class ExecutedQuery(
     * read yet, since that close could come while a thread was reading it. Its
     * reader closes it, and [[close]] does. */
   def claim(i: Int): Iterator[ColumnarBatch] = {
-    started(i).set(true)
+    val _ = closedUnread(i)
     partition(i)
   }
 
@@ -146,6 +160,11 @@ final class ExecutedQuery(
 }
 
 object ExecutedQuery {
+  /** A partition's states (`state`). */
+  private val Unread = 0
+  private val Reading = 1
+  private val ClosedUnread = 2
+
   /** Convenience for callers that have a single, already-flattened iterator. */
   def single(schema: Schema, batches: Iterator[ColumnarBatch]): ExecutedQuery =
     new ExecutedQuery(schema, IndexedSeq(batches))

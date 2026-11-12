@@ -3110,6 +3110,18 @@ and what a user is told when one SQL file is wrong
   `twoTablesWhoseNamesDifferOnlyByCaseAreRefused`,
   `everyPathTheJobModuleBuildsFromTextFollowsWindowsRules`). A failed file
   operation's message is still only its path (plans/testing/26).
+- **A partition could be closed under the reader that had just looked at
+  it.** When one partition's read failed, `ExecutedQuery` closed every
+  partition no reader had begun, deciding which by a flag the failing thread
+  set before it closed each and a reader set as it looked: a reader that
+  looked between the two saw a batch, then read the source closed under it,
+  and a job's writer reported `CsvPartitionIterator exhausted`, its partition
+  coming first, in place of the other partition's integer overflow. Found by
+  the DAG campaign at the plan's last checks (seed 20261112307429, about once
+  in a hundred replays); a partition's state now moves from unread in one
+  step, by its reader or by the failure, never both
+  (`ParallelDrainTest.aPartitionAnotherFailureClosesIsNeverReadUnderItsClose`,
+  which holds the close open while the reader looks).
 - **The benchmark's differential exited 0 on a difference.** `compare.py`
   checks 21 of its 22 queries' rows against DuckDB's and printed `DIFF`, then
   exited 0; `BenchDiff` and `MacroBenchRunner` had no test in the default

@@ -108,6 +108,38 @@ class ParallelDrainTest {
 
   /** The BUILD `jvm_flags` arrived: the pool has the threads the target
     * names, which `parallel_drain_test.parallelism` repeats. */
+  /** A partition another partition's failure closes as its reader begins is
+    * never read closed: a reader that looked as the close began saw a batch,
+    * and then read the closed source, `CsvPartitionIterator exhausted` in a
+    * job, which its writer reported in place of the other partition's
+    * failure (plans/testing/30's DAG campaign, seed 20261112307429). Here the
+    * close is held open while the reader looks. */
+  @Test def aPartitionAnotherFailureClosesIsNeverReadUnderItsClose(): Unit = {
+    val closing = new CountDownLatch(1)
+    val finish = new CountDownLatch(1)
+    val closed = new AtomicBoolean(false)
+    val first: Iterator[ColumnarBatch] = new Iterator[ColumnarBatch] with AutoCloseable {
+      def hasNext: Boolean = !closed.get
+      def next(): ColumnarBatch = { if (closed.get) throw new NoSuchElementException("read closed"); batch(1) }
+      def close(): Unit = { closing.countDown(); val _ = finish.await(10, TimeUnit.SECONDS); closed.set(true) }
+    }
+    val failing: Iterator[ColumnarBatch] = new Iterator[ColumnarBatch] {
+      def hasNext: Boolean = true
+      def next(): ColumnarBatch = throw new IllegalStateException("the other partition's failure")
+    }
+    val q = new ExecutedQuery(schema, IndexedSeq(first, failing))
+    val other = new Thread(() => try { val _ = q.partition(1).next() } catch { case _: IllegalStateException => () })
+    other.start()
+    assertTrue("the failure began closing the unread partition", closing.await(10, TimeUnit.SECONDS))
+    val reader = q.partition(0)
+    val sawABatch = reader.hasNext
+    finish.countDown()
+    other.join(10000)
+    assertFalse("a partition closed unread by another's failure holds no batch", sawABatch)
+    assertFalse(reader.hasNext)
+    assertTrue(thrownBy(reader.next()).getMessage.contains("closed unread"))
+  }
+
   @Test def parallelismIsPinnedByJvmFlags(): Unit = {
     val named = System.getProperty("parallel_drain_test.parallelism")
     assertNotNull("the target names its pool's threads", named)

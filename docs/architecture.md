@@ -1326,7 +1326,11 @@ plans/testing/17):
   (`ExecutedQuery.claim`), so a failed read no longer closes it as it closes a
   partition no one has read yet; `ParallelDrain` closes each partition it read
   once no thread reads it, and the rest when it ends, before the consumer
-  closes the query.
+  closes the query. A partition's reader and a failure closing the unread
+  ones each take it from unread in one step, so a partition is never closed
+  under a reader that has begun on it, and one closed unread holds no batch:
+  a reader that looked as the close began read the closed source, and a
+  writer reported `CsvPartitionIterator exhausted` in place of the failure.
 
 `--config=leaks` (`-Dtransformer.audit_leaks=true`, `core/LeakAudit`) holds
 every test to it: each reader and writer file and each operator spill
