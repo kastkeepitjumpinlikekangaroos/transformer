@@ -11,6 +11,48 @@ import java.nio.file.{Files, Path}
 import java.time.{Instant, LocalDate}
 import scala.jdk.CollectionConverters._
 
+object DataJobTest {
+
+  /** A job of three tasks, each with an output, run with a listener that, as
+    * each task finishes, deletes what its record names: `parts`' part file,
+    * `sampled`'s failed validation's sample, and `recorded`'s record. Its
+    * outputs are under `root/out`; returns the run and that directory. */
+  def runDeletingAsTasksFinish(root: java.nio.file.Path): (JobResult, java.nio.file.Path) = {
+    val out = root.resolve("out")
+    Files.createDirectories(root)
+    Files.writeString(root.resolve("events.csv"), "id\n1\n2\n")
+    def task(view: String, validations: Seq[Validation] = Nil) = SQLTask(sqlString = Some("SELECT id FROM events"),
+      outputFile = Some(OutputFilePath(out.resolve(view).toString)), validations = validations,
+      viewName = Some(view), name = Some(view))
+    val job = DataJob(
+      inputs = Seq(InputFilePath(root.resolve("events.csv").toString, viewName = "events")),
+      sql = Seq(task("parts"), task("sampled", Seq(Validation("never", sqlString = Some("SELECT id FROM sampled")))),
+        task("recorded")),
+      jobRunOutput = Some(OutputFilePath(out.resolve("job.json").toString)))
+    val deleting = new TaskProgressListener {
+      def onTaskStart(i: Int, name: String): Unit = ()
+      def onTaskFinish(i: Int, r: TaskResult): Unit = {
+        val dir = out.resolve(r.taskName)
+        val rec = TaskRunRecord.read(dir).get
+        r.taskName match {
+          case "parts" => Files.delete(dir.resolve(rec.outputFiles.head))
+          case "sampled" => Files.delete(dir.resolve(rec.validations.head.sampleFile.get))
+          case _ => Files.delete(dir.resolve(TaskRunRecord.FileName))
+        }
+      }
+    }
+    com.transformer.sql.exec.SqlEngine.init()
+    (job.run(SqlExecutorRegistry.get, deleting), out)
+  }
+
+  /** The warnings that run gives, as `DataJob.runConsistencyChecks` words
+    * them. */
+  def ConsistencyWarnings(out: java.nio.file.Path): Seq[String] = Seq(
+    "task 'parts': declared part file missing on disk: part-00000.csv",
+    "task 'sampled': declared validation sample missing: _validation-never.csv",
+    s"task 'recorded': missing _run.json in ${out.resolve("recorded")}")
+}
+
 class DataJobTest {
 
   private def tmpDir(prefix: String): Path = Files.createTempDirectory(prefix)
@@ -1918,36 +1960,18 @@ class DataJobTest {
       rec.tasks.head.errorMessage.isDefined)
   }
 
-  @Test def consistencyCheckFlagsMissingPartFile(): Unit = {
-    val inDir = tmpDir("dj-cc-")
-    writeCsv(inDir, "events.csv", "id\n1\n")
-    val outDir = tmpDir("dj-cc-out-").resolve("out")
-    val job = DataJob(
-      inputs = Seq(InputFilePath(inDir.toString + "/*.csv", viewName = "events")),
-      sql = Seq(SQLTask(
-        sqlString = Some("SELECT id FROM events"),
-        outputFile = Some(OutputFilePath(outDir.toString))
-      ))
-    )
-    val result = job.run()
-    assertTrue(result.succeeded)
-    // Yank a declared part file out from under the run record to simulate
-    // drift, then check the next run notices.
-    val partFiles = Files.list(outDir)
-    val firstPart = try {
-      partFiles.iterator().asScala
-        .find(p => p.getFileName.toString.startsWith("part-"))
-        .getOrElse(fail("no part files written").asInstanceOf[Path])
-    } finally partFiles.close()
-    Files.delete(firstPart)
-    // Re-run the consistency check by running an idempotent job that re-uses
-    // the existing record. The simplest way is to call the checker via a
-    // fresh job over the same dir — but the public surface only runs checks
-    // post-run. Instead assert directly via TaskRunRecord state.
-    val rec = TaskRunRecord.read(outDir).getOrElse(
-      fail("record should still be on disk").asInstanceOf[TaskRunRecord])
-    assertFalse("declared part file should now be missing",
-      Files.exists(outDir.resolve(rec.outputFiles.head)))
+  /** Each consistency check the run makes, worded as `DataJob` words it: a
+    * part file a record names, a validation's sample and a task's record,
+    * each gone by the time the run checks them, as a listener deletes them as
+    * each task finishes (as another process could). The warnings are in the
+    * run's result and its `job.json`, which is what a reopened run shows. The
+    * test before this one deleted a part file after the run and never ran
+    * the check (plans/testing/30, finding 8). */
+  @Test def eachConsistencyCheckWarnsWhenWhatARecordNamesIsGone(): Unit = {
+    val (result, out) = DataJobTest.runDeletingAsTasksFinish(tmpDir("dj-cc-"))
+    assertEquals(DataJobTest.ConsistencyWarnings(out), result.warnings)
+    assertTrue(result.succeeded == false && result.tasks.map(_.taskName) == Seq("parts", "sampled", "recorded"))
+    assertEquals(result.warnings, JobRunRecord.read(out.resolve("job.json")).get.warnings)
   }
 
   /** A listener that throws on every call fails nothing: the run's tasks end

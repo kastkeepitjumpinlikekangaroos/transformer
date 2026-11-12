@@ -3057,6 +3057,15 @@ and what a user is told when one SQL file is wrong
   its last warning counts the calls that threw (decision 4;
   `DataJobTest.aListenerThatThrowsIsAWarningAndTheRunGoesOn`,
   `DagSchedulerFuzzTest.generatorCoversThrowingListeners`).
+- **The consistency warnings had no test.** `consistencyCheckFlagsMissingPartFile`
+  deleted a part file after the run and asserted it was gone; its own comment
+  said it never ran the check, and no run executed the three warnings
+  `DataJob.runConsistencyChecks` words. Now a listener deletes, as each task
+  finishes, a part file, a failed validation's sample and a record; the run's
+  warnings are the three, worded as the runner words them, in `job.json`
+  too, and a reopened run shows them in its run log
+  (`DataJobTest.eachConsistencyCheckWarnsWhenWhatARecordNamesIsGone`,
+  `JobSessionTest.aReopenedRunShowsItsConsistencyWarnings`).
 
 ## What the literature oracles held out (2026-11-02, held for the user)
 

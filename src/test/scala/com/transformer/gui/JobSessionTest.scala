@@ -286,6 +286,45 @@ class JobSessionTest {
     assertTrue(session.hydrationWarnings.head, session.hydrationWarnings.head.contains("schema version 2"))
   }
 
+  /** A reopened run shows the run's consistency warnings, which its run log
+    * prints from `job.json`, and reopens the task whose record went from its
+    * entry, saying so: a listener deleted, as each task finished, a part
+    * file, a failed validation's sample and a record (plans/testing/30,
+    * finding 8). */
+  @Test def aReopenedRunShowsItsConsistencyWarnings(): Unit = {
+    val jobDir = tmpDir.resolve("consistency")
+    Files.createDirectories(jobDir.resolve("data"))
+    Files.writeString(jobDir.resolve("data").resolve("events.csv"), "id\n1\n2\n")
+    JobFiles.addInput(jobDir, "events", "data/events.csv", None, cache = true, Map.empty)
+    JobFiles.addTable(jobDir, "parts", "SELECT id FROM events", None, None, None)
+    JobFiles.addTable(jobDir, "sampled", "SELECT id FROM events", None, None, None)
+    JobFiles.addValidation(jobDir, "sampled", "never", "SELECT id FROM sampled")
+    JobFiles.addTable(jobDir, "recorded", "SELECT id FROM events", None, None, None)
+    val out = jobDir.resolve("output")
+    val deleting = new com.transformer.job.TaskProgressListener {
+      def onTaskStart(i: Int, name: String): Unit = ()
+      def onTaskFinish(i: Int, r: TaskResult): Unit = {
+        val dir = out.resolve(r.taskName)
+        val rec = TaskRunRecord.read(dir).get
+        r.taskName match {
+          case "parts" => Files.delete(dir.resolve(rec.outputFiles.head))
+          case "sampled" => Files.delete(dir.resolve(rec.validations.head.sampleFile.get))
+          case _ => Files.delete(dir.resolve(TaskRunRecord.FileName))
+        }
+      }
+    }
+    com.transformer.sql.exec.SqlEngine.init()
+    val result = DirectoryJobLoader.load(jobDir, TemporalVariables(ExecutionTime))
+      .run(com.transformer.core.SqlExecutorRegistry.get, deleting)
+    assertEquals(Seq(
+      "task 'parts': declared part file missing on disk: part-00000.csv",
+      "task 'recorded': missing _run.json in " + out.resolve("recorded"),
+      "task 'sampled': declared validation sample missing: _validation-never.csv"), result.warnings)
+    val session = reopen(jobDir)
+    assertEquals(Some(result.warnings), session.jobRecord.map(_.warnings))
+    assertTrue(session.summaryReasonFor(1).toString, session.summaryReasonFor(1).exists(_.contains("missing")))
+  }
+
   /** A record that names another task is not trusted: two swapped records each
     * reopened as the other task. Each task now reopens from its own `job.json`
     * entry, and the run log says which record named which task. */

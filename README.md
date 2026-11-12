@@ -980,8 +980,12 @@ data:
   its failure skips nothing; its warning (`failed to load input 'x', which no
   task reads: ...`) is the only trace of it, so a typo in the path of an input
   you stopped using does not go unnoticed.
-- **Consistency checks**: a declared part file missing, a referenced
-  `runFile` not on disk, etc.
+- **Consistency checks**, made once every task has finished, of what each
+  task's record names: its `_run.json` gone (`task 't': missing _run.json in
+  <dir>`), a part file it names gone (`task 't': declared part file missing on
+  disk: part-00000.csv`), and a failed validation's sample gone (`task 't':
+  declared validation sample missing: _validation-v.csv`). Something else,
+  another process or a person, changed the directory while the run went on.
 - **A progress listener that threw** (a `TaskProgressListener` a program
   embedding the engine passed to `run`): how many of its calls threw and what
   the first threw. A display's error never fails a run; it used to vanish.

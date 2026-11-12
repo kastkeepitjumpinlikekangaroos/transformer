@@ -83,6 +83,8 @@ scala_junit_test(
         "//src/main/scala/com/transformer/core",
         "//src/main/scala/com/transformer/gui:session",
         "//src/main/scala/com/transformer/job",
+        # The engine a run with a listener of the test's own is made with.
+        "//src/main/scala/com/transformer/sql/exec",
         "//src/main/scala/com/transformer/temporal",
         "@maven//:junit_junit",
     ],
