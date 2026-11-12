@@ -22,7 +22,8 @@ object SemanticsTables {
     Seq(FunctionSweep.TextFile, FunctionSweep.MathFile, FunctionSweep.FlowFile)
       .map(f => f -> (() => FunctionSweep.generate(f))) ++
     Seq(AggregateSweep.AggregatesFile -> (() => AggregateSweep.generateAggregates()),
-      AggregateSweep.WindowsFile -> (() => AggregateSweep.generateWindows()))
+      AggregateSweep.WindowsFile -> (() => AggregateSweep.generateWindows()),
+      NameTable.File -> (() => NameTable.generate()))
 
   /** Where the files are: the runfiles tree under Bazel, the source tree
     * otherwise. */

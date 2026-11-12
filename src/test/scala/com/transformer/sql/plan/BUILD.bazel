@@ -153,11 +153,14 @@ scala_library(
         "CastMatrix.scala",
         "CoercionMatrix.scala",
         "FunctionSweep.scala",
+        "NameTable.scala",
         "Semantics.scala",
         "SemanticsTables.scala",
     ],
     deps = [
         "//src/main/scala/com/transformer/core",
+        # TaskDag.viewsRead, the views each statement of names.txt reads.
+        "//src/main/scala/com/transformer/job",
         "//src/main/scala/com/transformer/sql/exec",
         "//src/main/scala/com/transformer/sql/plan",
         "//src/test/scala/com/transformer/fuzz",

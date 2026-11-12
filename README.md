@@ -1845,8 +1845,13 @@ argument gives named with the rule that gives it, and
 [`windows.txt`](src/test/semantics/windows.txt) every aggregate and window
 function over each type at the data that decides its answer: no rows, all
 NULL, duplicates, NaN, both zeros, sums past `BIGINT`'s and `DECIMAL(38,s)`'s
-range. The tables are the complete reference, and a change to a rule changes
-them in the same commit.
+range. [`names.txt`](src/test/semantics/names.txt) is what each name in a small
+statement over two fixed tables reads, the views the statement reads and what it
+returns, or the refusal: a column unqualified, qualified and ambiguous, names in
+another case or in quotes, an output name in `ORDER BY`, `GROUP BY` and `HAVING`,
+a position, a star, a CTE's name where it shadows a table, two columns of one
+name, and the expressions a `GROUP BY` key matches. The tables are the complete
+reference, and a change to a rule changes them in the same commit.
 
 **CTEs (`WITH`):** supported, non-recursive. `WITH a AS (...), b AS (SELECT ...
 FROM a) SELECT ... FROM b` — later CTEs may reference earlier ones, a CTE can
