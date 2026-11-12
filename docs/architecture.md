@@ -2406,11 +2406,14 @@ their constant pools name every JSqlParser class the binder matches on and every
 member it calls — and fails unless every public getter and field of every
 audited class is read, rejected or inert exactly once, every class the binder
 reaches (and every JSqlParser subclass of one) is audited, every rejection's
-example reaches that rejection, and every expression, FROM item and set
-operation without an audit has a name in `refusal`'s table. A JSqlParser
-upgrade cannot add a getter that is silently ignored, nor a construct refused
-without a name, and the binder cannot start honouring a clause the pass still
-rejects. See [extending.md](extending.md#honor-a-clause-the-binder-rejects) for
+example reaches that rejection, every expression, FROM item and set
+operation without an audit has a name in `refusal`'s table, and every constant
+of each JSqlParser enum the two packages match on is read by the binder, read
+by a rejection, or listed in `UnsupportedClauses.UnnamedConstants` with why it
+needs no case. A JSqlParser upgrade cannot add a getter that is silently
+ignored, a constant the binder's default takes for another (the binder read
+`REGEXP_LIKE` as LIKE until plans/testing/28), nor a construct refused without
+a name, and the binder cannot start honouring a clause the pass still rejects. See [extending.md](extending.md#honor-a-clause-the-binder-rejects) for
 the workflow and [gotchas.md](gotchas.md) for what the test cannot see.
 
 The generative net over the pass is `fuzz/frontend_fuzz_test`'s NoSilentDrop

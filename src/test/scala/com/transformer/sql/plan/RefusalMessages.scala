@@ -135,7 +135,19 @@ object RefusalMessages {
   }
 
   def readers(paths: Seq[Path], root: Path): Readers =
-    new Readers(paths.map(p => root.relativize(p).toString -> new String(Files.readAllBytes(p), StandardCharsets.UTF_8)))
+    new Readers(paths.map { p =>
+      val text = new String(Files.readAllBytes(p), StandardCharsets.UTF_8)
+      root.relativize(p).toString -> (if (p.toString.endsWith(".test")) runRecords(text) else text)
+    })
+
+  /** The records of an slt script the engine runs: a record another engine
+    * alone runs (`onlyif datafusion`), or this one skips (`skipif
+    * transformer`), holds that engine's words, not this one's. */
+  private def runRecords(script: String): String =
+    script.split("\\n\\s*\\n").iterator.filterNot { record =>
+      record.linesIterator.exists(l => (l.startsWith("onlyif ") && !l.startsWith("onlyif transformer")) ||
+        l.startsWith("skipif transformer"))
+    }.mkString("\n\n")
 
   /** A text shorter than this says too little to be found as one message's. */
   val MinimumKey: Int = 12

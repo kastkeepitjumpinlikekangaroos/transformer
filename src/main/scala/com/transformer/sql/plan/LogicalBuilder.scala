@@ -1678,6 +1678,9 @@ object LogicalBuilder {
       val frameType: FrameType = elem.getType match {
         case WindowElement.Type.ROWS => FrameType.Rows
         case WindowElement.Type.RANGE => FrameType.Range
+        // A frame type JSqlParser 5.2 never gives (GROUPS does not parse),
+        // which a later version may: refused by name, not a MatchError.
+        case other => throw new IllegalArgumentException(s"$other frames are not supported; write ROWS or RANGE")
       }
       def bound(wo: WindowOffset): FrameBound = bindFrameBound(wo, frameType, orderKeys)
       // Two shapes: BETWEEN ... AND ... → range; or single bound → offset.

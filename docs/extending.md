@@ -701,7 +701,13 @@ means: if it can, add a rejection with an example that reaches it; if it cannot
 (a spelling, a structural accessor, another view of a value the binder reads),
 list it as inert with the reason. Check the reason against real parser output —
 `Table.getDBLinkName` looks like a clause and returns the table's own name on
-every plain table.
+every plain table. When it names a constant of an enum the binder matches on
+(`everyConstantOfAnEnumTheBinderMatchesOnIsReadRefusedOrListed`), decide what
+the constant means: give it a case in the binder, refuse it with a rejection
+that reads it, or list it in `UnsupportedClauses.UnnamedConstants` with why the
+binder's default answers it. A `match` on such an enum ends in a case that
+refuses what it does not name (`elem.getType match`'s refuses a frame type by
+name), so an unclassified constant is an error, never a `MatchError`.
 
 **If the operator hashes per-row keys (group-by, set semantics), use
 `core/HashKeys.scala`'s `KeyCodec` rather than

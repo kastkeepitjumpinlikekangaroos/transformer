@@ -106,6 +106,42 @@ class UnsupportedClausesTest {
       "subclasses of an audited class; delete them", stale), stale.isEmpty)
   }
 
+  /** Every constant of each JSqlParser enum a value of which the binder or
+    * the rejection pass matches on, read anywhere in `sql/plan` or
+    * `sql/parse`, is the binder's (it reads the constant), the pass's (a
+    * rejection reads it), or listed in `UnsupportedClauses.UnnamedConstants`
+    * with why it needs no case of its own. The constants are the jar's, so a
+    * parser upgrade that adds one fails this until someone decides what it
+    * means: the binder read every LIKE keyword it did not read as ILIKE as
+    * LIKE, so `s REGEXP_LIKE 'a.b'` and `s MATCH_ANY 'x%'` ran as LIKE, and a
+    * frame type JSqlParser added would have thrown a MatchError
+    * (plans/testing/28, W5). */
+  @Test def everyConstantOfAnEnumTheBinderMatchesOnIsReadRefusedOrListed(): Unit = {
+    val binder = constantsRead(binderClassFiles)
+    val pass = constantsRead(planAndParseClassFiles.filter(_.name.startsWith(RejectionPassPrefix)))
+    val anywhere = constantsRead(planAndParseClassFiles)
+    val listed = UnsupportedClauses.UnnamedConstants
+    val enums = anywhere.map(_._1).toSeq.distinct.sortBy(_.getName)
+    assertTrue(s"the binder matches on no enum, which it does (a frame's type): $enums",
+      enums.exists(_.getName.endsWith("WindowElement$Type")))
+    val problems = for {
+      e <- enums
+      c <- constantsOf(e)
+      if !binder((e, c)) && !pass((e, c)) && !listed.get(e).exists(_.contains(c))
+    } yield s"${e.getName}.$c"
+    assertTrue(report("These constants of an enum the binder matches on are neither read by LogicalBuilder nor refused " +
+      "by a rejection of UnsupportedClauses, so a query that writes one binds as whatever the binder's default makes " +
+      "of it. Handle each in the binder, refuse it, or list it in UnsupportedClauses.UnnamedConstants with why it " +
+      "needs no case of its own", problems), problems.isEmpty)
+    val stale = for {
+      (e, constants) <- listed.toSeq
+      (c, _) <- constants.toSeq
+      if binder((e, c)) || pass((e, c)) || !constantsOf(e).contains(c) || !enums.contains(e)
+    } yield s"${e.getName}.$c"
+    assertTrue(report("UnsupportedClauses.UnnamedConstants lists constants the binder or a rejection reads, or that " +
+      "are gone; delete their lines", stale), stale.isEmpty)
+  }
+
   /** Each example is real SQL that reaches its own entry through the whole
     * front end — so the parser can produce the clause, the walk visits the
     * node that carries it, and the entry's presence test fires. */
@@ -269,6 +305,24 @@ object UnsupportedClausesTest {
     binderMemberRefs.exists { case (owner, m) =>
       m == member && loadJSqlParserClass(owner).exists(_.isAssignableFrom(cls))
     }
+
+  /** The class files of `sql/plan` and `sql/parse`. */
+  private lazy val planAndParseClassFiles: Seq[ClassFile] =
+    Seq(LogicalBuilder.getClass, SqlParser.getClass).map(c => ClassFiles.locationOf(c)).distinct
+      .flatMap(location => ClassFiles.read(location))
+      .filter(f => f.name.startsWith("com/transformer/sql/plan/") || f.name.startsWith("com/transformer/sql/parse/"))
+
+  /** The class-file prefix of the rejection pass. */
+  private val RejectionPassPrefix = "com/transformer/sql/plan/UnsupportedClauses"
+
+  private def constantsOf(e: Class[_]): Seq[String] = e.getEnumConstants.toSeq.map(_.asInstanceOf[Enum[_]].name)
+
+  /** The JSqlParser enum constants `files` read: each field they refer to
+    * that an enum class has as one of its constants. */
+  private def constantsRead(files: Seq[ClassFile]): Set[(Class[_], String)] =
+    files.flatMap(_.references).flatMap { r =>
+      loadJSqlParserClass(r.owner).filter(_.isEnum).filter(c => constantsOf(c).contains(r.name)).map(_ -> r.name)
+    }.toSet
 
   private def binderClassFiles: Seq[ClassFile] = {
     val location = ClassFiles.locationOf(LogicalBuilder.getClass)

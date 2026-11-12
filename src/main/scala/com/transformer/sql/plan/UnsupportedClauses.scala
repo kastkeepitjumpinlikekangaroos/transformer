@@ -669,6 +669,24 @@ object UnsupportedClauses {
     classOf[ParenthesedExpressionList[_]] -> audit(Nil, ListShape)
   )
 
+  /** The constants of a JSqlParser enum the binder or this pass matches on
+    * that neither names, and why each needs no case of its own.
+    * `UnsupportedClausesTest` lists every constant of each such enum in the
+    * jar on the classpath, and fails on one that the binder does not read,
+    * no rejection here reads and this does not list: a parser upgrade that
+    * adds a constant to an enum the binder matches on (a frame's type, a
+    * LIKE keyword) fails it until someone decides what the constant means. */
+  val UnnamedConstants: Map[Class[_], Map[String, String]] = Map(
+    classOf[LikeExpression.KeyWord] -> Map(
+      "LIKE" -> ("LIKE itself: the binder reads ILIKE, and reads a keyword it does not read as ILIKE, and no " +
+        "rejection refuses, as LIKE")),
+    classOf[AnalyticType] -> Map(
+      "OVER" -> "a window function, which the binder binds",
+      "FILTER_ONLY" -> ("an aggregate with FILTER (WHERE ...) and no OVER, refused by FILTER's rejection, which " +
+        "reads getFilterExpression")),
+    classOf[Function.NullHandling] -> Map(
+      "RESPECT_NULLS" -> "RESPECT NULLS, the default, which the binder honours"))
+
   /** Subclasses of audited classes that never reach the binder through their
     * parent's case, and why. `UnsupportedClausesTest` requires every subclass
     * in the JSqlParser jar to be audited itself or listed here. */
