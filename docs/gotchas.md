@@ -3110,6 +3110,15 @@ and what a user is told when one SQL file is wrong
   `twoTablesWhoseNamesDifferOnlyByCaseAreRefused`,
   `everyPathTheJobModuleBuildsFromTextFollowsWindowsRules`). A failed file
   operation's message is still only its path (plans/testing/26).
+- **The benchmark's differential exited 0 on a difference.** `compare.py`
+  checks 21 of its 22 queries' rows against DuckDB's and printed `DIFF`, then
+  exited 0; `BenchDiff` and `MacroBenchRunner` had no test in the default
+  run, and the baselines' per-operator `rowsOut` was compared by nothing. Now
+  `compare.py run` exits 1 on a `DIFF` or a failed run, `bench:bench_diff_test`
+  holds `BenchDiff` to the two checked-in baselines (four jaffle tasks over a
+  fifth slower spilling, no operator's rows changed), and `bench_diff` and
+  `macro_bench_runner --baseline` fail on an operator whose rows differ from
+  its baseline's.
 
 ## What the literature oracles held out (2026-11-02, held for the user)
 

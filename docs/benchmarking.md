@@ -330,7 +330,15 @@ bazel run //benchmarks/macro:bench_diff -- \
 ```
 
 Exit code is 0 when every task's median is within `--threshold` (default
-20%) of the baseline; non-zero when any task regressed by more.
+20%) of the baseline, and every task's operators returned the rows the
+baseline's did: each operator of a task's `operatorTreeMedian`, in the order
+the tree lists them, its name and `rowsOut` against the baseline's
+(`BenchDiff.rowsOutDiffs`). A task whose operators differ is reported as a
+plan that changed, an operator whose rows differ by its place and name; either
+is a wrong answer or a changed plan, for a person to look at before the
+baseline is captured again. `macro_bench_runner --baseline <json>` makes the
+same row check as it writes its result. `bench:bench_diff_test`, in the
+default suite, holds `BenchDiff` to the two baselines checked in.
 
 Self-diff smoke test:
 
@@ -427,7 +435,8 @@ same SQL through `transformer query` and the DuckDB CLI over the same files,
 each a fresh process per query, as a user at the command line runs them: wall
 time from launch to exit and peak RSS, runs alternating between the engines,
 and every result checked against DuckDB's (rows sorted, numbers to six
-significant digits; `DIFF` in the last column says one differs). It reads the
+significant digits; `DIFF` in the last column says one differs, and `run`
+then exits 1, as it does when an engine fails a query). It reads the
 polymarket dataset (`~/Downloads/archive/`, or `POLYMARKET_ARCHIVE`) and the
 files `prepare` derives from it with DuckDB: two CSV exports (727 MB of trades,
 983 MB of feature rows), a parquet of the features with the minute as a

@@ -208,6 +208,12 @@ def run(a):
     if a.json:
         with open(a.json, 'w') as f:
             json.dump(results, f, indent=1)
+    # A run whose answers differ from DuckDB's, or whose engine failed, fails:
+    # it printed DIFF and exited 0 (plans/testing/30, finding 12).
+    wrong = [n for n, r in results.items() if r['check'].startswith('DIFF') or r['errors']]
+    if wrong:
+        print(f"FAILED: {', '.join(wrong)} answered other than DuckDB or did not run", flush=True)
+        sys.exit(1)
 
 
 def profile(a):

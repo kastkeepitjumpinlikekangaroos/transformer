@@ -52,10 +52,18 @@ object BenchDiff {
         System.err.println("Usage: bench_diff <baseline.json> <fresh.json> [--threshold 0.2]")
         System.exit(2); return
     }
-    val baseline = parseBenchJson(Files.readString(Paths.get(parsed.baselinePath)))
-    val fresh = parseBenchJson(Files.readString(Paths.get(parsed.freshPath)))
+    val baselineText = Files.readString(Paths.get(parsed.baselinePath))
+    val freshText = Files.readString(Paths.get(parsed.freshPath))
+    val baseline = parseBenchJson(baselineText)
+    val fresh = parseBenchJson(freshText)
     val (rows, regressed) = diff(baseline, fresh, parsed.threshold)
     println(formatTable(rows, parsed.threshold))
+    val rowsDiffer = rowsOutDiffs(operatorRows(baselineText), operatorRows(freshText))
+    if (rowsDiffer.nonEmpty) {
+      System.err.println(s"\nFAIL: ${rowsDiffer.size} operator(s) returned other rows than the baseline's:")
+      rowsDiffer.foreach(d => System.err.println(s"  $d"))
+      System.exit(1)
+    }
     if (regressed.nonEmpty) {
       System.err.println(
         s"\nFAIL: ${regressed.size} task(s) regressed by more than ${(parsed.threshold * 100).toInt}%:")
@@ -69,6 +77,70 @@ object BenchDiff {
       println(s"\nOK: no task regressed by more than ${(parsed.threshold * 100).toInt}%")
     }
   }
+
+  /** Each task's operators, in the order their tree lists them (an
+    * operator, then its children), each its name and `rowsOut`: from a bench
+    * JSON's `operatorTreeMedian`, which a baseline holds and nothing
+    * compared. An operator's fields come before its children's, so the names
+    * and the rows read in the order written pair up. */
+  def operatorRows(text: String): Map[String, Vector[(String, Long)]] =
+    taskObjects(text).flatMap { obj =>
+      val tree = obj.indexOf("\"operatorTreeMedian\"")
+      extractStringField(obj, "taskName").filter(_ => tree >= 0).map { name =>
+        val treeText = obj.substring(tree)
+        val names = "\"name\"\\s*:\\s*\"([^\"]*)\"".r.findAllMatchIn(treeText).map(_.group(1)).toVector
+        val rows = "\"rowsOut\"\\s*:\\s*(-?\\d+)".r.findAllMatchIn(treeText).map(_.group(1).toLong).toVector
+        name -> names.zip(rows)
+      }
+    }.toMap
+
+  /** The objects of `text`'s `tasks` array, each as its text. */
+  private def taskObjects(text: String): Vector[String] = {
+    val keyPos = text.indexOf("\"tasks\"")
+    if (keyPos < 0) return Vector.empty
+    var i = text.indexOf('[', keyPos)
+    if (i < 0) return Vector.empty
+    i += 1
+    val out = mutable.ArrayBuffer.empty[String]
+    var depth = 0
+    var inString = false
+    var escape = false
+    var objStart = -1
+    while (i < text.length) {
+      val c = text.charAt(i)
+      if (inString) {
+        if (escape) escape = false
+        else if (c == '\\') escape = true
+        else if (c == '"') inString = false
+      } else c match {
+        case '"' => inString = true
+        case '{' => if (depth == 0) objStart = i; depth += 1
+        case '}' =>
+          depth -= 1
+          if (depth == 0 && objStart >= 0) { out += text.substring(objStart, i + 1); objStart = -1 }
+        case ']' if depth == 0 => return out.toVector
+        case _ => ()
+      }
+      i += 1
+    }
+    out.toVector
+  }
+
+  /** Where `fresh`'s operators return other rows than `baseline`'s, a task
+    * at a time: a plan of other operators, named both ways, or an operator's
+    * `rowsOut`. A task one side lacks is the wall-time table's to show. A
+    * difference is a wrong answer, or a plan that changed; either is for a
+    * person to look at before the baseline is captured again. */
+  def rowsOutDiffs(baseline: Map[String, Vector[(String, Long)]],
+      fresh: Map[String, Vector[(String, Long)]]): Vector[String] =
+    baseline.keys.toVector.sorted.filter(fresh.contains).flatMap { task =>
+      val (b, f) = (baseline(task), fresh(task))
+      if (b.map(_._1) != f.map(_._1))
+        Vector(s"task '$task': its plan changed, ${b.map(_._1).mkString(" ")} -> ${f.map(_._1).mkString(" ")}")
+      else b.indices.collect { case i if b(i)._2 != f(i)._2 =>
+        s"task '$task': operator $i, ${b(i)._1}, returned ${f(i)._2} rows where the baseline's returned ${b(i)._2}"
+      }.toVector
+    }
 
   /** Parsed CLI args. */
   private[bench] final case class Args(baselinePath: String, freshPath: String, threshold: Double)

@@ -100,6 +100,17 @@ object MacroBenchRunner {
     val text = serialize(result)
     Files.writeString(parsed.outputPath, text)
     println(s"Wrote ${parsed.outputPath} (${result.tasks.size} tasks across ${result.iterations} iterations)")
+    // Each operator's rows against the baseline's, when one is given: a
+    // baseline held them and nothing compared them (plans/testing/30, W11).
+    parsed.baseline.foreach { b =>
+      val differ = BenchDiff.rowsOutDiffs(BenchDiff.operatorRows(Files.readString(b)), BenchDiff.operatorRows(text))
+      if (differ.nonEmpty) {
+        System.err.println(s"FAIL: ${differ.size} operator(s) returned other rows than $b's:")
+        differ.foreach(d => System.err.println(s"  $d"))
+        System.exit(1)
+      }
+      println(s"Every operator returned the rows $b's did")
+    }
     // One-line summary for the operator: median per task in ascending order.
     val sorted = result.tasks.sortBy(_.wallNanosMedian)
     sorted.foreach { t =>
@@ -121,6 +132,7 @@ object MacroBenchRunner {
     var outputDir: Option[String] = None
     var executionTime: Option[String] = None
     var xmx: String = "2g"
+    var baseline: Option[String] = None
     var i = 0
     def take(flag: String): String = {
       i += 1
@@ -139,6 +151,7 @@ object MacroBenchRunner {
         case "--execution-time" => executionTime = Some(take("--execution-time"))
         case "--force-spill"    => forceSpill = true
         case "--xmx"            => xmx = take("--xmx")
+        case "--baseline"       => baseline = Some(take("--baseline"))
         case "-h" | "--help"    => printUsage(); System.exit(0)
         case other              => throw new IllegalArgumentException(s"unknown flag: $other")
       }
@@ -159,7 +172,8 @@ object MacroBenchRunner {
       outputPath = fromCaller(resolvedOutput),
       benchOutputDir = outputDir.map(fromCaller),
       executionTime = executionTime,
-      xmx = xmx)
+      xmx = xmx,
+      baseline = baseline.map(fromCaller))
   }
 
   /** Resolve `--workload jaffle|polymarket|custom` into a (deployJar, jobDir)
@@ -213,6 +227,7 @@ object MacroBenchRunner {
         |  --execution-time <ISO>                  fixed execution time for the workload (jaffle/polymarket only)
         |  --force-spill                           run with -Dtransformer.macro.force_spill=true
         |  --xmx <size>                            JVM heap size per iteration (default 2g; polymarket wants 12g+)
+        |  --baseline <path>                       a result JSON whose operators' rows each task's must equal
         |  -h / --help                             this message
         |""".stripMargin)
   }
@@ -547,7 +562,8 @@ object MacroBenchRunner {
       outputPath: Path,
       benchOutputDir: Option[Path],
       executionTime: Option[String],
-      xmx: String)
+      xmx: String,
+      baseline: Option[Path] = None)
 
   /** One per-iteration sample for one task: the operator-tree-root wall
     * time and the full operator tree JSON (kept verbatim so we can write

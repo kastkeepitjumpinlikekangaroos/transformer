@@ -88,3 +88,18 @@ filegroup(
     srcs = glob(["**/*.scala"]),
     visibility = ["//src/test/scala/com/transformer/sql/plan:__pkg__"],
 )
+
+# BenchDiff over the two checked-in baselines, in the default suite: a
+# baseline against itself, the two against each other, and an operator that
+# returns other rows than its baseline's, or a changed plan, reported by task
+# (plans/testing/30, W11).
+scala_junit_test(
+    name = "bench_diff_test",
+    srcs = ["BenchDiffTest.scala"],
+    data = ["//benchmarks/baseline:baseline_files"],
+    suffixes = ["Test"],
+    deps = [
+        "//benchmarks/macro:macro_bench_lib",
+        "@maven//:junit_junit",
+    ],
+)
