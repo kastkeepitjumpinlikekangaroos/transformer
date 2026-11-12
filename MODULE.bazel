@@ -65,6 +65,11 @@ maven.install(
 
         # Testing
         "junit:junit:4.13.2",
+        # An in-memory file system that answers as Windows's or Linux's does,
+        # for the tests of the paths a job builds from text (plans/testing/30,
+        # decision 5). Test-only. 1.2, not 1.3.0: its Guava is the 32.0.1 the
+        # build already resolves, where 1.3.0 moved every target to 32.1.1.
+        "com.google.jimfs:jimfs:1.2",
 
         # JMH — microbenchmarks under //benchmarks/micro. Pattern B
         # (programmatic Runner) so we don't need the annotation-processor

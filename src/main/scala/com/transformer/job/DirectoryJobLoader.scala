@@ -1,8 +1,9 @@
 package com.transformer.job
 
+import com.transformer.read.csv.PathGlob
 import com.transformer.temporal.TemporalVariables
 
-import java.nio.file.{Files, Path, Paths}
+import java.nio.file.{Files, InvalidPathException, Path}
 import scala.jdk.CollectionConverters._
 
 /** Loads a [[DataJob]] from a directory tree — a DBT-style layout where each input
@@ -94,7 +95,8 @@ object DirectoryJobLoader {
         viewName = viewName,
         options = obj.optStringMap("options", ctx).getOrElse(Map.empty),
         cache = obj.optBool("cache", ctx).getOrElse(true),
-        format = obj.optString("format", ctx)
+        format = obj.optString("format", ctx),
+        baseDir = Some(jobDir.toString)
       ))
     }
   }
@@ -247,13 +249,15 @@ object DirectoryJobLoader {
     } finally stream.close()
   }
 
+  /** `p`, an input's path as its config wrote it, joined to the job
+    * directory when relative. Whether it is relative is asked of the part
+    * before any pattern character, as a path holding `*` is none on Windows;
+    * there it is joined as text. */
   private def resolvePath(jobDir: Path, p: String): String = {
     if (p.startsWith("gs://") || p.startsWith("s3://")) p
-    else {
-      val asPath = Paths.get(p)
-      if (asPath.isAbsolute) p
-      else jobDir.resolve(p).toString
-    }
+    else if (PathGlob.isAbsolute(jobDir.getFileSystem, p)) p
+    else try jobDir.resolve(p).toString
+    catch { case _: InvalidPathException => jobDir.toString + jobDir.getFileSystem.getSeparator + p }
   }
 
   private def joinPath(base: String, name: String): String =

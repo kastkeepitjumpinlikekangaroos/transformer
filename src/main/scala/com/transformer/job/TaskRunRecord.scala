@@ -4,7 +4,7 @@ import com.transformer.core.{CatalogView, DataType, Faults, Field, MaterializedV
 import com.transformer.read.csv.{CsvOptions, CsvReader}
 import com.transformer.read.parquet.ParquetReader
 
-import java.nio.file.{FileSystems, Files, Path, Paths, StandardCopyOption}
+import java.nio.file.{FileSystem, FileSystems, Files, Path, StandardCopyOption}
 import java.time.Instant
 import java.util.Locale
 import scala.collection.mutable
@@ -253,38 +253,75 @@ object TaskRunRecord {
     }
   }
 
-  /** Walk `templatedPattern` (templated path with `{{ ... }}` placeholders),
-    * returning every dir that holds a `_run.json` — newest first by
+  /** Every directory `templatedPattern`, an output path with `{{ ... }}`
+    * placeholders, names that holds a `_run.json` — newest first by
     * `writtenAt`. Used by the GUI's partition picker to surface historical
     * runs of the same task across different execution times.
     *
-    * Each `{{...}}` is replaced with a glob wildcard matching one path segment,
-    * so an output path like `out/day={{today}}/customers` discovers every
-    * historical `out/day=YYYYMMDD/customers` partition on disk.
+    * A segment holding a placeholder matches a directory whose name holds the
+    * segment's own text around it, each placeholder standing for any
+    * characters, so an output path like `out/day={{today}}/customers` finds
+    * every historical `out/day=YYYYMMDD/customers` partition on disk. Every
+    * other character is literal: a path holding `[`, `{` or `*` is no
+    * pattern, where the whole path used to be read as one and an output under
+    * `Projects [work]/` found no run. The walk starts at the directory before
+    * the first templated segment: the root itself for a pattern right under
+    * it (`/day={{today}}`), which used to be read as the working directory.
     */
-  def discover(templatedPattern: String): Seq[(Path, TaskRunRecord)] = {
-    val glob = templatedPattern.replaceAll("\\{\\{[^}]*\\}\\}", "*")
-    val (rootStr, _) = splitAtFirstWildcard(glob)
-    val root = Paths.get(rootStr).toAbsolutePath.normalize()
+  def discover(templatedPattern: String): Seq[(Path, TaskRunRecord)] =
+    discover(FileSystems.getDefault, templatedPattern)
+
+  /** [[discover]] on the file system `fs`. */
+  def discover(fs: FileSystem, templatedPattern: String): Seq[(Path, TaskRunRecord)] = {
+    val separators = if (fs.getSeparator == "/") "/" else "[/\\\\]"
+    val segments = templatedPattern.split(separators, -1).toVector
+    val firstTemplated = segments.indexWhere(isTemplated)
+    // The text before the first templated segment, its separator included:
+    // `/` for a pattern right under the root, nothing for a relative one.
+    val lead =
+      if (firstTemplated < 0) templatedPattern
+      else templatedPattern.substring(0, segments.take(firstTemplated).map(_.length + 1).sum)
+    val root =
+      try fs.getPath(lead).toAbsolutePath.normalize()
+      catch { case _: java.nio.file.InvalidPathException => return Nil }
     if (!Files.isDirectory(root)) return Nil
-
-    val absoluteGlob = Paths.get(glob).toAbsolutePath.normalize().toString
-    val matcher = FileSystems.getDefault.getPathMatcher(s"glob:$absoluteGlob")
-
-    val results = mutable.ArrayBuffer.empty[(Path, TaskRunRecord)]
-    val maxDepth = math.max(1, segmentCount(absoluteGlob) - segmentCount(root.toString) + 1)
-    val stream = Files.walk(root, maxDepth)
-    try {
-      stream.iterator().asScala.foreach { p =>
-        if (Files.isDirectory(p) && matcher.matches(p)) {
-          read(p).foreach(r => results += p -> r)
-        }
+    val rest = if (firstTemplated < 0) Vector.empty else segments.drop(firstTemplated)
+    val dirs = rest.filter(_.nonEmpty).foldLeft(Vector(root)) { (found, segment) =>
+      if (!isTemplated(segment)) found.map(_.resolve(segment).normalize()).filter(Files.isDirectory(_))
+      else {
+        val name = segmentPattern(segment)
+        found.flatMap(subdirectories).filter(d => name.matcher(d.getFileName.toString).matches())
       }
-    } finally stream.close()
-
+    }
+    val results = dirs.distinct.flatMap(d => read(d).map(d -> _))
     // The whole instant, not its milliseconds: two partitions can be written
     // inside one millisecond, and a tie would fall back to the walk's order.
-    results.sortWith((a, b) => a._2.writtenAt.isAfter(b._2.writtenAt)).toVector
+    results.sortWith((a, b) => a._2.writtenAt.isAfter(b._2.writtenAt))
+  }
+
+  /** A `{{ ... }}` placeholder. */
+  private val Placeholder = "\\{\\{[^}]*\\}\\}".r
+
+  private def isTemplated(segment: String): Boolean = Placeholder.findFirstIn(segment).isDefined
+
+  /** What a templated segment matches: its text as it is, each placeholder
+    * any characters. */
+  private def segmentPattern(segment: String): java.util.regex.Pattern = {
+    val sb = new java.lang.StringBuilder
+    var at = 0
+    Placeholder.findAllMatchIn(segment).foreach { m =>
+      sb.append(java.util.regex.Pattern.quote(segment.substring(at, m.start))).append(".*")
+      at = m.end
+    }
+    sb.append(java.util.regex.Pattern.quote(segment.substring(at)))
+    java.util.regex.Pattern.compile(sb.toString)
+  }
+
+  /** The directories directly inside `dir`, in name order. */
+  private def subdirectories(dir: Path): Vector[Path] = {
+    val stream = Files.list(dir)
+    try stream.iterator().asScala.filter(Files.isDirectory(_)).toVector.sortBy(_.getFileName.toString)
+    finally stream.close()
   }
 
   /** If `dir` holds a `_run.json`, delete every other file a run writes at the
@@ -393,18 +430,6 @@ object TaskRunRecord {
   }
 
   // ---- private helpers ------------------------------------------------------
-
-  private def splitAtFirstWildcard(pattern: String): (String, String) = {
-    val star = pattern.indexOf('*')
-    if (star < 0) return (pattern, "")
-    val before = pattern.substring(0, star)
-    val lastSep = math.max(before.lastIndexOf('/'), before.lastIndexOf(java.io.File.separatorChar))
-    if (lastSep < 0) (".", pattern)
-    else (before.substring(0, lastSep), pattern.substring(lastSep + 1))
-  }
-
-  private def segmentCount(p: String): Int =
-    p.split("[/\\\\]").count(_.nonEmpty)
 
   private def serialize(r: TaskRunRecord): String = {
     val sb = new java.lang.StringBuilder()

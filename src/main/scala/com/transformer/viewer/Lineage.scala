@@ -123,8 +123,12 @@ object Lineage {
     new Lineage(folder, runs, nodes.toVector, edges.distinct.toVector, sources.toMap)
   }
 
-  /** Whether `path` is a glob rather than a path. */
-  private def isGlob(path: String): Boolean = path.exists(c => c == '*' || c == '?' || c == '[' || c == '{')
+  /** Whether `path` is a glob rather than a path: it holds a pattern
+    * character and names no file, as a job reads it (plans/testing/30,
+    * decision 1), so a directory named `Projects [work]` is a directory. */
+  private def isGlob(path: String): Boolean =
+    path.exists(c => c == '*' || c == '?' || c == '[' || c == '{') &&
+      !(try Files.exists(Paths.get(path)) catch { case NonFatal(_) => false })
 
   /** Every run's table directories, under each spelling a path to them may
     * take, for matching inputs against. */

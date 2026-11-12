@@ -10,6 +10,13 @@ import java.util.Locale
   * `path` may be a literal file, a directory, or a glob. Cloud paths (`gs://`, `s3://`)
   * are recognized but unsupported in v1 — they raise on job run.
   *
+  * `baseDir` is the directory a relative `path` resolves under, read as it
+  * is: its name is never a pattern, so a job directory under `Projects
+  * [work]/` reads its inputs. A directory job's inputs have their job
+  * directory, and their `path` joined to it; without one a relative path
+  * resolves under the working directory. What the config wrote is a pattern
+  * only when it names no file ([[com.transformer.read.csv.PathGlob]]).
+  *
   * `options` is a flat string-keyed bag; semantics depend on the file format.
   * For CSV see [[com.transformer.read.csv.CsvOptions.fromMap]]. A format
   * other than csv or parquet, an option the format does not read and a value
@@ -22,7 +29,8 @@ final case class InputFilePath(
     viewName: String,
     options: Map[String, String] = Map.empty,
     cache: Boolean = true,
-    format: Option[String] = None
+    format: Option[String] = None,
+    baseDir: Option[String] = None
 ) {
   InputFilePath.check(this)
 

@@ -34,6 +34,20 @@ scala_junit_test(
     ],
 )
 
+# What a path names (plans/testing/30, decision 1): a file or directory that
+# exists is itself whatever its name holds, the directory a relative path
+# resolves under is never a pattern, and only a path naming nothing is one; and
+# that the rule reads every other path as the rule before it did.
+scala_junit_test(
+    name = "path_glob_test",
+    srcs = ["PathGlobTest.scala"],
+    suffixes = ["Test"],
+    deps = [
+        "//src/main/scala/com/transformer/read/csv",
+        "@maven//:junit_junit",
+    ],
+)
+
 # CSV files and cases other programs wrote, under src/test/data/csv: DuckDB's
 # data/csv inputs (its AFL and fuzzing crash inputs among them), PapaParse's
 # parser and writer cases and csv-spectrum's pairs, each held to its line of

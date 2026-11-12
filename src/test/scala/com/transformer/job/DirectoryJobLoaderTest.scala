@@ -96,6 +96,56 @@ class DirectoryJobLoaderTest {
     assertTrue(job.run().succeeded)
   }
 
+  /** A job under a directory whose name holds a pattern character runs, its
+    * relative inputs read under it as it is: under `Projects [work]/` both
+    * inputs of the directory example failed, `No CSV files matched`, and under
+    * `star*dir/` beside `starXdir/` a pattern input read both directories'
+    * files (plans/testing/30, finding 1). */
+  @Test def aJobUnderADirectoryWhoseNameHoldsAPatternCharacterReadsItsOwnInputs(): Unit = {
+    val root = tmpDir("djl-glob-dir-")
+    val decoys = Map("star*dir" -> "starXdir", "what?dir" -> "whatXdir", "a{b,c}" -> "ab")
+    Seq("Projects [work]", "a]b", "Projects {work}", "a}b", "a{b,c}", "star*dir", "what?dir").foreach { name =>
+      def job(dir: Path, events: Int): Path = {
+        writeFile(dir.resolve("data/users.csv"), "id\n1\n2\n3\n")
+        (1 to events).foreach(i => writeFile(dir.resolve(s"data/events/e$i.csv"), s"id\n$i\n"))
+        writeFile(dir.resolve("inputs/users/config.json"), """{"path": "data/users.csv"}""")
+        writeFile(dir.resolve("inputs/events/config.json"), """{"path": "data/events/*.csv"}""")
+        writeFile(dir.resolve("tables/counts/main.sql"),
+          "WITH u AS (SELECT COUNT(*) AS n FROM users), e AS (SELECT COUNT(*) AS n FROM events) " +
+            "SELECT u.n AS users, e.n AS events FROM u CROSS JOIN e")
+        dir
+      }
+      val jobDir = job(root.resolve(name).resolve("job"), events = 2)
+      decoys.get(name).foreach(d => job(root.resolve(d).resolve("job"), events = 5))
+      val out = tmpDir("djl-glob-dir-out-")
+      val result = DirectoryJobLoader.load(jobDir, outputDir = Some(out.toString)).run()
+      assertTrue(s"$name: ${result.warnings} ${result.tasks}", result.succeeded)
+      assertEquals(name, "users,events\n3,2\n", readPartFiles(out.resolve("counts")))
+    }
+  }
+
+  /** An input whose file's own name holds a pattern character reads that
+    * file, where `data/users[1].csv` was the pattern for `users1.csv`; and a
+    * written pattern that also names a file reads the file, as decision 1 has
+    * it, where `data/c*.csv` read `cX.csv` beside it. */
+  @Test def anInputWhoseFileNameHoldsAPatternCharacterReadsThatFile(): Unit = {
+    val jobDir = tmpDir("djl-glob-file-")
+    writeFile(jobDir.resolve("data/users[1].csv"), "id\n1\n")
+    writeFile(jobDir.resolve("data/a{b}.csv"), "id\n1\n2\n")
+    writeFile(jobDir.resolve("data/c*.csv"), "id\n1\n2\n3\n")
+    writeFile(jobDir.resolve("data/cX.csv"), "id\n9\n")
+    writeFile(jobDir.resolve("inputs/u/config.json"), """{"path": "data/users[1].csv"}""")
+    writeFile(jobDir.resolve("inputs/b/config.json"), """{"path": "data/a{b}.csv"}""")
+    writeFile(jobDir.resolve("inputs/c/config.json"), """{"path": "data/c*.csv"}""")
+    writeFile(jobDir.resolve("tables/counts/main.sql"),
+      "WITH nu AS (SELECT COUNT(*) AS n FROM u), nb AS (SELECT COUNT(*) AS n FROM b), " +
+        "nc AS (SELECT COUNT(*) AS n FROM c) SELECT nu.n AS u, nb.n AS b, nc.n AS c FROM nu CROSS JOIN nb CROSS JOIN nc")
+    val out = tmpDir("djl-glob-file-out-")
+    val result = DirectoryJobLoader.load(jobDir, outputDir = Some(out.toString)).run()
+    assertTrue(s"${result.warnings} ${result.tasks}", result.succeeded)
+    assertEquals("u,b,c\n1,2,3\n", readPartFiles(out.resolve("counts")))
+  }
+
   @Test def loadsValidationsFromValidationsDir(): Unit = {
     val jobDir = tmpDir("djl-val-")
     writeFile(jobDir.resolve("data/x.csv"), "id\n1\n2\n")

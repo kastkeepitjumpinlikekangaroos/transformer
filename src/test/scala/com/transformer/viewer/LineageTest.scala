@@ -61,6 +61,18 @@ class LineageTest {
     assertTrue(l.edges.contains(table(l, "shop", "gold") -> input(l, "file", "shop_customers")))
   }
 
+  /** An input whose path names a table's directory under a folder whose
+    * name holds a pattern character is that table's: a recorded path holding
+    * `[` was read as a pattern and joined nothing (plans/testing/30,
+    * decision 1). */
+  @Test def aPathUnderABracketedFolderIsATablesWhenItNamesIt(): Unit = {
+    val root = temp("lin-bracket-").resolve("Projects [work]")
+    shop(s"$root/shop", rawCustomers(temp("lin-raw-")))
+    marketing(s"$root/marketing", s"$root/shop/customers")
+    val l = Lineage.build(RunFolder.scan(root))
+    assertTrue(l.edges.toString, l.edges.contains(table(l, "shop", "customers") -> input(l, "marketing", "shop_customers")))
+  }
+
   /** A job reading an older run of another job still joins that job's table,
     * and says the run it read is not the one shown. */
   @Test def readingAnOlderRun(): Unit = {

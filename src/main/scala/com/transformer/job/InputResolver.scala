@@ -1,8 +1,10 @@
 package com.transformer.job
 
 import com.transformer.core.{CatalogView, OptionValues}
-import com.transformer.read.csv.{CsvOptions, CsvReader}
+import com.transformer.read.csv.{CsvOptions, CsvReader, PathGlob}
 import com.transformer.read.parquet.ParquetReader
+
+import java.nio.file.{Path, Paths}
 
 /** Resolves an [[InputFilePath]] into a concrete [[CatalogView]] backed by a reader. */
 object InputResolver {
@@ -19,19 +21,26 @@ object InputResolver {
         val target = input.options.get(InputFilePath.PartitionSizeKey)
           .map(OptionValues.positiveLong(InputFilePath.PartitionSizeKey, _))
           .getOrElse(CsvOptions.DefaultPartitionBytes)
-        CsvReader.fromPath(input.path, CsvOptions.fromMap(input.options).copy(partitionBytes = target))
+        val files = filesOf(input)
+        if (files.isEmpty) throw new IllegalArgumentException(s"No CSV files matched '${input.path}'")
+        new CsvReader(files, CsvOptions.fromMap(input.options).copy(partitionBytes = target))
       case "parquet" =>
         val target = input.options.get(InputFilePath.PartitionSizeKey)
           .map(OptionValues.positiveLong(InputFilePath.PartitionSizeKey, _))
           .getOrElse(ParquetReader.DefaultTargetBytesPerPartition)
         val binaryAsString = input.options.get(InputFilePath.ParquetBinaryAsStringKey)
           .exists(OptionValues.bool(InputFilePath.ParquetBinaryAsStringKey, _))
-        ParquetReader.fromPath(input.path,
-          com.transformer.core.ColumnarBatch.DefaultCapacity, target, binaryAsString)
+        val files = filesOf(input)
+        if (files.isEmpty) throw new IllegalArgumentException(s"No Parquet files matched '${input.path}'")
+        ParquetReader.fromFiles(files, com.transformer.core.ColumnarBatch.DefaultCapacity, target, binaryAsString)
       case other =>
         throw new IllegalArgumentException(
           s"Unsupported format '$other' for path '${input.path}'. Supported: csv, parquet."
         )
     }
   }
+
+  /** The files `input` names, its base directory read as it is. */
+  private def filesOf(input: InputFilePath): IndexedSeq[Path] =
+    PathGlob.expand(input.baseDir.map(Paths.get(_)), input.path).toIndexedSeq
 }

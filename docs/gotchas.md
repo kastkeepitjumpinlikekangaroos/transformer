@@ -2954,6 +2954,38 @@ the same, and what a name in scope refers to
   KSQL window with a unit it knows is refused by name, as before. Found by
   the frontend campaign at the plan's last checks (seed 20261112010373).
 
+## Defects at the job runner's edges (2026-11-12, fixed)
+
+The job runner's state machine is held by the DAG fuzzer; what its model left
+out is the ground a job stands on: paths, schemes, record formats, listeners,
+and what a user is told when one SQL file is wrong
+([plans/testing/30](../plans/testing/30-job-runner-edges.md)).
+
+- **A path holding `[`, `]`, `{` or `}` matched no file.** The reader built
+  its pattern from the whole path, the job directory included, so the
+  directory example copied under `Projects [work]/` failed both inputs, `No
+  CSV files matched '.../Projects [work]/job/data/users.csv'`; under
+  `star*dir/` beside `starXdir/` a glob input read both directories' files;
+  and `data/users[1].csv` was the pattern for `users1.csv`. The GUI's
+  partition picker (`TaskRunRecord.discover`) read a templated output path
+  the same way and listed no run. Now (decision 1) the directory a relative
+  path resolves under is never a pattern (`InputFilePath.baseDir`), a path
+  that names a file or a directory that exists is that file or directory,
+  and only one that names nothing is a glob (`PathGlob.expand`); `discover`
+  reads every character outside a `{{ ... }}` as itself, and walks a pattern
+  right under the root from the root, where it walked the working directory
+  (plans/testing/19's held m235). The rule changes what a path that matched
+  before matches only where it names a file as well as a pattern
+  (`path_glob_test` holds every other path of a tree to the old rule). Held,
+  not changed: an absolute glob under a directory whose name holds such a
+  character still matches nothing (README, Limitations), as does the data
+  viewer's re-read of such a recorded glob, which would need the record to
+  say where its job directory ends
+  (`DirectoryJobLoaderTest.aJobUnderADirectoryWhoseNameHoldsAPatternCharacterReadsItsOwnInputs`,
+  `anInputWhoseFileNameHoldsAPatternCharacterReadsThatFile`,
+  `JobSessionTest.thePartitionPickerFindsTheRunsOfAJobUnderABracketedDirectory`,
+  `JobPathsTest`, `LineageTest.aPathUnderABracketedFolderIsATablesWhenItNamesIt`).
+
 ## What the literature oracles held out (2026-11-02, held for the user)
 
 Three findings of [plans/testing/16](../plans/testing/16-literature-oracles.md)'s
@@ -3400,8 +3432,10 @@ is a defect. Each is allowed in its rule's `held` list in
 every surviving mutant a test or a ledger line where it could
 ([testing.md](testing.md#the-2026-11-02-campaign)). Ten are held instead.
 
-**A latent defect.** `TaskRunRecord.discover`, which the GUI's partition
-picker calls, finds its walk's root by `splitAtFirstWildcard`: everything
+**A latent defect, fixed since by plans/testing/30** (its walk starts at the
+root for such a pattern; `JobPathsTest.discoverWalksAPatternRightUnderTheRootFromTheRoot`
+writes at the root of an in-memory file system). `TaskRunRecord.discover`, which the GUI's partition
+picker calls, found its walk's root by `splitAtFirstWildcard`: everything
 before the last `/` ahead of the first `*`. For a pattern whose first
 templated segment sits right under `/`, that is the empty string, which
 `Paths.get("")` reads as the working directory:

@@ -72,6 +72,20 @@ scala_junit_test(
     ],
 )
 
+# The paths a job builds from text (plans/testing/30): what a templated
+# output path finds for the GUI's partition picker, on the disk and on an
+# in-memory file system that can be written at its root.
+scala_junit_test(
+    name = "job_paths_test",
+    srcs = ["JobPathsTest.scala"],
+    suffixes = ["Test"],
+    deps = [
+        "//src/main/scala/com/transformer/job",
+        "@maven//:com_google_jimfs_jimfs",
+        "@maven//:junit_junit",
+    ],
+)
+
 scala_junit_test(
     name = "task_dag_test",
     srcs = ["TaskDagTest.scala"],

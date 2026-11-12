@@ -119,10 +119,15 @@ Each `inputs/<viewName>/` holds exactly one `.json` file whose fields match
 ```
 
 Only `path` is required. The format is inferred from the extension, and the
-path can be a single file or a glob (`/data/events/*.parquet`). Relative paths
-resolve against the job directory, and absolute paths are used as-is. Template
-variables (`{{ today }}`, etc.) inside `path` are expanded at run time. The
-directory name is the view name. Format options are in
+path can be a single file, a directory (every file directly in it whose name
+does not start with `.` or `_`), or a glob (`/data/events/*.parquet`). A path
+that names a file or a directory that exists is read as it is, whatever its
+name holds (`data/users[1].csv`); only a path that names nothing is a glob, so
+`data/c*.csv` reads a file named `c*.csv` when there is one. Relative paths
+resolve against the job directory, whose own name is never a glob: a job moved
+under `Projects [work]/` reads what it read before. Absolute paths are used
+as-is. Template variables (`{{ today }}`, etc.) inside `path` are expanded at
+run time. The directory name is the view name. Format options are in
 [Supported file formats](#supported-file-formats).
 
 **Every config file is read strictly.** A key the file does not take (an input's
@@ -237,7 +242,7 @@ java -jar transformer.jar query \
 
 | Option | Meaning |
 |---|---|
-| `--table <name>=<path>` | A file, a glob (`'logs/*.parquet'`) or a directory SQL reads as `<name>`. Repeatable. |
+| `--table <name>=<path>` | A file, a glob (`'logs/*.parquet'`) or a directory SQL reads as `<name>`; a path that names a file or directory is read as it is, whatever its name holds. Repeatable. |
 | `--option <name>.<key>=<value>` | A read option of table `<name>`, as an input's `config.json` takes it (`--option events.delimiter=';'`), or `format=csv` / `format=parquet`. Repeatable. |
 | `--job <jobDir>` | Read the job's inputs and the tables of its last run by name. |
 | `--job-output <dir>` | Where that job writes. Default: `<jobDir>/output`. |
@@ -2451,6 +2456,11 @@ JDK 21 or newer (tested through JDK 25).
   `ORDER BY change_size DESC`, 16 as it sorts: its 132M rows in 13 s at
   `-Xmx4g`, past a 2 GB heap), or on disk with spill on (`transformer query
   --spill`: the same sort in 25 s at `-Xmx2g`, writing 30 sorted runs).
+- **An absolute glob is read whole.** A glob written as an absolute path
+  (`/data/Projects [work]/*.csv`) under a directory whose name holds `[`, `{`,
+  `*` or `?` matches nothing, its directory read as part of the pattern; a
+  relative one resolves under the job directory, which is never read so, and
+  an absolute path that names a file or a directory reads it.
 - **Cloud paths recognized but unimplemented**: `gs://` and `s3://` paths are
   accepted by the config, and loading one raises a clear
   `UnsupportedOperationException`; a cloud run-record path is a warning in the
@@ -2627,7 +2637,8 @@ back here and into `docs/`.
 │                              hadoop 3.4.3, lz4-java 1.12.1 for its LZ4
 │                              codec), openjfx 21.0.1, richtextfx
 │                              0.11.7 and atlantafx 2.0.1 (gui only), jline
-│                              4.4.8 (the query shell), junit
+│                              4.4.8 (the query shell), junit, jimfs 1.2
+│                              (tests only)
 ├── .bazelrc                   JDK 21 build toolchain (runtime is JDK 21+)
 ├── BUILD.bazel                //:transformer, the deploy jar (CLI + GUI), and
 │                              //:transformer_viewer, the data viewer's.

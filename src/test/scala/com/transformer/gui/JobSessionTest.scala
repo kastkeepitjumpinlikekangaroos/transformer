@@ -232,6 +232,22 @@ class JobSessionTest {
     assertEquals(0L, back.queueWaitMillis)
   }
 
+  /** The partition picker lists every run of a templated output under a job
+    * directory whose name holds a pattern character: it read the whole output
+    * path as a pattern, so under `Projects [work]/` it listed none
+    * (plans/testing/30, finding 1). */
+  @Test def thePartitionPickerFindsTheRunsOfAJobUnderABracketedDirectory(): Unit = {
+    val jobDir = tmpDir.resolve("Projects [work]").resolve("job")
+    JobFiles.addTable(jobDir, "t", "SELECT 1 AS k", None, Some("day={{ today }}"), None)
+    val times = Seq(Instant.parse("2026-01-01T00:00:00Z"), Instant.parse("2026-01-02T00:00:00Z"))
+    times.foreach(t => assertTrue(DirectoryJobLoader.load(jobDir, TemporalVariables(t)).run().succeeded))
+    val session = new JobSession()
+    session.setExecutionTime(times.last)
+    session.openJobDir(jobDir)
+    assertEquals(Seq("day=20260102", "day=20260101"),
+      session.historicalRunsFor(0).map(_._1.getFileName.toString))
+  }
+
   // ---- reopening a run without a task's record -------------------------------
 
   /** A task whose `_run.json` is gone reopens from its `job.json` entry, which
