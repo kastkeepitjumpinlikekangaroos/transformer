@@ -34,7 +34,7 @@ object TemplateRenderer {
       preOffset: Long = 0L
   ) {
     def apply(ref: ZonedDateTime, userOffset: Long): String =
-      format(shift(ref, preOffset + userOffset))
+      format(shift(ref, Math.addExact(preOffset, userOffset)))
   }
 
   private val yyyyMMdd: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd", Locale.ROOT)
@@ -50,7 +50,9 @@ object TemplateRenderer {
   private val plusMinutes: (ZonedDateTime, Long) => ZonedDateTime = (z, n) => z.plusMinutes(n)
   private val plusSeconds: (ZonedDateTime, Long) => ZonedDateTime = (z, n) => z.plusSeconds(n)
   private val plusWeeks: (ZonedDateTime, Long) => ZonedDateTime = (z, n) => z.plusWeeks(n)
-  private val plusQuarters: (ZonedDateTime, Long) => ZonedDateTime = (z, n) => z.plusMonths(n * 3L)
+  // A quarter is three months, the product checked as a month's offset is:
+  // unchecked, `current_quarter + 6148914691236517206` wrapped round to 2.
+  private val plusQuarters: (ZonedDateTime, Long) => ZonedDateTime = (z, n) => z.plusMonths(Math.multiplyExact(n, 3L))
   private val plusMillis: (ZonedDateTime, Long) => ZonedDateTime = (z, n) => z.plus(Duration.ofMillis(n))
 
   private val vars: Map[String, Var] = Map(
@@ -97,6 +99,10 @@ object TemplateRenderer {
     "epoch_seconds" -> Var(plusSeconds, _.toEpochSecond.toString),
     "epoch_millis" -> Var(plusMillis, _.toInstant.toEpochMilli.toString)
   )
+
+  /** The names of every variable, sorted: README's table lists each
+    * (template_renderer_test holds it to them). */
+  def variables: Seq[String] = vars.keys.toSeq.sorted
 
   /** Substitute every `{{ … }}` expression in `template` against `vars.executionTime` (UTC).
     *

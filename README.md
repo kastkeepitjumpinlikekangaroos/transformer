@@ -2137,8 +2137,14 @@ does any other `{{` left in the text: an expression is `{{ name }}`,
 left in the SQL or the path as written (a filter compared against the template's
 own text). Airflow renders its own `{{ }}` before a job reads the text, so one
 left is always a mistake. An offset past a `BIGINT`, or one that moves the time
-past what a date can be, is the same kind of error. A `}}` alone, as nested JSON
-in a string literal ends, is text.
+past what a date can be, is the same kind of error, a quarter's (three months
+each) checked as a month's is. A `}}` alone, as nested JSON in a string literal
+ends, is text.
+
+The table above is a test: `template_renderer_test` renders each template it
+lists at its reference time, each alias as its variable and each unit as what
+`+ 1` moves the time by, and fails when the renderer reads a variable the table
+does not list.
 
 ## Examples
 

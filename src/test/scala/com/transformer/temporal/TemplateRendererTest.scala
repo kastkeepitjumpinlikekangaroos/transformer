@@ -3,7 +3,12 @@ package com.transformer.temporal
 import org.junit.Assert._
 import org.junit.Test
 
-import java.time.Instant
+import java.nio.charset.StandardCharsets
+import java.nio.file.{Files, Paths}
+import java.time.{Instant, ZoneOffset, ZonedDateTime}
+import java.time.format.DateTimeFormatter
+import java.time.temporal.IsoFields
+import java.util.Locale
 
 class TemplateRendererTest {
 
@@ -158,5 +163,138 @@ class TemplateRendererTest {
     // year_month should give 6-digit yyyyMM
     assertEquals("202601", r("{{ year_month }}"))
     assertEquals("202512", r("{{ year_month - 1 }}"))
+  }
+
+  // ---- every variable, several instants, every offset ---------------------------------
+
+  private val yyyyMMdd = DateTimeFormatter.ofPattern("yyyyMMdd", Locale.ROOT)
+  private val dashed = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.ROOT)
+  private val local = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss", Locale.ROOT)
+  private val zoned = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.ROOT)
+  private val yyyyMM = DateTimeFormatter.ofPattern("yyyyMM", Locale.ROOT)
+  private def pad(n: Int): String = "%02d".formatLocal(Locale.ROOT, n)
+
+  /** A variable as README defines it: what it shows of a time, and the unit
+    * its offset moves the time by, stated here apart from the renderer. */
+  private final class Definition(val shift: (ZonedDateTime, Long) => ZonedDateTime, val show: ZonedDateTime => String)
+  private def Definition(shift: (ZonedDateTime, Long) => ZonedDateTime, show: ZonedDateTime => String): Definition =
+    new Definition(shift, show)
+
+  private val days = (z: ZonedDateTime, n: Long) => z.plusDays(n)
+  private val months = (z: ZonedDateTime, n: Long) => z.plusMonths(n)
+  private val seconds = (z: ZonedDateTime, n: Long) => z.plusSeconds(n)
+
+  private val Definitions: Map[String, Definition] = {
+    val current = Seq(
+      "year" -> Definition((z, n) => z.plusYears(n), _.getYear.toString),
+      "month" -> Definition(months, _.getMonthValue.toString),
+      "day" -> Definition(days, _.getDayOfMonth.toString),
+      "hour" -> Definition((z, n) => z.plusHours(n), _.getHour.toString),
+      "minute" -> Definition((z, n) => z.plusMinutes(n), _.getMinute.toString),
+      "second" -> Definition(seconds, _.getSecond.toString))
+    val padded = Seq(
+      "month" -> Definition(months, z => pad(z.getMonthValue)),
+      "day" -> Definition(days, z => pad(z.getDayOfMonth)),
+      "hour" -> Definition((z, n) => z.plusHours(n), z => pad(z.getHour)),
+      "minute" -> Definition((z, n) => z.plusMinutes(n), z => pad(z.getMinute)),
+      "second" -> Definition(seconds, z => pad(z.getSecond)),
+      "week" -> Definition((z, n) => z.plusWeeks(n), z => pad(z.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR))))
+    Map(
+      "today" -> Definition(days, _.format(yyyyMMdd)),
+      "yesterday" -> Definition(days, z => z.minusDays(1).format(yyyyMMdd)),
+      "tomorrow" -> Definition(days, z => z.plusDays(1).format(yyyyMMdd)),
+      "iso_date" -> Definition(days, _.format(dashed)),
+      "iso_datetime" -> Definition(seconds, _.format(local)),
+      "iso_timestamp" -> Definition(seconds, _.format(zoned)),
+      "current_dow" -> Definition(days, _.getDayOfWeek.getValue.toString),
+      "current_doy" -> Definition(days, _.getDayOfYear.toString),
+      "current_week" -> Definition((z, n) => z.plusWeeks(n), _.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR).toString),
+      "current_quarter" -> Definition((z, n) => z.plusMonths(Math.multiplyExact(n, 3L)), z => ((z.getMonthValue + 2) / 3).toString),
+      "year_month" -> Definition(months, _.format(yyyyMM)),
+      "epoch_seconds" -> Definition(seconds, _.toEpochSecond.toString),
+      "epoch_millis" -> Definition((z, n) => z.plus(java.time.Duration.ofMillis(n)), _.toInstant.toEpochMilli.toString)) ++
+      current.flatMap { case (k, d) => Seq(s"current_$k" -> d, k -> d) } ++
+      padded.map { case (k, d) => s"current_${k}_pad" -> d }
+  }
+
+  /** The instants a variable is easy to get wrong at: README's reference, a
+    * leap day, a quarter's last day, the last second of a year (31 December
+    * of a year with an ISO week 53), the Sunday that ends that week in the
+    * next year, and the epoch with milliseconds. At 2026-01-01 the month, the
+    * day, the quarter, the week and the day of the year are all 1, so a
+    * variable that showed another of them passed. */
+  private val Instants: Seq[Instant] = Seq("2026-01-01T05:30:21Z", "2024-02-29T12:00:00Z", "2026-09-30T08:15:00Z",
+    "2026-12-31T23:59:59Z", "2027-01-03T00:00:00Z", "1970-01-01T00:00:00.999Z").map(Instant.parse)
+
+  /** Every variable the renderer reads shows what README says of each
+    * instant, and each offset moves the time by the variable's unit, either
+    * way: eighteen variables had no offset test and every other was tested at
+    * one instant (plans/testing/24, finding 5). */
+  @Test def everyVariableShowsItsDefinitionAtEveryInstantAndOffset(): Unit = {
+    assertEquals("the variables README defines", Definitions.keySet, TemplateRenderer.variables.toSet)
+    for (instant <- Instants; (name, d) <- Definitions.toSeq.sortBy(_._1)) {
+      val z = instant.atZone(ZoneOffset.UTC)
+      assertEquals(s"{{ $name }} at $instant", d.show(z), TemplateRenderer.render(s"{{ $name }}", z))
+      for (n <- Seq(1L, 13L, 400L)) {
+        assertEquals(s"{{ $name + $n }} at $instant", d.show(d.shift(z, n)), TemplateRenderer.render(s"{{ $name + $n }}", z))
+        assertEquals(s"{{ $name - $n }} at $instant", d.show(d.shift(z, -n)), TemplateRenderer.render(s"{{ $name - $n }}", z))
+      }
+    }
+  }
+
+  /** A quarter's offset is checked as a month's is: it multiplied by 3
+    * unchecked, so `{{ current_quarter + 6148914691236517206 }}` wrapped
+    * round to an offset of 2 and rendered `1`, where the same offset of
+    * months was refused (plans/testing/24, finding 5). */
+  @Test def aQuartersOffsetIsCheckedAsAMonthsIs(): Unit = {
+    def refused(t: String): String =
+      try { r(t); fail(s"$t rendered"); "" } catch { case e: IllegalArgumentException => e.getMessage }
+    for (t <- Seq("{{ current_quarter + 6148914691236517206 }}", "{{ current_quarter - 3074457345618258603 }}",
+        "{{ current_month + 6148914691236517206 }}", "{{ tomorrow + 9223372036854775807 }}",
+        "{{ yesterday - 9223372036854775807 }}"))
+      assertEquals(s"'$t' moves the time past what a date can be", refused(t))
+  }
+
+  /** README's table of variables is what the renderer gives: each template it
+    * lists renders the result it shows at its reference time, an alias as the
+    * variable it names, each offset moves the time by the unit the table
+    * gives, and the table lists every variable the renderer reads. */
+  @Test def readmesTableOfVariablesIsWhatTheRendererGives(): Unit = {
+    val readme = new String(Files.readAllBytes(Paths.get("README.md")), StandardCharsets.UTF_8).replace("\r\n", "\n")
+    val section = readme.split("\n## ").find(_.startsWith("Temporal templating\n"))
+      .getOrElse(throw new AssertionError("README.md has no \"## Temporal templating\" section"))
+    val rows = section.split("\n").filter(_.startsWith("| `{{")).toSeq
+    assertTrue(s"README's table has ${rows.size} rows", rows.size >= 20)
+    val Template = """\{\{ ([a-z_]+)(?: ([+-]) (\d+))? \}\}""".r
+    val ref = Instant.parse("2026-01-01T05:30:21Z").atZone(ZoneOffset.UTC)
+    val units = Map[String, (ZonedDateTime, Long) => ZonedDateTime](
+      "days" -> days, "seconds" -> seconds, "months" -> months, "years" -> ((z, n) => z.plusYears(n)),
+      "hours" -> ((z, n) => z.plusHours(n)), "minutes" -> ((z, n) => z.plusMinutes(n)),
+      "weeks" -> ((z, n) => z.plusWeeks(n)), "quarters (= 3 months)" -> ((z, n) => z.plusMonths(3 * n)),
+      "milliseconds" -> ((z, n) => z.plus(java.time.Duration.ofMillis(n))))
+    val listed = rows.flatMap { row =>
+      val cells = row.split("\\|", -1).map(_.trim)
+      val (templates, result, unit) = (Template.findAllMatchIn(cells(1)).toSeq, cells(2), cells(3))
+      val results = "`([^`]*)`".r.findAllMatchIn(result).map(_.group(1)).toSeq
+      if (result.startsWith("aliases for `current_*`"))
+        templates.foreach { t =>
+          val v = t.group(1)
+          for (i <- Instants; z = i.atZone(ZoneOffset.UTC); n <- Seq(0L, 13L))
+            assertEquals(s"README's alias {{ $v }}", TemplateRenderer.render(s"{{ current_$v + $n }}", z),
+              TemplateRenderer.render(s"{{ $v + $n }}", z))
+        }
+      else {
+        assertEquals(s"README's row $row: as many results as templates", templates.size, results.size)
+        templates.zip(results).foreach { case (t, want) => assertEquals(s"README's ${t.matched}", want, r(t.matched)) }
+        val shift = units.getOrElse(unit, throw new AssertionError(s"README's row $row names no unit the test knows"))
+        templates.filter(_.group(2) == null).foreach { t =>
+          for (n <- Seq(1L, -1L))
+            assertEquals(s"README's unit for {{ ${t.group(1)} }}", TemplateRenderer.render(s"{{ ${t.group(1)} }}", shift(ref, n)),
+              TemplateRenderer.render(s"{{ ${t.group(1)} ${if (n > 0) "+" else "-"} 1 }}", ref))
+        }
+      }
+      templates.map(_.group(1))
+    }.toSet
+    assertEquals("the variables README's table lists", TemplateRenderer.variables.toSet, listed)
   }
 }

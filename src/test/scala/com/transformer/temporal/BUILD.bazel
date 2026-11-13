@@ -1,8 +1,14 @@
 load("@rules_scala//scala:scala.bzl", "scala_junit_test")
 
+# The renderer: every variable at several instants (a leap day, a quarter's
+# last day, the last second of a year with an ISO week 53, the Sunday that
+# ends it, the epoch) and with offsets either way, each against README's
+# definition; a quarter's offset checked as a month's is; and README's table
+# of variables, each template's result, each unit and every variable listed.
 scala_junit_test(
     name = "template_renderer_test",
     srcs = ["TemplateRendererTest.scala"],
+    data = ["//:README.md"],
     suffixes = ["Test"],
     deps = [
         "//src/main/scala/com/transformer/temporal",

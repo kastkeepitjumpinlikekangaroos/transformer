@@ -2152,6 +2152,17 @@ ship a fix or move something from "not done" to "done".
   both read through, and a number the type cannot hold is none of its values
   (plans/robustness/24); `csv_fuzz_test`'s cast property holds the two readers
   to one answer, so a third grammar fails it.
+- **A template's quarter offset wrapped round — fixed.** `plusQuarters`
+  multiplied the offset by 3 unchecked, so `{{ current_quarter +
+  6148914691236517206 }}` moved the time by 2 months and rendered `1`, where
+  the same offset of months was refused as past what a date can be; the
+  product is checked now (`Math.multiplyExact`), and so is a variable's own
+  offset added to the one written (`tomorrow + 9223372036854775807`). The
+  renderer's tests used one instant, 2026-01-01, where the month, the day, the
+  quarter, the week and the day of the year all render 1, so a variable
+  showing another of them passed; they render every variable at six instants
+  with offsets either way now, and README's table of variables is held to the
+  renderer (plans/testing/24, W7).
 - **A CSV column and a CAST read a timestamp by two grammars — fixed.** A CSV
   column read the JDK's `Instant.parse`, then `LocalDateTime.parse`, which read
   `2024-01-01T24:00:00Z` as the next day's midnight, `2024-01-01t12:00:00z` and
