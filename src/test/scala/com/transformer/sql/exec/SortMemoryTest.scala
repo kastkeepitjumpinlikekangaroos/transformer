@@ -37,8 +37,12 @@ class SortMemoryTest {
 
   @Test def aSortOfMillionsOfRowsHoldsThemTyped(): Unit = {
     // A batch of one or two rows costs a chunk of its own a row: the suite's
-    // small-batch configurations sort smaller inputs (docs/testing.md).
+    // small-batch configurations sort smaller inputs (docs/testing.md). So
+    // does a chunk of a few rows, which --config=metamorphic can draw (at
+    // seed 2424 a chunk of 3, and millions of chunks past the heap of 256 MB):
+    // the sort properties draw the chunk per case over smaller inputs.
     assumeTrue("needs batches of 1024 rows or more", ColumnarBatch.DefaultCapacity >= 1024)
+    assumeTrue("needs chunks of 1024 rows or more", ExecutionOptions.DefaultChunkRows >= 1024)
     val catalog = new Catalog
     catalog.register("big", big)
     val q = SqlEngine.execute("SELECT i, v FROM big ORDER BY v DESC, i", catalog)

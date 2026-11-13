@@ -385,7 +385,12 @@ red was a test comparing at the drawn default) and at seed 20261113 (pages of
 pages are drawn from 64 rows); after the fixes, at 8c1db29, seed 20261113,
 green in 302 s, the target nearest its timeout
 `fuzz:mode_differential_fuzz_test` at 134 of 300 s, 45%, and at 13f41bb, seed
-2112, green in 310 s (`fuzz:metamorphic_fuzz_test` 132 of 300 s, 44%).
+2112, green in 310 s (`fuzz:metamorphic_fuzz_test` 132 of 300 s, 44%). At
+de7aeab (plans/testing/24) seed 1 was green in 310 s, and seed 2424 drew a
+sort's chunk of 3 rows, under which `sql/exec:sort_memory_test`'s sort of two
+million rows held millions of chunks past its heap of 256 MB: it says with
+`assumeTrue` that it needs chunks of 1,024 rows or more, as it needed batches
+of that size, and the sort properties draw the chunk over smaller inputs.
 
 Each config sets settings of README's [Settings](../README.md#settings)
 table, which `core/Settings` reads, each also from its environment twin:
