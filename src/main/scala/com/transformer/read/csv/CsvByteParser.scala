@@ -41,6 +41,11 @@ private[csv] trait CsvRows extends AutoCloseable {
   * but in this module's tests, which give it a byte or a few so every token
   * straddles a refill); a row that runs past the buffer is read again once
   * the buffer holds it whole, and a row longer than the buffer doubles it.
+  * A row of more than `opts.maxRowChars` characters fails as the text
+  * parser fails it, in the same words and on the same line
+  * ([[CsvRowParser.tooLong]]), whether the buffer ends inside it or holds
+  * it whole: its characters are counted only once its bytes are past the
+  * limit, so a row within it costs a comparison.
   */
 private[csv] final class CsvByteParser(
     file: Path,
@@ -65,6 +70,7 @@ private[csv] final class CsvByteParser(
   private val esc = opts.escape.toByte
   private val distinctEscape = opts.escape != opts.quote
   private val nullValue = opts.nullValue
+  private val maxRowChars = opts.maxRowChars
   private val decoder = StandardCharsets.UTF_8.newDecoder()
     .onMalformedInput(CodingErrorAction.REPORT)
     .onUnmappableCharacter(CodingErrorAction.REPORT)
@@ -144,6 +150,9 @@ private[csv] final class CsvByteParser(
 
     while (true) {
       if (pos >= limit) {
+        // A row that has run past the limit is refused before more of it is
+        // read, so a quote left open is never read to the file's end.
+        if (pos - rowStart > maxRowChars) checkRowLength(rowStart, pos)
         if (nextRead < until) return again()
         // The end of the range: the end of the file, or the start of the next
         // range's first row.
@@ -155,7 +164,7 @@ private[csv] final class CsvByteParser(
           case AfterQuoted => quotedField(fieldStart, fieldEnd, simple)
           case _ => unquotedField(pos, pos)
         }
-        return Some(fields.toArray)
+        return row(rowStart)
       }
       (state: @scala.annotation.switch) match {
         case FieldStart =>
@@ -174,7 +183,7 @@ private[csv] final class CsvByteParser(
             currentLine += 1
             rowBlank = fields.isEmpty
             unquotedField(pos, pos)
-            return Some(fields.toArray)
+            return row(rowStart)
           } else {
             state = InUnquoted
             fieldStart = pos - 1
@@ -193,7 +202,7 @@ private[csv] final class CsvByteParser(
             else {
               if (b == '\r' && !consumeLf()) return again()
               currentLine += 1
-              return Some(fields.toArray)
+              return row(rowStart)
             }
           }
 
@@ -248,7 +257,7 @@ private[csv] final class CsvByteParser(
             if (b == '\r' && !consumeLf()) return again()
             currentLine += 1
             quotedField(fieldStart, fieldEnd, simple)
-            return Some(fields.toArray)
+            return row(rowStart)
           } else {
             // Text after the closing quote joins the field.
             toScratch(fieldStart, fieldEnd, simple)
@@ -258,6 +267,57 @@ private[csv] final class CsvByteParser(
       }
     }
     None
+  }
+
+  /** The row read, `[start, pos)` of the buffer, once its length is within
+    * the limit. */
+  private def row(start: Int): Option[Array[String]] = {
+    if (pos - start > maxRowChars) checkRowLength(start, pos)
+    Some(fields.toArray)
+  }
+
+  /** Refuse the row whose bytes `[start, end)` of the buffer are, when it
+    * holds more than [[maxRowChars]] characters (UTF-16's: a character past
+    * the Basic Multilingual Plane is two, as the text parser counts it),
+    * as the text parser refuses it: naming the line of the quoted field open
+    * at its first character past the limit, read as that parser reads it (a
+    * doubled quote and an escape keep a field open; a quote closes one, and
+    * opens one only at a field's start), else the line the row starts on. */
+  private def checkRowLength(start: Int, end: Int): Unit = {
+    def width(b: Byte): Int = if ((b & 0xc0) == 0x80) 0 else if ((b & 0xf8) == 0xf0) 2 else 1
+    var chars = 0L
+    var i = start
+    while (i < end && chars <= maxRowChars) { chars += width(buf(i)); i += 1 }
+    if (chars <= maxRowChars) return
+    chars = 0L
+    i = start
+    var line = rowLine
+    var inQuote = false
+    var atFieldStart = true
+    var quoteLine = 0L
+    def take(): Unit = { chars += width(buf(i)); i += 1 }
+    while (chars <= maxRowChars) {
+      val b = buf(i)
+      if (!inQuote) {
+        if (atFieldStart && b == quote) { inQuote = true; quoteLine = line; atFieldStart = false }
+        else atFieldStart = b == delim
+        take()
+      } else if (distinctEscape && b == esc) {
+        take()
+        if (i < end) {
+          val n = buf(i)
+          if (n == '\n' || (n == '\r' && (i + 1 >= end || buf(i + 1) != '\n'))) line += 1
+          take()
+        }
+      } else if (b == quote) {
+        take()
+        if (i < end && buf(i) == quote) take() else inQuote = false
+      } else {
+        if (b == '\n' || (b == '\r' && (i + 1 >= end || buf(i + 1) != '\n'))) line += 1
+        take()
+      }
+    }
+    throw CsvRowParser.tooLong(source, maxRowChars, if (inQuote) Some(firstLine + quoteLine) else None, firstLine + rowLine)
   }
 
   /** After a carriage return that ends a row: take the line feed after it,

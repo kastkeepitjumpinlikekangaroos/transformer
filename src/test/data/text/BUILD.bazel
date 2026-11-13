@@ -1,0 +1,10 @@
+# Text other people wrote (README.md: Markus Kuhn's UTF-8 decoder stress test,
+# CC BY 4.0), read by //src/test/scala/com/transformer/read/csv:csv_byte_parser_test.
+filegroup(
+    name = "files",
+    srcs = glob(
+        ["**"],
+        exclude = ["BUILD.bazel"],
+    ),
+    visibility = ["//visibility:public"],
+)

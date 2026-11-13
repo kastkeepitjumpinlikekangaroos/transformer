@@ -1039,8 +1039,11 @@ chosen `job.json` without re-running anything.
   file, and before a header, blank lines are skipped.
 - **Malformed text fails the read**, naming the file and the line: a quote that
   is never closed, a row with more or fewer fields than the file has columns
-  (its header, the schema, or its first row), and bytes that are no text in the
-  `charset`. Text after a closing quote joins the field (`"a"b` is `ab`), and a
+  (its header, the schema, or its first row), bytes that are no text in the
+  `charset`, and a row of more characters than `maxRowChars` (64 Mi by default),
+  named by the line its open quote opened on (`the quoted field that opens on
+  line 3 runs past ...`), so a quote left open is refused once its row passes
+  the limit rather than read the rest of the file into memory. Text after a closing quote joins the field (`"a"b` is `ab`), and a
   quote inside an unquoted field is a character of it. An empty file is
   refused (`CSV file 'x.csv' is empty`), and so is a file compressed with gzip
   (`CSV file 'x.csv.gz' is compressed with gzip, and CSV is read as text:
@@ -1117,6 +1120,7 @@ Options (passed via `InputFilePath.options` / `OutputFilePath.options`):
 | `read_partition_size_bytes` (input) | 256 MB of parquet row groups, 64 MB of CSV text | The bytes one partition reads, a whole number: a parquet file's row groups, or a UTF-8 CSV file's text, cut where rows start |
 | `binaryAsString` (input, parquet only) | `false` | Read each `BINARY` column with no annotation as a `STRING` of its UTF-8 bytes (Spark's option of the name), for the text older writers such as Impala and Hive stored unannotated; a value that is not UTF-8 fails the read, naming its column and its row of the file. `BSON`, `FIXED_LEN_BYTE_ARRAY` and annotated columns keep their types |
 | `charset` | `UTF-8` | Bytes it cannot decode, or characters it cannot encode, fail the read or write |
+| `maxRowChars` (input) | 67108864 (64 Mi) | The most characters one row may hold, its line breaks included, a whole number. A longer row fails the read, naming the line of the quoted field open at its first character past the limit (`the quoted field that opens on line 3 runs past ... characters ...; is its closing quote missing?`), else the line the row starts on; a quote left open read the rest of the file into memory as one row |
 | `parquet_row_group_size`, `parquet_write_parallelism` (output, parquet only) | 32 MB, by heap | The bytes of a row group, and how many part files are written at once, each a whole number |
 | `compression` (output, parquet only) | `snappy` | `uncompressed` / `snappy` / `gzip` — `none` is an alias for `uncompressed`. Set `uncompressed` on tables whose schema is narrow-numeric (timestamps + prices etc.) where dictionary encoding alone is enough — they pay snappy CPU for negligible disk-size savings. |
 | `spill`, `spill_threshold_bytes`, `spill_max_runs` (output, either format) | `false`, by operator, 1000 | Let the task's sorts, aggregates, joins and windows spill to disk past the threshold (bytes); an operator that would write more runs than `spill_max_runs` fails the task rather than fill the disk (see [Limitations](#limitations)) |

@@ -62,6 +62,7 @@ object ConfigKeyTable {
       "escape" -> Seq("\"\\\\\"", "\",\""),
       "nullValue" -> Seq("\"NA\"", "\"\"", "\",\""),
       "charset" -> Seq("\"ISO-8859-1\"", "\"nope\""),
+      "maxRowChars" -> size,
       InputFilePath.PartitionSizeKey -> size,
       InputFilePath.ParquetBinaryAsStringKey -> bool,
       "partitionBy" -> Seq("\"day={{ today }}\"", "\"\"", "1"),

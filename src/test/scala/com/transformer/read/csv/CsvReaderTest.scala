@@ -460,6 +460,19 @@ class CsvReaderTest {
         CsvOptions())).map(_.head))
   }
 
+  /** A UTF-8 file whose escape is past ASCII is read whole, never cut into
+    * ranges, however small the ranges asked for: a range's parser matches its
+    * separators as bytes, and such an escape is no byte of the file
+    * (`CsvSplit.cuts`), so a cut read would close a quoted field at an escaped
+    * quote. No property drew such an escape (plans/testing/24, W8). */
+  @Test def anEscapePastAsciiIsNeverCut(): Unit = {
+    val esc = 0xe9.toChar
+    val file = tmpCsv("e.csv", "a,b\n" + (0 until 50).map(i => s"\"x$esc\"y$i\",$i\n").mkString)
+    val r = CsvReader.fromPath(file.toString, CsvOptions(escape = esc, partitionBytes = 16L))
+    assertEquals(1, r.numPartitions)
+    assertEquals((0 until 50).map(i => Seq("x\"y" + i, i)), rows(r))
+  }
+
   /** A header names the columns, so each name must be one and its own,
     * compared regardless of case as a query compares them. `a,a,,B,b` loaded
     * as columns `a`, `a`, `` , `B` and `b`, and a query failed on `a`

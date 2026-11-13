@@ -75,7 +75,9 @@ object CsvTextGen {
         header = rng.bool(0.8),
         delimiter = rng.oneOf(Delimiters),
         quote = quote,
-        escape = rng.weighted((3, quote), (1, '\\'), (1, '~')),
+        // An escape past ASCII is never a byte of the file, so a file read
+        // with one is never cut into ranges (CsvSplit.cuts).
+        escape = rng.weighted((3, quote), (1, '\\'), (1, '~'), (1, 0xb6.toChar)),
         nullValue = rng.oneOf(NullValues),
         lineEnding = rng.oneOf(LineEndings),
         charset = rng.oneOf(Charsets))
@@ -648,6 +650,16 @@ object CsvTextGen {
     val precision = rng.between(1, 38)
     BoundedNumberCase(sb.toString, Seq(DataType.IntType, DataType.LongType, DataType.FloatType, DataType.DoubleType,
       DataType.DecimalType(precision, rng.between(0, precision))))
+  }
+
+  // ---- 6. a file's bytes mutated -------------------------------------------------
+
+  /** A file the engine reads, its bytes a valid one's with a few edits: a CSV
+    * file (a text case's), a task's `_run.json` and a job's `job.json` (the
+    * record fixtures' golden), or an input's `config.json`; `csv_fuzz_test`
+    * draws them. */
+  final case class MutatedCase(kind: String, bytes: Array[Byte], options: Map[String, String], edits: Seq[String]) {
+    override def toString: String = s"MutatedCase($kind, ${bytes.length} bytes, $options, edits ${edits.mkString("; ")})"
   }
 
   // ---- rendering for failure messages --------------------------------------------

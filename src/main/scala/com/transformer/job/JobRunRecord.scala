@@ -118,8 +118,8 @@ object JobRunRecord {
     * [[TaskRunRecord.load]] has it. */
   def load(file: Path): Either[String, JobRunRecord] = {
     if (!Files.isRegularFile(file)) return Left("missing")
+    val ctx = s"job.json at $file"
     try {
-      val ctx = s"job.json at $file"
       val obj = Json.parse(TextFile.read(file)).asObject(ctx)
       TaskRunRecord.checkVersion(obj, SchemaVersion, ctx)
       val tasks = obj.get("tasks") match {
@@ -193,7 +193,7 @@ object JobRunRecord {
         inputs = inputs
       ))
     } catch {
-      case NonFatal(e) => Left(s"unreadable: ${Option(e.getMessage).getOrElse(e.toString)}")
+      case NonFatal(e) => Left(s"unreadable: ${TaskRunRecord.located(e, file, ctx)}")
     }
   }
 

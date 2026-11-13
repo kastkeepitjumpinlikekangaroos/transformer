@@ -180,6 +180,27 @@ class RecordFormatsTest {
     }
   }
 
+  /** Why a record cannot be read names its file, whatever made it so: a
+    * record that is no JSON was `unreadable: JSON parse error at position
+    * 40: ...`, and one whose time is no instant `unreadable: Text '...' could
+    * not be parsed`, naming no file (found by csv_fuzz_test's mutation
+    * property, plans/testing/24 W8). */
+  @Test def anUnreadableRecordNamesItsFile(): Unit = {
+    val src = Root.resolve(Generations.last.dir).resolve("out")
+    val dir = Files.createTempDirectory("records-located-")
+    val record = Files.readString(src.resolve("kept").resolve(TaskRunRecord.FileName))
+    val file = dir.resolve(TaskRunRecord.FileName)
+    for (broken <- Seq(record.take(40), record.replaceFirst("\"executionTime\": \"2", "\"executionTime\": \"x"))) {
+      Files.writeString(file, broken)
+      val why = TaskRunRecord.load(dir).swap.getOrElse(throw new AssertionError("read"))
+      assertTrue(why, why.startsWith(s"unreadable: _run.json at $file: "))
+    }
+    val job = dir.resolve("job.json")
+    Files.writeString(job, Files.readString(src.resolve("job.json")).take(30))
+    val why = JobRunRecord.load(job).swap.getOrElse(throw new AssertionError("read"))
+    assertTrue(why, why.startsWith(s"unreadable: job.json at $job: JSON parse error at position "))
+  }
+
   /** Every path a `job.json` holds is absolute, as README says, a relative
     * output's too: `perfManifest` held `relout/t/_perf.json` beside an
     * absolute `runFile` (plans/testing/30, finding 6). */

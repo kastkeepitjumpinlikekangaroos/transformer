@@ -427,12 +427,17 @@ scala_junit_test(
 scala_junit_test(
     name = "csv_fuzz_test",
     srcs = ["CsvFuzzTest.scala"],
+    # The record fixtures' golden, which the mutation property edits.
+    data = ["//src/test/data/records:files"],
     suffixes = ["Test"],
     deps = [
         ":fuzz",
         "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/job",
         "//src/main/scala/com/transformer/read/csv",
         "//src/main/scala/com/transformer/sql/plan",
+        # The loader's execution time, which the mutation property's job is loaded at.
+        "//src/main/scala/com/transformer/temporal",
         "//src/main/scala/com/transformer/write/csv",
         "@maven//:junit_junit",
     ],
@@ -629,13 +634,18 @@ scala_junit_test(
 scala_junit_test(
     name = "csv_fuzz_campaign",
     srcs = ["CsvFuzzTest.scala"],
+    # The record fixtures' golden, which the mutation property edits.
+    data = ["//src/test/data/records:files"],
     suffixes = ["Test"],
     tags = ["fuzz"],
     deps = [
         ":fuzz",
         "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/job",
         "//src/main/scala/com/transformer/read/csv",
         "//src/main/scala/com/transformer/sql/plan",
+        # The loader's execution time, which the mutation property's job is loaded at.
+        "//src/main/scala/com/transformer/temporal",
         "//src/main/scala/com/transformer/write/csv",
         "@maven//:junit_junit",
     ],

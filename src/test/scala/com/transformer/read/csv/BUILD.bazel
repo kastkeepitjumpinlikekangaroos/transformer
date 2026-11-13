@@ -15,6 +15,7 @@ scala_junit_test(
 scala_junit_test(
     name = "csv_byte_parser_test",
     srcs = ["CsvByteParserTest.scala"],
+    data = ["//src/test/data/text:files"],
     suffixes = ["Test"],
     deps = [
         "//src/main/scala/com/transformer/core",

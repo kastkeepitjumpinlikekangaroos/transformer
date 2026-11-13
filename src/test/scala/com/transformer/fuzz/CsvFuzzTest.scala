@@ -1,9 +1,10 @@
 package com.transformer.fuzz
 
 import com.transformer.core.{ColumnVector, DataType, Field, Schema}
-import com.transformer.fuzz.CsvTextGen.{Blank, CastTextCase, DataCase, InferenceCase, Malformed, Row, TextCase}
+import com.transformer.fuzz.CsvTextGen.{Blank, CastTextCase, DataCase, InferenceCase, Malformed, MutatedCase, Row, TextCase}
 import com.transformer.fuzz.oracle.{CsvRoundTrip, InferenceRoundTrip}
-import com.transformer.read.csv.CsvValues
+import com.transformer.job.{DirectoryJobLoader, JobRunRecord, TaskRunRecord}
+import com.transformer.read.csv.{CsvOptions, CsvReader, CsvValues}
 import com.transformer.sql.plan.Casts
 import org.junit.Assert._
 import org.junit.Test
@@ -130,6 +131,189 @@ class CsvFuzzTest {
     * most: microseconds, but for a machine that is busy. */
   private val BoundSeconds = 5L
 
+  // ---- bytes mutated ---------------------------------------------------------------
+
+  private lazy val Records: Map[String, Array[Byte]] = Map(
+    "_run.json" -> java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("src/test/data/records/golden/kept/_run.json")),
+    "job.json" -> java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("src/test/data/records/golden/job.json")))
+
+  private val Configs: Seq[String] = Seq(
+    """{"path": "data/t.csv"}""",
+    """{"path": "data/t.csv", "cache": false, "format": "csv"}""",
+    """{"path": "data/t.csv", "options": {"delimiter": ";", "header": true, "nullValue": "NA", "maxRowChars": 1000}}""",
+    """{"path": "data/t.csv", "options": {"read_partition_size_bytes": "64", "escape": "\\", "charset": "UTF-8"}}""")
+
+  private val Inserted: Seq[Array[Byte]] = Seq[Seq[Int]](Seq(0x00), Seq(0xff), Seq(0xc3), Seq(0x80), Seq(0xe2, 0x82),
+    Seq(0xef, 0xbb, 0xbf), Seq('"'), Seq('"', '"'), Seq(','), Seq(';'), Seq('\n'), Seq('\r'), Seq('\\'),
+    Seq('{'), Seq('}'), Seq('['), Seq(']'), Seq(':'), Seq('9'), Seq('-'), Seq('e'), Seq('.'))
+    .map(_.map(_.toByte).toArray)
+
+  private def mutatedCase(rng: Rng): MutatedCase = {
+    val kind = rng.weighted((5, "csv"), (2, "_run.json"), (2, "job.json"), (2, "config.json"))
+    val (base, options) = kind match {
+      case "csv" =>
+        val c = CsvTextGen.textCase(rng.split())
+        val drawn = c.format.options.filter { case (k, _) => k != "lineEnding" }
+        val sizes = rng.weighted((3, Map.empty[String, String]), (1, Map("maxRowChars" -> rng.between(1, 200).toString)))
+        (CsvTextGen.encode(c), drawn ++ sizes ++ (if (rng.bool(0.3)) Map("read_partition_size_bytes" -> rng.between(1, 64).toString)
+          else Map.empty[String, String]))
+      case "config.json" => (rng.oneOf(Configs).getBytes(java.nio.charset.StandardCharsets.UTF_8), Map.empty[String, String])
+      case record => (Records(record), Map.empty[String, String])
+    }
+    var bytes = base
+    val edits = Vector.newBuilder[String]
+    (0 until rng.between(1, 4)).foreach { _ =>
+      val at = if (bytes.isEmpty) 0 else rng.nextInt(bytes.length)
+      rng.weighted[() => Unit](
+        (3, () => if (bytes.nonEmpty) { val b = rng.nextInt(256).toByte; bytes = bytes.updated(at, b); edits += s"byte $at = ${b & 0xff}" }),
+        (3, () => { val ins = rng.oneOf(Inserted); bytes = bytes.patch(at, ins, 0); edits += s"insert ${ins.map(_ & 0xff).mkString(",")} at $at" }),
+        (2, () => { val n = rng.between(1, 8); bytes = bytes.patch(at, Array.empty[Byte], n); edits += s"delete $n at $at" }),
+        (1, () => { val n = rng.between(1, 16); bytes = bytes.patch(at, bytes.slice(at, at + n), 0); edits += s"repeat $n at $at" }),
+        (1, () => { bytes = bytes.take(at); edits += s"cut at $at" }))()
+    }
+    MutatedCase(kind, bytes, options, edits.result())
+  }
+
+  /** A file the engine reads, its bytes mutated, is read or refused naming
+    * where, within time and allocation bounds: a CSV file's rows or a
+    * refusal `CSV file '<it>' ...`, a run record or why it is unreadable
+    * naming it, a config file's job or a refusal naming the input and the
+    * file (plans/testing/24, W8). */
+  @Test def fuzzMutatedFilesAreReadOrRefusedWhereTheyAre(): Unit = {
+    val worker = java.util.concurrent.Executors.newSingleThreadExecutor { (r: Runnable) =>
+      val t = new Thread(r, "mutated-read"); t.setDaemon(true); t
+    }
+    val threads = java.lang.management.ManagementFactory.getThreadMXBean.asInstanceOf[com.sun.management.ThreadMXBean]
+    try Props.forAll[MutatedCase]("mutated-files", mutatedCase, _ => Iterator.empty,
+      count = Props.seedCountOr(DefaultCsvSeeds)) { c =>
+      val dir = java.nio.file.Files.createTempDirectory("mutated-")
+      try {
+        val read = worker.submit(new java.util.concurrent.Callable[(Option[String], Long)] {
+          def call(): (Option[String], Long) = {
+            val before = threads.getCurrentThreadAllocatedBytes
+            val problem = readMutated(c, dir)
+            (problem, threads.getCurrentThreadAllocatedBytes - before)
+          }
+        })
+        val (problem, allocated) =
+          try read.get(BoundSeconds, java.util.concurrent.TimeUnit.SECONDS)
+          catch {
+            case _: java.util.concurrent.TimeoutException =>
+              throw new AssertionError(s"[mutated-files] $c: not read or refused within $BoundSeconds s")
+            case e: java.util.concurrent.ExecutionException =>
+              throw new AssertionError(s"[mutated-files] $c: ${e.getCause.getClass.getName}: ${e.getCause.getMessage}", e.getCause)
+          }
+        problem.foreach(p => throw new AssertionError(s"[mutated-files] $c: $p"))
+        if (allocated > MutatedAllocationBound)
+          throw new AssertionError(s"[mutated-files] $c: read with $allocated bytes allocated, past $MutatedAllocationBound")
+      } finally deleteTree(dir)
+    } finally { val _ = worker.shutdownNow() }
+  }
+
+  /** The bytes a mutated file's read may allocate: the CSV parser's buffer,
+    * a batch of every column, and their copies, many times over. */
+  private val MutatedAllocationBound = 256L * 1024 * 1024
+
+  /** What is wrong with how `c`'s file was read, if anything. */
+  private def readMutated(c: MutatedCase, dir: java.nio.file.Path): Option[String] = {
+    def write(rel: String, bytes: Array[Byte]): java.nio.file.Path = {
+      val p = dir.resolve(rel)
+      java.nio.file.Files.createDirectories(p.getParent)
+      java.nio.file.Files.write(p, bytes)
+    }
+    c.kind match {
+      case "csv" =>
+        val file = write("t.csv", c.bytes)
+        try {
+          val options = CsvOptions.fromMap(c.options).copy(partitionBytes =
+            c.options.get("read_partition_size_bytes").map(_.toLong).getOrElse(CsvOptions.DefaultPartitionBytes))
+          val reader = new CsvReader(IndexedSeq(file), options)
+          (0 until reader.numPartitions).foreach(p => reader.readPartition(p).foreach(_ => ()))
+          None
+        } catch {
+          case e: IllegalArgumentException if String.valueOf(e.getMessage).startsWith(s"CSV file '$file'") => None
+          case e: IllegalArgumentException => Some(s"refused without naming the file: ${e.getMessage}")
+        }
+      case "_run.json" =>
+        val file = write(TaskRunRecord.FileName, c.bytes)
+        TaskRunRecord.load(dir) match {
+          case Right(_) => None
+          case Left(why) => if (why.contains(file.toString)) None else Some(s"unreadable without naming the file: $why")
+        }
+      case "job.json" =>
+        val file = write("job.json", c.bytes)
+        JobRunRecord.load(file) match {
+          case Right(_) => None
+          case Left(why) => if (why.contains(file.toString)) None else Some(s"unreadable without naming the file: $why")
+        }
+      case _ =>
+        write("data/t.csv", "a,b\n1,2\n".getBytes(java.nio.charset.StandardCharsets.UTF_8))
+        write("tables/q/main.sql", "SELECT a FROM t".getBytes(java.nio.charset.StandardCharsets.UTF_8))
+        write("inputs/t/config.json", c.bytes)
+        try { val _ = DirectoryJobLoader.load(dir, outputDir = Some(dir.resolve("out").toString)); None }
+        catch {
+          case e: IllegalArgumentException if String.valueOf(e.getMessage).startsWith("input 't' (config.json): ") ||
+            String.valueOf(e.getMessage).startsWith(s"${dir.resolve("inputs/t/config.json")} is not UTF-8 text") => None
+          case e: IllegalArgumentException => Some(s"refused without naming the file: ${e.getMessage}")
+        }
+    }
+  }
+
+  private def deleteTree(dir: java.nio.file.Path): Unit = {
+    val paths = java.nio.file.Files.walk(dir)
+    try paths.sorted(java.util.Comparator.reverseOrder[java.nio.file.Path]()).forEach(p => java.nio.file.Files.deleteIfExists(p))
+    finally paths.close()
+  }
+
+  /** The mutation property's corpus reaches each kind of file refused, a CSV
+    * and a config read, a CSV refused past its row limit and as not UTF-8,
+    * and a record and a config refused by the parser and by the encoding
+    * rule, or it holds of mutants that never reach them. A record's few edits
+    * leave it a record next to never: measured on 2026-11-13, of 400 seeds,
+    * no `_run.json` read. */
+  @Test def mutatedFilesReachEveryKindOfRefusal(): Unit = {
+    val n = 400
+    val counts = mutable.Map.empty[String, Int].withDefaultValue(0)
+    (0 until n).foreach { seed =>
+      val c = mutatedCase(new Rng(seed.toLong))
+      val dir = java.nio.file.Files.createTempDirectory("mutated-guard-")
+      try {
+        val refusal: Option[String] = c.kind match {
+          case "csv" =>
+            val file = dir.resolve("t.csv")
+            java.nio.file.Files.write(file, c.bytes)
+            try {
+              val r = new CsvReader(IndexedSeq(file), CsvOptions.fromMap(c.options))
+              (0 until r.numPartitions).foreach(p => r.readPartition(p).foreach(_ => ()))
+              None
+            } catch { case e: IllegalArgumentException => Some(e.getMessage) }
+          case "_run.json" =>
+            java.nio.file.Files.write(dir.resolve(TaskRunRecord.FileName), c.bytes)
+            TaskRunRecord.load(dir).left.toOption
+          case "job.json" =>
+            java.nio.file.Files.write(dir.resolve("job.json"), c.bytes)
+            JobRunRecord.load(dir.resolve("job.json")).left.toOption
+          case _ =>
+            readMutated(c, dir).orElse {
+              try { val _ = DirectoryJobLoader.load(dir, outputDir = Some(dir.resolve("out").toString)); None }
+              catch { case e: IllegalArgumentException => Some(e.getMessage) }
+            }
+        }
+        counts(s"${c.kind} ${if (refusal.isDefined) "refused" else "read"}") += 1
+        refusal.foreach { m =>
+          if (m.contains("the most a row may hold")) counts("a CSV row past its limit") += 1
+          if (m.contains("is not valid UTF-8") || m.contains("is not UTF-8 text")) counts(s"${c.kind} not UTF-8") += 1
+          if (m.contains("JSON parse error")) counts(s"${c.kind} not JSON") += 1
+        }
+      } finally deleteTree(dir)
+    }
+    println(s"[csv] mutated files over $n seeds: ${counts.toSeq.sorted.map { case (k, v) => s"$k $v" }.mkString(", ")}")
+    for (k <- Seq("csv read", "csv refused", "_run.json refused", "job.json refused",
+        "config.json read", "config.json refused", "a CSV row past its limit", "csv not UTF-8", "_run.json not JSON",
+        "_run.json not UTF-8", "job.json not JSON", "config.json not JSON"))
+      assertTrue(s"$k: ${counts(k)}", counts(k) >= 2)
+  }
+
   /** What a CAST and a CSV column of the case's type read its text as: for a
     * DECIMAL, the CAST a query writes. */
   private def castAndCsv(c: CastTextCase): (Either[String, Any], Either[String, Any]) = {
@@ -236,6 +420,7 @@ class CsvFuzzTest {
     "a delimiter other than a comma" -> (f.delimiter != ','),
     "a delimiter or quote past ASCII" -> (f.delimiter > 0x7f || f.quote > 0x7f),
     "an escape apart from the quote" -> (f.escape != f.quote),
+    "an escape past ASCII" -> (f.escape > 0x7f),
     "a null string that is a word" -> f.nullValue.nonEmpty,
     "a CRLF or CR line ending" -> (f.lineEnding != "\n"),
     "a UTF-16 charset" -> f.charset.name.startsWith("UTF-16"),
@@ -297,7 +482,7 @@ class CsvFuzzTest {
         "an empty byte string" -> n / 35, "NaN or -0.0" -> n / 20, "several part files" -> n / 10,
         "an empty part file" -> n / 20, "no part file at all" -> n / 120,
         "a delimiter other than a comma" -> n / 10, "a delimiter or quote past ASCII" -> n / 15,
-        "an escape apart from the quote" -> n / 10, "a null string that is a word" -> n / 10,
+        "an escape apart from the quote" -> n / 10, "an escape past ASCII" -> n / 40, "a null string that is a word" -> n / 10,
         "a CRLF or CR line ending" -> n / 10, "a UTF-16 charset" -> n / 15, "a charset short of Unicode" -> n / 25,
         "no header" -> n / 15))
   }
@@ -352,7 +537,7 @@ class CsvFuzzTest {
       "rows ending in CRLF and in CR" -> n / 5, "a field past 8192 characters" -> n / 10,
       "an unclosed quote" -> n / 180, "a row with an extra field" -> n / 80, "a row with a missing field" -> n / 150,
       "bytes that are no text" -> n / 180, "a delimiter or quote past ASCII" -> n / 15,
-      "an escape apart from the quote" -> n / 10, "a null string that is a word" -> n / 10,
+      "an escape apart from the quote" -> n / 10, "an escape past ASCII" -> n / 40, "a null string that is a word" -> n / 10,
       "a UTF-16 charset" -> n / 15, "a charset short of Unicode" -> n / 25))
   }
 

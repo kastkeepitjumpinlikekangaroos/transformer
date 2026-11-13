@@ -155,8 +155,8 @@ object TaskRunRecord {
   def load(dir: Path): Either[String, TaskRunRecord] = {
     val p = dir.resolve(FileName)
     if (!Files.isRegularFile(p)) return Left("missing")
+    val ctx = s"_run.json at $p"
     try {
-      val ctx = s"_run.json at $p"
       val obj = Json.parse(TextFile.read(p)).asObject(ctx)
       checkVersion(obj, SchemaVersion, ctx)
       val statusStr = obj.requiredString("status", ctx)
@@ -202,8 +202,16 @@ object TaskRunRecord {
         sql = obj.optString("sql", ctx)
       ))
     } catch {
-      case NonFatal(e) => Left(s"unreadable: ${Option(e.getMessage).getOrElse(e.toString)}")
+      case NonFatal(e) => Left(s"unreadable: ${located(e, p, ctx)}")
     }
+  }
+
+  /** Why a record cannot be read, naming the file where the reason does not:
+    * a JSON parse error, or a field's text that is no instant or no number,
+    * said where in the text and not which file (plans/testing/24, W8). */
+  private[job] def located(e: Throwable, file: Path, ctx: String): String = {
+    val why = Option(e.getMessage).getOrElse(e.toString)
+    if (why.contains(file.toString)) why else s"$ctx: $why"
   }
 
   /** A record's `schemaVersion`, when it has one, is `version`; another

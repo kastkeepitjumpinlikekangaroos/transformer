@@ -2152,6 +2152,24 @@ ship a fix or move something from "not done" to "done".
   both read through, and a number the type cannot hold is none of its values
   (plans/robustness/24); `csv_fuzz_test`'s cast property holds the two readers
   to one answer, so a third grammar fails it.
+- **A quote never closed buffered the rest of its range — fixed.** The byte
+  parser read a row again from a fuller buffer until it held the row whole,
+  doubling the buffer each time, with no limit, so a quote left open read the
+  rest of the file into memory before the `never closed` error, and the text
+  parser did the same into a `StringBuilder` (plans/testing/24, finding 6).
+  A row may hold `maxRowChars` characters now, 64 Mi by default, an input's
+  option (decision 6 (a), taken as recommended while the user was away, not
+  yet confirmed): past them both parsers refuse it in the same words, naming
+  the line of the quoted field open at its first character past the limit,
+  else the line the row starts on. The byte parser counts a row's characters
+  only once its bytes pass the limit, so a row within it costs a comparison.
+  `csv_byte_parser_test` holds both parsers to one answer at every limit
+  from 1 past each text's length, every buffer and cut.
+- **A run record's unreadable reason named no file — fixed.** A `_run.json`
+  or `job.json` that was no JSON, or held a time that is no instant, loaded
+  as `unreadable: JSON parse error at position 40: ...`, naming no file;
+  found by `csv_fuzz_test`'s mutation property (plans/testing/24, W8), the
+  reason names the record now where its own words do not.
 - **A script's encoding was each door's own — fixed.** `transformer query
   --file` on a Latin-1 file died with an uncaught `MalformedInputException`
   and a Java stack trace, `.read` of one said `Error: Input length = 1`, a

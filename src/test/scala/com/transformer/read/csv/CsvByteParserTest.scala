@@ -281,6 +281,133 @@ class CsvByteParserTest {
     }
   }
 
+  /** A row past `maxRowChars` characters is refused by both parsers in the
+    * same words, naming the line of the quoted field open at its first
+    * character past the limit, else the line the row starts on, whatever the
+    * buffer and wherever the file is cut; a row within it reads
+    * (plans/testing/24, decision 6). Each text under each option set read
+    * with every limit from 1 to its length and past it. */
+  @Test def aRowPastTheLimitIsRefusedAlikeByBothParsers(): Unit = {
+    val rnd = new scala.util.Random(24L)
+    val pieces = Seq("a", "bc", ",", "\"", "\"\"", "\n", "\r\n", "\r", "\\", "\u00e9", "\ud83d\ude00", "\"q,\nr\"", "NA")
+    val random = Seq.fill(150)(Iterator.fill(rnd.nextInt(40))(pieces(rnd.nextInt(pieces.length))).mkString)
+    var refused, quoted = 0
+    for (text <- Texts ++ random; options <- Seq(Default, Backslash, NullWord)) {
+      val file = write(text)
+      for (limit <- 1 to text.length + 1) {
+        val o = options.copy(maxRowChars = limit.toLong)
+        val want = byText(text, o, file.toString)
+        want.left.foreach { m => if (m.contains("the most a row may hold")) refused += 1; if (m.contains("quoted field")) quoted += 1 }
+        val buffer = Buffers(rnd.nextInt(Buffers.length))
+        assertEquals(s"${show(text)} with $o and a buffer of $buffer", want, whole(file, o, buffer))
+        if (limit % 7 == 0) {
+          val target = 1 + rnd.nextInt(math.max(1, text.length))
+          assertEquals(s"${show(text)} with $o cut every $target bytes", want, cut(file, o, target.toLong, buffer,
+            Blocks(rnd.nextInt(Blocks.length)), new Reach))
+        }
+      }
+    }
+    assertTrue(s"rows refused past the limit: $refused, in a quoted field $quoted", refused > 1000 && quoted > 100)
+  }
+
+  /** A quote left open is refused once its row passes the limit, naming the
+    * line it opens on, where the parser read the rest of the file into one
+    * row; a long row with no quote open names the line it starts on; a row
+    * of the limit's very characters reads. */
+  @Test def aQuoteLeftOpenIsRefusedNamingTheLineItOpensOn(): Unit = {
+    val open = write("a,b\n1,2\n3,\"open\n" + "x,y\n" * 2000)
+    val o = Default.copy(maxRowChars = 100)
+    val quote = s"CSV file '$open': the quoted field that opens on line 3 runs past 100 characters, the most a row may " +
+      "hold (option maxRowChars); is its closing quote missing?"
+    for (buffer <- Seq(1, 7, CsvByteParser.BufferBytes)) assertEquals(Left(quote), whole(open, o, buffer).map(_.size))
+    assertEquals(Left(quote), byText(Files.readString(open), o, open.toString).map(_.size))
+    val long = write("a\n" + "x" * 150 + "\n")
+    val row = s"CSV file '$long': the row that starts on line 2 holds more than 100 characters, the most a row may hold " +
+      "(option maxRowChars)"
+    assertEquals(Left(row), whole(long, o).map(_.size))
+    val exact = write("a\n" + "x" * 99 + "\n")
+    assertEquals(Right(2), whole(exact, o).map(_.size))
+    assertEquals(Right(2), byText(Files.readString(exact), o, exact.toString).map(_.size))
+  }
+
+  /** A field's bytes are UTF-8 text exactly where the JDK's decoder, set to
+    * report, decodes them, and are that text, whatever the buffer, a byte to
+    * the default, so a sequence is cut across every refill: correct
+    * sequences of one to four bytes, overlong forms, a surrogate's encoding,
+    * a code point past U+10FFFF, a lone continuation byte, a sequence cut
+    * short, bytes no UTF-8 holds, each quoted and not. */
+  @Test def aFieldIsUtf8ExactlyWhereTheJdksDecoderSaysSo(): Unit = {
+    val rnd = new scala.util.Random(2024L)
+    def bytes(xs: Int*): Array[Byte] = xs.map(_.toByte).toArray
+    val fragments: Seq[Array[Byte]] = Seq(bytes('a'), bytes('z', 'q'), bytes(0xc3, 0xa9), bytes(0xe6, 0x97, 0xa5),
+      bytes(0xf0, 0x9f, 0x98, 0x80), bytes(0xf4, 0x8f, 0xbf, 0xbf), bytes(0xef, 0xbf, 0xbf), bytes(0xc2, 0x80),
+      bytes(0xc0, 0x80), bytes(0xc1, 0xbf), bytes(0xe0, 0x80, 0x80), bytes(0xf0, 0x80, 0x80, 0x80),
+      bytes(0xed, 0xa0, 0x80), bytes(0xed, 0xbf, 0xbf), bytes(0xf4, 0x90, 0x80, 0x80), bytes(0x80), bytes(0xbf),
+      bytes(0xe6, 0x97), bytes(0xf0, 0x9f, 0x98), bytes(0xc3), bytes(0xfe), bytes(0xff), bytes(0xf8, 0x88, 0x80, 0x80, 0x80))
+    val decoder = StandardCharsets.UTF_8.newDecoder()
+      .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+      .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+    var text, notText = 0
+    for (_ <- 0 until 600) {
+      val field = Iterator.fill(1 + rnd.nextInt(5))(fragments(rnd.nextInt(fragments.length))).reduce(_ ++ _)
+      val quoted = rnd.nextBoolean()
+      val file = Files.createTempFile("csv-utf8-", ".csv")
+      Files.write(file, "a,b\nx,".getBytes(StandardCharsets.UTF_8) ++ (if (quoted) bytes('"') ++ field ++ bytes('"') else field) ++
+        bytes('\n'))
+      val want: Either[String, Vector[Record]] =
+        try {
+          val s = decoder.decode(java.nio.ByteBuffer.wrap(field)).toString
+          text += 1
+          Right(Vector((Seq("a", "b"), false, 1L), (Seq("x", s), false, 2L)))
+        } catch {
+          case _: java.nio.charset.CharacterCodingException =>
+            notText += 1
+            Left(s"CSV file '$file' is not valid UTF-8")
+        }
+      for (buffer <- Seq(1, 2, 3, 5, CsvByteParser.BufferBytes))
+        assertEquals(s"${field.map(b => "%02x".formatLocal(java.util.Locale.ROOT, b & 0xff)).mkString(" ")} " +
+          s"(${if (quoted) "quoted" else "bare"}) at a buffer of $buffer", want, whole(file, Default, buffer))
+    }
+    assertTrue(s"text $text, not text $notText", text > 60 && notText > 300)
+  }
+
+  /** Markus Kuhn's UTF-8 decoder stress test (src/test/data/text/README.md),
+    * each of its lines a quoted field: the byte parser reads a line as text
+    * exactly where the JDK's decoder, set to report, decodes it, as that text,
+    * at a buffer of a byte, a few and the default. */
+  @Test def everyLineOfKuhnsStressTestIsTextExactlyWhereTheDecoderSaysSo(): Unit = {
+    val all = Files.readAllBytes(java.nio.file.Paths.get("src/test/data/text/UTF-8-test.txt"))
+    assertEquals(22781, all.length)
+    val lines = {
+      val out = Vector.newBuilder[Array[Byte]]
+      var start = 0
+      for (i <- all.indices if all(i) == '\n') { out += java.util.Arrays.copyOfRange(all, start, i); start = i + 1 }
+      out.result()
+    }
+    val decoder = StandardCharsets.UTF_8.newDecoder()
+      .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+      .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+    var text, notText = 0
+    for ((line, n) <- lines.zipWithIndex) {
+      val escaped = line.flatMap(b => if (b == '"') Array[Byte]('"', '"') else Array(b))
+      val file = Files.createTempFile("csv-kuhn-", ".csv")
+      Files.write(file, "v\n\"".getBytes(StandardCharsets.UTF_8) ++ escaped ++ "\"\n".getBytes(StandardCharsets.UTF_8))
+      val want: Either[String, Vector[Record]] =
+        try {
+          val s = decoder.decode(java.nio.ByteBuffer.wrap(line)).toString
+          text += 1
+          Right(Vector((Seq("v"), false, 1L), (Seq(s), false, 2L)))
+        } catch {
+          case _: java.nio.charset.CharacterCodingException =>
+            notText += 1
+            Left(s"CSV file '$file' is not valid UTF-8")
+        }
+      for (buffer <- Seq(1, 3, CsvByteParser.BufferBytes))
+        assertEquals(s"line ${n + 1} at a buffer of $buffer", want, whole(file, Default, buffer))
+    }
+    assertTrue(s"lines read $text, refused $notText", text > 100 && notText > 50)
+  }
+
   /** Every size is 1 or more, and a smaller one is refused as it is given: a
     * parser's buffer or a scan's block of 0 would read nothing forever, a
     * range of 0 bytes would divide by it, a batch of 0 rows would never fill

@@ -28,7 +28,7 @@ format: "tsv"                 -> refused: input 't' (config.json): Unsupported f
 format: 1                     -> refused: input 't' (config.json): expected string for 'format', got number
 formatt: "csv"                -> refused: input 't' (config.json): unknown key 'formatt'; an input's config takes path, options, cache, format
 
-# config.json's options, a csv input's: inferSchema, header, delimiter, quote, escape, nullValue, charset, read_partition_size_bytes
+# config.json's options, a csv input's: inferSchema, header, delimiter, quote, escape, nullValue, charset, maxRowChars, read_partition_size_bytes
 inferSchema: true                    -> loads: options Map(inferSchema -> true)
 inferSchema: "false"                 -> refused: input 't' (config.json): Option 'inferSchema' false reads a CSV file by declared column types, which an input cannot declare, so its load always failed; leave it true, and CAST a column whose inferred type is not the one wanted
 inferSchema: "yes"                   -> refused: input 't' (config.json): Option 'inferSchema' must be true or false, not 'yes'
@@ -50,12 +50,17 @@ nullValue: ""                        -> loads: options Map(nullValue -> )
 nullValue: ","                       -> refused: input 't' (config.json): CSV option 'nullValue' (',') cannot hold the delimiter or a line break, or start with the quote
 charset: "ISO-8859-1"                -> loads: options Map(charset -> ISO-8859-1)
 charset: "nope"                      -> refused: input 't' (config.json): Option 'charset' must name a character set, such as UTF-8, not 'nope'
+maxRowChars: 1048576                 -> loads: options Map(maxRowChars -> 1048576)
+maxRowChars: "1048576"               -> loads: options Map(maxRowChars -> 1048576)
+maxRowChars: "0"                     -> refused: input 't' (config.json): Option 'maxRowChars' must be a whole number, 1 or more, not '0'
+maxRowChars: "64MB"                  -> refused: input 't' (config.json): Option 'maxRowChars' must be a whole number, 1 or more, not '64MB'
+maxRowChars: -1                      -> refused: input 't' (config.json): Option 'maxRowChars' must be a whole number, 1 or more, not '-1'
 read_partition_size_bytes: 1048576   -> loads: options Map(read_partition_size_bytes -> 1048576)
 read_partition_size_bytes: "1048576" -> loads: options Map(read_partition_size_bytes -> 1048576)
 read_partition_size_bytes: "0"       -> refused: input 't' (config.json): Option 'read_partition_size_bytes' must be a whole number, 1 or more, not '0'
 read_partition_size_bytes: "64MB"    -> refused: input 't' (config.json): Option 'read_partition_size_bytes' must be a whole number, 1 or more, not '64MB'
 read_partition_size_bytes: -1        -> refused: input 't' (config.json): Option 'read_partition_size_bytes' must be a whole number, 1 or more, not '-1'
-binaryAsString: true                 -> refused: input 't' (config.json): Unknown option 'binaryAsString' for a csv input, which reads inferSchema, header, delimiter, quote, escape, nullValue, charset, read_partition_size_bytes
+binaryAsString: true                 -> refused: input 't' (config.json): Unknown option 'binaryAsString' for a csv input, which reads inferSchema, header, delimiter, quote, escape, nullValue, charset, maxRowChars, read_partition_size_bytes
 
 # config.json's options, a parquet input's: read_partition_size_bytes, binaryAsString
 read_partition_size_bytes: 1048576   -> loads: options Map(read_partition_size_bytes -> 1048576)

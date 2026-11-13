@@ -251,6 +251,25 @@ class DirectoryJobLoaderTest {
       "type is not the one wanted", refused)
   }
 
+  /** An input's `"maxRowChars"` is the most characters one of its rows may
+    * hold: a quote left open past it fails the input naming the line the
+    * quote opens on, where it read the rest of the file into memory as one
+    * row, and rows within it read (plans/testing/24, decision 6). */
+  @Test def anInputsMaxRowCharsRefusesARowPastIt(): Unit = {
+    val jobDir = tmpDir("djl-row-limit-")
+    writeFile(jobDir.resolve("data/n.csv"), "k,v\n1,a\n2,\"open\n" + "x,y\n" * 20)
+    writeFile(jobDir.resolve("inputs/n/config.json"), """{"path": "data/n.csv", "options": {"maxRowChars": 40}}""")
+    writeFile(jobDir.resolve("tables/t/main.sql"), "SELECT k FROM n")
+    val result = DirectoryJobLoader.load(jobDir, outputDir = Some(tmpDir("djl-row-limit-out-").toString)).run()
+    assertFalse(result.succeeded)
+    val said = (result.warnings ++ result.tasks.map(_.status.toString)).mkString("\n")
+    assertTrue(said, said.contains("the quoted field that opens on line 3 runs past 40 characters, the most a row may " +
+      "hold (option maxRowChars); is its closing quote missing?"))
+    writeFile(jobDir.resolve("data/n.csv"), "k,v\n1,a\n2,\"closed\"\n")
+    val within = DirectoryJobLoader.load(jobDir, outputDir = Some(tmpDir("djl-row-limit-out-").toString)).run()
+    assertTrue(s"${within.warnings} ${within.tasks}", within.succeeded)
+  }
+
   /** A CSV input read in ranges (`read_partition_size_bytes`) is one
     * partition a range, and a table over it writes a part file a partition,
     * every row once: no job read a CSV input in ranges (plans/testing/30,
@@ -390,7 +409,7 @@ class DirectoryJobLoaderTest {
     assertEquals("input 't' (config.json): unknown key 'formatt'; an input's config takes path, options, cache, format",
       failure("""{"path": "data/t.csv", "formatt": "parquet"}"""))
     assertEquals("input 't' (config.json): Unknown option 'delimeter' for a csv input, which reads inferSchema, " +
-      "header, delimiter, quote, escape, nullValue, charset, read_partition_size_bytes",
+      "header, delimiter, quote, escape, nullValue, charset, maxRowChars, read_partition_size_bytes",
       failure("""{"path": "data/t.csv", "options": {"delimeter": ";"}}"""))
     assertEquals("input 't' (config.json): Option 'read_partition_size_bytes' must be a whole number, 1 or more, " +
       "not '0'",

@@ -9,10 +9,18 @@ import java.nio.charset.{Charset, StandardCharsets}
   * Defaults follow RFC 4180: comma delimiter, double-quote, doubled-quote escape,
   * header on first line, empty field = null.
   *
-  * `columns` is required when `inferSchema` is `false`. The three sizes, the
-  * rows inference samples, the rows a batch holds and the bytes of a range
-  * ([[CsvSplit]]), are whole numbers of 1 or more, and a smaller one is
-  * refused: at 0 a batch would never fill and a range never end.
+  * `columns` is required when `inferSchema` is `false`. The four sizes, the
+  * rows inference samples, the rows a batch holds, the bytes of a range
+  * ([[CsvSplit]]) and the characters a row may hold, are whole numbers of 1
+  * or more, and a smaller one is refused: at 0 a batch would never fill and
+  * a range never end.
+  *
+  * `maxRowChars` is the most characters one row may hold, its line breaks
+  * included; a longer row fails the read, naming the line the quoted field
+  * open at its first character past the limit opened on, else the line the
+  * row starts on (plans/testing/24, decision 6). A quote left open otherwise
+  * read the rest of the file into memory as one row. An input's
+  * `maxRowChars` sets it.
   */
 final case class CsvOptions(
     inferSchema: Boolean = true,
@@ -25,12 +33,14 @@ final case class CsvOptions(
     columns: Option[Seq[Field]] = None,
     inferenceSampleRows: Int = 1000,
     batchSize: Int = ColumnarBatch.DefaultCapacity,
-    partitionBytes: Long = CsvOptions.DefaultPartitionBytes
+    partitionBytes: Long = CsvOptions.DefaultPartitionBytes,
+    maxRowChars: Long = CsvOptions.DefaultMaxRowChars
 ) {
   CsvOptions.checkSeparators(delimiter, quote, escape, nullValue)
   require(inferenceSampleRows >= 1, s"CSV inference samples 1 row or more, not $inferenceSampleRows")
   require(batchSize >= 1, s"a CSV batch holds 1 row or more, not $batchSize")
   require(partitionBytes >= 1, s"a CSV range is 1 byte or more, not $partitionBytes")
+  require(maxRowChars >= 1, s"a CSV row may hold 1 character or more, not $maxRowChars")
 }
 
 object CsvOptions {
@@ -39,9 +49,17 @@ object CsvOptions {
     * input's `read_partition_size_bytes` sets it. */
   val DefaultPartitionBytes: Long = 64L * 1024 * 1024
 
+  /** The most characters a row may hold, 64 Mi: far past any row a file
+    * means, and short of what a quote left open reads before the end of a
+    * large file. */
+  val DefaultMaxRowChars: Long = 64L * 1024 * 1024
+
+  /** The option an input sets [[CsvOptions.maxRowChars]] by. */
+  val MaxRowCharsKey: String = "maxRowChars"
+
   /** Parse a flat string-keyed option bag as supplied through `InputFilePath.options`. */
   /** The option keys a CSV input reads ([[fromMap]]). */
-  val Keys: Seq[String] = Seq("inferSchema", "header", "delimiter", "quote", "escape", "nullValue", "charset")
+  val Keys: Seq[String] = Seq("inferSchema", "header", "delimiter", "quote", "escape", "nullValue", "charset", MaxRowCharsKey)
 
   /** The options [[Keys]] name in `raw`, each read strictly ([[OptionValues]]);
     * a key it does not read is the caller's to refuse, since an output's map,
@@ -63,7 +81,8 @@ object CsvOptions {
       escape = chr("escape", default = '"'),
       nullValue = raw.getOrElse("nullValue", ""),
       charset = raw.get("charset").map(OptionValues.charset("charset", _)).getOrElse(StandardCharsets.UTF_8),
-      columns = None
+      columns = None,
+      maxRowChars = raw.get(MaxRowCharsKey).map(OptionValues.positiveLong(MaxRowCharsKey, _)).getOrElse(DefaultMaxRowChars)
     )
   }
 

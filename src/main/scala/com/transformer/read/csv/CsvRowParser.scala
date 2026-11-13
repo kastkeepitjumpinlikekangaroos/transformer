@@ -20,7 +20,8 @@ import scala.collection.mutable.ArrayBuffer
   * which the parser does not know (see [[CsvReader]]). A byte-order mark
   * before the first row is not text. An unclosed quote fails naming `source`
   * and the line it opens on; bytes that are no text in the reader's charset
-  * fail naming `source`.
+  * fail naming `source`. A row of more than `opts.maxRowChars` characters
+  * fails as soon as it passes them ([[CsvRowParser.tooLong]]).
   *
   * Allocates one [[StringBuilder]] per field and one [[ArrayBuffer]] per row.
   */
@@ -30,6 +31,11 @@ final class CsvRowParser(in: Reader, opts: CsvOptions, source: String = "<input>
   private val quote = opts.quote
   private val esc = opts.escape
   private val nullValue = opts.nullValue
+  private val maxRowChars = opts.maxRowChars
+
+  /** The characters the row being read has taken, a lookahead given back
+    * not among them. */
+  private var rowChars: Long = 0L
 
   /** The line the next character is on, counting from 1. A line ends at
     * `\n`, `\r\n` or a lone `\r`, inside a quoted field as well. */
@@ -69,8 +75,11 @@ final class CsvRowParser(in: Reader, opts: CsvOptions, source: String = "<input>
     var done = false
     var quoteOpenedOn = 0L
     quotedField = false
+    rowChars = 0L
 
     while (!done) {
+      if (rowChars > maxRowChars) throw CsvRowParser.tooLong(source, maxRowChars,
+        if (state == IN_QUOTED) Some(quoteOpenedOn) else None, rowLine)
       val r = read()
       if (r < 0) {
         // EOF
@@ -135,7 +144,7 @@ final class CsvRowParser(in: Reader, opts: CsvOptions, source: String = "<input>
               if (n >= 0 && n.toChar == quote) {
                 cur.append(quote)
               } else {
-                if (n >= 0) reader.unread(n)
+                if (n >= 0) unread(n)
                 state = AFTER_QUOTED
               }
             } else {
@@ -165,6 +174,7 @@ final class CsvRowParser(in: Reader, opts: CsvOptions, source: String = "<input>
       }
     }
 
+    if (rowChars > maxRowChars) throw CsvRowParser.tooLong(source, maxRowChars, None, rowLine)
     Some(fields.toArray)
   }
 
@@ -182,7 +192,7 @@ final class CsvRowParser(in: Reader, opts: CsvOptions, source: String = "<input>
   /** A carriage return ends the line, with the line feed after it if any. */
   private def consumeLf(): Unit = {
     val n = read()
-    if (n >= 0 && n.toChar != '\n') reader.unread(n)
+    if (n >= 0 && n.toChar != '\n') unread(n)
     newLine()
   }
 
@@ -192,7 +202,7 @@ final class CsvRowParser(in: Reader, opts: CsvOptions, source: String = "<input>
     if (c == '\n') newLine()
     else if (c == '\r') {
       val n = read()
-      if (n >= 0) reader.unread(n)
+      if (n >= 0) unread(n)
       if (n != '\n') newLine()
     }
 
@@ -202,12 +212,22 @@ final class CsvRowParser(in: Reader, opts: CsvOptions, source: String = "<input>
     * charset fail, naming the source but not the line: a buffered reader
     * decodes ahead of the row the parser is on (see `CsvReader`, which finds
     * the line). */
-  private def read(): Int =
-    try reader.read()
-    catch {
-      case _: CharacterCodingException => throw new CsvRowParser.InvalidText(
-        s"CSV file '$source' is not valid ${opts.charset.name}")
-    }
+  private def read(): Int = {
+    val c =
+      try reader.read()
+      catch {
+        case _: CharacterCodingException => throw new CsvRowParser.InvalidText(
+          s"CSV file '$source' is not valid ${opts.charset.name}")
+      }
+    if (c >= 0) rowChars += 1
+    c
+  }
+
+  /** Give back a character read ahead: the next row's, or not yet this one's. */
+  private def unread(c: Int): Unit = {
+    reader.unread(c)
+    rowChars -= 1
+  }
 
   def close(): Unit = reader.close()
 }
@@ -217,4 +237,16 @@ object CsvRowParser {
 
   /** Bytes that are no text in the reader's charset. */
   final class InvalidText(message: String) extends IllegalArgumentException(message)
+
+  /** The refusal of a row past `max` characters, the parsers' one wording:
+    * naming the line the quoted field open at its first character past the
+    * limit opened on, when one is (a quote left open makes the rest of the
+    * file one row), else the line the row starts on. */
+  private[csv] def tooLong(source: String, max: Long, quoteOpenedOn: Option[Long], rowLine: Long): IllegalArgumentException =
+    new IllegalArgumentException(quoteOpenedOn match {
+      case Some(line) => s"CSV file '$source': the quoted field that opens on line $line runs past $max characters, " +
+        s"the most a row may hold (option ${CsvOptions.MaxRowCharsKey}); is its closing quote missing?"
+      case None => s"CSV file '$source': the row that starts on line $rowLine holds more than $max characters, " +
+        s"the most a row may hold (option ${CsvOptions.MaxRowCharsKey})"
+    })
 }
