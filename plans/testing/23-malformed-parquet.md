@@ -1,6 +1,9 @@
 # Plan 23: a malformed parquet file ends in a refusal
 
-> Status: **not started** · from the 2026-11-09 test survey, category 4 of 11
+> Status: **done** 2026-11-13 on `testing-round-4` (f21b4a5, decbd1e, 7b8a488,
+> 57dbe80, d498b60, ed9b96b, 734f8f7 and the ledger; the four decisions taken as
+> recommended while the user was away (2026-11-10), not yet confirmed; held:
+> P1, refused now where pyarrow reads it) · from the 2026-11-09 test survey, category 4 of 11
 > (bytes the engine did not write, part 1) · Effort: 5-7 days · Risk: medium
 > (bounds added to the page decoder's inner loops; a size ceiling is a new
 > refusal) · Depends on: [21](21-metamorphic-constants.md) is better first
@@ -158,6 +161,30 @@ outcomes holds; fix it if the engine's own code is at fault.
    and the corpora, in keeping with the harness's no-dependency rule
    **(recommended)**; (b) add it test-only.
 
+### Taken
+
+Each taken as recommended while the user was away (2026-11-10), not yet
+confirmed:
+
+1. **(a)**: a page whose header gives more bytes uncompressed than the
+   input's `maxPageBytes` is refused before anything is allocated for it,
+   naming the file, the column, the row group, the size and the option
+   (`... a page holds 1073741825 bytes uncompressed, past the 1073741824 bytes
+   the input's maxPageBytes allows; raise maxPageBytes to read it`). The
+   default is 1 GiB, 32 times the engine's 32 MiB row group
+   (`ParquetWriter.DefaultRowGroupSize`), a thousand times the 1 MiB pages
+   parquet-mr, pyarrow and the engine write; `maxPageBytes` is a parquet
+   input's option, beside `binaryAsString` (README's options table,
+   `config_keys.txt`), and `ParquetReader.fromPath`/`fromFiles` take it.
+2. **(a)**: a mutant of a file whose pages carry no CRC may read as other
+   rows; the mutation property says so, and requires only that a mutant
+   changing bytes of CRC-carrying pages alone is refused.
+3. **(a)**: W4 measured 4.1 MB (222 files: arrow-testing's 142, 3.8 MB;
+   DuckDB's 80, 0.34 MB), within the 5 MB the brief allowed, so all of it is
+   vendored; nothing left out.
+4. **(a)**: no JQF; the hand-rolled mutator and the corpora, no new
+   dependency (one removed from the reader's run time: lz4-java, below).
+
 ## Decisions already made
 
 - Malformed input fails the read, naming the file; a page's CRC is verified
@@ -235,3 +262,126 @@ Report: finding 1 before and after, the guards each property reaches with
 counts, the outcome of every vendored file, P1's state at HEAD, the bytes
 added to the repo, and the decode benchmarks before and after.
 ```
+
+## Outcome
+
+Seven commits, one a workstream: W1 f21b4a5, W2 decbd1e, W3 7b8a488, W4
+57dbe80, W5 d498b60, W6 ed9b96b, and 734f8f7, what the last checks found:
+`--config=leaks` found the mutation property leaving parquet files open, a
+row group whose footer gives it negative rows read as none by a partition
+that never closed its file (refused as the view opens now); the ledger with
+the plan's last commit.
+
+**Finding 1, before and after.** The audit's mutant
+(`pyarrow/nulls_at_page_edges.parquet`, bytes 6381 to 6384 set to
+`ff ff ff 7f`, which turn the last chunk's `total_compressed_size` into
+17,179,869,164) at e417f92, `transformer query` at `-Xmx1g`: `Error: out of
+memory (Java heap space)` after 0.5 s and 1.19 GB resident. At f21b4a5:
+`Parquet file '...' column 's', row group 11: its column chunk of
+17179869164 bytes at byte 4199 runs past the file's end, at byte 6753`, as
+the view opens. Every place a size was trusted, and what it allocated, is in
+gotchas.md ("Lengths a parquet file gives"); each has a file in
+`parquet_malformed_test` (13 tests, each failing at its base, checked in
+place: 168 MB to 949 MB allocated, an `OutOfMemoryError`, or a file read).
+
+**What W1 checks, and Claude's calls in it** (none a decision of the plan):
+every codec's pages are decompressed by `PageCodecs` now (`GZIP` by the JDK,
+`LZ4` and `LZ4_RAW` by aircompressor, Hadoop's `LZ4` frame walked by the
+reader), each page's size checked against its frame (`SNAPPY`'s length,
+`ZSTD`'s content size or its blocks) or against 1,032 or 255 times its bytes,
+so `read/parquet` no longer needs lz4-java at run time (the tests keep it to
+write `LZ4` fixtures); a delta stream's header is held to the format's rules
+and a block of 65,536 values at most (writers write 128 to 2,048); the page
+headers of the chunks a read reads are walked in the bytes the read reads,
+through the reader's own stream (a walk in the file first, a read at every
+page header, cost a cold scan of the 45 polymarket files 26 s of 39); a page
+header's 32-bit field past 32 bits is refused (found by W3's campaign); a
+read that runs out of heap is refused naming the file, the column and the
+row group (`reading it needs more memory than the heap has; give the JVM
+more heap with -Xmx`); a GZIP member whose trailer is cut short reads, as
+Hadoop's codec read it (DuckDB's `oob_gzip` files); a footer whose union
+holds a stray byte after its member, which libthrift reads past, is refused
+by the walk (mutants only). Two manifest lines name what the walk finds
+(`ARROW-RS-GH-6229-DICTHEADER`: a chunk past the file's end;
+`nation.dict-malformed`: its column `name`'s page past its chunk).
+
+**Guards each property reaches.** `page_decoder_test` makes all 20 of the
+decoder's checks fire on pages built by hand (`RleHybrid.reset`'s width is
+unreachable: checked before it is reached), and holds the decoder to
+parquet-mr's reader over 624 chunks (26 pairings of type and encoding,
+optional and required, v1 and v2), dictionary indices at every width 0 to 32
+in six run shapes, and `BIT_PACKED` levels. The mutation property's 12,000
+mutants (2026-11-13) refused by: `library` 2,889, `footer type` 1,527,
+`page-header` 1,391, `checksum` 1,374, `footer bytes-end` 524,
+`page-past-chunk` 428, `footer count-past-bytes` 361, `levels-length` 187,
+`chunk-past-file` 173, `zstd-frame` 117, `page-size-negative` 98,
+`page-size-not-its-frames` 91, `delta-header` 78, `binary-length` 66,
+`binary-length-converted` 64, `ceiling` 55, `page-levels-past-page` 43,
+`chunk-ends-early` 37, `dictionary-index-width` 35, `gzip-past-its-size` 28,
+`value out of range` 25, `dictionary-missing` 24, `rle-value` 24, `lz4-frame`
+21, `rle-header` 20, `plain-ends` 16, `rle-ends` 16, `delta-prefix` 12,
+`footer double-past-bytes` 10, `snappy-length` 10, `length-past-page` 7,
+`dictionary-type` 5, `dictionary-size-past-its-bytes` 4, `booleans-length` 3,
+`dictionary-size-negative` 3, `page-size-past-its-bytes` 3, `footer
+varint-length` 2, `booleans-ends` 1, `dictionary-encoding` 1; 2,227 read.
+Every check of finding 2 a page can reach and every one of finding 4 but the
+footer's depth (65 nested structs, made by `parquet_footer_test`) is
+required; removing the RLE run value's check fails the guard. Slowest read
+9 ms, most allocated 12 MB (bounds 15 s and 128 MB). Campaign
+`parquet_mutation`: 300,000 seeds at 20261113300000 green in 87 s; its first
+block found the 32-bit field (seed 23014992, distilled into
+`aPageHeaderFieldPast32BitsIsRefused`) and a drawn source that did not read
+(seed 23018670, kept in `regressions.seeds`).
+
+**Every vendored file.** The 133 of plans/testing/13 read or are refused as
+before, but the two lines above, which name what the walk finds where they
+said "a page does not decode" and "row group 0 cannot be read". The 222 of
+W4: 18 read (`reads <rows>`), 204 refused in the reader's words, 40 by a
+ledger rule (23 `-annotation`, 7 `-type`, 6 `-nested`, 2
+`-timestamp-range`, 1 `-codec`, 1 `-checksum`); at e417f92 one,
+`duckdb/broken/crafted_rowgroup_huge_columns.parquet`, ran the heap out, and
+`duckdb/corrupt/rle_truncated_literal_run.parquet` read 139,264 rows with
+the values a truncated run does not hold as false (refused now, W6, as
+pyarrow refuses it). Each line is in `MANIFEST`; slowest 98 ms, most
+allocated 20 MB.
+
+**P1 at HEAD.** Before W6, `SELECT name FROM t` over
+`nation.dict-malformed.parquet` read rows 8 to 24 as `ALGERIA`, a silent
+wrong answer, where pyarrow 26.0.1 (offline, a throwaway venv) reads `INDIA`,
+`INDONESIA` and the rest. The cause was half the engine's: parquet-mr's
+`WorkaroundChunk` reads the 15 bytes the page runs past its chunk into a
+buffer it never flips, so the page holds none of them, and the decoder read
+the indices they held as zeros. The decoder reads only the values a page's
+bytes hold now: the column alone is refused, as the whole file is
+(`theMalformedDictionaryFilesColumnAloneIsRefusedNotMisread`). Held for the
+user: pyarrow reads the file; reading past a chunk's stated length as
+pyarrow does is P1's other option.
+
+**Bytes added to the repo.** 4.1 MB of corpora (`src/test/data/parquet-testing/arrow-testing/`
+and `duckdb/`, with their licences and upstream's two READMEs), 89 KB of new
+test sources, the manifest's 222 lines.
+
+**Decode benchmarks, e417f92 against f21b4a5** (W2 to W6 change no hot
+path: a guard's order, a 32-bit check, the GZIP trailer, a short run's
+values): `ParquetDecodeBench` full scan 16.72, 16.77 against 16.85, 17.08 ms
+(± 0.4 to 0.5), projected long 11.94, 11.96 against 11.94, 11.92 ms;
+compare.py's `ob` and `small` suites (3 runs each, every result checked
+against DuckDB 2.0) within their noise, the largest differences
+`ob_avg_bigint` 1.73 ± 0.38 against 1.87 ± 0.24 s and `ob_summary` 6.10
+against 5.75 s; a cold scan of every column of the 45 polymarket files (6.2
+billion rows) 42.8, 44.1 s against 40.8, 44.7 s; the polymarket job 16 s (the
+round's 15 to 24 s).
+
+**Runs** (all in `tools/checks/ledger.tsv`): `bazel test //...` through the
+runner at every commit, green (116 targets at f21b4a5 to 119 from d498b60,
+303 to 348 s); jaffle-shop 15/15, Job SUCCEEDED, at every commit; examples
+at f21b4a5 (polymarket exit 0 in 16 s) and at 734f8f7 (22 s). The ten
+configurations at ed9b96b, one at a time: batch1 356 s, batch2 348, sharded
+319, serial 318, zone 310, hashzero 404, verify 307, chaos 387, metamorphic
+(seed 1) 303 green; leaks red on `parquet_mutation_fuzz_test` (13 files left
+open), fixed in 734f8f7 and green there in 323 s. `metamorphic` at seed 2323
+green 303 s. Campaigns at 20261113230000, all green: parquet_mutation
+900,000 seeds 250 s, parquet 15,000 612 s, parquet_pushdown 20,000 561 s,
+dag_scheduler 24,000 628 s; and parquet_mutation's first blocks (30,000 at
+23000000, red twice, then green; 300,000 at 20261113300000 green 87 s).
+
