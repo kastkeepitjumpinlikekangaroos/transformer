@@ -3,6 +3,10 @@ load("@rules_scala//scala:scala.bzl", "scala_junit_test", "scala_library")
 scala_junit_test(
     name = "parquet_roundtrip_test",
     srcs = ["ParquetRoundtripTest.scala"],
+    # The leak audit's register counts every file a scan opens
+    # (aScanWhoseEveryRowGroupIsRuledOutOpensNoFile), and at exit fails the
+    # target on anything left open, as --config=leaks does.
+    jvm_flags = ["-Dtransformer.audit_leaks=true"],
     suffixes = ["Test"],
     deps = [
         # rowGroupSizes: the row groups a sliced write cut.

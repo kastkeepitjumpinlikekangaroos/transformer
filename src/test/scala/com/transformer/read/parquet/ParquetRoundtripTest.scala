@@ -336,39 +336,36 @@ class ParquetRoundtripTest {
   }
 
   @Test def largeFileSplitsIntoMultiplePartitionsWhenTargetIsSmall(): Unit = {
-    // Force the row-group-byte target very low so a file with multiple row
-    // groups splits into multiple partitions — proves the
-    // skipNextRowGroup()-based seek lands correctly.
+    // A file of several row groups, each its own run of distinct values, read
+    // at a target of a byte a partition: a partition a row group (the packer
+    // never adds a second group to one already past the target), each read on
+    // its own, last first, holding exactly the rows its group was written
+    // with. Its rows used to repeat in every group, so a partition that read
+    // the wrong group read the same values (plans/testing/25, W2).
     val schema = Schema(Field("v", DataType.IntType))
-    val rows = (0 until 1024).map(i => Seq[Any](i))
     val target = Files.createTempFile("pq-large-split-", ".parquet")
     Files.delete(target)
-    // 4 batches × 1024 rows. With row group size 1KB the writer flushes a row
-    // group between batches; with target = 1 byte per partition every row
-    // group becomes its own partition (the packer never adds a second one
-    // because the first already exceeds target).
     TParquetWriter.writeAll(target, schema,
-      Iterator(makeBatch(schema, rows), makeBatch(schema, rows),
-               makeBatch(schema, rows), makeBatch(schema, rows)),
+      (0 until 4).iterator.map(b => makeBatch(schema, (b * 1024 until (b + 1) * 1024).map(i => Seq[Any](i)))),
       options = Map("parquet_row_group_size" -> "1024"))
+    val groups = ExternalParquet.rowGroupSizes(target)
+    assertTrue(s"expected several row groups, got $groups", groups.length > 1)
 
     val reader = ParquetReader.fromPath(target.toString,
       ColumnarBatch.DefaultCapacity, targetBytesPerPartition = 1L)
-    assertTrue(s"expected >1 partitions, got ${reader.numPartitions}",
-      reader.numPartitions > 1)
+    assertEquals(groups.length, reader.numPartitions)
     assertEquals(Some(4096L), reader.exactRowCount)
-    // Total rows across partitions must round-trip exactly.
-    val collected = collectRows(reader)
-    assertEquals(4096, collected.size)
-    // Per-partition row counts must sum to the total — independent reads
-    // through skipNextRowGroup must not overlap or miss rows.
-    val perPartitionCounts = (0 until reader.numPartitions).map { p =>
+    val starts = groups.scanLeft(0L)(_ + _).map(_.toInt)
+    (reader.numPartitions - 1 to 0 by -1).foreach { p =>
       val it = reader.readPartition(p)
-      var n = 0L
-      while (it.hasNext) { n += it.next().numRows; () }
-      n
+      val values = Vector.newBuilder[Int]
+      while (it.hasNext) {
+        val b = it.next()
+        (0 until b.numRows).foreach(r => values += b.column(0).getBoxed(r).asInstanceOf[Int])
+      }
+      assertEquals(s"partition $p", (starts(p) until starts(p + 1)).toVector, values.result())
     }
-    assertEquals(4096L, perPartitionCounts.sum)
+    assertEquals((0 until 4096).toVector, collectRows(reader).map(_("v").asInstanceOf[Int]).toVector)
   }
 
   @Test def pushdownFilterSkipsNonMatchingRowGroups(): Unit = {
@@ -411,16 +408,16 @@ class ParquetRoundtripTest {
   @Test def projectionStillWorksWithRowGroupSplit(): Unit = {
     // Column projection (`setRequestedSchema`) must remain effective when
     // partitions don't start at row group 0. The wide-column / narrow-projection
-    // pattern is the worst case for the old approach.
+    // pattern is the worst case for the old approach. Each row is its own
+    // (plans/testing/25, W2), so a partition that projected the wrong group's
+    // rows reads other values, not the same ones.
     val schema = Schema(
       Field("k", DataType.IntType),
       Field("payload", DataType.StringType))
-    val rows = (0 until 512).map(i => Seq[Any](i, s"payload-$i"))
     val target = Files.createTempFile("pq-proj-split-", ".parquet")
     Files.delete(target)
     TParquetWriter.writeAll(target, schema,
-      Iterator(makeBatch(schema, rows), makeBatch(schema, rows),
-               makeBatch(schema, rows)),
+      (0 until 3).iterator.map(b => makeBatch(schema, (b * 512 until (b + 1) * 512).map(i => Seq[Any](i, s"payload-$i")))),
       options = Map("parquet_row_group_size" -> "512"))
 
     val reader = ParquetReader.fromPath(target.toString,
@@ -430,13 +427,22 @@ class ParquetRoundtripTest {
     // Pruned schema keeps file order: just "k" remains.
     assertEquals(Seq("k"), projected.schema.fieldNames)
     assertEquals(reader.numPartitions, projected.numPartitions)
-    val collected = collectRows(projected)
-    assertEquals(1536, collected.size)
-    // Each row's k must match its source index (0..511 repeated 3 times).
-    val ks = collected.map(_("k").asInstanceOf[Int])
-    assertEquals(1536, ks.length)
-    assertEquals(0, ks.min)
-    assertEquals(511, ks.max)
+    assertTrue(s"expected several partitions, got ${projected.numPartitions}", projected.numPartitions > 1)
+    // Each partition, read on its own and last first, holds its row groups'
+    // keys, and together they are every key in order.
+    val groups = ExternalParquet.rowGroupSizes(target)
+    val starts = groups.scanLeft(0L)(_ + _).map(_.toInt)
+    (projected.numPartitions - 1 to 0 by -1).foreach { p =>
+      val it = projected.readPartition(p)
+      val ks = Vector.newBuilder[Int]
+      while (it.hasNext) {
+        val b = it.next()
+        assertEquals(1, b.columns.length)
+        (0 until b.numRows).foreach(r => ks += b.column(0).getBoxed(r).asInstanceOf[Int])
+      }
+      assertEquals(s"partition $p", (starts(p) until starts(p + 1)).toVector, ks.result())
+    }
+    assertEquals((0 until 1536).toVector, collectRows(projected).map(_("k").asInstanceOf[Int]).toVector)
   }
 
   @Test def aStringColumnPastWhatADictionaryHoldsReadsEveryValue(): Unit = {
@@ -579,26 +585,31 @@ class ParquetRoundtripTest {
     * writer gathers a chunk's encodings in a `HashSet`, which iterates its
     * enum constants by identity hashes that differ from one JVM to the next,
     * and the footer listed them in that order. They are listed in the
-    * format's order of their numbers. Three other JVMs each write the file
-    * this one writes, a column of each set of encodings the writer uses, and
-    * each is its bytes. */
+    * format's order of their numbers. Three other JVMs each write the files
+    * this one writes, a column of each set of encodings the writer uses,
+    * under each codec it offers (W4), and each is its bytes. */
   @Test def theSameRowsAreTheSameBytesInEveryJvm(): Unit = {
-    val dir = Files.createTempDirectory("pq-every-jvm-")
-    val here = dir.resolve("here.parquet")
+    val here = Files.createTempDirectory("pq-every-jvm-")
     WriteEveryEncoding.write(here)
-    ExternalParquet.formatFooter(here).getRow_groups.asScala.foreach(_.getColumns.asScala.foreach { c =>
-      val listed = c.getMeta_data.getEncodings.asScala.toSeq
-      assertEquals(s"${c.getMeta_data.getPath_in_schema}'s encodings", listed.sortBy(_.getValue), listed)
-    })
+    WriteEveryEncoding.Codecs.foreach { codec =>
+      ExternalParquet.formatFooter(here.resolve(s"$codec.parquet")).getRow_groups.asScala.foreach(_.getColumns.asScala.foreach { c =>
+        val listed = c.getMeta_data.getEncodings.asScala.toSeq
+        assertEquals(s"$codec: ${c.getMeta_data.getPath_in_schema}'s encodings", listed.sortBy(_.getValue), listed)
+        assertEquals(codec.toUpperCase(java.util.Locale.ROOT), c.getMeta_data.getCodec.name)
+      })
+    }
     val javaBin = java.nio.file.Paths.get(System.getProperty("java.home"), "bin", "java").toString
     (1 to 3).foreach { k =>
-      val there = dir.resolve(s"jvm-$k.parquet")
+      val there = Files.createTempDirectory(s"pq-jvm-$k-")
       val child = new ProcessBuilder(javaBin, "-cp", System.getProperty("java.class.path"),
         WriteEveryEncoding.getClass.getName.stripSuffix("$"), there.toString).redirectErrorStream(true).start()
       val out = new String(child.getInputStream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)
       assertTrue("the child JVM did not end", child.waitFor(120, java.util.concurrent.TimeUnit.SECONDS))
       assertEquals(out, 0, child.exitValue)
-      assertArrayEquals(s"the file JVM $k wrote", Files.readAllBytes(here), Files.readAllBytes(there))
+      WriteEveryEncoding.Codecs.foreach { codec =>
+        assertArrayEquals(s"the $codec file JVM $k wrote", Files.readAllBytes(here.resolve(s"$codec.parquet")),
+          Files.readAllBytes(there.resolve(s"$codec.parquet")))
+      }
     }
   }
 
@@ -670,6 +681,72 @@ class ParquetRoundtripTest {
     assertEquals(None, ExternalParquet.formatColumnIndex(two, 0, 0))
     assertEquals(text(paged), ExternalParquet.read(two))
     assertEquals(text(paged), text(collectRows(ParquetReader.fromPath(two.toString)).map(r => single.fieldNames.map(r))))
+  }
+
+  /** A scan whose every row group the pushed filter rules out opens no file
+    * (plans/testing/25, W2): a partition opens its file at the first row
+    * group its filter keeps, and the leak audit's register, on for this
+    * target, counts every file a scan opens. Ruling out every group of a file
+    * of eight or more, a partition a group or one partition for them all,
+    * opens none; keeping one group opens its partition's file alone, once. */
+  @Test def aScanWhoseEveryRowGroupIsRuledOutOpensNoFile(): Unit = {
+    assertTrue("the leak audit counts what this target opens", LeakAudit.enabled)
+    import com.transformer.sql.plan._
+    val schema = Schema(Field("v", DataType.IntType))
+    val target = Files.createTempFile("pq-pruned-", ".parquet")
+    Files.delete(target)
+    TParquetWriter.writeAll(target, schema,
+      (0 until 8).iterator.map(b => makeBatch(schema, (b * 512 until (b + 1) * 512).map(i => Seq[Any](i)))),
+      options = Map("parquet_row_group_size" -> "512"))
+    val groups = ExternalParquet.rowGroupSizes(target)
+    assertTrue(s"expected eight row groups or more, got $groups", groups.length >= 8)
+    def cmp(op: String, v: Int): Expr = BinOpExpr(op, ColRefExpr(0, "v", DataType.IntType),
+      LitExpr(java.lang.Integer.valueOf(v), DataType.IntType), DataType.BooleanType)
+    // The rows a scan of `pred` reads, and the files it opens.
+    def scan(partitionBytes: Long, pred: Expr): (Int, Long) = {
+      val view = ParquetReader.fromPath(target.toString, ColumnarBatch.DefaultCapacity, partitionBytes)
+        .withPushdownFilter(pred).getOrElse(fail(s"$pred was not pushed").asInstanceOf[CatalogView])
+      val before = LeakAudit.openedSoFar
+      val rows = collectRows(view).size
+      (rows, LeakAudit.openedSoFar - before)
+    }
+    assertEquals("every group ruled out, a partition a group", (0, 0L), scan(1L, cmp("<", -1)))
+    assertEquals("every group ruled out, one partition", (0, 0L),
+      scan(ParquetReader.DefaultTargetBytesPerPartition, cmp(">", 5000)))
+    val (rows, opened) = scan(1L, cmp("=", 1500))
+    assertTrue(s"one group kept read $rows rows", rows > 0 && rows < 4096)
+    assertEquals("one group kept, a partition a group", 1L, opened)
+  }
+
+  /** A ZSTD file reads alike whichever decoder each page takes
+    * (plans/testing/25, W3): which one a read takes depends on when
+    * zstd-jni's library finished loading on its own thread, so one file can
+    * be read a page in Java and the next by the library. A file parquet-mr
+    * wrote in ZSTD pages of a hundred rows, read with every page in Java,
+    * every page by zstd-jni and the two in turn, page by page, gives the
+    * rows written each time. */
+  @Test def aZstdFileReadsAlikeWhicheverDecoderEachPageTakes(): Unit = {
+    val path = Files.createTempFile("pq-zstd-", ".parquet")
+    Files.delete(path)
+    val rows = (0 until 3000).map(i => Seq[Any](i.toLong, if (i % 9 == 0) null else s"text-${i % 37}-${"x" * (i % 20)}"))
+    ExternalParquet.write(path, ExternalParquet.schema("message m { required int64 i; optional binary s (STRING); }"), rows,
+      ExternalParquet.Layout(codec = org.apache.parquet.hadoop.metadata.CompressionCodecName.ZSTD, pageRowLimit = 100,
+        dictionary = false))
+    var pages, byLibrary = 0
+    def read(choose: () => Boolean): Seq[Seq[Any]] = {
+      ParquetReader.zstdDecoder = Some(choose)
+      try collectRows(ParquetReader.fromPath(path.toString)).map(r => Seq(r("i"), r("s")))
+      finally ParquetReader.zstdDecoder = None
+    }
+    assertEquals("every page in Java", rows, read(() => false))
+    assertEquals("every page by zstd-jni", rows, read(() => true))
+    assertEquals("the decoder changing a page at a time", rows, read { () =>
+      pages += 1
+      val library = pages % 2 == 0
+      if (library) byLibrary += 1
+      library
+    })
+    assertTrue(s"$pages pages, $byLibrary by zstd-jni", pages >= 60 && byLibrary >= 30)
   }
 
   /** A size below 1 is refused as it is given (decision 3). */
@@ -902,16 +979,19 @@ class ParquetRoundtripTest {
   }
 }
 
-/** Writes the file [[ParquetRoundtripTest]]'s `theSameRowsAreTheSameBytesInEveryJvm`
-  * writes, in a JVM of its own, to the path its argument names. */
+/** Writes the files [[ParquetRoundtripTest]]'s `theSameRowsAreTheSameBytesInEveryJvm`
+  * writes, in a JVM of its own, into the directory its argument names. */
 object WriteEveryEncoding {
+  /** The codecs a parquet output offers, a file each. */
+  val Codecs: Seq[String] = Seq("snappy", "gzip", "uncompressed")
+
   def main(args: Array[String]): Unit = write(java.nio.file.Paths.get(args(0)))
 
   /** A column of each set of encodings the writer uses: a REQUIRED one of a
     * dictionary, a nullable string whose dictionary its later pages give up
     * for PLAIN, a REQUIRED one of distinct values written plain, a BOOLEAN,
-    * a FIXED_LEN_BYTE_ARRAY decimal; in several row groups. */
-  def write(target: Path): Unit = {
+    * a FIXED_LEN_BYTE_ARRAY decimal; in several row groups, a file a codec. */
+  def write(dir: Path): Unit = {
     val schema = Schema(Field("k", DataType.LongType, nullable = false), Field("s", DataType.StringType),
       Field("u", DataType.LongType, nullable = false), Field("b", DataType.BooleanType),
       Field("x", DataType.DecimalType(30, 2)))
@@ -928,7 +1008,9 @@ object WriteEveryEncoding {
       b.setNumRows(1000)
       b
     }
-    val _ = TParquetWriter.writeAll(target, schema, Iterator(batch(0), batch(1000), batch(2000)),
-      Map("parquet_row_group_size" -> "16384"), TParquetWriter.PageSizes(4096, 300, 512))
+    Codecs.foreach { codec =>
+      val _ = TParquetWriter.writeAll(dir.resolve(s"$codec.parquet"), schema, Iterator(batch(0), batch(1000), batch(2000)),
+        Map("parquet_row_group_size" -> "16384", "compression" -> codec), TParquetWriter.PageSizes(4096, 300, 512))
+    }
   }
 }

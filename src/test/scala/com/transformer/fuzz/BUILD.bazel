@@ -390,6 +390,8 @@ scala_junit_test(
     deps = [
         ":fuzz",
         "//src/main/scala/com/transformer/core",
+        # The ZSTD decoder a test chooses (ParquetReader.zstdDecoder).
+        "//src/main/scala/com/transformer/read/parquet",
         "//src/test/scala/com/transformer/read/parquet:external_parquet",
         "@maven//:junit_junit",
     ],
@@ -655,6 +657,8 @@ scala_junit_test(
     deps = [
         ":fuzz",
         "//src/main/scala/com/transformer/core",
+        # The ZSTD decoder a test chooses (ParquetReader.zstdDecoder).
+        "//src/main/scala/com/transformer/read/parquet",
         "//src/test/scala/com/transformer/read/parquet:external_parquet",
         "@maven//:junit_junit",
     ],

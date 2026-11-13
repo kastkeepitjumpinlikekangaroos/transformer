@@ -910,7 +910,9 @@ Both directions skip the `Group`/`SimpleGroup` row-object model that
   starts on a thread of its own, aircompressor's until then. zstd-jni and snappy-java load a native
   library from a temporary copy they make every run, which macOS checks
   before it loads (170 ms before a query's first page); both decoders give a
-  page the same bytes, so which decodes a page changes no result. A page's
+  page the same bytes, so which decodes a page changes no result, and a test
+  chooses the decoder a page at a time (`ParquetReader.zstdDecoder`, a hook,
+  never a user's setting) to hold them to it. A page's
   bytes then go to `ColumnChunkReader`, which decodes them itself, one per output column
   per row group, in bulk and a batch at a time, straight into the
   `ColumnarBatch`'s typed vectors. A page's definition levels and a
@@ -1409,7 +1411,9 @@ directory registers when it opens, with its stack, and leaves when it closes;
 at exit a shutdown hook waits for the pool to go quiet, then reports what is
 still open, any directory left in the JVM's spill directory and any thread the
 engine started (`transformer-*`, not the pool's) still alive, and ends the JVM
-with status 117. Off, it is a final val read.
+with status 117. It counts what has opened (`LeakAudit.openedSoFar`), for a
+test that holds a scan of row groups its filter all rules out to opening no
+file. Off, it is a final val read.
 
 ### 3i. Chaos points
 

@@ -49,6 +49,14 @@ object LeakAudit {
 
   private val open = new ConcurrentHashMap[Key, Opened]()
 
+  // Every resource that has opened in this JVM, closed or not.
+  private val opens = new java.util.concurrent.atomic.AtomicLong
+
+  /** How many resources have opened in this JVM: for a test that holds a
+    * read to opening no file (plans/testing/25, W2). 0 when the audit is
+    * off. */
+  def openedSoFar: Long = opens.get
+
   /** Register the exit audit, when the audit is on: the first resource
     * opened does too. */
   def watch(): Unit = if (enabled) hook
@@ -57,6 +65,7 @@ object LeakAudit {
   def opened(resource: AnyRef, what: => String): Unit =
     if (enabled) {
       hook
+      opens.incrementAndGet()
       val _ = open.put(new Key(resource), new Opened(what,
         new Throwable(s"opened on thread ${Thread.currentThread.getName}")))
     }

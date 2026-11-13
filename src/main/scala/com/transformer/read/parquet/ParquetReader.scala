@@ -302,6 +302,14 @@ object ParquetReader {
     * header that lies, and this catches one whose codec gives no length. */
   val DefaultMaxPageBytes: Long = 1L << 30
 
+  /** Which decoder each ZSTD page goes to (`PageCodecs`): None, zstd-jni
+    * once its library has loaded on its own thread and aircompressor until
+    * then, so which one decodes a page depends on when the library finished
+    * loading; or this function's answer for each page, true for zstd-jni and
+    * false for aircompressor, for a test that holds the two to one reading
+    * (plans/testing/25, W3). A test hook, never a setting a user gives. */
+  @volatile private[transformer] var zstdDecoder: Option[() => Boolean] = None
+
   /** What a refusal says of a read that ran out of memory: the read of the
     * file needed more than the heap had, which, with every size the file
     * gives checked against its bytes and the ceiling first, is a heap too

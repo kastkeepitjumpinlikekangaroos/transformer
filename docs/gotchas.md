@@ -992,7 +992,11 @@ ship a fix or move something from "not done" to "done".
   (`RowGroupEncoder.SnappyPages`), so a page compresses to the same bytes on
   every run. aircompressor's `ZSTD` decodes slower than zstd-jni's (a top-n
   over three orderbook columns 0.6 s slower in Java alone), which is why a
-  long scan still switches to the library. Loading the library from a fixed
+  long scan still switches to the library. Which decoder takes a page
+  depends on when the library finished loading, so a test chooses it a page
+  at a time (`ParquetReader.zstdDecoder`): every ZSTD file `parquet_fuzz_test`
+  draws reads alike in Java, by zstd-jni and by the two in turn, page by page
+  (plans/testing/25, W3). Loading the library from a fixed
   copy kept between runs would skip the check after the first, but a fixed
   path in a shared temporary directory is one another user can plant a
   library at. An empty `SNAPPY` or `ZSTD` input decompressing to no bytes is

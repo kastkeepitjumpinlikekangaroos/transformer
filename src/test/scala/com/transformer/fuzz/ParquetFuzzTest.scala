@@ -281,6 +281,44 @@ class ParquetFuzzTest {
     unreadable.foreach(c => assertTrue(s"not reported as a failed read: $c", ParquetDifferential.check(c).failedAsExpected))
   }
 
+  /** ZSTD pages read alike whichever decoder takes each one (plans/testing/25,
+    * W3): which one a read takes depends on when zstd-jni's library finished
+    * loading on its own thread. Each generated case holding a ZSTD row group
+    * is written once and held to the differential three times: every page in
+    * Java, every page by zstd-jni, and the two in turn, page by page. */
+  @Test def zstdFilesReadAlikeWhicheverDecoderEachPageTakes(): Unit = {
+    val n = Props.seedCountOr(150)
+    var cases, pages, byLibrary = 0
+    var i = 0
+    while (i < n) {
+      val c = ParquetGen.generate(new Rng(Props.baseSeed + 600000 + i))
+      if (c.files.exists(_.groups.exists(_.layout.codec == CompressionCodecName.ZSTD))) {
+        val dir = Files.createTempDirectory("parquet-zstd-")
+        try {
+          ParquetGen.writeTo(dir, c)
+          val inTurn: () => Boolean = () => {
+            pages += 1
+            val library = pages % 2 == 0
+            if (library) byLibrary += 1
+            library
+          }
+          Seq[(String, () => Boolean)](("Java", () => false), ("zstd-jni", () => true), ("the two in turn", inTurn))
+            .foreach { case (label, choose) =>
+              com.transformer.read.parquet.ParquetReader.zstdDecoder = Some(choose)
+              try ParquetDifferential.checkReader(dir, c)
+              catch { case e: AssertionError => throw new AssertionError(s"seed ${Props.baseSeed + 600000 + i}, $label: ${e.getMessage}", e) }
+              finally com.transformer.read.parquet.ParquetReader.zstdDecoder = None
+            }
+          cases += 1
+        } finally ParquetDifferential.deleteRecursively(dir)
+      }
+      i += 1
+    }
+    println(s"[parquet-differential] ZSTD under each decoder: $cases cases of $n, $pages pages in turn, $byLibrary by zstd-jni")
+    assertTrue(s"only $cases of $n cases held a ZSTD row group", cases >= n / 10)
+    assertTrue(s"$pages pages read in turn, $byLibrary by zstd-jni", byLibrary >= 20 && pages - byLibrary >= 20)
+  }
+
   // ---- the oracle itself -----------------------------------------------------
 
   /** The oracle must report a reader that misreads a value. The files are

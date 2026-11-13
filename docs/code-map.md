@@ -140,18 +140,22 @@ navigation hint, not a comprehensive directory listing.
   (~440 LOC) decompresses every codec's pages, each size checked against its
   frame or its codec's expansion and the ceiling first, without waiting for
   a native library.
-- `write/parquet/ParquetWriter.scala` (~670 LOC) — `ParquetWriter` (one file,
+- `write/parquet/ParquetWriter.scala` (~730 LOC) — `ParquetWriter` (one file,
   staged under a temp name and committed: `write` encodes on the calling
   thread, `writeSliced` a slice of rows at a time on the pool, appended in
-  order), `writePartitioned` (part files written at once, committed together),
-  `PageSizes` (where a page ends and a dictionary falls back, given to each),
-  and `RowGroupEncoder`, a row group's `ColumnEncoder`s over parquet-mr's page
-  store.
-- `write/parquet/ColumnEncoder.scala` (~660 LOC) — one column chunk's pages
+  order, `finish` lists each chunk's encodings in the footer in the format's
+  order, `orderEncodings`), `writePartitioned` (part files written at once,
+  committed together), `PageSizes` (where a page ends and a dictionary falls
+  back, given to each), and `RowGroupEncoder`, a row group's `ColumnEncoder`s
+  over parquet-mr's page store.
+- `write/parquet/ColumnEncoder.scala` (~690 LOC) — one column chunk's pages
   from the vectors, as parquet-mr's v1 column writer encodes them (levels,
-  dictionary with its fallbacks, page ends, statistics). Writing a new
-  `DataType` is a case in its `write` and in `ParquetSchema.toMessageType`,
-  and a row in `ourEncoderWritesWhatParquetMrsWriterWrites`.
+  dictionary with its fallbacks, page ends, statistics, a float's NaN left
+  out). Writing a new `DataType` is a case in its `write` and in
+  `ParquetSchema.toMessageType`, a row in
+  `ourEncoderWritesWhatParquetMrsWriterWrites`, and its column in
+  `fuzz/parquet_writer_fuzz_test` (extending.md, "Write a new parquet type or
+  encoding").
 - `sql/exec/KeyedRows.scala` (~370 LOC): a hash join's build rows grouped
   by a key a long does not hold, and a window's rows by partition (a NULL
   equal to a NULL, rows held in chunks), and `JoinKeys`, the key hash a
@@ -279,19 +283,20 @@ navigation hint, not a comprehensive directory listing.
   (`triage`, `decimalByDesign`, `doublePrecision`), each record run under every
   mode before it is written, and the scripts and the report; see
   [testing.md](testing.md#sql-logic-tests), "The agreed corpus".
-- `src/test/scala/com/transformer/fuzz/` (~18700 LOC) — the hand-rolled
+- `src/test/scala/com/transformer/fuzz/` (~28600 LOC) — the hand-rolled
   property-based testing harness (`Rng`, `Props`, `Shrinker`, `RowOracle`), the
   generators (`ExprGen`, `DataGen`, `QueryGen`, `MetaQueryGen` for SQL,
   `SqlTextGen` for SQL text, `JobDagGen` for whole jobs, `ParquetGen` (~730 LOC)
-  for parquet files parquet-mr writes, `CsvTextGen` for CSV data and text),
+  for parquet files parquet-mr writes, `ParquetWriterGen` for tables the
+  engine's writer writes, `CsvTextGen` for CSV data and text),
   `PortableSql` (~700 LOC), which prints the generators' queries as SQL the
   engine, Postgres and DuckDB read alike, `AgreedGen`, the agreed corpus's
   cases per feature, and the oracles under `oracle/` (`ExprParity`, `ModeDifferential`,
   `MetaModeDifferential`, `Tlp`, `NoRec`, `JoinCommutativity`,
   `AggDecomposition`; `CleanRejection`, `NoSilentDrop` and `SyntaxEquivalence`
   for the frontend; `DagSchedule` for the job-level DAG scheduler; and
-  `ParquetDifferential`, `CsvRoundTrip` and `InferenceRoundTrip` for the file
-  formats). `SqlTextGen.scala` (~1150 LOC) is the largest:
+  `ParquetDifferential`, `ParquetWriterDifferential` (~620 LOC), `CsvRoundTrip`
+  and `InferenceRoundTrip` for the file formats). `SqlTextGen.scala` (~1150 LOC) is the largest:
   most of it is data, the honoured-clause templates, the spelling shapes and the
   mutation vocabulary. See
   [testing.md §Property-based testing](testing.md#property-based-testing-fuzz)

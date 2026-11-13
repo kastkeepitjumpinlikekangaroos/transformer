@@ -40,7 +40,8 @@ import java.util.zip.GZIPInputStream
   * on a thread of its own, and by aircompressor until then: in Java, ZSTD
   * decodes slower, a top-n over three columns of the orderbook day 0.6 s
   * slower, but a query over a small file ends before the library would have
-  * loaded. Both decode a page to the same bytes. GZIP is inflated by the
+  * loaded. Both decode a page to the same bytes; a test chooses the decoder a
+  * page at a time (`ParquetReader.zstdDecoder`) to hold them to it. GZIP is inflated by the
   * JDK, and both LZ4s by aircompressor; parquet-mr's own codecs (Hadoop's)
   * allocated what a frame's lengths said before reading them.
   *
@@ -58,8 +59,14 @@ private[parquet] final class PageCodecs(maxPageBytes: Long) extends CompressionC
 
   def getDecompressor(codec: CompressionCodecName): CompressionCodecFactory.BytesInputDecompressor = codec match {
     case CompressionCodecName.ZSTD =>
-      PageCodecs.loadZstdJni()
-      PageCodecs.zstd(() => PageCodecs.zstdJniLoaded, maxPageBytes)
+      ParquetReader.zstdDecoder match {
+        // zstd-jni's library loads as its class does, on the first page
+        // given to it.
+        case Some(choose) => PageCodecs.zstd(choose, maxPageBytes)
+        case None =>
+          PageCodecs.loadZstdJni()
+          PageCodecs.zstd(() => PageCodecs.zstdJniLoaded, maxPageBytes)
+      }
     case CompressionCodecName.SNAPPY => PageCodecs.snappy(maxPageBytes)
     case CompressionCodecName.GZIP => PageCodecs.gzip(maxPageBytes)
     case CompressionCodecName.LZ4 => PageCodecs.lz4Hadoop(maxPageBytes)
