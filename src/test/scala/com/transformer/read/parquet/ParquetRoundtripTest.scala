@@ -554,6 +554,26 @@ class ParquetRoundtripTest {
     TParquetWriter.PageSizes(pageBytes = 1 << 20, pageRows = 100, dictionaryBytes = 512),
     TParquetWriter.PageSizes(pageBytes = 100, pageRows = 3, dictionaryBytes = 100))
 
+  /** A page of any size from a byte is written (plans/testing/25, found by
+    * its property at seed 0): parquet-mr's hybrid encoder, which writes a
+    * page's definition levels and dictionary numbers, refused a page size
+    * under its first slab of 64 bytes, which `PageSizes` takes, so a page of
+    * a nullable column or a dictionary failed the write. */
+  @Test def aPageOfFewerBytesThanAHybridEncodersFirstSlabIsWritten(): Unit = {
+    val schema = Schema(Field("i", DataType.IntType), Field("s", DataType.StringType))
+    val rows = (0 until 300).map(i => Seq[Any](if (i % 5 == 0) null else i % 7, if (i % 3 == 0) null else s"v${i % 4}"))
+    for (bytes <- Seq(1, 2, 27, 63, 64, 1000)) {
+      val target = Files.createTempFile("pq-page-bytes-", ".parquet")
+      Files.delete(target)
+      TParquetWriter.writeAll(target, schema, rows.grouped(40).map(makeBatch(schema, _)),
+        pages = TParquetWriter.PageSizes(bytes, 20000, 1 << 20))
+      assertEquals(s"pages of $bytes bytes", rows.map(_.map(v => if (v == null) null else v.toString)),
+        ExternalParquet.read(target))
+      assertEquals(s"pages of $bytes bytes", rows,
+        collectRows(ParquetReader.fromPath(target.toString)).map(r => schema.fieldNames.map(r)))
+    }
+  }
+
   /** A size below 1 is refused as it is given (decision 3). */
   @Test def aPageSizeBelowOneIsRefused(): Unit = {
     def refused(make: => Any): String = assertThrows(classOf[IllegalArgumentException], () => { val _ = make }).getMessage

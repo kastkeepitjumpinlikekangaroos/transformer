@@ -426,9 +426,14 @@ private[parquet] final class ColumnEncoder(
 
   /** The first `n` of `vals` in the RLE / bit-packed hybrid at `bitWidth`:
     * the encoder's own buffer, which the page store reads as it compresses
-    * the page, before the encoder is dropped. */
+    * the page, before the encoder is dropped. The encoder's buffer starts at
+    * [[HybridSlabBytes]] and grows in slabs toward the page size, a hint it
+    * refuses below its first slab: a page of fewer bytes (`PageSizes` takes
+    * one from a byte) gives it the first slab as its hint, which changes no
+    * byte it writes. */
   private def hybrid(vals: Array[Int], n: Int, bitWidth: Int): BytesInput = {
-    val encoder = new RunLengthBitPackingHybridEncoder(bitWidth, 64, props.getPageSizeThreshold, Allocator)
+    val encoder = new RunLengthBitPackingHybridEncoder(bitWidth, HybridSlabBytes,
+      math.max(HybridSlabBytes, props.getPageSizeThreshold), Allocator)
     var i = 0
     while (i < n) { encoder.writeInt(vals(i)); i += 1 }
     encoder.toBytes
@@ -438,6 +443,10 @@ private[parquet] final class ColumnEncoder(
 private[parquet] object ColumnEncoder {
 
   private val Allocator = new HeapByteBufferAllocator
+
+  /** The first buffer of a hybrid encoder: parquet-mr's own writers' least
+    * slab (`CapacityByteArrayOutputStream`'s heuristic's floor). */
+  private val HybridSlabBytes: Int = 64
 
   // The encodings parquet-mr's data pages v1 writer labels pages with, as we
   // label ours: PLAIN_DICTIONARY for a dictionary page and the data pages
