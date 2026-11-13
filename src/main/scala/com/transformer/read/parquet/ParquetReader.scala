@@ -415,8 +415,11 @@ object ParquetReader {
         val (header, end) =
           try CompactThrift.structAt(within, pos)
           catch { case e: CompactThrift.Malformed => throw refuse("page-header", s"its header at byte $pos is not a page header: ${e.getMessage}") }
+        // Each a 32-bit field, which parquet-mr reads as one: a varint
+        // past 32 bits reads there as some other number.
         def int(m: Map[Int, Any], id: Int): Long = m.get(id) match {
-          case Some(v: Long) => v
+          case Some(v: Long) if v == v.toInt => v
+          case Some(v: Long) => throw refuse("page-header", s"its header at byte $pos gives $v, past 32 bits, for field $id")
           case _ => throw refuse("page-header", s"its header at byte $pos gives no field $id")
         }
         def struct(id: Int): Option[Map[Int, Any]] = header.get(id).collect { case m: Map[Int, Any] @unchecked => m }

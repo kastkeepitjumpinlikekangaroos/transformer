@@ -419,6 +419,28 @@ scala_junit_test(
     ],
 )
 
+# A malformed parquet file ends in a refusal (plans/testing/23, W3): byte
+# mutants of small valid files (ParquetMutants: a vendored file that reads, or
+# one ParquetGen draws at small page sizes, with or without page CRCs; one to
+# four bytes changed, an integer field of the footer or a page header written
+# as an extreme, four bytes as an extreme int, a byte of a page's first
+# sixteen, bytes cut out), each read to rows or to the reader's refusal within
+# 15 s and 128 MB allocated on every thread, never another throwable; a
+# mutant changing only the bytes of pages that carry a CRC is refused, one
+# changing nothing reads. The checks that refuse them are counted by the guard
+# each names, and each of the decoder's and the footer walk's must be reached.
+# Default budget part of `bazel test //...`.
+scala_junit_test(
+    name = "parquet_mutation_fuzz_test",
+    srcs = ["ParquetMutationFuzzTest.scala"],
+    data = ["//src/test/data/parquet-testing:files"],
+    suffixes = ["Test"],
+    deps = [
+        ":fuzz",
+        "@maven//:junit_junit",
+    ],
+)
+
 # CSV round trips: data CsvWriter writes under any option bag, read back as a job
 # re-reads a task's output; CSV text with its fields known, read through the
 # parser and the reader; and inference, held to the narrowest type its sample
@@ -627,6 +649,18 @@ scala_junit_test(
         "//src/main/scala/com/transformer/core",
         "//src/main/scala/com/transformer/read/parquet",
         "//src/test/scala/com/transformer/read/parquet:external_parquet",
+        "@maven//:junit_junit",
+    ],
+)
+
+scala_junit_test(
+    name = "parquet_mutation_fuzz_campaign",
+    srcs = ["ParquetMutationFuzzTest.scala"],
+    data = ["//src/test/data/parquet-testing:files"],
+    suffixes = ["Test"],
+    tags = ["fuzz"],
+    deps = [
+        ":fuzz",
         "@maven//:junit_junit",
     ],
 )

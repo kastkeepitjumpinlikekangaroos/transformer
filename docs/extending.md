@@ -271,7 +271,9 @@ the file. A new one:
    so its pages, of each type it takes, optional and required, v1 and v2, are
    read by the decoder and by parquet-mr's `ColumnReaderImpl` alike; and a
    page made by hand for each check it adds, whose guard joins
-   `Guards.Decoder`.
+   `Guards.Decoder`; and, when byte mutants reach the check, its guard in
+   `ParquetMutationFuzzTest.Required`, so the mutation property is known to
+   reach it.
 
 ## Add a pushed parquet shape
 

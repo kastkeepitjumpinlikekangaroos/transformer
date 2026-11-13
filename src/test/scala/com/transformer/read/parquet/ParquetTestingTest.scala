@@ -2,7 +2,7 @@ package com.transformer.read.parquet
 
 import com.transformer.core.{Catalog, ColumnarBatch, ExecutionOptions, MaterializedView}
 import com.transformer.fuzz.{PushdownGen, PushdownSql, Rng}
-import com.transformer.fuzz.oracle.{CleanRejection, PushdownDifferential}
+import com.transformer.fuzz.oracle.{ParquetRefusal, PushdownDifferential}
 import com.transformer.slt.Ledger
 import com.transformer.sql.exec.SqlEngine
 import com.transformer.write.csv.{CsvRowWriter, CsvWriteOptions}
@@ -27,7 +27,7 @@ import scala.util.control.NonFatal
   *     (docs/gotchas.md), the message holding the rule's refusal text;
   *   - `refused <text>`: it is refused, the message holding `text`.
   *
-  * Every refusal is the reader's own (`ParquetFileRefusals.problems`): an
+  * Every refusal is the reader's own (`oracle.ParquetRefusal.problems`): an
   * `IllegalArgumentException`, or an `ArithmeticException` for a value past
   * what the engine holds, whose message names the file first and shows none
   * of parquet-mr's words. A file that reads where its line says it is
@@ -138,7 +138,7 @@ class ParquetTestingTest {
       case Some(Left(e)) => l.outcome match {
         case Reads(_, _) => Some(s"refused, where its line says it reads: ${e.getClass.getName}: ${e.getMessage}")
         case RefusedByDesign(id) =>
-          ParquetFileRefusals.problems(path, e).orElse(ledger.rule(id) match {
+          ParquetRefusal.problems(path, e).orElse(ledger.rule(id) match {
             case None => Some(s"the ledger has no rule '$id'; the nearest is '${ledger.nearest(id)}'")
             case Some(rule) if !rule.refuses => Some(s"'$id' is no refusal's rule")
             case Some(rule) if !e.getMessage.contains(rule.refusal.get) =>
@@ -146,7 +146,7 @@ class ParquetTestingTest {
             case _ => None
           })
         case Refused(text) =>
-          ParquetFileRefusals.problems(path, e).orElse(
+          ParquetRefusal.problems(path, e).orElse(
             if (e.getMessage.contains(text)) None else Some(s"refused without '$text': ${e.getMessage}"))
       }
     }
@@ -284,33 +284,5 @@ object ParquetTestingTest {
       try Some(f.get(TimeLimitSeconds, TimeUnit.SECONDS))
       catch { case _: TimeoutException => f.cancel(true); None }
     } finally pool.shutdownNow()
-  }
-}
-
-/** The rule every refusal of a parquet file keeps. */
-object ParquetFileRefusals {
-
-  /** What a library's failure shows: its classes, its code, Thrift's dump of
-    * a struct. */
-  val LibraryWords: Seq[String] = Seq("org.apache", "shaded.", "java.", "Exception", "Cannot invoke", "Struct:")
-
-  /** What is wrong with `thrown` as the refusal of `file`: anything but an
-    * `IllegalArgumentException` (or an `ArithmeticException`, a value past
-    * what the engine holds) whose message starts `Parquet file '<file>'`, the
-    * path the reader was given, which a glob may have made absolute, and
-    * holds, outside the names it quotes from the file, none of
-    * [[LibraryWords]], no bare `null` and none of the clean-rejection rule's
-    * internal markers. */
-  def problems(file: Path, thrown: Throwable): Option[String] = {
-    val msg = thrown.getMessage
-    val unquoted = if (msg == null) "" else msg.replaceAll("'[^']*'", "''")
-    if (!thrown.isInstanceOf[IllegalArgumentException] && !thrown.isInstanceOf[ArithmeticException])
-      Some(s"refused with an internal exception class, ${thrown.getClass.getName}: $msg")
-    else if (msg == null || msg.trim.isEmpty) Some("refused with no message")
-    else if (!msg.startsWith("Parquet file '") || !msg.drop("Parquet file '".length).takeWhile(_ != '\'').endsWith(file.toString))
-      Some(s"the refusal does not name the file first: $msg")
-    else LibraryWords.find(unquoted.contains).map(w => s"the refusal shows '$w': $msg")
-      .orElse(if ("""\bnull\b""".r.findFirstIn(unquoted).isDefined) Some(s"the refusal holds a bare null: $msg") else None)
-      .orElse(CleanRejection.leaks("", unquoted).headOption.map(l => s"the refusal carries $l: $msg"))
   }
 }

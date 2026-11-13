@@ -254,6 +254,36 @@ class ParquetMalformedTest {
     assertTrue(msg, msg.endsWith(s"is not a page header: a count of ${90L << 20} past the bytes left"))
   }
 
+  /** A page header's 32-bit field written as a varint past 32 bits:
+    * parquet-mr reads such a varint as some other 32-bit number, and a page
+    * v2's definition levels so read ran a group's last chunk on past its end
+    * by 2 GB, read three times over (6 GB, found by the mutation campaign,
+    * seed 23014992: `rle_boolean_encoding.parquet`'s levels' length written
+    * as `Long.MaxValue`). The walk read it as the 64-bit number it is, which
+    * added to the repetition levels' length went past `Long.MaxValue` to a
+    * negative length, under the page's bytes. */
+  @Test def aPageHeaderFieldPast32BitsIsRefused(): Unit = {
+    val file = newDir().resolve("v2.parquet")
+    ExternalParquet.write(file, ExternalParquet.schema("message m { optional int32 a; }"),
+      (0 until 50).map(i => Seq[Any](if (i % 3 == 0) null else i)),
+      ExternalParquet.Layout(dictionary = false, writerVersion = WriterVersion.PARQUET_2_0))
+    ExternalParquet.rewritePages(file) { p =>
+      if (p.index == 0) {
+        val header = ExternalParquet.headerBytes(p.header)
+        // The levels' length, a one-byte zigzag varint after field 5's
+        // header (delta 1, an i32: 0x15) in the v2 header.
+        val length = p.header.getData_page_header_v2.getDefinition_levels_byte_length
+        val at = header.indexOfSlice(Seq[Byte](0x15, (length * 2).toByte))
+        assertTrue(at > 0)
+        Some((header.take(at + 1) ++ Array.fill[Byte](9)(0xfe.toByte).take(1) ++ Array.fill[Byte](8)(0xff.toByte) ++
+          Array[Byte](1) ++ header.drop(at + 2), p.data))
+      } else None
+    }
+    val msg = refusalWithin(file)(readAll(file))
+    assertTrue(msg, msg.startsWith(s"Parquet file '$file' column 'a', row group 0: a page does not decode: its header at byte "))
+    assertTrue(msg, msg.endsWith("gives 9223372036854775807, past 32 bits, for field 5"))
+  }
+
   /** A read that runs out of heap is refused naming the file, the column and
     * the row group, where the JVM's error went out naming none: a page of
     * 80 MB, ten values of 8 MB, which SNAPPY holds in 4, read in a JVM of

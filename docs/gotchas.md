@@ -3323,6 +3323,15 @@ Every size is checked against the bytes that can hold it first now
 - **A read that ran out of heap went out as the JVM's error**, naming no
   file: `libraryFailure` let a fatal error through. It is refused naming the
   file, the column and the row group, as needing more heap.
+- **parquet-mr's Thrift reads a 32-bit field's varint whatever its length.**
+  libthrift reads a varint of ten bytes into an `int`, its high bits shifted
+  round into the low ones, so a page header whose 32-bit field holds a
+  64-bit number reads there as some other number. The page walk read it as
+  the 64-bit number, and a v2 page's levels' length of `Long.MaxValue` added
+  to the repetition levels' went below zero, under the page's bytes, while
+  parquet-mr ran the chunk on past its end by 2 GB, three times over (the
+  mutation campaign's first block, seed 23014992). The walk refuses a 32-bit
+  field past 32 bits.
 - **parquet-mr's hybrid decoder reads a zero-length RLE run's value as every
   value after it.** `RunLengthBitPackingHybridDecoder.readInt` reads the next
   run when its count is 0 and then counts it down past 0 without reading
