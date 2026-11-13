@@ -1411,7 +1411,7 @@ the public constructor takes and whose small values the tests give. Each is
 | Size | Named | Default | Given as | Drawn small by |
 |---|---|---|---|---|
 | A CSV parser's buffer | `CsvByteParser.BufferBytes` | 1 MB; a longer row doubles it | `CsvByteParser`'s `bufferBytes`, `private[csv]` | `csv_byte_parser_test`'s differentials |
-| The bytes a CSV parser reads at a time to count the lines before its range (an error's line) | `CsvByteParser.LineCountBytes` | 64 KB, or the buffer when smaller | the buffer | the same |
+| The bytes a CSV parser reads at a time to count the lines before its range (an error's line) | `CsvByteParser.LineCountBytes` | 64 KB | fixed: a byte at a time took a test of megabytes 28 seconds | `csv_byte_parser_test`'s long texts, whose ranges start megabytes in |
 | A CSV scan's block, and its first | `CsvSplit.BlockBytes`, `CsvSplit.FirstBlockBytes` | 1 MB, 4 KB | `CsvSplit.ranges`' `blockBytes`, `private[csv]` | the same, its cuts |
 | A CSV range | `CsvOptions.DefaultPartitionBytes` | 64 MB | `CsvOptions.partitionBytes`, an input's `read_partition_size_bytes` | the cuts; `csv_fuzz_test`'s inference round trip |
 | The rows a chunk of a sort's or a window's rows holds | `ExecutionOptions.DefaultChunkRows` | a batch's, 8,192 | `ExecutionOptions.chunkRows`, which a query carries to `SortExec` and `WindowExec` (§2e) | `sort_parity`, `sort_key_order`, the window frames and window cross-check properties |
@@ -1440,9 +1440,13 @@ so every JVM given a seed draws the same sizes whatever it reads first: the
 default a quarter of the time, else a value whose bit length is drawn evenly,
 so a buffer of a few bytes is as likely as one of a megabyte. The ranges: a
 CSV buffer and block, 1 byte to 1 MB; a chunk, 1 row to a batch; a parquet
-page, 1 byte to 1 MB and 1 to 20,000 rows, its dictionary 1 byte to 1 MB; the
+page, 1 KB to 1 MB and 64 to 20,000 rows, its dictionary 1 byte to 1 MB; the
 spill buckets, 1 to 64; a query's default spill threshold, 1 MiB to the
-formula (below 1 MiB a test of a few thousand rows passes `spill_max_runs`).
+formula. Two ranges stop short of what the code takes, for time and limits a
+test may not pass: pages of 4 rows took `slt_test`, whose parquet mode writes
+every table, from 109 to 282 seconds of its 300, so pages of a few rows are
+the writer's own tests' (`ParquetRoundtripTest`); and below 1 MiB a test of a
+few thousand rows passes `spill_max_runs`, a refusal.
 The batch capacity and the pool are settings of their own, with fixed
 configurations (`batch1`, `batch2`, `serial`). A size drawn is printed to the
 standard error stream at its first use, and the fuzz harness's failure

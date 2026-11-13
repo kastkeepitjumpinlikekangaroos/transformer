@@ -215,18 +215,18 @@ class CsvByteParserTest {
       assertEquals(byText(rows, Default, file.toString), want)
       for (_ <- 0 until 3) {
         val target = 4097L + rnd.nextInt(60000)
-        val (buffer, block) = (LongBuffers(sizes.nextInt(LongBuffers.length)), Blocks(sizes.nextInt(Blocks.length)))
+        val (buffer, block) = (LongBuffers(sizes.nextInt(LongBuffers.length)), LongBlocks(sizes.nextInt(LongBlocks.length)))
         assertEquals(s"a text of ${rows.length} characters cut every $target bytes, a buffer of $buffer and a block " +
           s"of $block", want, cut(file, Default, target, buffer, block, reach))
       }
     }
     // Measured on 2026-11-12: at each buffer of 1, 64 and 4,096 bytes, 381 to
     // 454 reads refilled, 356 to 407 moved kept bytes and 364 to 454 grew; at
-    // each block of 1 to 64 bytes, 16 to 27 cuts scanned in blocks at its cap.
-    // At the default buffer none refilled: no range is past 1 MB.
-    reach.check("the long texts", LongBuffers.filter(_ < CsvByteParser.BufferBytes), refills = 200, compactions = 200,
+    // blocks of 64 bytes and 4 KB, 41 and 38 cuts scanned in blocks at the
+    // cap. At the default buffer none refilled: no range is past 1 MB.
+    reach.check("the long texts", LongBuffers.filter(_ < (1 << 20)), refills = 200, compactions = 200,
       growths = 200)
-    reach.checkBlocks("the long texts", SmallBlocks, scannedInBlocks = 10)
+    reach.checkBlocks("the long texts", LongBlocks.filter(_ < (1 << 20)), scannedInBlocks = 10)
   }
 
   /** A header is the first row that is not blank, and the blank lines before
@@ -318,8 +318,13 @@ object CsvByteParserTest {
   val Buffers: Seq[Int] = SmallBuffers :+ CsvByteParser.BufferBytes
 
   /** The long texts' buffers: one byte, 64, 4 KB, which their rows of
-    * thousands of characters outgrow, and the default. */
-  val LongBuffers: Seq[Int] = Seq(1, 64, 4096, CsvByteParser.BufferBytes)
+    * thousands of characters outgrow, and 1 MB, the default but under
+    * `--config=metamorphic`. */
+  val LongBuffers: Seq[Int] = Seq(1, 64, 4096, 1 << 20)
+
+  /** The long texts' blocks: 64 bytes, 4 KB and 1 MB, the default but under
+    * `--config=metamorphic`; the short texts take a block of a byte. */
+  val LongBlocks: Seq[Int] = Seq(64, 4096, 1 << 20)
 
   /** The blocks a cut's scan reads, beside the buffers. */
   val SmallBlocks: Seq[Int] = Seq(1, 2, 3, 7, 64)

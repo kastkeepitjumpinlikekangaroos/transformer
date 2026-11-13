@@ -464,7 +464,7 @@ side reached, so a size that stops being crossed fails its guard:
 
 | Property | Size drawn | Values | The guard counts |
 |---|---|---|---|
-| `read/csv/csv_byte_parser_test`'s four differentials | the parser's buffer; a cut's scan block | 1, 2, 3, 7, 64 bytes and the default (the long texts: 1, 64, 4,096 and the default) | at each buffer, the reads that read a row again after a refill, moved the bytes they kept and grew the buffer; at each block, the cuts scanned in blocks at its cap |
+| `read/csv/csv_byte_parser_test`'s four differentials | the parser's buffer; a cut's scan block | 1, 2, 3, 7, 64 bytes and the default (the long texts, of megabytes: buffers of 1, 64, 4,096 bytes and 1 MB, blocks of 64, 4,096 and 1 MB) | at each buffer, the reads that read a row again after a refill, moved the bytes they kept and grew the buffer; at each block, the cuts scanned in blocks at its cap |
 | `fuzz/csv_fuzz_test`'s inference round trip | a range's bytes (`CsvOptions.partitionBytes`) | the default, 16 to 128, 129 to 1,024 (a range of a few bytes is the byte parser test's) | the cases that read a file in ranges |
 | `fuzz/sort_parity_fuzz_test` | the rows a chunk of a sort's rows holds (`ExecutionOptions.chunkRows`) | 1, 2, 3, 64, 8,192 (`DataGen.ChunkRows`) | cases at each size; a run spanning chunks at each size to 64; a typed first key with no NULL spanning chunks, each type and direction (`runsSpanChunksForEveryTypedFirstKey`) |
 | `fuzz/sort_key_order_test` | the same | every size, for every pool, type and direction | (every combination runs) |

@@ -472,7 +472,9 @@ class ParquetRoundtripTest {
     }
     val target = Files.createTempFile("pq-strings-", ".parquet")
     Files.delete(target)
-    TParquetWriter.writeAll(target, schema, rows.grouped(777).map(makeBatch(schema, _)))
+    // At parquet-mr's page sizes, under which the first page pays for the
+    // dictionary, whatever --config=metamorphic draws for the default.
+    TParquetWriter.writeAll(target, schema, rows.grouped(777).map(makeBatch(schema, _)), pages = ParquetMrsSizes)
     val back = collectRows(ParquetReader.fromPath(target.toString)).sortBy(_("i").asInstanceOf[Int])
     val asUtf8 = rows.map(_(1)).map {
       case s: String => new String(s.getBytes(java.nio.charset.StandardCharsets.UTF_8), java.nio.charset.StandardCharsets.UTF_8)
@@ -497,10 +499,7 @@ class ParquetRoundtripTest {
     val n = 30000
     // parquet-mr's own sizes, which the layouts below are drawn to reach,
     // whatever --config=metamorphic draws for the writer's default.
-    val parquetMrs = TParquetWriter.PageSizes(org.apache.parquet.column.ParquetProperties.DEFAULT_PAGE_SIZE,
-      org.apache.parquet.column.ParquetProperties.DEFAULT_PAGE_ROW_COUNT_LIMIT,
-      org.apache.parquet.column.ParquetProperties.DEFAULT_DICTIONARY_PAGE_SIZE)
-    val ourChunks = writtenAlikeByBoth(n, parquetMrs, encodings = true)
+    val ourChunks = writtenAlikeByBoth(n, ParquetMrsSizes, encodings = true)
     // The layouts the rows were drawn to reach.
     def chunk(c: String) = ourChunks.find(_.getPath.toDotString == c).get
     assertTrue(chunk("s").hasDictionaryPage)
@@ -541,6 +540,12 @@ class ParquetRoundtripTest {
         chunk("k").hasDictionaryPage && chunk("k").getEncodingStats.hasNonDictionaryEncodedPages)
     }
   }
+
+  /** parquet-mr's own page and dictionary sizes, the writer's default but
+    * under `--config=metamorphic`, which draws that. */
+  private val ParquetMrsSizes = TParquetWriter.PageSizes(org.apache.parquet.column.ParquetProperties.DEFAULT_PAGE_SIZE,
+    org.apache.parquet.column.ParquetProperties.DEFAULT_PAGE_ROW_COUNT_LIMIT,
+    org.apache.parquet.column.ParquetProperties.DEFAULT_DICTIONARY_PAGE_SIZE)
 
   /** Sizes of a page and a dictionary that a test's rows cross. */
   private val SmallPageSizes: Seq[TParquetWriter.PageSizes] = Seq(

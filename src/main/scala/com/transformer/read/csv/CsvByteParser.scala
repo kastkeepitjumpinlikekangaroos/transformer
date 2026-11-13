@@ -91,8 +91,7 @@ private[csv] final class CsvByteParser(
   def blank: Boolean = rowBlank
 
   /** The line the range starts on. */
-  private lazy val firstLine: Long =
-    if (from == 0L) 1L else 1L + CsvByteParser.breaksBefore(file, from, math.min(bufferBytes, LineCountBytes))
+  private lazy val firstLine: Long = if (from == 0L) 1L else 1L + CsvByteParser.breaksBefore(file, from, LineCountBytes)
 
   // A file that starts with gzip's magic bytes is refused as compressed, as
   // CsvReader.open refuses it; a byte-order mark is not text. Both are told
@@ -363,8 +362,9 @@ private[csv] object CsvByteParser {
   /** The row read that the buffer ended: read it again. */
   private val NeedMore: Option[Array[String]] = Some(Array.empty[String])
 
-  /** The bytes [[breaksBefore]] reads at a time at most, 64 KB: a parser
-    * with a smaller buffer reads its buffer's length. */
+  /** The bytes [[breaksBefore]] reads at a time, 64 KB. The byte parser's
+    * long texts, of megabytes, cut into ranges whose every row's line is
+    * asked, cross it. */
   val LineCountBytes: Int = 1 << 16
 
   /** The line breaks in `file` before byte `at`, as the parsers count lines:
