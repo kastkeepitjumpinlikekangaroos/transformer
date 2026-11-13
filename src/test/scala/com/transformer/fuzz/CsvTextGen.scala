@@ -519,11 +519,12 @@ object CsvTextGen {
     }
     val sampleRows = shape.weighted((4, 1000), (1, 1), (2, shape.between(2, 5)))
     // The bytes of a file's range (plans/testing/21, W2): the default, which
-    // reads each file whole, a byte, or a few bytes to a few rows' worth, so a
-    // file is cut into ranges and each read on its own. Drawn last, so every
-    // seed draws the case it drew before.
-    val partitionBytes = shape.weighted((2, CsvOptions.DefaultPartitionBytes), (1, 1L),
-      (2, shape.between(2, 40).toLong), (1, shape.between(41, 400).toLong))
+    // reads each file whole, or a row's worth to a few dozen rows', so a file
+    // is cut into ranges and each read on its own. A range of a byte or a few,
+    // a scan a byte, is csv_byte_parser_test's, over every cut of its texts.
+    // Drawn last, so every seed draws the case it drew before.
+    val partitionBytes = shape.weighted((3, CsvOptions.DefaultPartitionBytes), (2, shape.between(16, 128).toLong),
+      (2, shape.between(129, 1024).toLong))
     InferenceCase(schema, writable, format, files, sampleRows, layouts, partitionBytes)
   }
 

@@ -106,3 +106,4 @@ utc	commit	tree	check	seed	seeds	jobs	outcome	seconds	slowest
 2026-11-12T23:39:13Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	examples	-	-	-	green	28	polymarket 24/1800s 1%
 2026-11-12T23:48:33Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	campaign:mode_differential	20261112300000	12000	-	green	540	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_campaign 541/3600s 15%
 2026-11-12T23:57:46Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	campaign:sharded_mode	20261112300000	30000	-	green	553	//src/test/scala/com/transformer/fuzz:sharded_mode_fuzz_campaign 553/3600s 15%
+2026-11-13T00:40:44Z	81a709e2feb272a4fb007665acfc3636aadf0b55	clean	campaign:csv	21000000	20000	-	green	352	//src/test/scala/com/transformer/fuzz:csv_fuzz_campaign 353/3600s 10%
