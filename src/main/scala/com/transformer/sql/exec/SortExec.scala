@@ -14,8 +14,8 @@ import scala.collection.mutable
   * the sorted runs emits the combined sorted output.
   *
   * A partition copies the rows it reads into a [[SortRun]]: typed chunks of
-  * [[ColumnarBatch.DefaultCapacity]] rows, its columns and then one column a
-  * key that is no plain column reference, evaluated once a batch. It sorts
+  * `opts.chunkRows` rows (a batch's by default), its columns and then one
+  * column a key that is no plain column reference, evaluated once a batch. It sorts
   * the `Int`s that name those rows with [[IndexSort]], comparing keys through
   * each key's [[KeyOrder]], so no row is boxed and no comparison evaluates
   * anything. The merge is a [[LoserTree]] over every run, a partition's runs
@@ -92,7 +92,7 @@ final case class SortExec(
       threshold: Long,
       spillDir: Option[OperatorSpillDir]): SortExec.PartitionResult = {
     val countsBytes = spillDir.isDefined
-    var run = new SortRun(layout, countsBytes)
+    var run = new SortRun(layout, countsBytes, opts.chunkRows)
     var inputRowsHere: Long = 0L
     val runs = mutable.ArrayBuffer.empty[Path]
     val it = child.execute(p)
@@ -102,7 +102,7 @@ final case class SortExec(
       inputRowsHere += b.numRows.toLong
       if (countsBytes && run.heldBytes >= threshold && run.rows > 0) {
         flushRun(run, runs, spillDir.get)
-        run = new SortRun(layout, countsBytes)
+        run = new SortRun(layout, countsBytes, opts.chunkRows)
         if (metricsNode != null) {
           val sb = runs.last.toFile.length()
           metricsNode.counters(SortExec.IdxRunsWritten).increment()
@@ -548,10 +548,6 @@ private[exec] final class SortLayout(schema: Schema, keys: Seq[SortKey]) {
   val runSchema: Schema =
     Schema(schema.fields ++ computed.indices.map(j => Field(s"_key$j", computed(j).dataType)))
 
-  /** Bytes a chunk's arrays take: each column's values at the chunk's
-    * capacity, and a null mask's words where the vector keeps one. */
-  val chunkBytes: Long = runSchema.fields.iterator.map(f => SortRun.chunkBytes(f.dataType)).sum
-
   /** Each computed key over `b`, evaluated once. */
   def computedVectors(b: ColumnarBatch): Array[ColumnVector] = {
     val out = new Array[ColumnVector](computed.length)
@@ -567,7 +563,7 @@ private[exec] final class SortLayout(schema: Schema, keys: Seq[SortKey]) {
   }
 }
 
-/** Ranges of rows named `chunk << SortRun.Shift | row` sorted stably by keys
+/** Ranges of rows named `chunk << shift | row` sorted stably by keys
   * `orders` of types `types` over `keyChunks`, as [[SortRun.comparator]]
   * orders them: a window's partitions, one after another, through
   * comparators made once and arrays kept from one range to the next. When a
@@ -578,12 +574,14 @@ private[exec] final class SortLayout(schema: Schema, keys: Seq[SortKey]) {
   * those longs, reading the rows again for the keys after it only where two
   * tie; any other key 0 compares every key from the rows. */
 private[exec] final class NameSorter(keyChunks: Array[Array[ColumnVector]], orders: Array[KeyOrder],
-    types: Array[DataType]) {
+    types: Array[DataType], shift: Int) {
+  private val mask = SortRun.maskOf(shift)
   private val scratch = new SortScratch
   private val prefixed = orders.nonEmpty && SortRun.longOrdered(types(0))
-  private val every: IntComparator = if (orders.isEmpty || prefixed) null else SortRun.comparator(keyChunks, orders, types)
+  private val every: IntComparator =
+    if (orders.isEmpty || prefixed) null else SortRun.comparator(keyChunks, orders, types, shift)
   private val rest: IntComparator =
-    if (!prefixed || orders.length == 1) null else SortRun.comparator(keyChunks.tail, orders.tail, types.tail)
+    if (!prefixed || orders.length == 1) null else SortRun.comparator(keyChunks.tail, orders.tail, types.tail, shift)
 
   /** Sort `names(from)` until `names(until)`. */
   def sort(names: Array[Int], from: Int, until: Int): Unit = {
@@ -606,8 +604,8 @@ private[exec] final class NameSorter(keyChunks: Array[Array[ColumnVector]], orde
     var i = 0
     while (i < n) {
       val name = orig(i)
-      val v = col0(name >>> SortRun.Shift)
-      val r = name & SortRun.Mask
+      val v = col0(name >>> shift)
+      val r = name & mask
       if (v.isNull(r)) place(i) = nullPlace
       else {
         place(i) = 1
@@ -656,14 +654,34 @@ private[exec] final class SortScratch {
 }
 
 /** The rows one sort partition holds until it sorts them: copied, a range of
-  * a batch at a time ([[ColumnVector.copyRange]]), into chunks of
-  * [[SortRun.Cap]] rows, each a batch of the run's columns, so what the sort
-  * holds does not depend on its input's batches or how long they live. A row
-  * is named by the `Int` `chunk << Shift | row`; past [[SortRun.MaxRows]] rows
+  * a batch at a time ([[ColumnVector.copyRange]]), into chunks of `cap` rows
+  * (`ExecutionOptions.chunkRows`), each a batch of the run's columns, so what
+  * the sort holds does not depend on its input's batches or how long they
+  * live. A row is named by the `Int` `chunk << shift | row`; past `maxRows`
+  * rows, by default as many as those names tell apart ([[SortRun.maxRows]]),
   * a partition fails. [[sorted]] orders those names with [[IndexSort]] by the
   * keys' typed orders, and [[batches]] gathers rows out in that order. When
   * `countsBytes`, it counts what it holds as rows come in ([[heldBytes]]). */
-private[exec] final class SortRun(layout: SortLayout, countsBytes: Boolean) {
+private[exec] final class SortRun(layout: SortLayout, countsBytes: Boolean, val cap: Int, val maxRows: Int) {
+
+  /** A run of chunks of `cap` rows, holding as many rows as its names tell
+    * apart. */
+  def this(layout: SortLayout, countsBytes: Boolean, cap: Int) =
+    this(layout, countsBytes, cap, SortRun.maxRows(SortRun.shiftOf(cap), cap))
+
+  require(cap >= 1, s"a sort's chunk holds 1 row or more, not $cap")
+
+  /** The bits of a row's number within its chunk ([[SortRun.shiftOf]]). */
+  val shift: Int = SortRun.shiftOf(cap)
+  val mask: Int = SortRun.maskOf(shift)
+
+  require(maxRows >= 1 && maxRows <= SortRun.maxRows(shift, cap),
+    s"a sort of chunks of $cap rows holds 1 to ${SortRun.maxRows(shift, cap)} rows a partition, not $maxRows")
+
+  /** Bytes a chunk's arrays take: each column's values at the chunk's
+    * capacity, and a null mask's words where the vector keeps one. */
+  private val chunkBytes: Long = layout.runSchema.fields.iterator.map(f => SortRun.chunkBytes(f.dataType, cap)).sum
+
   private val chunkList = mutable.ArrayBuffer.empty[ColumnarBatch]
   private var fill = 0
   private var held = 0
@@ -693,19 +711,19 @@ private[exec] final class SortRun(layout: SortLayout, countsBytes: Boolean) {
   def append(b: ColumnarBatch): Unit = {
     val n = b.numRows
     if (n == 0) return
-    if (n > SortRun.MaxRows - held)
-      throw new IllegalStateException(s"a sort holds at most ${SortRun.MaxRows} rows a partition")
+    if (n > maxRows - held)
+      throw new IllegalStateException(s"a sort holds at most $maxRows rows a partition")
     val computed = layout.computedVectors(b)
     val ncols = layout.ncols
     val width = layout.runSchema.length
     var from = 0
     while (from < n) {
-      if (chunkList.isEmpty || fill == SortRun.Cap) {
-        chunkList += new ColumnarBatch(layout.runSchema, SortRun.Cap)
+      if (chunkList.isEmpty || fill == cap) {
+        chunkList += new ColumnarBatch(layout.runSchema, cap)
         fill = 0
-        if (countsBytes) bytes += layout.chunkBytes
+        if (countsBytes) bytes += chunkBytes
       }
-      val take = math.min(n - from, SortRun.Cap - fill)
+      val take = math.min(n - from, cap - fill)
       val chunk = chunkList.last
       var c = 0
       while (c < ncols) {
@@ -737,7 +755,7 @@ private[exec] final class SortRun(layout: SortLayout, countsBytes: Boolean) {
     var k = 0
     var c = 0
     while (c < chunkList.length) {
-      val base = c << SortRun.Shift
+      val base = c << shift
       val n = chunkList(c).numRows
       var r = 0
       while (r < n) { perm(k) = base | r; k += 1; r += 1 }
@@ -750,12 +768,12 @@ private[exec] final class SortRun(layout: SortLayout, countsBytes: Boolean) {
   /** The rows' order by every key, the first that differs deciding. */
   private def comparator(): IntComparator =
     SortRun.comparator(Array.tabulate(layout.nkeys)(k => chunkList.iterator.map(_.columns(layout.keyCols(k))).toArray),
-      layout.orders, layout.types)
+      layout.orders, layout.types, shift)
 
-  /** The rows `perm` names, in its order, as batches of up to
-    * [[SortRun.Cap]] rows of `schema`, the run's first `schema.length`
-    * columns: the sort's output (its input's columns), or a spilled run (all
-    * of them). */
+  /** The rows `perm` names, in its order, as batches of up to a batch's rows
+    * ([[ColumnarBatch.DefaultCapacity]]) of `schema`, the run's first
+    * `schema.length` columns: the sort's output (its input's columns), or a
+    * spilled run (all of them). */
   def batches(perm: Array[Int], schema: Schema): Iterator[ColumnarBatch] = {
     val ncols = schema.length
     val cols: Array[Array[ColumnVector]] = Array.tabulate(ncols)(c => chunkList.iterator.map(_.columns(c)).toArray)
@@ -764,11 +782,11 @@ private[exec] final class SortRun(layout: SortLayout, countsBytes: Boolean) {
       def hasNext: Boolean = produced < perm.length
       def next(): ColumnarBatch = {
         if (!hasNext) throw new NoSuchElementException("a sorted run has no rows left")
-        val take = math.min(SortRun.Cap, perm.length - produced)
+        val take = math.min(ColumnarBatch.DefaultCapacity, perm.length - produced)
         val out = new ColumnarBatch(schema, take)
         var c = 0
         while (c < ncols) {
-          out.columns(c).gatherChunks(cols(c), SortRun.Shift, perm, produced, produced + take, 0)
+          out.columns(c).gatherChunks(cols(c), shift, perm, produced, produced + take, 0)
           c += 1
         }
         out.setNumRows(take)
@@ -780,17 +798,13 @@ private[exec] final class SortRun(layout: SortLayout, countsBytes: Boolean) {
 }
 
 private[exec] object SortRun {
-  /** Rows a chunk holds: a batch's. */
-  val Cap: Int = ColumnarBatch.DefaultCapacity
-  /** The bits of a row's number within its chunk ([[shiftOf]]). */
-  val Shift: Int = shiftOf(Cap)
-  val Mask: Int = (1 << Shift) - 1
-  /** The most rows a partition holds ([[maxRows]]). */
-  val MaxRows: Int = maxRows(Shift, Cap)
 
   /** The bits of a row's number within a chunk of `cap` rows: those of the
     * next power of two at or above `cap`, 0 for a chunk of one row. */
   def shiftOf(cap: Int): Int = 32 - Integer.numberOfLeadingZeros(cap - 1)
+
+  /** The bits of a name `chunk << shift | row` that hold its row. */
+  def maskOf(shift: Int): Int = (1 << shift) - 1
 
   /** The most rows a partition of chunks of `cap` rows holds: an array's,
     * and as many as the non-negative `Int` names `chunk << shift | row` can
@@ -851,7 +865,7 @@ private[exec] object SortRun {
 
   private def orderedBits(bits: Long): Long = bits ^ ((bits >> 63) & Long.MaxValue)
 
-  /** The order of rows named `chunk << Shift | row` by keys `orders` of
+  /** The order of rows named `chunk << shift | row` by keys `orders` of
     * types `types`, key `k`'s column in chunk `c` being `keyChunks(k)(c)`,
     * the first key that differs deciding; every row ties when there is no
     * key. A first key of an integer, a date, a timestamp, a FLOAT or a DOUBLE
@@ -859,20 +873,21 @@ private[exec] object SortRun {
     * in its type's order ([[KeyOrder]]'s), the keys after it only where two
     * tie: a comparison of the first key is then two array reads, not a
     * virtual call testing two rows for NULL. */
-  def comparator(keyChunks: Array[Array[ColumnVector]], orders: Array[KeyOrder], types: Array[DataType]): IntComparator =
+  def comparator(keyChunks: Array[Array[ColumnVector]], orders: Array[KeyOrder], types: Array[DataType],
+      shift: Int): IntComparator =
     if (orders.isEmpty) new IntComparator { def compare(a: Int, b: Int): Int = 0 }
     else {
-      val rest = if (orders.length == 1) null else comparator(keyChunks.tail, orders.tail, types.tail)
-      val first = firstKey(keyChunks(0), orders(0), types(0), rest)
-      if (first != null) first else everyKey(keyChunks, orders)
+      val rest = if (orders.length == 1) null else comparator(keyChunks.tail, orders.tail, types.tail, shift)
+      val first = firstKey(keyChunks(0), orders(0), types(0), rest, shift)
+      if (first != null) first else everyKey(keyChunks, orders, shift)
     }
 
   /** The first key's typed comparison, then `rest` (null for none) on a tie;
     * null when a chunk holds a NULL of it or its type has none. */
-  private def firstKey(chunks: Array[ColumnVector], order: KeyOrder, t: DataType, rest: IntComparator): IntComparator = {
+  private def firstKey(chunks: Array[ColumnVector], order: KeyOrder, t: DataType, rest: IntComparator,
+      shift: Int): IntComparator = {
     if (chunks.exists { c => val b = ColumnVector.nullBits(c); b == null || !b.isEmpty }) return null
-    val shift = Shift
-    val mask = Mask
+    val mask = maskOf(shift)
     val asc = order.asc
     def orRest(c: Int, a: Int, b: Int): Int = if (c != 0 || rest == null) c else rest.compare(a, b)
     t match {
@@ -919,10 +934,9 @@ private[exec] object SortRun {
   }
 
   /** Every key through its [[KeyOrder]], the first that differs deciding. */
-  private def everyKey(keyChunks: Array[Array[ColumnVector]], orders: Array[KeyOrder]): IntComparator = {
+  private def everyKey(keyChunks: Array[Array[ColumnVector]], orders: Array[KeyOrder], shift: Int): IntComparator = {
     val nkeys = orders.length
-    val shift = Shift
-    val mask = Mask
+    val mask = maskOf(shift)
     if (nkeys == 0) new IntComparator { def compare(a: Int, b: Int): Int = 0 }
     else if (nkeys == 1) {
       val order = orders(0)
@@ -952,15 +966,15 @@ private[exec] object SortRun {
     * as it does by default for a heap under 32 GB, else 8. */
   private val ReferenceBytes: Int = if (Runtime.getRuntime.maxMemory < (32L << 30)) 4 else 8
 
-  /** Bytes a chunk's vector of type `t` takes: its values array at [[Cap]]
+  /** Bytes a chunk's vector of type `t` takes: its values array at `cap`
     * rows, and its null mask's words where it keeps one. */
-  def chunkBytes(t: DataType): Long = {
-    val mask = 8L * ((Cap + 63) / 64)
+  def chunkBytes(t: DataType, cap: Int): Long = {
+    val mask = 8L * ((cap + 63) / 64)
     t match {
-      case DataType.IntType | DataType.DateType | DataType.FloatType => 4L * Cap + mask
-      case DataType.LongType | DataType.TimestampType | DataType.DoubleType => 8L * Cap + mask
-      case DataType.BooleanType => 1L * Cap + mask
-      case DataType.StringType | DataType.BinaryType | _: DataType.DecimalType => ReferenceBytes.toLong * Cap
+      case DataType.IntType | DataType.DateType | DataType.FloatType => 4L * cap + mask
+      case DataType.LongType | DataType.TimestampType | DataType.DoubleType => 8L * cap + mask
+      case DataType.BooleanType => 1L * cap + mask
+      case DataType.StringType | DataType.BinaryType | _: DataType.DecimalType => ReferenceBytes.toLong * cap
       case DataType.NullType => 0L
     }
   }
@@ -1037,8 +1051,8 @@ private[exec] final class InMemoryCursor(val run: SortRun, val perm: Array[Int])
     if (pos >= perm.length) false
     else {
       val e = perm(pos)
-      cols = run.chunk(e >>> SortRun.Shift).columns
-      r = e & SortRun.Mask
+      cols = run.chunk(e >>> run.shift).columns
+      r = e & run.mask
       true
     }
   }

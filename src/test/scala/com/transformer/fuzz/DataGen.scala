@@ -36,6 +36,12 @@ import com.transformer.core._
   */
 object DataGen {
 
+  /** The rows a chunk of a sort's or a window's rows holds, as the sort and
+    * window properties draw it per case (`ExecutionOptions.chunkRows`,
+    * plans/testing/21): one, two and three rows, where every few rows cross
+    * a chunk; 64; and the default batch's 8,192. */
+  val ChunkRows: Seq[Int] = Seq(1, 2, 3, 64, 8192)
+
   /** A logical dataset: a schema and its rows, each row an `Array[Any]` aligned
     * to schema field order with SQL NULL as `null`. Carries no partition state —
     * the physical layout is chosen per-mode via [[reshape]] and friends. */

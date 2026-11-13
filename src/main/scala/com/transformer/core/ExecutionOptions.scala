@@ -35,13 +35,23 @@ package com.transformer.core
   *   Ctrl-C through it, and it and the GUI's SQL console stop the other
   *   partitions of a query one of whose partitions failed
   *   ([[ParallelDrain]]).
+  * @param chunkRows
+  *   The rows a chunk of what a sort or a window holds takes: each copies the
+  *   rows it holds into chunks of this many and names a row by its chunk and
+  *   its row there (`SortRun`). A batch's by default
+  *   ([[ExecutionOptions.DefaultChunkRows]]); 1 or more, a smaller count
+  *   refused. Tests give a few, so a sort or a window of a test's rows spans
+  *   chunks (plans/testing/21).
   */
 final case class ExecutionOptions(
     spillEnabled: Boolean = false,
     spillThresholdBytes: Option[Long] = None,
     spillMaxRuns: Int = ExecutionOptions.DefaultSpillMaxRuns,
     metricsEnabled: Boolean = false,
-    stopped: () => Boolean = ExecutionOptions.NeverStopped)
+    stopped: () => Boolean = ExecutionOptions.NeverStopped,
+    chunkRows: Int = ExecutionOptions.DefaultChunkRows) {
+  require(chunkRows >= 1, s"a chunk of a sort's or a window's rows holds 1 row or more, not $chunkRows")
+}
 
 /** What a scan throws once its query's [[ExecutionOptions.stopped]] says to
   * stop. */
@@ -53,6 +63,10 @@ object ExecutionOptions {
     * trip it under normal conditions, low enough that a stuck loop produces a
     * clear error before exhausting disk. */
   val DefaultSpillMaxRuns: Int = 1000
+
+  /** The rows a chunk of a sort's or a window's rows holds: a batch's. Before
+    * [[Default]], whose construction reads it. */
+  val DefaultChunkRows: Int = ColumnarBatch.DefaultCapacity
 
   /** The default [[ExecutionOptions.stopped]]: one value, so options that
     * leave it alone are equal. */

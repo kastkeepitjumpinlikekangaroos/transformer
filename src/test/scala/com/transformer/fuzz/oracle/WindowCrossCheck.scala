@@ -32,11 +32,14 @@ object WindowCrossCheck {
     def spec: (Seq[String], Seq[String]) = (partition, order)
   }
 
-  final case class WindowCase(dataset: DataGen.Dataset, w1: Win, w2: Win) {
+  /** Two windows over `dataset`, run with their rows held in chunks of
+    * `chunkRows` rows (plans/testing/21). */
+  final case class WindowCase(dataset: DataGen.Dataset, w1: Win, w2: Win,
+      chunkRows: Int = ExecutionOptions.DefaultChunkRows) {
     def both: String = s"SELECT id, ${w1.sql} AS w1, ${w2.sql} AS w2 FROM t"
     def first: String = s"SELECT id, ${w1.sql} AS w1 FROM t"
     def second: String = s"SELECT id, ${w2.sql} AS w2 FROM t"
-    override def toString: String = s"WindowCase(\n  $both\n  data = $dataset)"
+    override def toString: String = s"WindowCase(\n  $both\n  chunkRows = $chunkRows\n  data = $dataset)"
   }
 
   def generate(rng: Rng): WindowCase = {
@@ -55,7 +58,9 @@ object WindowCrossCheck {
     var w2 = genWin(q)
     var tries = 0
     while (w2.spec == w1.spec && tries < 20) { w2 = genWin(q); tries += 1 }
-    WindowCase(DataGen.Dataset(TableSchema, rows), w1, w2)
+    // From a stream of its own, so every seed's case is the one it drew before.
+    val chunkRows = rng.split().oneOf(DataGen.ChunkRows)
+    WindowCase(DataGen.Dataset(TableSchema, rows), w1, w2, chunkRows)
   }
 
   private def direction(r: Rng, key: String): String =
@@ -106,7 +111,8 @@ object WindowCrossCheck {
     * an [[AssertionError]] says where the two-window query answered
     * otherwise. False when the engine refuses a query (a frame its key cannot
     * take), so nothing was checked. */
-  def check(c: WindowCase, opts: ExecutionOptions = ExecutionOptions.Default): Boolean = {
+  def check(c: WindowCase, base: ExecutionOptions = ExecutionOptions.Default): Boolean = {
+    val opts = base.copy(chunkRows = c.chunkRows)
     layouts(c).foreach { case (label, view) =>
       val catalog = new Catalog
       catalog.register("t", view)

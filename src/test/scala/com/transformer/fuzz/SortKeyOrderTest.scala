@@ -2,6 +2,7 @@ package com.transformer.fuzz
 
 import com.transformer.core._
 import com.transformer.read.parquet.ParquetReader
+import com.transformer.sql.exec.{PhysicalPlan, SortExec}
 import com.transformer.sql.plan.{ColRefExpr, SortKey}
 import com.transformer.write.parquet.ParquetWriter
 import org.junit.Assert._
@@ -189,6 +190,52 @@ class SortKeyOrderTest {
         checkPairs("read back", t, r, r.capacity, r, r.capacity)
         checkPairs("read back against memory", t, r, r.capacity, v, values.length)
         checkPairs("memory against read back", t, v, values.length, r, r.capacity)
+      }
+    }
+
+  /** The comparisons a sort makes over the chunks it holds its rows in (a
+    * first key read from the chunks' arrays when no chunk holds a NULL of it,
+    * every key through its order otherwise) order each pool as `compare` does
+    * at every chunk size the sort properties draw ([[DataGen.ChunkRows]],
+    * plans/testing/21), so a comparison reads a name past the first chunk for
+    * every type and direction: each pool, with its NULLs and without, three
+    * times over in two partitions, sorted by `SortExec` and held to the
+    * stable sort by `compare`, rows that tie in the order read. */
+  @Test def theOrderHoldsAcrossChunksOfEverySize(): Unit =
+    for (t <- Types if t != DataType.NullType; (asc, nullsFirst) <- Directions; chunk <- DataGen.ChunkRows;
+         nulls <- Seq(false, true)) {
+      val values = pool(t).filter(v => nulls || v != null)
+      val keyed = (values ++ values.reverse ++ values).toVector
+      val schema = Schema(Vector(Field("k", t), Field("id", DataType.IntType)))
+      // Two partitions of batches of five rows, each row its value and where
+      // it was read.
+      val half = keyed.length / 2
+      val parts = Seq(keyed.indices.take(half), keyed.indices.drop(half)).map(_.grouped(5).map { rows =>
+        val b = new ColumnarBatch(schema, rows.length)
+        rows.zipWithIndex.foreach { case (i, r) =>
+          if (keyed(i) == null) b.column(0).setNull(r) else b.column(0).setBoxed(r, keyed(i))
+          b.column(1).setBoxed(r, i)
+        }
+        b.setNumRows(rows.length)
+        b
+      }.toVector)
+      val read = parts.flatten.flatMap(b => (0 until b.numRows).map(r => (boxed(b.column(0), r), boxed(b.column(1), r))))
+      val plan = new PhysicalPlan {
+        def outputSchema: Schema = schema
+        def numPartitions: Int = parts.length
+        def execute(partition: Int): Iterator[ColumnarBatch] = parts(partition).iterator
+      }
+      val key = SortKey(ColRefExpr(0, "k", t), asc, nullsFirst)
+      val want = read.sortWith((a, b) => key.compare(a._1, b._1) < 0)
+      val it = SortExec(plan, Seq(key), ExecutionOptions(chunkRows = chunk)).execute(0)
+      val got = it.flatMap(b => (0 until b.numRows).map(r => (boxed(b.column(0), r), boxed(b.column(1), r)))).toVector
+      val label = s"$t ${if (asc) "ASC" else "DESC"} NULLS ${if (nullsFirst) "FIRST" else "LAST"}, chunks of $chunk rows" +
+        (if (nulls) ", NULLs among the values" else "")
+      assertEquals(s"$label: rows", want.length, got.length)
+      want.indices.foreach { i =>
+        if (!RowOracle.identical(want(i)._1, got(i)._1) || want(i)._2 != got(i)._2)
+          fail(s"$label: row $i is ${RowOracle.describe(got(i)._1)} read at ${got(i)._2}, where " +
+            s"${RowOracle.describe(want(i)._1)} read at ${want(i)._2} was expected")
       }
     }
 

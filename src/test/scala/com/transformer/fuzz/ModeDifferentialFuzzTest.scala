@@ -112,6 +112,27 @@ class ModeDifferentialFuzzTest {
     assertTrue(s"RANGE frames rarely differ from ROWS (differs=$differs of range=$range)", differs > 300)
   }
 
+  /** Coverage guard for the chunks [[fuzzWindowFrames]] holds a window's rows
+    * in, drawn per case ([[DataGen.ChunkRows]], plans/testing/21): each size
+    * is drawn, and at one to three rows a chunk most cases hold their rows in
+    * several, so a frame takes rows of other chunks than the current row's,
+    * which no window test of fewer rows than a batch did. */
+  @Test def windowFramesSpanChunks(): Unit = {
+    val n = 2000
+    val at = scala.collection.mutable.Map.empty[Int, Int].withDefaultValue(0)
+    val spans = scala.collection.mutable.Map.empty[Int, Int].withDefaultValue(0)
+    (0 until n).foreach { seed =>
+      val c = QueryGen.generateWindowFrameCase(new Rng(seed.toLong))
+      at(c.chunkRows) += 1
+      if (c.dataset.numRows > c.chunkRows) spans(c.chunkRows) += 1
+    }
+    val report = s"over $n seeds: cases at each chunk ${at.toSeq.sorted.mkString(", ")}; " +
+      s"more rows than a chunk ${spans.toSeq.sorted.mkString(", ")}"
+    println(s"[window-frames] $report")
+    DataGen.ChunkRows.foreach(k => assertTrue(s"few cases hold chunks of $k rows: $report", at(k) >= n / 8))
+    Seq(1, 2, 3).foreach(k => assertTrue(s"few cases span chunks of $k rows: $report", spans(k) >= n / 8))
+  }
+
   /** Every operator that matches, groups or ranks keys agrees with `=` over
     * float, decimal and integer keys that carry NaN, both zeros, the
     * infinities and one decimal at several scales, in every layout

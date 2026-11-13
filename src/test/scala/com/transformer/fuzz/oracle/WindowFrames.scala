@@ -21,7 +21,8 @@ import scala.util.control.NonFatal
   * the value `k` before or after it in the sort's direction. NULL sorts where
   * the key says, and NaN above every number, as the engine sorts them. The
   * aggregate over that set is the answer, for every row, in every mode of
-  * [[ModeDifferential.allModes]], spill included.
+  * [[ModeDifferential.allModes]], spill included, the rows held in chunks of
+  * the case's `chunkRows` (plans/testing/21), so a partition spans chunks.
   */
 object WindowFrames {
 
@@ -135,7 +136,7 @@ object WindowFrames {
       catalog.register("t", view)
       val got: Map[Int, Any] =
         try {
-          val q = SqlEngine.execute(c.sql, catalog, opts)
+          val q = SqlEngine.execute(c.sql, catalog, opts.copy(chunkRows = c.chunkRows))
           val out = Map.newBuilder[Int, Any]
           q.batches.foreach { b =>
             (0 until b.numRows).foreach { r =>

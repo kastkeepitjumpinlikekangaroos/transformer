@@ -15,9 +15,11 @@ import scala.util.control.NonFatal
   * every direction and NULL placement, columns and computed keys, in
   * `ModeDifferential`'s layouts and 8 partitions, from one run to many, past
   * a batch and a few thousand rows, with spill off and at a one-byte
-  * threshold, where runs end at other rows. `TopNExec` returns that sort's
-  * first `n` rows. The oracle evaluates each key on each row and sorts the
-  * boxed values stably by `SortKey.compare`. */
+  * threshold, where runs end at other rows, and its rows held in chunks of
+  * [[DataGen.ChunkRows]] rows drawn per case (plans/testing/21), so a run's
+  * rows span chunks for every key type and direction. `TopNExec` returns
+  * that sort's first `n` rows. The oracle evaluates each key on each row and
+  * sorts the boxed values stably by `SortKey.compare`. */
 class SortParityFuzzTest {
   import SortParityFuzzTest._
 
@@ -56,6 +58,40 @@ class SortParityFuzzTest {
     assertTrue(s"rows tied on every key: $ties", ties >= 200)
     assertTrue(s"top-n: $topN", topN >= 150)
   }
+
+  /** The chunks a sort holds its rows in are drawn per case
+    * ([[DataGen.ChunkRows]], plans/testing/21), and a run spans chunks at
+    * each small size, and for every first key the sort compares straight
+    * from the chunks' arrays (an INT, BIGINT, DATE, TIMESTAMP, FLOAT or
+    * DOUBLE no row of which is NULL, `SortRun.comparator`), in each
+    * direction: at a batch's 8,192 rows a run of this corpus never spans
+    * two, so those comparisons read chunk 0 alone. */
+  @Test def runsSpanChunksForEveryTypedFirstKey(): Unit = {
+    val n = ChunkGuardSeeds
+    val atChunk = mutable.Map.empty[Int, Int].withDefaultValue(0)
+    val spanning = mutable.Map.empty[Int, Int].withDefaultValue(0)
+    val typed = mutable.Map.empty[(String, Boolean), Int].withDefaultValue(0)
+    (0 until n).foreach { seed =>
+      val c = gen(new Rng(seed))
+      val chunk = c.opts.chunkRows
+      atChunk(chunk) += 1
+      if (Sorts.spansChunks(c)) {
+        spanning(chunk) += 1
+        val first = c.keys.head
+        val kind = ExprGen.kind(first.expr.dataType)
+        if (TypedFirstKeys(kind) && Sorts.firstKeyHasNoNull(c)) typed((kind, first.asc)) += 1
+      }
+    }
+    val report = s"over $n seeds: cases at each chunk ${atChunk.toSeq.sorted.mkString(", ")}; spanning chunks " +
+      s"${spanning.toSeq.sorted.mkString(", ")}; a typed first key with no NULL spanning chunks ${typed.toSeq.sorted.mkString(", ")}"
+    println(s"[sort-parity] $report")
+    DataGen.ChunkRows.foreach(k => assertTrue(s"few cases hold chunks of $k rows: $report", atChunk(k) >= n / 8))
+    DataGen.ChunkRows.filter(_ <= 64).foreach(k =>
+      assertTrue(s"a run rarely spans chunks of $k rows: $report", spanning(k) >= ChunkSpanFloor))
+    for (kind <- TypedFirstKeys; asc <- Seq(true, false))
+      assertTrue(s"a $kind first key ${if (asc) "ASC" else "DESC"} rarely spans chunks: $report",
+        typed((kind, asc)) >= TypedKeyFloor)
+  }
 }
 
 object SortParityFuzzTest {
@@ -63,6 +99,20 @@ object SortParityFuzzTest {
   /** A seed is several sorts of a few thousand rows, so the default budget
     * is smaller than [[Props.DefaultSeeds]]. */
   val DefaultSeeds: Int = 300
+
+  /** The chunk guard's block and bounds, below half the counts measured
+    * over it on 2026-11-12: 567 to 630 cases at each size; a run spanning
+    * chunks in 361 to 437 cases at 1 to 3 rows and 115 at 64; a typed first
+    * key with no NULL spanning chunks in 26 to 50 cases of each type and
+    * direction. */
+  val ChunkGuardSeeds: Int = 3000
+  val ChunkSpanFloor: Int = 50
+  val TypedKeyFloor: Int = 10
+
+  /** The first keys a sort compares from the chunks' arrays when no row of
+    * them is NULL (`SortRun.comparator`), by `ExprGen.kind`. */
+  val TypedFirstKeys: Set[String] = Set(DataType.IntType, DataType.LongType, DataType.DateType, DataType.TimestampType,
+    DataType.FloatType, DataType.DoubleType).map(ExprGen.kind)
 
   /** A few thousand rows: many batches of several partitions, the rows a
     * sort once held to below this merging in another way. */
@@ -75,7 +125,7 @@ object SortParityFuzzTest {
       topN: Option[Int]) {
     override def toString: String =
       s"SortCase(\n  data = $data\n  keys = ${keys.mkString(", ")}\n  layout = $layout\n  spill = ${opts.spillEnabled}" +
-        s"\n  topN = $topN)"
+        s"\n  chunkRows = ${opts.chunkRows}\n  topN = $topN)"
   }
 
   private val SpillAtOneByte =
@@ -85,6 +135,9 @@ object SortParityFuzzTest {
     val dataRng = rng.split()
     val keyRng = rng.split()
     val layoutRng = rng.split()
+    // Drawn from a stream of its own, so every seed's data, keys and layout
+    // are those it drew before the chunks were drawn.
+    val chunkRng = rng.split()
     val base = DataGen.generate(dataRng)
     // Past the small-input threshold on a fifth of the seeds: rows drawn again
     // from the dataset's own, so its narrow domains keep the keys tied.
@@ -114,7 +167,8 @@ object SortParityFuzzTest {
       Layout("empty partitions", emptyInterleaved(n, 5), if (big) 512 else 4),
       Layout("3 partitions", sizes(n, 3), if (big) 512 else 4),
       Layout("8 partitions", sizes(n, 8), if (big) 300 else layoutRng.oneOf(Seq(1, 2, 7, 64)))))
-    val opts = if (layoutRng.bool(0.4)) SpillAtOneByte else ExecutionOptions.Default
+    val opts = (if (layoutRng.bool(0.4)) SpillAtOneByte else ExecutionOptions.Default)
+      .copy(chunkRows = chunkRng.oneOf(DataGen.ChunkRows))
     val topN = if (n > 0 && layoutRng.bool(0.4)) Some(layoutRng.oneOf(Seq(1, 2, 5, math.max(1, n / 2), n, n + 3))) else None
     SortCase(data, keys, layout, opts, topN)
   }
@@ -214,6 +268,18 @@ private[fuzz] object Sorts {
     }
     0
   }
+
+  /** Whether a run of `c`'s sort holds more rows than a chunk: a partition's
+    * rows past a chunk's, read in batches past one when every batch is a run
+    * of its own (spill at one byte). */
+  def spansChunks(c: SortParityFuzzTest.SortCase): Boolean = {
+    val k = c.opts.chunkRows
+    c.layout.partitions.exists(_ > k) && (!c.opts.spillEnabled || c.layout.batchRows > k)
+  }
+
+  /** Whether no row's first key is NULL (nor fails). */
+  def firstKeyHasNoNull(c: SortParityFuzzTest.SortCase): Boolean =
+    try rowsWithKeys(c).forall(_._2(0) != null) catch { case NonFatal(_) => false }
 
   /** Rows that tie on every key with an earlier row of the input. */
   def tiedRows(c: SortParityFuzzTest.SortCase): Int =

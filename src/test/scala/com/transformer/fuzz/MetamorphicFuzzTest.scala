@@ -178,25 +178,34 @@ class MetamorphicFuzzTest {
     ) { c => WindowCrossCheck.check(c); () }
 
   /** Every kind of window is drawn, beside one of another kind and spec, and
-    * most cases run. Generation, and a run of each case. */
+    * most cases run; every chunk size is drawn ([[DataGen.ChunkRows]],
+    * plans/testing/21), and a third of the cases hold more rows than a chunk,
+    * so one spec's pass reads rows of several chunks. Generation, and a run
+    * of each case. */
   @Test def windowCrossCheckDrawsEveryKindOfWindow(): Unit = {
     val n = WindowGuardSeeds
     val kinds = scala.collection.mutable.Map.empty[String, Int].withDefaultValue(0)
-    var samePartitionOtherOrder, otherPartition, ran = 0
+    val chunks = scala.collection.mutable.Map.empty[Int, Int].withDefaultValue(0)
+    var samePartitionOtherOrder, otherPartition, ran, spanning = 0
     (0 until n).foreach { seed =>
       val c = WindowCrossCheck.generate(new Rng(WindowGuardBase + seed))
       Seq(c.w1, c.w2).foreach(w => kinds(w.kind) += 1)
       if (c.w1.partition == c.w2.partition && c.w1.order != c.w2.order) samePartitionOtherOrder += 1
       if (c.w1.partition != c.w2.partition) otherPartition += 1
+      chunks(c.chunkRows) += 1
+      if (c.dataset.numRows > c.chunkRows) spanning += 1
       if (WindowCrossCheck.check(c)) ran += 1
     }
     val report = s"over $n seeds: ${kinds.toSeq.sorted.mkString(", ")}; one partitioning, two orders $samePartitionOtherOrder; " +
-      s"two partitionings $otherPartition; ran $ran"
+      s"two partitionings $otherPartition; ran $ran; chunks ${chunks.toSeq.sorted.mkString(", ")}; " +
+      s"more rows than a chunk $spanning"
     println(s"[window-cross-check] $report")
     WindowCrossCheck.Kinds.foreach(k => assertTrue(s"a window is rarely $k: $report", kinds(k) > WindowKindFloor))
     assertTrue(s"two orders over one partitioning are rare: $report", samePartitionOtherOrder > WindowPairFloor)
     assertTrue(s"two partitionings are rare: $report", otherPartition > WindowPairFloor)
     assertTrue(s"few cases run: $report", ran > n * 9 / 10)
+    DataGen.ChunkRows.foreach(k => assertTrue(s"few cases hold chunks of $k rows: $report", chunks(k) > n / 8))
+    assertTrue(s"few cases hold more rows than a chunk: $report", spanning > n / 3)
   }
 
   /** CERT over the join shapes the nested-loop guard sizes: a restriction

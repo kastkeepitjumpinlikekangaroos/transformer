@@ -59,10 +59,11 @@ import java.nio.file.Path
   * ## Holding the rows
   *
   * Rows are held as a sort holds them ([[SortRun]]): copied, a range of a
-  * batch at a time, into chunks of a batch's capacity, each spec's partition
-  * and order keys beside them, a key that is a column of the child's read in
-  * place and any other evaluated once a batch ([[SortLayout]]). A row is named
-  * `chunk << SortRun.Shift | row`. Each spec groups the names by partition key
+  * batch at a time, into chunks of `opts.chunkRows` rows (a batch's by
+  * default), each spec's partition and order keys beside them, a key that is
+  * a column of the child's read in place and any other evaluated once a batch
+  * ([[SortLayout]]). A row is named `chunk << shift | row`
+  * ([[SortRun.shiftOf]] the chunk's rows). Each spec groups the names by partition key
   * ([[KeyedRows.partitions]]: hashed a key column at a time, a NULL equal to a
   * NULL), sorts each partition's names by its order keys
   * ([[NameSorter]]: stable, so ties keep the order read), and writes
@@ -297,7 +298,7 @@ final case class WindowExec(
 
   /** Every row of `it`, copied into a run with each spec's computed keys. */
   private def collect(it: Iterator[ColumnarBatch]): SortRun = {
-    val run = new SortRun(layout, countsBytes = false)
+    val run = new SortRun(layout, countsBytes = false, opts.chunkRows)
     while (it.hasNext) run.append(it.next())
     run
   }
@@ -306,14 +307,16 @@ final case class WindowExec(
     * in that order: each chunk's columns, the windows' values beside them. */
   private def process(runs: IndexedSeq[SortRun]): Iterator[ColumnarBatch] = {
     val chunks: Array[ColumnarBatch] = runs.iterator.flatMap(r => Iterator.tabulate(r.chunkCount)(r.chunk)).toArray
-    if (chunks.length > WindowExec.MaxChunks)
-      throw new IllegalStateException(s"a window holds at most ${WindowExec.MaxChunks} chunks of rows a partition")
+    val shift = SortRun.shiftOf(opts.chunkRows)
+    val most = WindowExec.maxChunks(shift)
+    if (chunks.length > most)
+      throw new IllegalStateException(s"a window holds at most $most chunks of rows a partition")
     val counts = chunks.map(_.numRows)
     val values: Array[Array[ColumnVector]] =
       Array.tabulate(windows.length)(w => chunks.map(ch => ColumnVector.allocate(windows(w).fn.resultType, ch.numRows)))
     var si = 0
     while (si < specs.length) {
-      processSpec(si, chunks, counts, values)
+      processSpec(si, chunks, counts, values, shift)
       si += 1
     }
     emit(chunks, values)
@@ -321,10 +324,10 @@ final case class WindowExec(
 
   /** Spec `si`'s windows over every row: its partitions grouped, each sorted
     * by its order keys, and each window's value at each row written into
-    * `values(w)`, a vector a chunk. */
-  private def processSpec(si: Int, chunks: Array[ColumnarBatch], counts: Array[Int], values: Array[Array[ColumnVector]]): Unit = {
+    * `values(w)`, a vector a chunk; a row named `chunk << shift | row`. */
+  private def processSpec(si: Int, chunks: Array[ColumnarBatch], counts: Array[Int], values: Array[Array[ColumnVector]],
+      shift: Int): Unit = {
     val spec = specs(si)
-    val shift = SortRun.Shift
     val nParts = spec.partitionKeys.length
     val (rows, offsets) =
       if (nParts == 0) {
@@ -358,13 +361,13 @@ final case class WindowExec(
       Array.tabulate(nOrder)(k => chunks.map(_.columns(layout.keyCols(orderStart(si) + k))))
     val orders = java.util.Arrays.copyOfRange(layout.orders, orderStart(si), orderStart(si) + nOrder)
     val orderTypes = spec.orderKeys.iterator.map(_.expr.dataType).toArray
-    val cmp = SortRun.comparator(orderCols, orders, orderTypes)
+    val cmp = SortRun.comparator(orderCols, orders, orderTypes, shift)
     val fns = windows.indices.filter(w => windows(w).spec == spec).toArray
-    val sorter = new NameSorter(orderCols, orders, orderTypes)
+    val sorter = new NameSorter(orderCols, orders, orderTypes, shift)
     val tFrame = if (metricsNode != null) System.nanoTime() else 0L
     var g = 0
     while (g < groups) {
-      val part = Partition(rows, offsets(g), offsets(g + 1) - offsets(g), chunks, cmp)
+      val part = Partition(rows, offsets(g), offsets(g + 1) - offsets(g), chunks, cmp, shift)
       sorter.sort(rows, part.from, part.from + part.n)
       var f = 0
       while (f < fns.length) {
@@ -606,10 +609,12 @@ final case class WindowExec(
 }
 
 /** One partition of a window, sorted: its rows are the names `rows(from)`
-  * until `rows(from + n)` (`chunk << SortRun.Shift | row` of `chunks`), and
-  * `cmp` orders them by the spec's order keys. A row is named here by its
-  * position in the partition. */
-private[exec] final case class Partition(rows: Array[Int], from: Int, n: Int, chunks: Array[ColumnarBatch], cmp: IntComparator) {
+  * until `rows(from + n)` (`chunk << shift | row` of `chunks`), and `cmp`
+  * orders them by the spec's order keys. A row is named here by its position
+  * in the partition. */
+private[exec] final case class Partition(rows: Array[Int], from: Int, n: Int, chunks: Array[ColumnarBatch], cmp: IntComparator,
+    shift: Int) {
+  private val mask = SortRun.maskOf(shift)
 
   /** Whether positions `p` and `q` are ORDER BY peers: tied on every order
     * key, by the comparison the sort used, so RANK shares a rank exactly
@@ -623,29 +628,29 @@ private[exec] final case class Partition(rows: Array[Int], from: Int, n: Int, ch
   /** `e` evaluated at position `p`'s row. */
   def eval(e: Expr, p: Int): Any = {
     val name = rows(from + p)
-    e.eval(chunks(name >>> SortRun.Shift), name & SortRun.Mask)
+    e.eval(chunks(name >>> shift), name & mask)
   }
 
   /** Position `p`'s value of `cols`, a column a chunk, boxed, or null. */
   def boxed(cols: Array[ColumnVector], p: Int): Any = {
     val name = rows(from + p)
-    val v = cols(name >>> SortRun.Shift)
-    val r = name & SortRun.Mask
+    val v = cols(name >>> shift)
+    val r = name & mask
     if (v.isNull(r)) null else v.getBoxed(r)
   }
 
   /** Position `p`'s cell of `out`, a vector a chunk, set to `v`. */
   def put(out: Array[ColumnVector], p: Int, v: Any): Unit = {
     val name = rows(from + p)
-    val o = out(name >>> SortRun.Shift)
-    val r = name & SortRun.Mask
+    val o = out(name >>> shift)
+    val r = name & mask
     if (v == null) o.setNull(r) else o.setBoxed(r, v)
   }
 
   /** Position `p`'s cell of `out`, BIGINT vectors, set to `v`. */
   def putLong(out: Array[ColumnVector], p: Int, v: Long): Unit = {
     val name = rows(from + p)
-    out(name >>> SortRun.Shift).asInstanceOf[LongVector].set(name & SortRun.Mask, v)
+    out(name >>> shift).asInstanceOf[LongVector].set(name & mask, v)
   }
 }
 
@@ -670,10 +675,6 @@ private[exec] final class RowArgs(agg: AggExpr) {
 }
 
 object WindowExec {
-  /** The most chunks a window holds: as many as names `chunk << Shift | row`
-    * can tell apart ([[maxChunks]]). */
-  private[exec] val MaxChunks: Int = maxChunks(SortRun.Shift)
-
   /** The most chunks names `chunk << shift | row` tell apart, each name a
     * non-negative `Int`: 2^(31 - shift), or, at a shift of 0 (a chunk of one
     * row, where a name is its chunk's number), the largest `Int`, since

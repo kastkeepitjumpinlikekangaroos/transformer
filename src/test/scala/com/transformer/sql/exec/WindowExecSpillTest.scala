@@ -472,9 +472,9 @@ class WindowExecSpillTest {
 
   // ---- The chunks a window holds ---------------------------------------------
 
-  /** A window names a row `chunk << SortRun.Shift | row`, a non-negative
-    * `Int`, and holds as many chunks as those names tell apart. At a batch
-    * capacity of 1 the shift is 0, where the limit was `1 << 31`,
+  /** A window names a row `chunk << shift | row`, a non-negative `Int`, and
+    * holds as many chunks as those names tell apart. At a chunk of 1 row
+    * the shift is 0, where the limit was `1 << 31`,
     * `Int.MinValue`, so every window failed, over no rows too ("a window holds
     * at most -2147483648 chunks of rows a partition", plans/testing/20);
     * `window_exec_batch1_test` runs this file at that capacity. A sort's limit
@@ -483,7 +483,6 @@ class WindowExecSpillTest {
     assertEquals(Int.MaxValue, WindowExec.maxChunks(0))
     assertEquals(1 << 30, WindowExec.maxChunks(1))
     assertEquals(1 << 18, WindowExec.maxChunks(13))
-    assertEquals(WindowExec.maxChunks(SortRun.Shift), WindowExec.MaxChunks)
     // Capacities 1, 2 and 3 and the default: the shift, the last name of the
     // last chunk (a non-negative Int) and the rows a sort holds.
     for ((cap, shift) <- Seq(1 -> 0, 2 -> 1, 3 -> 2, 8192 -> 13)) {

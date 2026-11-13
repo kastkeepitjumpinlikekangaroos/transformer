@@ -604,13 +604,16 @@ on-disk `_perf.json` schema is defined in
 `SortExec` sorts each partition of its input on the pool, then merges the
 partitions' sorted runs into one stream. A partition copies the rows it reads
 into a `SortRun`, a range of a batch at a time (`ColumnVector.copyRange`):
-chunks of `DefaultCapacity` rows, each a batch of the input's columns and then
-a column for each key that is no plain column reference. `SortLayout` says
+chunks of `ExecutionOptions.chunkRows` rows (a batch's `DefaultCapacity` by
+default, §3k), each a batch of the input's columns and then a column for each
+key that is no plain column reference. `SortLayout` says
 where each key is read: a column in place, any other key evaluated once a batch
 with `evalVec` into its column, so a key is read once a row whatever reads it,
 and a key that reads `RAND()` is one value a row. A row is named by the `Int`
-`chunk << shift | row`, a non-negative `Int`; past `SortRun.MaxRows` (the
-largest `Int` at the default capacity) rows a partition fails. `IndexSort` sorts those `Int`s stably, a merge sort through
+`chunk << shift | row`, a non-negative `Int` (`shift` the bits of a chunk's
+rows, `SortRun.shiftOf`); past `SortRun.maxRows` (the largest `Int` at a chunk
+of 8,192 rows or of 1) rows a partition fails. A sorted run leaves in batches
+of a batch's rows, whatever its chunks hold. `IndexSort` sorts those `Int`s stably, a merge sort through
 an `IntComparator` that compares the rows' keys through each key's typed order
 (`SortKey.order`, a `KeyOrder`: `compare(a, i, b, j)` over two vectors of the
 key's type, `SortKey.compare`'s twin, §5). A first key of an integer, a date, a
@@ -1408,6 +1411,8 @@ the public constructor takes and whose small values the tests give. Each is
 | The bytes a CSV parser reads at a time to count the lines before its range (an error's line) | `CsvByteParser.LineCountBytes` | 64 KB, or the buffer when smaller | the buffer | the same |
 | A CSV scan's block, and its first | `CsvSplit.BlockBytes`, `CsvSplit.FirstBlockBytes` | 1 MB, 4 KB | `CsvSplit.ranges`' `blockBytes`, `private[csv]` | the same, its cuts |
 | A CSV range | `CsvOptions.DefaultPartitionBytes` | 64 MB | `CsvOptions.partitionBytes`, an input's `read_partition_size_bytes` | the cuts; `csv_fuzz_test`'s inference round trip |
+| The rows a chunk of a sort's or a window's rows holds | `ExecutionOptions.DefaultChunkRows` | a batch's, 8,192 | `ExecutionOptions.chunkRows`, which a query carries to `SortExec` and `WindowExec` (§2e) | `sort_parity`, `sort_key_order`, the window frames and window cross-check properties |
+| The rows a sort partition holds | `SortRun.maxRows` | as many as `chunk << shift \| row` names tell apart | `SortRun`'s `maxRows`, `private[exec]` | `SortExecSpillTest`, a limit of 5 |
 
 The properties that draw them, and the guards that hold each draw to its far
 side, are in [testing.md](testing.md#sizes-drawn-small).
@@ -1999,11 +2004,11 @@ of N recursive `Expr.eval` calls.
   keys a column at a time (`JoinKeys.hashes`) and compare them column by
   column (`KeyedRows`, §8).
 - **`WindowExec`** holds its rows as a sort does (`SortRun`: copied into
-  chunks of a batch's capacity, each spec's partition and order keys beside
-  them, a computed key evaluated once a batch, `SortLayout`), and names a row
-  `chunk << SortRun.Shift | row`, holding as many chunks as those names tell
-  apart (`WindowExec.maxChunks`; at a capacity of 1 a name is its chunk's
-  number). Each spec groups the names by partition key
+  chunks of `ExecutionOptions.chunkRows` rows, a batch's by default, each
+  spec's partition and order keys beside them, a computed key evaluated once a
+  batch, `SortLayout`), and names a row `chunk << shift | row`, holding as many
+  chunks as those names tell apart (`WindowExec.maxChunks`; at a chunk of 1
+  row a name is its chunk's number). Each spec groups the names by partition key
   (`KeyedRows.partitions`, hashed a column at a time, a NULL equal to a NULL),
   sorts each partition stably by its order keys (a `NameSorter` a spec, its
   comparators made once: the first key gathered once a partition into longs

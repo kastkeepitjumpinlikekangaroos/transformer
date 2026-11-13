@@ -88,6 +88,7 @@ scala_junit_test(
         ":fuzz",
         "//src/main/scala/com/transformer/core",
         "//src/main/scala/com/transformer/read/parquet",
+        "//src/main/scala/com/transformer/sql/exec",
         "//src/main/scala/com/transformer/sql/plan",
         "//src/main/scala/com/transformer/write/parquet",
         "@maven//:junit_junit",

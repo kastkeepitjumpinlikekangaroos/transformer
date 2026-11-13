@@ -147,7 +147,7 @@ class SortExecSpillTest {
     assumeFullBatches()
     val n = ColumnarBatch.DefaultCapacity + 100
     val parts = uniqueKeyedRows(n, parts = 1, seed = 13L)
-    val whole = new SortRun(new SortLayout(schema, keysAsc), countsBytes = true)
+    val whole = new SortRun(new SortLayout(schema, keysAsc), countsBytes = true, ExecutionOptions.DefaultChunkRows)
     new InMemoryPartitionedPlanForSpillTest(schema, parts).execute(0).foreach(whole.append)
     val opts = ExecutionOptions(spillEnabled = true, spillThresholdBytes = Some(whole.heldBytes))
     val node = new MetricsNode(0, "SortExec", 0, SortExec.IdxCounterNames)
@@ -175,16 +175,65 @@ class SortExecSpillTest {
       b
     }
     val one = "x" * 66
-    val shared = new SortRun(layout, countsBytes = true)
+    val cap = ExecutionOptions.DefaultChunkRows
+    val shared = new SortRun(layout, countsBytes = true, cap)
     shared.append(batch(_ => one))
-    val own = new SortRun(layout, countsBytes = true)
+    val own = new SortRun(layout, countsBytes = true, cap)
     own.append(batch(r => ("x" * 65) + (r % 10)))
-    val chunks = layout.chunkBytes * ((1000 + SortRun.Cap - 1) / SortRun.Cap)
+    val chunks = layout.runSchema.fields.map(f => SortRun.chunkBytes(f.dataType, cap)).sum * ((1000 + cap - 1) / cap)
     assertEquals("one string object, counted once", chunks + (24 + 2 * 66) + 8 * 1000, shared.heldBytes)
     assertEquals("a string object a row, each counted", chunks + 1000L * (24 + 2 * 66) + 8 * 1000, own.heldBytes)
-    val uncounted = new SortRun(layout, countsBytes = false)
+    val uncounted = new SortRun(layout, countsBytes = false, cap)
     uncounted.append(batch(_ => one))
     assertEquals("nothing counted when the sort cannot spill", 8 * 1000L, uncounted.heldBytes)
+  }
+
+  /** A partition holds as many rows as the names `chunk << shift | row` tell
+    * apart, or as its run is given, fewer: past them a sort fails rather than
+    * name a row by another's name. The limit at a chunk of 8,192 rows, and of
+    * 1, is the largest `Int`, past any array, so this gives a run of chunks of
+    * two rows a limit of five (plans/testing/21, W5). */
+  @Test def aSortPastTheRowsItsNamesTellApartIsRefused(): Unit = {
+    val layout = new SortLayout(schema, keysAsc)
+    def rows(n: Int): ColumnarBatch = {
+      val b = new ColumnarBatch(schema, n)
+      (0 until n).foreach { r => b.column(0).asInstanceOf[IntVector].set(r, r); b.column(1).asInstanceOf[IntVector].set(r, 0) }
+      b.setNumRows(n)
+      b
+    }
+    val run = new SortRun(layout, countsBytes = false, cap = 2, maxRows = 5)
+    run.append(rows(3))
+    run.append(rows(2))
+    val e = assertThrows(classOf[IllegalStateException], () => run.append(rows(1)))
+    assertEquals("a sort holds at most 5 rows a partition", e.getMessage)
+    assertEquals("the rows before the refusal stay", 5, run.rows)
+    assertEquals(3, run.chunkCount)
+    assertEquals(Int.MaxValue, new SortRun(layout, countsBytes = false, cap = 8192).maxRows)
+    assertEquals(Int.MaxValue, new SortRun(layout, countsBytes = false, cap = 1).maxRows)
+    assertEquals("a chunk of three rows is named by two bits", 3 << 29, new SortRun(layout, countsBytes = false, cap = 3).maxRows)
+    def refused(make: => Any): String = assertThrows(classOf[IllegalArgumentException], () => { val _ = make }).getMessage
+    assertEquals("requirement failed: a sort of chunks of 3 rows holds 1 to 1610612736 rows a partition, not 1610612737",
+      refused(new SortRun(layout, countsBytes = false, cap = 3, maxRows = (3 << 29) + 1)))
+    assertEquals("requirement failed: a sort's chunk holds 1 row or more, not 0",
+      refused(new SortRun(layout, countsBytes = false, cap = 0)))
+    assertEquals("requirement failed: a chunk of a sort's or a window's rows holds 1 row or more, not 0",
+      refused(ExecutionOptions(chunkRows = 0)))
+  }
+
+  /** A top-n names a kept row `partition << SlotShift | slot`, so it reads
+    * at most `2^(31 - SlotShift)` partitions, 131,072 at its 10,000 rows,
+    * and refuses more as it starts, before it reads any (W5). */
+  @Test def aTopNOverMorePartitionsThanItsNamesTellApartIsRefused(): Unit = {
+    val most = 1 << (31 - TopNExec.SlotShift)
+    assertEquals(131072, most)
+    def over(parts: Int): PhysicalPlan = new PhysicalPlan {
+      def outputSchema: Schema = schema
+      def numPartitions: Int = parts
+      def execute(partition: Int): Iterator[ColumnarBatch] = Iterator.empty
+    }
+    val e = assertThrows(classOf[IllegalArgumentException], () => { val _ = TopNExec(over(most + 1), keysAsc, 3).execute(0) })
+    assertEquals(s"requirement failed: a top-n reads at most $most partitions, not ${most + 1}", e.getMessage)
+    assertEquals("as many as it can name read", 0, drainRows(TopNExec(over(most), keysAsc, 3).execute(0)).size)
   }
 
   /** The merge of spilled runs has nothing after its end: `next` past it, or

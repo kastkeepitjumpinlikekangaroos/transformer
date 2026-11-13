@@ -1001,7 +1001,8 @@ object QueryGen {
       fn: String,
       partitioned: Boolean,
       order: Option[WindowOrder],
-      frame: Option[GenFrame]) {
+      frame: Option[GenFrame],
+      chunkRows: Int = ExecutionOptions.DefaultChunkRows) {
     def sql: String = {
       val partition = if (partitioned) "PARTITION BY g " else ""
       val orderBy = order.map { o =>
@@ -1010,7 +1011,7 @@ object QueryGen {
       }.getOrElse("")
       s"SELECT id, $fn OVER ($partition$orderBy${frame.map(_.sql).getOrElse("")}) AS w FROM $ViewName"
     }
-    override def toString: String = s"WindowFrameCase(\n  sql = $sql\n  data = $dataset)"
+    override def toString: String = s"WindowFrameCase(\n  sql = $sql\n  chunkRows = $chunkRows\n  data = $dataset)"
   }
 
   /** The ORDER BY key's direction, and where its NULLs go when the query says
@@ -1067,7 +1068,11 @@ object QueryGen {
       (3, () => if (order.isEmpty) None else Some(genFrame(qRng, rows = true))),
       (3, () => Some(genFrame(qRng, rows = false, offsets = order.isDefined)))
     )()
-    WindowFrameCase(DataGen.Dataset(schema, rows), fn, qRng.bool(0.7), order, frame)
+    val partitioned = qRng.bool(0.7)
+    // The rows a window's chunk holds (plans/testing/21), from a stream of
+    // its own, so every seed's case is the one it drew before.
+    val chunkRows = rng.split().oneOf(DataGen.ChunkRows)
+    WindowFrameCase(DataGen.Dataset(schema, rows), fn, partitioned, order, frame, chunkRows)
   }
 
   /** Two bounds SQL allows: a start that is not UNBOUNDED FOLLOWING, an end

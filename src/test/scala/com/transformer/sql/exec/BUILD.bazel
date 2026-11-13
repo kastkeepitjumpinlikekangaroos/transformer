@@ -325,8 +325,8 @@ scala_junit_test(
 )
 
 # The window tests at a batch capacity of 1, read once a JVM, so every window
-# chunk holds one row and a row's name is its chunk's number (SortRun.Shift is
-# 0). Every window failed so from b0f1742 until plans/testing/20, which only
+# chunk holds one row and a row's name is its chunk's number (its shift is 0).
+# Every window failed so from b0f1742 until plans/testing/20, which only
 # --config=batch1 would have shown.
 scala_junit_test(
     name = "window_exec_batch1_test",
