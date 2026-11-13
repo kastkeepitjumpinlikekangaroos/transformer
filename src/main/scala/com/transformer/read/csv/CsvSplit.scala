@@ -50,14 +50,20 @@ private[csv] object CsvSplit {
   private final val AfterCr = 6
   private final val States = 7
 
-  /** The bytes of a chunk a scan reads at a time: the first block small, so
-    * the scans from every state merge early, each next one twice the last. */
-  private val FirstBlockBytes: Int = 1 << 12
-  private val BlockBytes: Int = 1 << 20
+  /** The bytes of a chunk a scan reads at a time: the first block small, 4
+    * KB, so the scans from every state merge early, each next one twice the
+    * last, up to the block's cap, 1 MB. */
+  val FirstBlockBytes: Int = 1 << 12
+  val BlockBytes: Int = 1 << 20
 
   /** `file`, of `size` bytes, as ranges of about `target` bytes each: one
-    * range when it is no larger. */
-  def ranges(file: Path, size: Long, options: CsvOptions, target: Long): IndexedSeq[Range] = {
+    * range when it is no larger. A scan reads at most `blockBytes` at a time
+    * ([[BlockBytes]] but in this module's tests, which give it a byte or a
+    * few), its first block at most [[FirstBlockBytes]]. */
+  def ranges(file: Path, size: Long, options: CsvOptions, target: Long,
+      blockBytes: Int = BlockBytes): IndexedSeq[Range] = {
+    require(target >= 1, s"a CSV range is 1 byte or more, not $target")
+    require(blockBytes >= 1, s"a CSV scan reads 1 byte or more at a time, not $blockBytes")
     val whole = IndexedSeq(Range(file, 0L, size, first = true))
     if (size <= target) return whole
     val head = firstBytes(file, 3)
@@ -72,7 +78,7 @@ private[csv] object CsvSplit {
     if (n <= 1) return whole
     val bounds = Array.tabulate(n + 1)(k => math.min(size, dataStart + k.toLong * target))
     val scans = Scheduler.submitAndAwaitAll((0 until n).map { k =>
-      new Callable[Chunk] { def call(): Chunk = scan(file, bounds(k), bounds(k + 1), options) }
+      new Callable[Chunk] { def call(): Chunk = scan(file, bounds(k), bounds(k + 1), options, blockBytes) }
     })
     // In file order: the state each chunk starts in, and the first row it
     // holds.
@@ -103,8 +109,9 @@ private[csv] object CsvSplit {
     * state it ends in, and where its first row starts (-1 for none). */
   private final class Chunk(val endState: Array[Int], val firstRow: Array[Long])
 
-  /** Scan `[from, until)` of `file` from every state at once. */
-  private def scan(file: Path, from: Long, until: Long, options: CsvOptions): Chunk = {
+  /** Scan `[from, until)` of `file` from every state at once, `blockBytes` at
+    * a time at most. */
+  private def scan(file: Path, from: Long, until: Long, options: CsvOptions, blockBytes: Int): Chunk = {
     val m = new Machine(options)
     val state = Array.tabulate(States)(identity)
     val firstRow = Array.fill(States)(-1L)
@@ -114,12 +121,12 @@ private[csv] object CsvSplit {
     firstRow(RowStart) = from
     val channel = FileChannel.open(file, StandardOpenOption.READ)
     try {
-      val buf = new Array[Byte](BlockBytes)
+      val buf = new Array[Byte](blockBytes)
       var at = from
-      var block = FirstBlockBytes
+      var block = math.min(FirstBlockBytes, blockBytes)
       while (at < until) {
         val len = math.min(block.toLong, until - at).toInt
-        block = math.min(BlockBytes, block * 2)
+        block = math.min(blockBytes.toLong, block * 2L).toInt
         val _ = readFully(channel, buf, at, len)
         var s = 0
         while (s < States) {

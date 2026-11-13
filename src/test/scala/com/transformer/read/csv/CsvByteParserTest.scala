@@ -191,6 +191,26 @@ class CsvByteParserTest {
       whole(file, Default).swap.getOrElse(fail("read without failing")))
   }
 
+  /** Every size is 1 or more, and a smaller one is refused as it is given: a
+    * parser's buffer or a scan's block of 0 would read nothing forever, a
+    * range of 0 bytes would divide by it, a batch of 0 rows would never fill
+    * and a sample of none would call every file empty. */
+  @Test def aSizeBelowOneIsRefused(): Unit = {
+    val file = write("a,b\n1,2\n")
+    def refused(make: => Any): String =
+      assertThrows(classOf[IllegalArgumentException], () => { val _ = make }).getMessage
+    assertEquals("requirement failed: a CSV parser's buffer holds 1 byte or more, not 0",
+      refused(new CsvByteParser(file, 0L, Files.size(file), atFileStart = true, Default, file.toString, bufferBytes = 0)))
+    assertEquals("requirement failed: a CSV scan reads 1 byte or more at a time, not -1",
+      refused(CsvSplit.ranges(file, Files.size(file), Default, 4L, blockBytes = -1)))
+    assertEquals("requirement failed: a CSV range is 1 byte or more, not 0",
+      refused(CsvSplit.ranges(file, Files.size(file), Default, 0L)))
+    assertEquals("requirement failed: a CSV range is 1 byte or more, not 0", refused(CsvOptions(partitionBytes = 0L)))
+    assertEquals("requirement failed: a CSV batch holds 1 row or more, not 0", refused(CsvOptions(batchSize = 0)))
+    assertEquals("requirement failed: CSV inference samples 1 row or more, not 0",
+      refused(CsvOptions(inferenceSampleRows = 0)))
+  }
+
   private def show(s: String): String =
     s.flatMap {
       case '\n' => "\\n"

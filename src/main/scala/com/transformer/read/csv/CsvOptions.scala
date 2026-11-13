@@ -9,7 +9,10 @@ import java.nio.charset.{Charset, StandardCharsets}
   * Defaults follow RFC 4180: comma delimiter, double-quote, doubled-quote escape,
   * header on first line, empty field = null.
   *
-  * `columns` is required when `inferSchema` is `false`.
+  * `columns` is required when `inferSchema` is `false`. The three sizes, the
+  * rows inference samples, the rows a batch holds and the bytes of a range
+  * ([[CsvSplit]]), are whole numbers of 1 or more, and a smaller one is
+  * refused: at 0 a batch would never fill and a range never end.
   */
 final case class CsvOptions(
     inferSchema: Boolean = true,
@@ -25,6 +28,9 @@ final case class CsvOptions(
     partitionBytes: Long = CsvOptions.DefaultPartitionBytes
 ) {
   CsvOptions.checkSeparators(delimiter, quote, escape, nullValue)
+  require(inferenceSampleRows >= 1, s"CSV inference samples 1 row or more, not $inferenceSampleRows")
+  require(batchSize >= 1, s"a CSV batch holds 1 row or more, not $batchSize")
+  require(partitionBytes >= 1, s"a CSV range is 1 byte or more, not $partitionBytes")
 }
 
 object CsvOptions {

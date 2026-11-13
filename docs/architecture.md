@@ -1391,6 +1391,24 @@ one place (plans/testing/30, decisions 1 and 2):
   a volume that does not tell case apart. `TaskDag.build` refuses two tasks
   writing one directory, or one inside the other's.
 
+### 3k. Sizes
+
+The engine holds sizes: the bytes a parser buffers, the rows a chunk holds,
+the bytes a page takes before it is cut. A test crosses one only when its
+data is larger than the size, and test data is small, so the code past each
+size (the refill, the second chunk, the fallback) would run in production
+and in no test. Each size is named once, as its default, and is a value its
+code is given, not one it holds (plans/testing/21): a parameter whose default
+the public constructor takes and whose small values the tests give. Each is
+1 or more, and a smaller one is refused as it is given.
+
+| Size | Named | Default | Given as |
+|---|---|---|---|
+| A CSV parser's buffer | `CsvByteParser.BufferBytes` | 1 MB; a longer row doubles it | `CsvByteParser`'s `bufferBytes`, `private[csv]` |
+| The bytes a CSV parser reads at a time to count the lines before its range (an error's line) | `CsvByteParser.LineCountBytes` | 64 KB, or the buffer when smaller | the buffer |
+| A CSV scan's block, and its first | `CsvSplit.BlockBytes`, `CsvSplit.FirstBlockBytes` | 1 MB, 4 KB | `CsvSplit.ranges`' `blockBytes`, `private[csv]` |
+| A CSV range | `CsvOptions.DefaultPartitionBytes` | 64 MB | `CsvOptions.partitionBytes`, an input's `read_partition_size_bytes` |
+
 ### 4. Run records and historical-run discovery
 
 The runner persists a per-task `_run.json` for **every termination status**

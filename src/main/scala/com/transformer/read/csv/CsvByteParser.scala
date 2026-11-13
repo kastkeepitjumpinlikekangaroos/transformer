@@ -35,8 +35,10 @@ private[csv] trait CsvRows extends AutoCloseable {
   * strict UTF-8, bytes that are no UTF-8 failing as `CsvRowParser` fails on
   * them); a quoted field with a doubled quote or an escape, or text after
   * its closing quote, is copied out as it is read. The file is read a buffer
-  * at a time; a row that runs past the buffer is read again once the buffer
-  * holds it whole.
+  * at a time, the buffer `bufferBytes` long at first ([[CsvByteParser.BufferBytes]]
+  * but in this module's tests, which give it a byte or a few so every token
+  * straddles a refill); a row that runs past the buffer is read again once
+  * the buffer holds it whole, and a row longer than the buffer doubles it.
   */
 private[csv] final class CsvByteParser(
     file: Path,
@@ -44,11 +46,13 @@ private[csv] final class CsvByteParser(
     until: Long,
     atFileStart: Boolean,
     opts: CsvOptions,
-    source: String) extends CsvRows {
+    source: String,
+    bufferBytes: Int = CsvByteParser.BufferBytes) extends CsvRows {
   import CsvByteParser._
 
+  require(bufferBytes >= 1, s"a CSV parser's buffer holds 1 byte or more, not $bufferBytes")
   private val channel = FileChannel.open(file, StandardOpenOption.READ)
-  private var buf = new Array[Byte](InitialBuffer)
+  private var buf = new Array[Byte](bufferBytes)
   private var pos = 0
   private var limit = 0
   // The file offset of the next byte to read into the buffer.
@@ -72,6 +76,11 @@ private[csv] final class CsvByteParser(
   private var scratch = new Array[Byte](256)
   private var scratchLen = 0
 
+  /** How often a row the buffer ended was read again from a fuller buffer,
+    * the bytes kept were moved to the buffer's start, and the buffer grew:
+    * what the tests' guards count, to show a small buffer reaches each. */
+  private[csv] var refills, compactions, growths = 0
+
   /** The row's line in the file. */
   def line: Long = firstLine + rowLine
 
@@ -80,7 +89,8 @@ private[csv] final class CsvByteParser(
   def blank: Boolean = rowBlank
 
   /** The line the range starts on. */
-  private lazy val firstLine: Long = if (from == 0L) 1L else 1L + CsvByteParser.breaksBefore(file, from)
+  private lazy val firstLine: Long =
+    if (from == 0L) 1L else 1L + CsvByteParser.breaksBefore(file, from, math.min(bufferBytes, LineCountBytes))
 
   // A file that starts with gzip's magic bytes is refused as compressed, as
   // CsvReader.open refuses it; a byte-order mark is not text.
@@ -98,6 +108,7 @@ private[csv] final class CsvByteParser(
   def readRow(): Option[Array[String]] = {
     var row = parseRow()
     while (row eq NeedMore) {
+      refills += 1
       fill()
       row = parseRow()
     }
@@ -307,10 +318,16 @@ private[csv] final class CsvByteParser(
     * doubles. */
   private def fill(): Unit = {
     val keep = limit - pos
-    if (keep > 0 && pos > 0) System.arraycopy(buf, pos, buf, 0, keep)
+    if (keep > 0 && pos > 0) {
+      System.arraycopy(buf, pos, buf, 0, keep)
+      compactions += 1
+    }
     limit = keep
     pos = 0
-    if (limit == buf.length) buf = java.util.Arrays.copyOf(buf, buf.length * 2)
+    if (limit == buf.length) {
+      buf = java.util.Arrays.copyOf(buf, buf.length * 2)
+      growths += 1
+    }
     val want = math.min((buf.length - limit).toLong, until - nextRead).toInt
     val bb = ByteBuffer.wrap(buf, limit, want)
     var at = nextRead
@@ -332,18 +349,23 @@ private[csv] object CsvByteParser {
   private final val InQuoted = 2
   private final val AfterQuoted = 3
 
-  /** The buffer's first size; a row longer than it doubles it. */
-  private val InitialBuffer: Int = 1 << 20
+  /** The buffer's first size, 1 MB; a row longer than it doubles it. */
+  val BufferBytes: Int = 1 << 20
 
   /** The row read that the buffer ended: read it again. */
   private val NeedMore: Option[Array[String]] = Some(Array.empty[String])
 
+  /** The bytes [[breaksBefore]] reads at a time at most, 64 KB: a parser
+    * with a smaller buffer reads its buffer's length. */
+  val LineCountBytes: Int = 1 << 16
+
   /** The line breaks in `file` before byte `at`, as the parsers count lines:
-    * a line feed, and a carriage return no line feed follows. */
-  private def breaksBefore(file: Path, at: Long): Long = {
+    * a line feed, and a carriage return no line feed follows; read `chunk`
+    * bytes at a time. */
+  private def breaksBefore(file: Path, at: Long, chunk: Int): Long = {
     val channel = FileChannel.open(file, StandardOpenOption.READ)
     try {
-      val buf = new Array[Byte](1 << 16)
+      val buf = new Array[Byte](chunk)
       var n = 0L
       var pos = 0L
       var lastCr = false
