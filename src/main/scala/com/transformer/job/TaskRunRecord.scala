@@ -1,6 +1,6 @@
 package com.transformer.job
 
-import com.transformer.core.{CatalogView, DataType, Faults, Field, Json, JsonArray, JsonBool, JsonNumber, JsonObject, JsonString, JsonValue, MaterializedView, PathScheme, Schema}
+import com.transformer.core.{CatalogView, DataType, Faults, Field, Json, JsonArray, JsonBool, JsonNumber, JsonObject, JsonString, JsonValue, MaterializedView, PathScheme, Schema, TextFile}
 import com.transformer.read.csv.{CsvOptions, CsvReader}
 import com.transformer.read.parquet.ParquetReader
 
@@ -157,7 +157,7 @@ object TaskRunRecord {
     if (!Files.isRegularFile(p)) return Left("missing")
     try {
       val ctx = s"_run.json at $p"
-      val obj = Json.parse(Files.readString(p)).asObject(ctx)
+      val obj = Json.parse(TextFile.read(p)).asObject(ctx)
       checkVersion(obj, SchemaVersion, ctx)
       val statusStr = obj.requiredString("status", ctx)
       val status = TaskRunStatus.fromJson(statusStr).getOrElse(
@@ -454,7 +454,7 @@ object TaskRunRecord {
   def readValidationSample(dir: Path, sampleFile: String): Option[String] = {
     val p = dir.resolve(sampleFile)
     if (!Files.isRegularFile(p)) None
-    else try Some(Files.readString(p)) catch { case NonFatal(_) => None }
+    else try Some(TextFile.read(p)) catch { case NonFatal(_) => None }
   }
 
   // ---- private helpers ------------------------------------------------------

@@ -226,9 +226,10 @@ Error: The job did not start: the SQL of 1 task cannot be read:
   task 'third' (its main SQL, /jobs/shop/tables/third/main.sql): SQL parse error: Encountered unexpected token: "SELEC" <S_IDENTIFIER> at line 1, column 1.
 ```
 
-A job's SQL and config files are read as UTF-8: a leading byte-order mark,
-which some Windows editors write, is skipped, and bytes that are not UTF-8 are
-refused, naming the file and the offset of the first.
+A job's SQL and config files, and the run records it writes and reads back,
+are read as UTF-8: a leading byte-order mark, which some Windows editors write,
+is skipped, and bytes that are not UTF-8 are refused, naming the file and the
+offset of the first. `transformer query` reads a script by the same rule.
 
 `java -jar` uses the JVM's default heap, which is often too small for real
 workloads. Pass `-Xmx` (e.g. `-Xmx2g` for jaffle-shop, `-Xmx12g` for
@@ -289,7 +290,11 @@ java -jar transformer.jar query \
   on disk, is a warning on stderr, and what did load can be queried.
 - **Statements.** The SQL is the argument, the file `--file` names, or
   whatever standard input holds when it is no terminal
-  (`transformer query --table t=x.csv < report.sql`). Statements end with `;`,
+  (`transformer query --table t=x.csv < report.sql`), read as UTF-8 as a job's
+  SQL files are (a byte-order mark skipped; a byte that is not UTF-8 refused,
+  naming the file or standard input and its offset, where a Latin-1 file ended
+  the program with a Java stack trace and standard input's bad bytes became
+  U+FFFD unsaid); `.read` reads a script the same way. Statements end with `;`,
   the last needing none, and run in order. The first that fails stops the
   script: its error goes to stderr (with its line when the script has several
   statements) and the command exits 1. Besides queries (`SELECT`, `WITH`,

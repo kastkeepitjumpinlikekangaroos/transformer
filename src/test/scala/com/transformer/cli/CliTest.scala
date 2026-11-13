@@ -234,6 +234,51 @@ class CliTest {
     assertTrue(stderr, stderr.contains("No file is at"))
   }
 
+  /** A script is UTF-8 by every door, `--file`, `.read` and standard input
+    * (`core/TextFile`; plans/testing/24, W4, decision 2 (a)): a leading
+    * byte-order mark is skipped, and a byte that is not UTF-8 is refused,
+    * naming the file, or standard input, and its offset. A Latin-1 `--file`
+    * ended the program with a `MalformedInputException` and a Java stack
+    * trace, `.read` of one said `Error: Input length = 1`, the mark failed
+    * every door with a lexical error at line 1, column 1, and standard input's
+    * bad bytes were each replaced by U+FFFD, the query answering `caf` and a
+    * replacement character, exit 0 (plans/testing/24, finding 3). */
+  @Test def aScriptIsUtf8ByEveryDoorItsByteOrderMarkSkipped(): Unit = {
+    val dir = Files.createTempDirectory("cli-encoding-")
+    val bom = Array(0xef, 0xbb, 0xbf).map(_.toByte)
+    val utf8 = ("SELECT 'caf" + 0xe9.toChar + "' AS v").getBytes(StandardCharsets.UTF_8)
+    val latin1 = ("SELECT 'caf" + 0xe9.toChar + "' AS v").getBytes(StandardCharsets.ISO_8859_1)
+    val marked = Files.write(dir.resolve("marked.sql"), bom ++ utf8)
+    val bad = Files.write(dir.resolve("latin1.sql"), latin1)
+    val reads = Files.write(dir.resolve("reads.sql"), s".read $bad\n".getBytes(StandardCharsets.UTF_8))
+    val cafe = "v\ncaf" + 0xe9.toChar + "\n"
+    assertEquals((Cli.ExitOk, cafe, ""), query("--format", "csv", "--file", marked.toString)())
+    assertEquals((Cli.ExitOk, cafe, ""), queryBytes("--format", "csv")(bom ++ utf8))
+    val notUtf8 = "is not UTF-8 text: the byte at offset 11, 0xE9, is no part of a UTF-8 character"
+    val (code, stdout, stderr) = query("--format", "csv", "--file", bad.toString)()
+    assertEquals((Cli.ExitRunFailed, ""), (code, stdout))
+    assertEquals(s"Error: $bad $notUtf8; save the file as UTF-8\n", stderr)
+    val (piped, pipedOut, pipedErr) = queryBytes("--format", "csv")(latin1)
+    assertEquals((Cli.ExitRunFailed, ""), (piped, pipedOut))
+    assertEquals(s"Error: standard input $notUtf8; save the file as UTF-8\n", pipedErr)
+    val (read, _, readErr) = query("--format", "csv", "--file", reads.toString)()
+    assertEquals(Cli.ExitRunFailed, read)
+    assertTrue(readErr, readErr.contains(s"$bad $notUtf8"))
+    assertFalse(readErr, readErr.contains("at com.") || readErr.contains("Exception"))
+  }
+
+  /** Run `query` with `args`, the bytes `stdin` on standard input, and no
+    * terminal. */
+  private def queryBytes(args: String*)(stdin: Array[Byte]): (Int, String, String) = parse("query" +: args: _*) match {
+    case Right(cmd: Command.Query) =>
+      val out = new ByteArrayOutputStream()
+      val err = new ByteArrayOutputStream()
+      val code = Cli.query(cmd, new ByteArrayInputStream(stdin), new PrintStream(out, true, "UTF-8"),
+        new PrintStream(err, true, "UTF-8"), terminal = false)
+      (code, out.toString(StandardCharsets.UTF_8), err.toString(StandardCharsets.UTF_8))
+    case other => throw new AssertionError(s"did not parse: $other")
+  }
+
   @Test def outputWritesTheResultToAFile(): Unit = {
     val data = csvFile("id,v\n1,1.5\n2,2.5\n")
     val target = data.resolveSibling("result.parquet")

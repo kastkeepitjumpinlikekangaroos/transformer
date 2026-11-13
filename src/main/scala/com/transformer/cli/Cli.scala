@@ -1,11 +1,11 @@
 package com.transformer.cli
 
+import com.transformer.core.TextFile
 import com.transformer.job.{DirectoryJobLoader, TaskProgressListener, TaskResult, TaskStatus}
 import com.transformer.sql.exec.SqlEngine
 import com.transformer.temporal.TemporalVariables
 
 import java.io.{InputStream, PrintStream}
-import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path, Paths}
 import java.time.Instant
 import java.time.format.DateTimeParseException
@@ -295,8 +295,16 @@ object Cli {
         return ExitRunFailed
       }
     }
-    val script = cmd.sql.orElse(cmd.file.map(f => Files.readString(f)))
-      .orElse(if (terminal) None else Some(new String(in.readAllBytes(), StandardCharsets.UTF_8)))
+    // A file or standard input is read as UTF-8 text, or refused naming it
+    // and the first bad byte's offset (TextFile).
+    val script =
+      try cmd.sql.orElse(cmd.file.map(f => TextFile.read(f)))
+        .orElse(if (terminal) None else Some(TextFile.readStream(in, "standard input")))
+      catch {
+        case NonFatal(e) =>
+          err.println(s"Error: ${QuerySession.message(e)}")
+          return ExitRunFailed
+      }
     script match {
       case Some(text) =>
         if (terminal && cmd.format == OutputFormat.Table) session.width = Shell.terminalWidth()

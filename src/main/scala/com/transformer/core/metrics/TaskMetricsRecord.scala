@@ -1,6 +1,6 @@
 package com.transformer.core.metrics
 
-import com.transformer.core.{Json, JsonObject}
+import com.transformer.core.{Json, JsonObject, TextFile}
 
 import java.nio.file.{Files, Path, StandardCopyOption}
 import java.time.Instant
@@ -98,7 +98,7 @@ object TaskMetricsRecord {
     val p = dir.resolve(FileName)
     if (!Files.isRegularFile(p)) None
     else {
-      try Some(parse(Files.readString(p)))
+      try Some(parse(TextFile.read(p)))
       catch { case _: Throwable => None }
     }
   }

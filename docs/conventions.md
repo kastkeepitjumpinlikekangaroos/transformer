@@ -342,6 +342,17 @@ specific traps.
   `Charset.defaultCharset`, `TimeZone.getDefault`, `ZoneId.systemDefault` or
   `Clock.systemDefaultZone`; `--config=zone` holds the zone only where a test
   reaches.
+- **A text file is read through `core/TextFile`.** A SQL script, a task's
+  SQL, a config file, a run record and standard input are read by
+  `TextFile.read`, `readStream` or `decode`, the one rule for their encoding:
+  UTF-8, a leading byte-order mark skipped, a byte that is not UTF-8 refused
+  naming the file and its offset. `Files.readString` named no file and threw
+  in Java's words, and `new String(bytes, UTF_8)` replaced a bad byte with
+  U+FFFD unsaid. Rule R12 of `bytecode_rules_test` holds every module to no
+  `Files.readString`, `readAllLines`, `lines`, `newBufferedReader` or
+  `readAllBytes`, `InputStream.readAllBytes`, `InputStreamReader`,
+  `FileReader` or `scala.io.Source` but there, and in the CSV reader, which
+  decodes an input in the charset its options name.
 - **A change of a run record's format adds a fixture generation.** Every
   writer the project has had left records a reader of today may meet, so
   `src/test/data/records/` keeps one output tree per generation of the

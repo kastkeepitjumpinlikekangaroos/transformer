@@ -383,8 +383,30 @@ object BytecodeRules {
         "Hadoop's own default file system, file:///, on the configuration parquet-mr's writer reads its codec " +
           "settings from; files are written through java.nio, and no path a user wrote is in it")))
 
+  val R12TextFiles: Rule = Rule("R12", "a text file is read through TextFile", AllModules, Seq(
+    member("java/nio/file/Files", "readString", instead = "TextFile.read(path)"),
+    member("java/nio/file/Files", "readAllLines", instead = "TextFile.read(path)"),
+    member("java/nio/file/Files", "lines", instead = "TextFile.read(path)"),
+    member("java/nio/file/Files", "newBufferedReader", instead = "TextFile.read(path)"),
+    member("java/nio/file/Files", "readAllBytes", instead = "TextFile.read(path), or a FileChannel for bytes that are no text"),
+    member("java/io/InputStream", "readAllBytes", instead = "TextFile.readStream(in, source)"),
+    member("java/io/InputStreamReader", "<init>", instead = "TextFile.read(path) or TextFile.readStream(in, source)"),
+    anyMember("java/io/FileReader", instead = "TextFile.read(path)"),
+    anyMember("scala/io/Source$", instead = "TextFile.read(path)")),
+    advice = "A text file the product is given, a SQL script, a task's main.sql or a validation, a config file, a run " +
+      "record, or standard input, is read through core/TextFile (plans/testing/24, decision 2 (a)): UTF-8, a leading " +
+      "byte-order mark skipped, and bytes that are not UTF-8 refused naming the file and the first bad byte's offset. " +
+      "Files.readString threw MalformedInputException, which ended `transformer query --file` with a Java stack " +
+      "trace and named no file in a job's error, and decoding standard input with new String replaced every bad byte " +
+      "with U+FFFD unsaid.",
+    allowed = Seq(
+      Allow("com.transformer.core.TextFile$", "*", "decided (plans/testing/24, decision 2 (a)): the one door"),
+      Allow("com.transformer.read.csv.CsvReader$", "open",
+        "a CSV input is decoded in the charset its options name, every byte that is no text in it refused " +
+          "(the CSV reader's own rule, csv-semantics decision 4); its rows are data, not a text file the product reads")))
+
   val All: Seq[Rule] = Seq(R1Locale, R1DesktopFolds, R2FloatOrder, R3FloatKeyBits, R4StringOrder, R5Clock, R6Random,
-    R7Quiet, R8Settings, R9DateDoors, R10Defaults, R11Schemes)
+    R7Quiet, R8Settings, R9DateDoors, R10Defaults, R11Schemes, R12TextFiles)
 
   // ---------------------------------------------------------------------------
   // Holding a rule

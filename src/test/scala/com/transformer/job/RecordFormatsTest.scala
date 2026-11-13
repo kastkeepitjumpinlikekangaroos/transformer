@@ -142,6 +142,44 @@ class RecordFormatsTest {
     assertEquals(Left("missing"), TaskRunRecord.load(dir.resolve("nowhere")))
   }
 
+  /** A record is read through the one door a text file is read by
+    * (`core/TextFile`; plans/testing/24, W4): a leading byte-order mark is
+    * skipped, and a byte that is not UTF-8 makes the record unreadable,
+    * naming the file and the byte's offset, `_run.json`, `job.json` and
+    * `_perf.json` alike. A record read with `Files.readString` named no
+    * offset, and one of another charset was refused in Java's words. */
+  @Test def aRecordIsReadAsUtf8ItsByteOrderMarkSkipped(): Unit = {
+    val src = Root.resolve(Generations.last.dir).resolve("out")
+    val dir = Files.createTempDirectory("records-encoding-")
+    val bom = Array(0xef, 0xbb, 0xbf).map(_.toByte)
+    def write(name: String, bytes: Array[Byte]): Path = Files.write(dir.resolve(name), bytes)
+    def latin1(text: String): Array[Byte] = {
+      val at = text.indexOf("\"kept\"")
+      val bytes = text.getBytes(StandardCharsets.UTF_8)
+      bytes(at + 1) = 0xe9.toByte
+      bytes
+    }
+    for (name <- Seq(TaskRunRecord.FileName, "job.json", "_perf.json")) {
+      val text = Files.readString(src.resolve(if (name == "job.json") name else s"kept/$name"))
+      val file = write(name, bom ++ text.getBytes(StandardCharsets.UTF_8))
+      name match {
+        case TaskRunRecord.FileName => assertTrue(TaskRunRecord.load(dir).isRight)
+        case "job.json" => assertTrue(JobRunRecord.load(file).isRight)
+        case _ => assertTrue(com.transformer.core.metrics.TaskMetricsRecord.read(dir).isDefined)
+      }
+      val bad = latin1(text)
+      write(name, bad)
+      val offset = text.indexOf("\"kept\"") + 1
+      val why = s"$file is not UTF-8 text: the byte at offset $offset, 0xE9, is no part of a UTF-8 character; " +
+        "save the file as UTF-8"
+      name match {
+        case TaskRunRecord.FileName => assertEquals(Left(s"unreadable: $why"), TaskRunRecord.load(dir))
+        case "job.json" => assertEquals(Left(s"unreadable: $why"), JobRunRecord.load(file))
+        case _ => assertEquals(None, com.transformer.core.metrics.TaskMetricsRecord.read(dir))
+      }
+    }
+  }
+
   /** Every path a `job.json` holds is absolute, as README says, a relative
     * output's too: `perfManifest` held `relout/t/_perf.json` beside an
     * absolute `runFile` (plans/testing/30, finding 6). */

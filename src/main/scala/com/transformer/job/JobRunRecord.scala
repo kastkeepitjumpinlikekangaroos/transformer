@@ -1,6 +1,6 @@
 package com.transformer.job
 
-import com.transformer.core.{Json, JsonArray, JsonNull, JsonValue}
+import com.transformer.core.{Json, JsonArray, JsonNull, JsonValue, TextFile}
 
 import java.nio.file.{Files, Path, StandardCopyOption}
 import java.time.Instant
@@ -120,7 +120,7 @@ object JobRunRecord {
     if (!Files.isRegularFile(file)) return Left("missing")
     try {
       val ctx = s"job.json at $file"
-      val obj = Json.parse(Files.readString(file)).asObject(ctx)
+      val obj = Json.parse(TextFile.read(file)).asObject(ctx)
       TaskRunRecord.checkVersion(obj, SchemaVersion, ctx)
       val tasks = obj.get("tasks") match {
         case Some(JsonArray(items)) =>

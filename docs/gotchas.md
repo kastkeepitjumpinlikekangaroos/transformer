@@ -2152,6 +2152,20 @@ ship a fix or move something from "not done" to "done".
   both read through, and a number the type cannot hold is none of its values
   (plans/robustness/24); `csv_fuzz_test`'s cast property holds the two readers
   to one answer, so a third grammar fails it.
+- **A script's encoding was each door's own — fixed.** `transformer query
+  --file` on a Latin-1 file died with an uncaught `MalformedInputException`
+  and a Java stack trace, `.read` of one said `Error: Input length = 1`, a
+  byte-order mark failed a script by `--file` or standard input with a
+  lexical error at line 1, column 1, and standard input's bytes that are not
+  UTF-8 were each replaced by U+FFFD, so `printf "SELECT 'caf\xe9'"` answered
+  `caf` and a replacement character with exit 0, where a CSV input fails on
+  the same bytes (plans/testing/24, finding 3). Every door is `core/TextFile`
+  now (decision 2 (a), taken as recommended while the user was away, not yet
+  confirmed): `--file`, `.read`, standard input, a job's SQL and config
+  files, the run records and the GUI's dialogs read UTF-8, a leading mark
+  skipped and a bad byte refused naming the file, or standard input, and its
+  offset. Bytecode rule R12 holds that nothing else reads a file or a stream
+  as text.
 - **Two JSON parsers that had parted — fixed.** The job module read its
   config files and run records with `job/Json.scala`, and the metrics read
   `_perf.json` with `core/metrics/JsonMini.scala`, a copy kept below the job

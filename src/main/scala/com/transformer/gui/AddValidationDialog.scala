@@ -1,5 +1,6 @@
 package com.transformer.gui
 
+import com.transformer.core.TextFile
 import com.transformer.job.JobFiles
 
 import java.nio.file.{Files, Path, Paths}
@@ -39,7 +40,7 @@ object AddValidationDialog {
     val initialSql = validationSqlFile.flatMap { f =>
       try {
         val p = Paths.get(f)
-        if (Files.isRegularFile(p)) Some(Files.readString(p)) else None
+        if (Files.isRegularFile(p)) Some(TextFile.read(p)) else None
       } catch {
         case NonFatal(_) => None
       }

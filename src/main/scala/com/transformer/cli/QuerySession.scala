@@ -2,7 +2,7 @@ package com.transformer.cli
 
 import com.transformer.cli.SqlScript.{Piece, Statement}
 import com.transformer.core.{Catalog, CatalogView, ColumnarBatch, DataType, ExecutedQuery, ExecutionOptions,
-  OptionValues, ParallelDrain, PathScheme, QueryStoppedException, Schema}
+  OptionValues, ParallelDrain, PathScheme, QueryStoppedException, Schema, TextFile}
 import com.transformer.gui.{JobSession, RunState, ViewKind}
 import com.transformer.job.{InputFilePath, InputResolver, TaskDag, TaskRunRecord}
 import com.transformer.read.csv.PathGlob
@@ -606,7 +606,7 @@ final class QuerySession {
           if (reading >= MaxReadDepth) throw new IllegalArgumentException(
             s".read runs scripts inside each other at most $MaxReadDepth deep")
           reading += 1
-          try if (!runScript(Files.readString(path), io)) throw new ScriptFailed
+          try if (!runScript(TextFile.read(path), io)) throw new ScriptFailed
           finally reading -= 1
         case _ => usage
       }

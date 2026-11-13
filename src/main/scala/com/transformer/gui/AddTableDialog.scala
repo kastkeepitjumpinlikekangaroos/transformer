@@ -1,5 +1,6 @@
 package com.transformer.gui
 
+import com.transformer.core.TextFile
 import com.transformer.job.{JobFiles, SQLTask}
 
 import java.nio.file.{Files, Path}
@@ -177,7 +178,7 @@ object AddTableDialog {
     task.sqlFile.flatMap { f =>
       try {
         val p = java.nio.file.Paths.get(f)
-        if (Files.isRegularFile(p)) Some(Files.readString(p)) else None
+        if (Files.isRegularFile(p)) Some(TextFile.read(p)) else None
       } catch {
         case NonFatal(_) => None
       }

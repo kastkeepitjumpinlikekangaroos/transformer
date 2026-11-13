@@ -134,3 +134,4 @@ utc	commit	tree	check	seed	seeds	jobs	outcome	seconds	slowest
 2026-11-13T05:31:56Z	e53e6b23bd17c7232c181f71a9a77bed3b9b6490	dirty	default	-	-	-	red //src/test/scala/com/transformer/sql/plan:semantics_tables_test=FAILED	280	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 118/300s 39%
 2026-11-13T05:38:13Z	e53e6b23bd17c7232c181f71a9a77bed3b9b6490	dirty	default	-	-	-	green	303	//src/test/scala/com/transformer/slt:slt_test 114/300s 38%
 2026-11-13T05:46:53Z	a2ad0678d06f818aabd755130056656a70fc9c72	dirty	default	-	-	-	green	304	//src/test/scala/com/transformer/slt:slt_test 108/300s 36%
+2026-11-13T05:55:12Z	6b090fcff4b2108a5fb75931305d34bafe8b5ca3	dirty	default	-	-	-	green	295	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 121/300s 40%
