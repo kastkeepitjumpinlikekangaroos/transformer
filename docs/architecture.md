@@ -1431,6 +1431,24 @@ reads at most `2^(31 - SlotShift)` partitions, 131,072, refused past it.
 The properties that draw them, and the guards that hold each draw to its far
 side, are in [testing.md](testing.md#sizes-drawn-small).
 
+**Drawn for the whole suite.** Each default above is read through
+`core/Metamorphic` (`int` or `long`: a name, the default, the legal range).
+Without a seed it is the default. Under `-Dtransformer.metamorphic=<seed>`
+(`--config=metamorphic`, an internal setting, read once per JVM) each is
+drawn from its range by a generator seeded from the seed and the size's name,
+so every JVM given a seed draws the same sizes whatever it reads first: the
+default a quarter of the time, else a value whose bit length is drawn evenly,
+so a buffer of a few bytes is as likely as one of a megabyte. The ranges: a
+CSV buffer and block, 1 byte to 1 MB; a chunk, 1 row to a batch; a parquet
+page, 1 byte to 1 MB and 1 to 20,000 rows, its dictionary 1 byte to 1 MB; the
+spill buckets, 1 to 64; a query's default spill threshold, 1 MiB to the
+formula (below 1 MiB a test of a few thousand rows passes `spill_max_runs`).
+The batch capacity and the pool are settings of their own, with fixed
+configurations (`batch1`, `batch2`, `serial`). A size drawn is printed to the
+standard error stream at its first use, and the fuzz harness's failure
+report lists every size drawn and the seed to replay it with
+(`Metamorphic.describe`); rules R6 and R7 allow the draw and the print.
+
 ### 4. Run records and historical-run discovery
 
 The runner persists a per-task `_run.json` for **every termination status**
@@ -2786,7 +2804,8 @@ engine and multiply each one across execution modes:
   (`skipif transformer <id>`) and still runs once, so a skip that no longer
   diverges fails.
 - **Whole-suite configurations** (`.bazelrc` `--config=batch1`, `batch2`,
-  `sharded`, `serial`, `zone`, `hashzero`, `verify`, `leaks`, `chaos`): the whole suite under one
+  `sharded`, `serial`, `zone`, `hashzero`, `verify`, `leaks`, `chaos`,
+  `metamorphic`): the whole suite under one
   JVM-wide setting apiece, the batch capacity among them, as DuckDB runs its
   tests at a vector size of 2, every key hash 0 (`KeyHash` in
   `core/HashKeys.scala`, which every hash site goes through: the key wrappers
@@ -2795,9 +2814,10 @@ engine and multiply each one across execution modes:
   build does, and every batch every operator emits checked against its schema
   (§2d), as DuckDB's debug builds verify every vector, and what each test
   JVM leaves open audited at its exit (§3h), as Spark's `DebugFilesystem`
-  fails a test that leaves a stream open, and every handoff between threads
-  perturbed by a seed (§3i). A test that depends on a default says so with
-  `assumeTrue`.
+  fails a test that leaves a stream open, every handoff between threads
+  perturbed by a seed (§3i), and every size the engine holds drawn by a seed
+  (§3k), as CockroachDB's metamorphic constants are. A test that depends on a
+  default says so with `assumeTrue`.
 
 Formats, modes, the corpus and how to write a script are in
 [testing.md](testing.md#sql-logic-tests).

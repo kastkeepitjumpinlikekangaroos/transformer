@@ -124,6 +124,19 @@ scala_junit_test(
 )
 
 # The same on a pool of one thread.
+# Metamorphic's draw (plans/testing/21, W3): one value a seed and a size's
+# name, within the size's range, the default a quarter of the time, every bit
+# length about as often; off, the default.
+scala_junit_test(
+    name = "metamorphic_test",
+    srcs = ["MetamorphicTest.scala"],
+    suffixes = ["Test"],
+    deps = [
+        "//src/main/scala/com/transformer/core",
+        "@maven//:junit_junit",
+    ],
+)
+
 scala_junit_test(
     name = "parallel_drain_serial_test",
     srcs = ["ParallelDrainTest.scala"],

@@ -252,7 +252,10 @@ object BytecodeRules {
     allowed = Seq(
       Allow("com.transformer.core.Faults$", "fire",
         "plans/testing/06's fault hook: an armed halt says where it halts and ends the JVM, the crash it injects, " +
-          "only where a test armed it")),
+          "only where a test armed it"),
+      Allow("com.transformer.core.Metamorphic$", "report",
+        "decided (plans/testing/21, W3): under -Dtransformer.metamorphic a size drawn is printed at its first use, " +
+          "so a failing test's log says what was drawn; off unless the setting is set")),
     held = Seq(
       Allow("com.transformer.core.LeakAudit$", "exit",
         "held: plans/testing/17's exit audit, on only under -Dtransformer.audit_leaks, prints what a JVM left open " +
@@ -332,7 +335,11 @@ object BytecodeRules {
       "would not repeat.",
     allowed = Seq(
       Allow("com.transformer.sql.plan.Funcs$", "apply", "decided: RAND() and RAND(seed), the one random source"),
-      Allow("com.transformer.sql.plan.Funcs$$anon$1", "initialValue", "RAND()'s generator, one per thread")),
+      Allow("com.transformer.sql.plan.Funcs$$anon$1", "initialValue", "RAND()'s generator, one per thread"),
+      Allow("com.transformer.core.Metamorphic$", "draw",
+        "decided (plans/testing/21, W3): under -Dtransformer.metamorphic a size is drawn from a generator seeded " +
+          "from the seed and its name, once a JVM; it moves a buffer's, a chunk's or a page's size, never a value, " +
+          "and is off unless the setting is set")),
     held = Seq(
       Allow("com.transformer.core.Chaos$", "draw",
         "held: plans/testing/17's chaos points draw nothing, a yield or a sleep from a generator seeded per thread " +

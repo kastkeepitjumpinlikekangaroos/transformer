@@ -285,9 +285,14 @@ object ParquetWriter {
   }
 
   object PageSizes {
-    /** parquet-mr's: pages of 1 MB or 20,000 rows, dictionaries of 1 MB. */
-    val Default: PageSizes =
-      PageSizes(DEFAULT_PAGE_SIZE, ParquetProperties.DEFAULT_PAGE_ROW_COUNT_LIMIT, ParquetProperties.DEFAULT_DICTIONARY_PAGE_SIZE)
+    /** parquet-mr's: pages of 1 MB or 20,000 rows, dictionaries of 1 MB; each
+      * a draw from 1 to it under `transformer.metamorphic` (`Metamorphic`). */
+    val Default: PageSizes = PageSizes(
+      Metamorphic.int("parquet_page_bytes", DEFAULT_PAGE_SIZE, 1, DEFAULT_PAGE_SIZE),
+      Metamorphic.int("parquet_page_rows", ParquetProperties.DEFAULT_PAGE_ROW_COUNT_LIMIT, 1,
+        ParquetProperties.DEFAULT_PAGE_ROW_COUNT_LIMIT),
+      Metamorphic.int("parquet_dictionary_bytes", ParquetProperties.DEFAULT_DICTIONARY_PAGE_SIZE, 1,
+        ParquetProperties.DEFAULT_DICTIONARY_PAGE_SIZE))
   }
 
   /** The Hadoop configuration every writer starts from, which parquet-mr

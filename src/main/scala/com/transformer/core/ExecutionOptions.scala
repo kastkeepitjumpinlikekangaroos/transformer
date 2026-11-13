@@ -70,13 +70,15 @@ object ExecutionOptions {
     * clear error before exhausting disk. */
   val DefaultSpillMaxRuns: Int = 1000
 
-  /** The rows a chunk of a sort's or a window's rows holds: a batch's. Before
-    * [[Default]], whose construction reads it. */
-  val DefaultChunkRows: Int = ColumnarBatch.DefaultCapacity
+  /** The rows a chunk of a sort's or a window's rows holds: a batch's, or a
+    * draw from 1 to it under `transformer.metamorphic` ([[Metamorphic]]).
+    * Before [[Default]], whose construction reads it. */
+  val DefaultChunkRows: Int =
+    Metamorphic.int("chunk_rows", ColumnarBatch.DefaultCapacity, 1, ColumnarBatch.DefaultCapacity)
 
-  /** The buckets a spilling join or window routes its rows to. Before
-    * [[Default]]. */
-  val DefaultSpillBuckets: Int = 16
+  /** The buckets a spilling join or window routes its rows to: 16, or a draw
+    * from 1 to 64 under `transformer.metamorphic`. Before [[Default]]. */
+  val DefaultSpillBuckets: Int = Metamorphic.int("spill_buckets", 16, 1, 64)
 
   /** The default [[ExecutionOptions.stopped]]: one value, so options that
     * leave it alone are equal. */

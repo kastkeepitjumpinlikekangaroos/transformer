@@ -114,11 +114,16 @@ object Props {
   }
 
   private def fail[A](name: String, seed: Seed, minimized: A, failure: Throwable): Nothing = {
-    val repro = s"--jvmopt='-Dfuzz.seed=${seed.value} -Dfuzz.seeds=1'"
+    // Under --config=metamorphic the sizes the engine drew are part of the
+    // repro: the seed they were drawn from, and what each was.
+    val sizes = com.transformer.core.Metamorphic.seed.fold("")(s => s" -Dtransformer.metamorphic=$s")
+    val repro = s"--jvmopt='-Dfuzz.seed=${seed.value} -Dfuzz.seeds=1$sizes'"
     val from = if (seed.replayed) s", a seed of ${Replay.Resource}, replayed before the block" else ""
+    val drawn =
+      if (com.transformer.core.Metamorphic.enabled) s"\n  sizes drawn: ${com.transformer.core.Metamorphic.describe}" else ""
     val msg =
       s"""[fuzz:$name] property failed.
-         |  seed = ${seed.value}   (reproduce: bazel test <target> $repro$from)
+         |  seed = ${seed.value}   (reproduce: bazel test <target> $repro$from)$drawn
          |  minimized counterexample:
          |    $minimized
          |  original failure: ${failure.getClass.getName}: ${failure.getMessage}""".stripMargin

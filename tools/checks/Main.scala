@@ -15,12 +15,14 @@ object Main {
 
   private val Usage =
     """usage: tools/checks/checks <command> [options]
-      |  run <check>...         default, a configuration of .bazelrc (batch1, ..., chaos), campaign:<name>,
-      |                         examples, or all of them
-      |      --seed N           a campaign's base seed (by default the seed of the day), or chaos's seed
+      |  run <check>...         default, a configuration of .bazelrc (batch1, ..., chaos, metamorphic),
+      |                         campaign:<name>, examples, or all of them
+      |      --seed N           a campaign's base seed (by default the seed of the day), or chaos's or
+      |                         metamorphic's seed (by default .bazelrc's)
       |      --seeds N          a campaign's seed count (by default its nightly count)
       |      --alone            one test at a time (--local_test_jobs=1): each target's time is its own
-      |  nightly [--date D]     default, every configuration (chaos at the date's seed), examples, then every
+      |  nightly [--date D]     default, every configuration (chaos and metamorphic at the date's seed),
+      |                         examples, then every
       |                         campaign at the seed of the date (D, YYYY-MM-DD, by default today in UTC)
       |  status [--since REF]   each check's last green run and the src/main commits since; the commits since
       |                         REF (by default main) that touch src/main and no file under src/test
@@ -133,10 +135,12 @@ object Main {
         } else
           try {
             val seed = Catalog.seedOfTheDay(date)
-            println(s"nightly $date at ${history.head.take(10)}: campaigns from seed $seed, chaos at seed ${Catalog.chaosSeedOfTheDay(date)}")
+            println(s"nightly $date at ${history.head.take(10)}: campaigns from seed $seed, chaos and metamorphic at " +
+              s"seed ${Catalog.configurationSeedOfTheDay(date)}")
             val runner = start(repo, o.logs, ledger, seedsFile, history)
             val entries = everyCheck.iterator.takeWhile(_ => !runner.isStopped).map { n =>
-              val s = if (n == Catalog.Chaos) Some(Catalog.chaosSeedOfTheDay(date)) else if (n.startsWith("campaign:")) Some(seed) else None
+              val s = if (Catalog.Seeded.contains(n)) Some(Catalog.configurationSeedOfTheDay(date))
+                else if (n.startsWith("campaign:")) Some(seed) else None
               runOne(runner, n, s, None, alone = false, date, bazelrc)
             }.toVector
             summary(entries)
@@ -169,8 +173,9 @@ object Main {
         throw new IllegalArgumentException(s"$count seeds would reach the next day's block; pass --seed")
       runner.campaign(c, seed.getOrElse(Catalog.seedOfTheDay(date)), count)
     } else {
-      val chaos = if (name == Catalog.Chaos) seed.orElse(Catalog.chaosSeed(bazelrc, name)) else None
-      runner.suite(Catalog.configuration(name, if (name == Catalog.Chaos) seed else None), chaos, alone)
+      val seeded = Catalog.Seeded.contains(name)
+      val recorded = if (seeded) seed.orElse(Catalog.configurationSeed(bazelrc, name)) else None
+      runner.suite(Catalog.configuration(name, if (seeded) seed else None), recorded, alone)
     }
 
   private def summary(entries: Seq[Entry]): Int = {

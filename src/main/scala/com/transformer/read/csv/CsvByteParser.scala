@@ -1,5 +1,7 @@
 package com.transformer.read.csv
 
+import com.transformer.core.Metamorphic
+
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.charset.{CharacterCodingException, CodingErrorAction, StandardCharsets}
@@ -353,8 +355,10 @@ private[csv] object CsvByteParser {
   private final val InQuoted = 2
   private final val AfterQuoted = 3
 
-  /** The buffer's first size, 1 MB; a row longer than it doubles it. */
-  val BufferBytes: Int = 1 << 20
+  /** The buffer's first size, 1 MB, or a draw from 1 byte to it under
+    * `transformer.metamorphic` (`Metamorphic`); a row longer than it doubles
+    * it. */
+  val BufferBytes: Int = Metamorphic.int("csv_buffer_bytes", 1 << 20, 1, 1 << 20)
 
   /** The row read that the buffer ended: read it again. */
   private val NeedMore: Option[Array[String]] = Some(Array.empty[String])

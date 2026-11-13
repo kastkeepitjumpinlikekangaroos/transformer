@@ -246,16 +246,25 @@ object Spill {
     if (out.isEmpty) "op" else out
   }
 
-  /** Effective per-operator spill threshold in bytes. If the caller's
-    * `opts.spillThresholdBytes` is set, use it. Otherwise default to
-    * `min(1 GiB, max(64 MiB, maxHeap / 4 / parallelism))`, the JVM's heap
-    * unless one is given (plans/perf/09-spill-to-disk.md). */
-  def effectiveThresholdBytes(opts: ExecutionOptions, parallelism: Int,
-      maxHeap: Long = Runtime.getRuntime.maxMemory()): Long =
-    opts.spillThresholdBytes.getOrElse {
-      val perOp = maxHeap / 4L / math.max(1, parallelism).toLong
-      math.min(1L << 30, math.max(64L << 20, perOp))
-    }
+  /** Effective per-operator spill threshold in bytes: the caller's
+    * `opts.spillThresholdBytes` when set, else [[defaultThresholdBytes]]. */
+  def effectiveThresholdBytes(opts: ExecutionOptions, parallelism: Int): Long =
+    opts.spillThresholdBytes.getOrElse(defaultThresholdBytes(parallelism))
+
+  /** The threshold of a query that names none: [[thresholdFormula]] at this
+    * JVM's heap, or under `transformer.metamorphic` a draw from 1 MiB to it
+    * (`Metamorphic`, plans/testing/21). */
+  def defaultThresholdBytes(parallelism: Int): Long = {
+    val formula = thresholdFormula(parallelism, Runtime.getRuntime.maxMemory())
+    Metamorphic.long("spill_threshold_bytes", formula, math.min(formula, 1L << 20), formula)
+  }
+
+  /** `min(1 GiB, max(64 MiB, maxHeap / 4 / parallelism))`, a parallelism
+    * below 1 read as 1 (plans/perf/09-spill-to-disk.md). */
+  def thresholdFormula(parallelism: Int, maxHeap: Long): Long = {
+    val perOp = maxHeap / 4L / math.max(1, parallelism).toLong
+    math.min(1L << 30, math.max(64L << 20, perOp))
+  }
 }
 
 /** One operator's allocated subdirectory. Use [[newSpillFile]] to mint

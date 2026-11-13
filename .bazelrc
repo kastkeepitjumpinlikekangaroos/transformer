@@ -38,3 +38,10 @@ test:leaks --test_env=JAVA_TOOL_OPTIONS=-Dtransformer.audit_leaks=true
 # does nothing, yields or sleeps 0 to 2 ms, by a generator of its own seeded
 # from the seed. Another seed: --test_env=JAVA_TOOL_OPTIONS=-Dtransformer.chaos=<n>.
 test:chaos --test_env=JAVA_TOOL_OPTIONS=-Dtransformer.chaos=1
+# Every size the engine holds drawn from its legal range by a seed in place of
+# its default, CockroachDB's metamorphic constants (Metamorphic): a CSV
+# parser's buffer and a scan's block, a sort's and a window's chunk, a parquet
+# page and dictionary, the spill buckets and the default spill threshold. Each
+# size drawn is printed at its first use. At night, at the seed of the day:
+# tools/checks/checks run metamorphic --seed <n>.
+test:metamorphic --test_env=JAVA_TOOL_OPTIONS=-Dtransformer.metamorphic=1

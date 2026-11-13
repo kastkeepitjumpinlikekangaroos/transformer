@@ -3137,7 +3137,15 @@ and what a user is told when one SQL file is wrong
 Every size the engine holds is a value its code is given since
 [plans/testing/21](../plans/testing/21-metamorphic-constants.md), and the
 properties draw them small, so the code past each (a refill, a second chunk, a
-fallback) runs in the default suite (architecture §3k). What that reached:
+fallback) runs in the default suite (architecture §3k), and
+`--config=metamorphic` draws them all for the whole suite. Before, no test
+crossed them: the largest test input was 160 KB beside the CSV parser's 1 MB
+buffer, a sort property stopped at 6,000 rows beside a chunk's 8,192 and no
+window test held 5,000, a parquet page needed 20,000 rows or megabytes and a
+number's dictionary 131,073 distinct values, 26 of 30 spilling modes ran at a
+byte, so a flush was one batch and nothing was left to fold, the grace join's
+and the window's 16 buckets and the matrix's pool of 16 never varied, and the
+shard count was 4 wherever it was set. What crossing them reached:
 
 - **A CSV parser whose buffer was smaller than three bytes read a byte-order
   mark as text, and a gzipped file as CSV.** The parser looked for both in

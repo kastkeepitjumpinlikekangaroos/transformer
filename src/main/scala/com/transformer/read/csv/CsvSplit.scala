@@ -1,6 +1,6 @@
 package com.transformer.read.csv
 
-import com.transformer.core.Scheduler
+import com.transformer.core.{Metamorphic, Scheduler}
 
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
@@ -52,9 +52,10 @@ private[csv] object CsvSplit {
 
   /** The bytes of a chunk a scan reads at a time: the first block small, 4
     * KB, so the scans from every state merge early, each next one twice the
-    * last, up to the block's cap, 1 MB. */
+    * last, up to the block's cap, 1 MB, or a draw from 1 byte to it under
+    * `transformer.metamorphic` (`Metamorphic`). */
   val FirstBlockBytes: Int = 1 << 12
-  val BlockBytes: Int = 1 << 20
+  val BlockBytes: Int = Metamorphic.int("csv_block_bytes", 1 << 20, 1, 1 << 20)
 
   /** `file`, of `size` bytes, as ranges of about `target` bytes each: one
     * range when it is no larger. A scan reads at most `blockBytes` at a time

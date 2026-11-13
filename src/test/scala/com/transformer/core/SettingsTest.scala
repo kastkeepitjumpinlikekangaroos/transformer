@@ -17,7 +17,7 @@ class SettingsTest {
     s.valueIn(properties.getOrElse(_, null), environment.getOrElse(_, null))
 
   @Test def eachSettingIsReadFromItsPropertyThenItsEnvironmentTwin(): Unit =
-    All.foreach { s =>
+    Every.foreach { s =>
       val (p, e) = (s.property, s.environmentVariable)
       assertEquals(None, read(s, Map(), Map()))
       assertEquals(Some("7"), read(s, Map(p -> "7"), Map()))
@@ -29,7 +29,7 @@ class SettingsTest {
     }
 
   @Test def eachEnvironmentTwinIsItsPropertyUpperCased(): Unit = {
-    All.foreach { s =>
+    Every.foreach { s =>
       assertTrue(s"${s.property} is a transformer.* name", s.property.matches("""transformer\.[a-z_]+(\.[a-z_]+)*"""))
       assertTrue(s"${s.environmentVariable} is a TRANSFORMER_* name", s.environmentVariable.matches("TRANSFORMER_[A-Z_]+"))
     }
@@ -37,7 +37,8 @@ class SettingsTest {
     assertEquals("TRANSFORMER_SPILL_DIR", SpillDir.environmentVariable)
     assertEquals("TRANSFORMER_SCHEDULER_SHARD_MIN_SIZE", ShardMinSize.environmentVariable)
     assertEquals("TRANSFORMER_MACRO_FORCE_SPILL", ForceSpill.environmentVariable)
-    assertEquals("no two settings share a property", All.size, All.map(_.property).distinct.size)
+    assertEquals("TRANSFORMER_METAMORPHIC", MetamorphicSeed.environmentVariable)
+    assertEquals("no two settings share a property", Every.size, Every.map(_.property).distinct.size)
   }
 
   @Test def eachSettingHasItsDefault(): Unit = {
@@ -50,6 +51,7 @@ class SettingsTest {
     assertEquals(System.getProperty("java.io.tmpdir") + "/transformer-spill", SpillDir.parse(None))
     assertEquals(None, ChaosSeed.parse(None))
     assertEquals(None, Fault.parse(None))
+    assertEquals(None, MetamorphicSeed.parse(None))
   }
 
   /** The pool's threads, and so an exchange's shards, by default: twice the
@@ -78,6 +80,9 @@ class SettingsTest {
     val e = assertThrows(classOf[IllegalArgumentException], () => { val _ = ChaosSeed.parse(Some("x")) })
     assertEquals("transformer.chaos must be a whole number, a seed, not 'x'", e.getMessage)
     assertEquals(Some("commit:1:throw"), Fault.parse(Some("commit:1:throw")))
+    assertEquals(Some(-3L), MetamorphicSeed.parse(Some("-3")))
+    val m = assertThrows(classOf[IllegalArgumentException], () => { val _ = MetamorphicSeed.parse(Some("seven")) })
+    assertEquals("transformer.metamorphic must be a whole number, a seed, not 'seven'", m.getMessage)
   }
 
   /** README's table has a row for each setting, in `All`'s order: its
@@ -92,6 +97,8 @@ class SettingsTest {
     def backticked(cell: String): String = cell.stripPrefix("`").stripSuffix("`")
     assertEquals("README's Settings rows, by property",
       All.map(_.property), rows.map(r => backticked(r.head)))
+    Internal.foreach(s => assertFalse(s"${s.property} is internal, and README does not list it",
+      section.contains(s"`${s.property}`")))
     All.zip(rows).foreach { case (s, row) =>
       assertEquals(s"${s.property}'s environment variable", s.environmentVariable, backticked(row(1)))
       assertEquals(s"${s.property}'s default", s.default, row(2))

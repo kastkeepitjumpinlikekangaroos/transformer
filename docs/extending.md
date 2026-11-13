@@ -1477,6 +1477,38 @@ entry of `src/main/scala/com/transformer/core/Settings.scala`:
 4. A test that varies it runs in a JVM of its own: a target's `jvm_flags`, or
    a `.bazelrc` config for the whole suite ([testing.md](testing.md#whole-suite-configurations)).
 
+A setting only the test configurations set (a seed of `--config=metamorphic`)
+goes in `Settings.Internal` instead of `All`: README's table leaves it out,
+which `core:settings_test` holds, and docs/testing.md's list of internal
+settings has its row.
+
+## Add a tunable size
+
+A size the engine's code holds (a buffer's bytes, a chunk's rows, a page's
+bytes, a count of buckets) is a value its code is given (plans/testing/21,
+architecture §3k):
+
+1. Name its default once, in its owner's companion, and read it there through
+   `Metamorphic.int(name, default, min, max)` (or `long`): its default, or
+   under `--config=metamorphic` a draw from its legal range, `min` the smallest
+   value the code takes, 1 for every size so far.
+2. Give it to the code as a parameter whose default is that value: a
+   constructor's, private to the module when only its tests give it another
+   (`CsvByteParser`'s `bufferBytes`); an `ExecutionOptions` field when a query
+   carries it to an operator a property runs through SQL (`chunkRows`,
+   `spillBuckets`). Refuse a value below `min` as it is given, with a test
+   that reads the message. Read it into a local before an inner loop, as the
+   loops do for a capacity.
+3. Draw it small in the property that covers the code past it, from a stream
+   of the generator's own drawn after everything else, so every seed's case
+   is the one it drew before; add a coverage guard counting the cases at each
+   value and the far side reached (a refill, a second chunk, a fallback), and
+   prove it: a sabotage past the size fails the property and passes it at the
+   old sizes. Add its rows to architecture §3k and testing.md's "Sizes drawn
+   small".
+4. Run the whole suite under `--config=metamorphic` at a few seeds: a test
+   that holds only at the default says so with `assumeTrue` and the reason.
+
 ## Add a bytecode rule
 
 A convention a compiled class can show (a call no module makes, a call one

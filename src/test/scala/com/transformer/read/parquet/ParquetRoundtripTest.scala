@@ -495,7 +495,12 @@ class ParquetRoundtripTest {
     * passes its megabyte partway, after the first page has used it. */
   @Test def ourEncoderWritesWhatParquetMrsWriterWrites(): Unit = {
     val n = 30000
-    val ourChunks = writtenAlikeByBoth(n, TParquetWriter.PageSizes.Default, encodings = true)
+    // parquet-mr's own sizes, which the layouts below are drawn to reach,
+    // whatever --config=metamorphic draws for the writer's default.
+    val parquetMrs = TParquetWriter.PageSizes(org.apache.parquet.column.ParquetProperties.DEFAULT_PAGE_SIZE,
+      org.apache.parquet.column.ParquetProperties.DEFAULT_PAGE_ROW_COUNT_LIMIT,
+      org.apache.parquet.column.ParquetProperties.DEFAULT_DICTIONARY_PAGE_SIZE)
+    val ourChunks = writtenAlikeByBoth(n, parquetMrs, encodings = true)
     // The layouts the rows were drawn to reach.
     def chunk(c: String) = ourChunks.find(_.getPath.toDotString == c).get
     assertTrue(chunk("s").hasDictionaryPage)
@@ -640,7 +645,7 @@ class ParquetRoundtripTest {
       ExternalParquet.Layout(codec = org.apache.parquet.hadoop.metadata.CompressionCodecName.SNAPPY,
         pageSize = sizes.pageBytes, pageRowLimit = sizes.pageRows, dictionaryPageSize = sizes.dictionaryBytes))
     assertEquals(s"parquet-mr reads both files alike at $sizes", ExternalParquet.read(theirs), ExternalParquet.read(ours))
-    val back = collectRows(ParquetReader.fromPath(ours.toString))
+    val back = collectRows(ParquetReader.fromPath(ours.toString)).toIndexedSeq
     assertEquals(s"our reader reads our file's rows at $sizes", n, back.size)
     back.indices.foreach { r =>
       schema.fieldNames.zipWithIndex.foreach { case (f, c) =>

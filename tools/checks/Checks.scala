@@ -36,8 +36,10 @@ object Catalog {
 
   val Default: Check.Suite = Check.Suite("default", Vector.empty)
 
-  /** The configuration whose seed a night varies (`transformer.chaos`). */
-  val Chaos = "chaos"
+  /** The configurations a seed sets, each by its setting: `chaos`'s
+    * perturbations and `metamorphic`'s drawn sizes. A night runs each at the
+    * date's seed, and a run records the seed in its ledger line. */
+  val Seeded: Map[String, String] = Map("chaos" -> "transformer.chaos", "metamorphic" -> "transformer.metamorphic")
 
   val FuzzPackage = "//src/test/scala/com/transformer/fuzz"
 
@@ -48,18 +50,18 @@ object Catalog {
     bazelrc.linesIterator.flatMap(l => line.findFirstMatchIn(l).map(_.group(1))).toVector.distinct
   }
 
-  /** The seed a `.bazelrc` configuration's line gives `transformer.chaos`,
-    * if it gives one. */
-  def chaosSeed(bazelrc: String, config: String): Option[Long] = {
-    val line = ("""^test:""" + config + """\s.*-Dtransformer\.chaos=(-?\d+)""").r
+  /** The seed a seeded `.bazelrc` configuration's line gives its setting, if
+    * it gives one. */
+  def configurationSeed(bazelrc: String, config: String): Option[Long] = Seeded.get(config).flatMap { setting =>
+    val line = ("""^test:""" + config + """\s.*-D""" + java.util.regex.Pattern.quote(setting) + """=(-?\d+)""").r
     bazelrc.linesIterator.flatMap(l => line.findFirstMatchIn(l).map(_.group(1).toLong)).toSeq.headOption
   }
 
-  /** The suite under configuration `name`; under `chaos`, a `seed` replaces
-    * the configuration's own (every other flag a test JVM takes is the
-    * configuration's single `JAVA_TOOL_OPTIONS`). */
-  def configuration(name: String, seed: Option[Long]): Check.Suite = seed match {
-    case Some(s) if name == Chaos => Check.Suite(name, Vector(s"--test_env=JAVA_TOOL_OPTIONS=-Dtransformer.chaos=$s"))
+  /** The suite under configuration `name`; under a seeded one, a `seed`
+    * replaces the configuration's own (every other flag a test JVM takes is
+    * the configuration's single `JAVA_TOOL_OPTIONS`). */
+  def configuration(name: String, seed: Option[Long]): Check.Suite = (Seeded.get(name), seed) match {
+    case (Some(setting), Some(s)) => Check.Suite(name, Vector(s"--test_env=JAVA_TOOL_OPTIONS=-D$setting=$s"))
     case _ => Check.Suite(name, Vector(s"--config=$name"))
   }
 
@@ -101,6 +103,7 @@ object Catalog {
 
   val MaxNightlySeeds: Int = 1000000
 
-  /** A night's chaos seed: the date's digits (2026-11-10 is 20261110). */
-  def chaosSeedOfTheDay(date: LocalDate): Long = seedOfTheDay(date) / 1000000L
+  /** A night's seed for a seeded configuration: the date's digits (2026-11-10
+    * is 20261110). */
+  def configurationSeedOfTheDay(date: LocalDate): Long = seedOfTheDay(date) / 1000000L
 }

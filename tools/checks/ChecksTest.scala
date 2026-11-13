@@ -178,7 +178,7 @@ class ChecksTest {
 
   @Test def eachNightDrawsItsOwnSeeds(): Unit = {
     assertEquals(20261110000000L, Catalog.seedOfTheDay(LocalDate.parse("2026-11-10")))
-    assertEquals(20261110L, Catalog.chaosSeedOfTheDay(LocalDate.parse("2026-11-10")))
+    assertEquals(20261110L, Catalog.configurationSeedOfTheDay(LocalDate.parse("2026-11-10")))
     assertEquals(20261231000000L, Catalog.seedOfTheDay(LocalDate.parse("2026-12-31")))
     assertEquals(20270101000000L, Catalog.seedOfTheDay(LocalDate.parse("2027-01-01")))
     // A night's block, its seed of the day and the campaign's count, never
@@ -188,12 +188,16 @@ class ChecksTest {
 
   @Test def theConfigurationsAreTheBazelrcs(): Unit = {
     val bazelrc = Files.readString(Paths.get(".bazelrc"), StandardCharsets.UTF_8)
-    assertEquals(Vector("batch1", "batch2", "sharded", "serial", "zone", "hashzero", "verify", "leaks", "chaos"),
-      Catalog.configurations(bazelrc))
-    assertEquals(Some(1L), Catalog.chaosSeed(bazelrc, "chaos"))
-    assertEquals(None, Catalog.chaosSeed(bazelrc, "batch1"))
+    assertEquals(Vector("batch1", "batch2", "sharded", "serial", "zone", "hashzero", "verify", "leaks", "chaos",
+      "metamorphic"), Catalog.configurations(bazelrc))
+    assertEquals(Some(1L), Catalog.configurationSeed(bazelrc, "chaos"))
+    assertEquals(Some(1L), Catalog.configurationSeed(bazelrc, "metamorphic"))
+    assertEquals(None, Catalog.configurationSeed(bazelrc, "batch1"))
     assertEquals(Check.Suite("chaos", Vector("--test_env=JAVA_TOOL_OPTIONS=-Dtransformer.chaos=7")),
       Catalog.configuration("chaos", Some(7L)))
+    assertEquals(Check.Suite("metamorphic", Vector("--test_env=JAVA_TOOL_OPTIONS=-Dtransformer.metamorphic=7")),
+      Catalog.configuration("metamorphic", Some(7L)))
+    assertEquals(Check.Suite("metamorphic", Vector("--config=metamorphic")), Catalog.configuration("metamorphic", None))
     assertEquals(Check.Suite("batch1", Vector("--config=batch1")), Catalog.configuration("batch1", Some(7L)))
   }
 

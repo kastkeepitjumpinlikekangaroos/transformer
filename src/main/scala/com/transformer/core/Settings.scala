@@ -18,9 +18,12 @@ import java.util.Locale
   * configurations").
   *
   * README's "Settings" table says what each one sets, with its twin and its
-  * default, and `core:settings_test` holds the table to [[All]]. Rule R8 of
-  * `bytecode:bytecode_rules_test` holds that no other class of the engine
-  * reads a system property or an environment variable, or names a setting. */
+  * default, and `core:settings_test` holds the table to [[All]]. An internal
+  * setting, one only the test configurations set ([[Internal]]), is read the
+  * same way and listed in docs/testing.md instead, and README's table holds
+  * none. Rule R8 of `bytecode:bytecode_rules_test` holds that no other class
+  * of the engine reads a system property or an environment variable, or
+  * names a setting. */
 object Settings {
 
   /** A setting: its system property, its default as README's table writes
@@ -122,7 +125,22 @@ object Settings {
     * which `Faults` reads (docs/testing.md, "Fault points"). */
   val Fault: Setting[Option[String]] = new Setting[Option[String]]("transformer.fault", "none", identity)
 
-  /** Every setting, in README's order. */
+  /** The seed every size of the engine is drawn from in place of its
+    * default (`Metamorphic`, `--config=metamorphic`, plans/testing/21), a
+    * whole number; off when unset. Internal: a user has no use for a CSV
+    * buffer of three bytes. */
+  val MetamorphicSeed: Setting[Option[Long]] = new Setting[Option[Long]]("transformer.metamorphic", "off",
+    _.map(s => s.toLongOption.getOrElse(throw new IllegalArgumentException(
+      s"transformer.metamorphic must be a whole number, a seed, not '$s'"))))
+
+  /** Every setting a user sets, in README's order. */
   val All: Seq[Setting[_]] = Seq(BatchCapacity, Parallelism, ShardCount, ShardMinSize, BroadcastThreshold,
     MetricsEnabled, ForceSpill, SpillDir, HashZero, Verify, AuditLeaks, ChaosSeed, Fault)
+
+  /** Every internal setting, which docs/testing.md lists and README's table
+    * leaves out. */
+  val Internal: Seq[Setting[_]] = Seq(MetamorphicSeed)
+
+  /** Every setting, documented and internal. */
+  val Every: Seq[Setting[_]] = All ++ Internal
 }
