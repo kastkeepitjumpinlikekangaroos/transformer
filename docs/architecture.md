@@ -1081,14 +1081,19 @@ Both directions skip the `Group`/`SimpleGroup` row-object model that
   check, so a borderline first page can decide the dictionary the other
   way); each page's statistics parquet-mr's own `Statistics`, fed each
   distinct value of a dictionary page once (a minimum and a maximum do not
-  change when a value comes again). Its dictionary is keyed on the value (a
+  change when a value comes again), a FLOAT's or DOUBLE's NaN left out, as
+  the format's rule for writers says (decision 2 (a) of plans/testing/25;
+  parquet-mr's comparator made NaN every such chunk's maximum), and a page of
+  NaN and no other number given to parquet-mr with none, which leaves its
+  chunk no statistics and no column index, where the index could only have
+  called it a page of NULLs. Its dictionary is keyed on the value (a
   long holding an integer or a float's bits, a `String`, found by identity
   first, or a byte array's content), never on a `Binary`. The column writers
   behind parquet-mr's record API took a call a value, a statistics
   comparison, a fallback check and a dictionary lookup keyed on bytes: half
   the CPU of the polymarket job, which runs in 13 s where it ran in 18-20.
   `ourEncoderWritesWhatParquetMrsWriterWrites` holds the two to the same
-  rows, statistics, encodings and dictionary pages, and to the same rows,
+  rows, statistics (a float's NaN aside), encodings and dictionary pages, and to the same rows,
   statistics and value counts at page and dictionary sizes a test's rows
   cross (`ParquetWriter.PageSizes`, §3k). Once its pages reach the
   row group size, `seal` encodes the last pages and the dictionary pages (all
@@ -1197,7 +1202,8 @@ code units, and the two orders differ only where a character from U+E000 to
 U+FFFF meets a surrogate pair (`ordersAlike`). A FLOAT or DOUBLE column pushes
 `<`, `<=` and `=` only, and none against a zero or NaN literal
 (`floatComparisonPushes`): a file's statistics may leave NaN out of a
-column's bounds, as Arrow's do, and the engine orders it above every number,
+column's bounds, as Arrow's and the engine's own do, and the engine orders it
+above every number,
 so `>`, `>=` and `<>`, judged by the maximum, could skip a group holding a
 NaN they hold for; a file also orders -0.0 below the 0.0 the engine calls
 equal to it. Nothing pushes on a column whose name holds a dot (`reachable`):

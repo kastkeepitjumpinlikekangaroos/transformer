@@ -622,6 +622,56 @@ class ParquetRoundtripTest {
     assertEquals(Seq("part-00000.parquet"), filesIn(none))
   }
 
+  /** A float's NaN is left out of its chunk's least and greatest values and
+    * its pages' in the column index, as the format's rule for writers says
+    * (decision 2 (a) of plans/testing/25): parquet-mr's comparator orders NaN
+    * above every number, so it was the maximum of every chunk that held one.
+    * A page of NaN and no other number has no bound, and leaves its chunk no
+    * statistics and no column index, which could only call it a page of
+    * NULLs. Every row reads back, by parquet-mr and by our reader. */
+  @Test def aFloatsNaNIsLeftOutOfItsBounds(): Unit = {
+    def bounds(path: Path, column: Int): Option[(Double, Double, Long)] = {
+      val m = ExternalParquet.formatFooter(path).getRow_groups.get(0).getColumns.get(column).getMeta_data
+      if (!m.isSetStatistics) None
+      else {
+        val s = m.getStatistics
+        def value(b: Array[Byte]): Double = {
+          val buf = java.nio.ByteBuffer.wrap(b).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+          if (b.length == 8) buf.getDouble else buf.getFloat.toDouble
+        }
+        Some((value(s.getMin_value), value(s.getMax_value), s.getNull_count))
+      }
+    }
+    def text(rows: Seq[Seq[Any]]): Seq[Seq[String]] = rows.map(_.map(v => if (v == null) null else v.toString))
+    val schema = Schema(Field("d", DataType.DoubleType), Field("f", DataType.FloatType))
+    val rows = Seq(Seq[Any](1.5, Float.NaN), Seq[Any](Double.NaN, 3.0f), Seq[Any](-2.0, null), Seq[Any](null, -1.0f),
+      Seq[Any](Double.NaN, Float.NaN), Seq[Any](0.25, 0.5f))
+    val one = Files.createTempFile("pq-nan-", ".parquet")
+    Files.delete(one)
+    TParquetWriter.writeAll(one, schema, Iterator(makeBatch(schema, rows)))
+    assertEquals(Some((-2.0, 1.5, 1L)), bounds(one, 0))
+    assertEquals(Some((-1.0, 3.0, 1L)), bounds(one, 1))
+    val index = ExternalParquet.formatColumnIndex(one, 0, 0)
+    assertTrue("the chunk of NaN beside numbers has a column index", index.isDefined)
+    assertEquals(java.lang.Boolean.FALSE, index.get.getNull_pages.get(0))
+    def double(b: java.nio.ByteBuffer): Double = b.duplicate.order(java.nio.ByteOrder.LITTLE_ENDIAN).getDouble
+    assertEquals((-2.0, 1.5), (double(index.get.getMin_values.get(0)), double(index.get.getMax_values.get(0))))
+    assertEquals(text(rows), ExternalParquet.read(one))
+    assertEquals(text(rows), text(collectRows(ParquetReader.fromPath(one.toString)).map(r => schema.fieldNames.map(r))))
+
+    // Pages of two rows: 1.0 and 2.0; NaN and NULL; 3.0 and NaN.
+    val single = Schema(Field("d", DataType.DoubleType))
+    val paged = Seq(Seq[Any](1.0), Seq[Any](2.0), Seq[Any](Double.NaN), Seq[Any](null), Seq[Any](3.0), Seq[Any](Double.NaN))
+    val two = Files.createTempFile("pq-nan-page-", ".parquet")
+    Files.delete(two)
+    TParquetWriter.writeAll(two, single, Iterator(makeBatch(single, paged)),
+      pages = TParquetWriter.PageSizes(1 << 20, 2, 1 << 20))
+    assertEquals(None, bounds(two, 0))
+    assertEquals(None, ExternalParquet.formatColumnIndex(two, 0, 0))
+    assertEquals(text(paged), ExternalParquet.read(two))
+    assertEquals(text(paged), text(collectRows(ParquetReader.fromPath(two.toString)).map(r => single.fieldNames.map(r))))
+  }
+
   /** A size below 1 is refused as it is given (decision 3). */
   @Test def aPageSizeBelowOneIsRefused(): Unit = {
     def refused(make: => Any): String = assertThrows(classOf[IllegalArgumentException], () => { val _ = make }).getMessage
@@ -739,8 +789,24 @@ class ParquetRoundtripTest {
     assertEquals(theirChunks.size, ourChunks.size)
     ourChunks.zip(theirChunks).foreach { case (o, t) =>
       val column = o.getPath.toDotString
-      assertEquals(s"$column statistics at $sizes", t.getStatistics, o.getStatistics)
-      assertEquals(s"$column null count at $sizes", t.getStatistics.getNumNulls, o.getStatistics.getNumNulls)
+      if (column == "f") {
+        // The FLOAT column holds NaN, which parquet-mr's writer makes its
+        // maximum, a bound parquet-mr's reader sets aside; ours leaves NaN
+        // out (decision 2 (a) of plans/testing/25), so its bounds are the
+        // infinities every group holds, or, beside a page of NaN alone, it
+        // has none. parquet_writer_fuzz_test holds them to a pass over rows.
+        val raw = ExternalParquet.formatFooter(ours).getRow_groups.get(0).getColumns.get(schema.fieldNames.indexOf("f"))
+          .getMeta_data
+        if (raw.isSetStatistics) {
+          def float(b: Array[Byte]): Float = java.nio.ByteBuffer.wrap(b).order(java.nio.ByteOrder.LITTLE_ENDIAN).getFloat
+          assertEquals(s"f null count at $sizes", t.getStatistics.getNumNulls, raw.getStatistics.getNull_count)
+          assertEquals(s"f bounds at $sizes", (Float.NegativeInfinity, Float.PositiveInfinity),
+            (float(raw.getStatistics.getMin_value), float(raw.getStatistics.getMax_value)))
+        }
+      } else {
+        assertEquals(s"$column statistics at $sizes", t.getStatistics, o.getStatistics)
+        assertEquals(s"$column null count at $sizes", t.getStatistics.getNumNulls, o.getStatistics.getNumNulls)
+      }
       assertEquals(s"$column values at $sizes", t.getValueCount, o.getValueCount)
       if (encodings) {
         assertEquals(s"$column encodings", t.getEncodings, o.getEncodings)

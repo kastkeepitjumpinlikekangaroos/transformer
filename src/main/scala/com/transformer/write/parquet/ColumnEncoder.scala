@@ -35,6 +35,13 @@ import scala.annotation.nowarn
   *     distinct value of a dictionary-encoded page once and every value of a
   *     plain one: a minimum and a maximum do not change when a value comes
   *     again. Its size statistics count the levels and a BINARY's bytes.
+  *   - A FLOAT's or DOUBLE's NaN is left out of a page's minimum and maximum,
+  *     as the format's rule for writers says (decision 2 (a) of
+  *     plans/testing/25): parquet-mr's comparator orders NaN above every
+  *     number, so it was every such chunk's maximum. A page holding NaN and
+  *     no other number has no bound, and is given to parquet-mr with no
+  *     statistics, which leaves its chunk none and no column index: a column
+  *     index could only call such a page one of NULLs.
   *
   * What parquet-mr's writer pays a call a value for (the level writers, the
   * value writer behind a fallback check, a statistics comparison, a size
@@ -97,6 +104,8 @@ private[parquet] final class ColumnEncoder(
   // A BOOLEAN page's values seen, for its statistics.
   private var sawFalse = false
   private var sawTrue = false
+  // Whether a FLOAT or DOUBLE page holds a NaN, which its statistics leave out.
+  private var sawNaN = false
 
   /** The bytes held: the pages written, compressed, and the page being filled,
     * by its values' plain size, as parquet-mr's column store counts it. */
@@ -330,8 +339,12 @@ private[parquet] final class ColumnEncoder(
   private def updateStatsLong(key: Long): Unit = physical match {
     case PrimitiveTypeName.INT32 => stats.updateStats(key.toInt)
     case PrimitiveTypeName.INT64 => stats.updateStats(key)
-    case PrimitiveTypeName.FLOAT => stats.updateStats(java.lang.Float.intBitsToFloat(key.toInt))
-    case PrimitiveTypeName.DOUBLE => stats.updateStats(java.lang.Double.longBitsToDouble(key))
+    case PrimitiveTypeName.FLOAT =>
+      val f = java.lang.Float.intBitsToFloat(key.toInt)
+      if (java.lang.Float.isNaN(f)) sawNaN = true else stats.updateStats(f)
+    case PrimitiveTypeName.DOUBLE =>
+      val d = java.lang.Double.longBitsToDouble(key)
+      if (java.lang.Double.isNaN(d)) sawNaN = true else stats.updateStats(d)
     case other => throw new IllegalStateException(s"a long key for a $other column")
   }
 
@@ -392,7 +405,9 @@ private[parquet] final class ColumnEncoder(
     repetition.add(rows.toLong)
     val sizes = new SizeStatistics(primitive, if (physical == PrimitiveTypeName.BINARY) binaryBytes else 0L,
       repetition, definition)
-    pages.writePage(bytes, rows, rows, stats, sizes, NoLevels, if (optional) Encoding.RLE else NoLevels, encoding)
+    // A page of NaN and no other number has no bound: no statistics.
+    val bounded: Statistics[_] = if (sawNaN && !stats.hasNonNullValue) null else stats
+    pages.writePage(bytes, rows, rows, bounded, sizes, NoLevels, if (optional) Encoding.RLE else NoLevels, encoding)
     rows = 0
     nulls = 0
     nullRows.clear()
@@ -404,6 +419,7 @@ private[parquet] final class ColumnEncoder(
     page += 1
     sawFalse = false
     sawTrue = false
+    sawNaN = false
     firstPage = false
   }
 

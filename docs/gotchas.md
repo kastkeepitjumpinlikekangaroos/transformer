@@ -3406,6 +3406,47 @@ footer as written. Its first seeds found:
   read to its first batch; FilterExec drops the batches it empties, so no
   query of the examples met it
   (`ParquetRoundtripTest.aPartitionWhoseBatchesHoldNoRowsWritesNoPart`).
+- **A float chunk's maximum was NaN.** parquet-mr's float statistics order
+  NaN above every number, so a chunk holding one wrote NaN as its maximum
+  (and as its minimum when it held no number), which the format's rule for
+  writers forbids; parquet-mr's reader and the engine's set such bounds
+  aside, so it cost pruning, not answers, and the column index of such a
+  chunk was dropped. Decision 2 (a) of plans/testing/25: NaN is left out of
+  every minimum and maximum, a chunk's and a page's. A page of NaN and no
+  other number has no bound and is given to parquet-mr with no statistics,
+  which leaves its chunk none and no column index, since the index could only
+  call such a page one of NULLs (seed 2; `ParquetRoundtripTest.aFloatsNaNIsLeftOutOfItsBounds`).
+
+## What the parquet writer property held out (2026-11-13, held for the user)
+
+[plans/testing/25](../plans/testing/25-parquet-writer-under-generated-data.md)'s
+writer property holds every file to what the format says a writer writes;
+two things a reader of the engine's files could meet are choices, held:
+
+- **parquet-mr's own filters skip a NaN row of a file whose bounds leave NaN
+  out.** Decision 2 (a) leaves NaN out of a float chunk's minimum and
+  maximum, as the format's rule for writers says and as Arrow's files do.
+  parquet-mr's statistics filter then judges by the numbers alone, though the
+  format's rule for readers says to set the bounds aside when looking for
+  NaN: `notEq(d, 5.0)` over a row group of `5.0, NaN, 5.0` reads no row, and
+  `not(gt(d, 5.0))`, which parquet-mr rewrites as `ltEq(d, 5.0)`, over one of
+  `7.0, NaN` reads none, where parquet-mr's record filter keeps the NaN row
+  both times (`NaN != 5.0` and `NOT (NaN > 5.0)` hold in its IEEE
+  comparisons); Spark pushes `!=` to parquet-mr as `notEq`. Before, such a
+  chunk's maximum was NaN, which parquet-mr's reader sets aside, so every
+  filter read every row (measured with the writer of d9d23e6 and of the next
+  commit). The engine's own pushdown pushes neither on a float (plans/testing/22).
+  Decision 2 (b), no bounds for a chunk that holds NaN, would lose no row in
+  any reader, at no pruning parquet-mr's reader had before; or the decision
+  stands, and readers of the engine's files are as readers of pyarrow's.
+- **A zero's sign in a chunk's bounds.** The format's rule for writers says
+  a zero minimum is written `-0.0` and a zero maximum `+0.0`; the writer
+  writes the bounds parquet-mr's statistics compute by the total order, so a
+  chunk of only `0.0` has a minimum of `0.0`, and one of only `-0.0` a
+  maximum of `-0.0`. A reader widens them by the format's rule for readers,
+  as parquet-mr's does (and its column index builder does as it writes), and
+  the engine pushes no comparison with a zero. Held as a statistic beyond
+  decision 2's rule.
 
 ## What the literature oracles held out (2026-11-02, held for the user)
 

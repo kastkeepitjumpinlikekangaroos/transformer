@@ -1304,7 +1304,8 @@ new CsvReader(files, CsvOptions(header = false, inferSchema = false, columns = S
   `pruningFailures` metric; under `transformer.verify` it fails the read,
   naming the file and the row group.
 - The float rule. A file's statistics may leave `NaN` out of a column's
-  minimum and maximum (the format says to, and Arrow does), and the engine
+  minimum and maximum (the format says to, Arrow does, and so does the
+  engine's own writer), and the engine
   orders `NaN` above every number, so a row group of `1.0`, `NaN` and `4.0`
   may have a maximum of `4.0` and still hold a row `x >= 4.5` keeps. So on a
   `FLOAT` or `DOUBLE` column only `<`, `<=` and `=` are pushed: `<` and
@@ -1337,6 +1338,22 @@ new CsvReader(files, CsvOptions(header = false, inferSchema = false, columns = S
   (see the options table above); override per-table via `output.json`'s
   `options.compression` — `uncompressed` is the right opt-in for pure
   narrow-numeric tables where dictionary encoding alone is enough.
+- What a footer holds. Each column chunk's statistics: its NULL count, and
+  its least and greatest value by the column's order (an integer, a date, a
+  timestamp or a decimal by its value, a string or bytes by their unsigned
+  bytes, a float by its total order, `-0.0` below `0.0`); each page's in the
+  column index, and each page's place, size and first row in the offset
+  index. A `FLOAT`'s or `DOUBLE`'s `NaN` is left out of every minimum and
+  maximum, as the format says (parquet-mr's own writer makes `NaN` the
+  maximum of every chunk that holds one), so a reader that looks for `NaN`
+  must not use them, as the format also says; a page holding `NaN` and no
+  other number has no bound, and its chunk gets no statistics and no column
+  index. A chunk whose least and greatest values take 4 KB or more together
+  gets no statistics (parquet-mr's limit).
+  parquet-mr's own reader does use them: given `notEq(x, 5.0)`, or `NOT`
+  over `x > 5.0`, it skips a row group of `5.0`s, or of `7.0`, beside a
+  `NaN`, which its own record filter keeps, as it does in a file pyarrow
+  wrote (held for the user, plans/testing/25).
 - Written: `Int` (`INT32`), `Long` (`INT64`), `Float`, `Double`, `Boolean`,
   `String` (`BINARY (STRING)`), `Binary`, `Date` (`INT32 (DATE)`, days),
   `Timestamp` (`INT64 TIMESTAMP(MICROS, true)`) and `DECIMAL(p,s)` in the
