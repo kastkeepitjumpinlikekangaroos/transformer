@@ -91,14 +91,11 @@ object CsvValues {
   }
 
   /** `s` at `dt`'s scale, when it is a number that holds exactly at that
-    * scale and within that precision. */
-  def decimal(s: String, dt: DataType.DecimalType): JBigDecimal = {
-    val atScale =
-      try NumberText.decimal(s).setScale(dt.scale)
-      catch { case NumberText.NotANumber | _: ArithmeticException => throw new Unreadable(dt.name) }
-    if (atScale.precision > dt.precision) throw new Unreadable(dt.name)
-    atScale
-  }
+    * scale and within that precision ([[NumberText.decimal]], which a CAST
+    * reads text by too, rounding where this refuses). */
+  def decimal(s: String, dt: DataType.DecimalType): JBigDecimal =
+    try NumberText.decimal(s, dt, java.math.RoundingMode.UNNECESSARY)
+    catch { case NumberText.NotANumber => throw new Unreadable(dt.name) }
 
   def binary(s: String): Array[Byte] =
     try java.util.Base64.getDecoder.decode(s)
@@ -148,11 +145,14 @@ object CsvValues {
     * (`1e400`, or an integer of 400 digits) is text. */
   private[csv] def classify(s: String): DataType =
     if (NumberText.isInteger(s)) {
-      val digits = s.length - (if (s.charAt(0) == '+' || s.charAt(0) == '-') 1 else 0)
+      val signed = if (s.charAt(0) == '+' || s.charAt(0) == '-') 1 else 0
+      val digits = s.length - signed
       // Leading zeros are no digits of the value.
+      var zeros = 0
+      while (zeros < digits - 1 && s.charAt(signed + zeros) == '0') zeros += 1
       if (digits <= 9 || readsAs(s, int)) DataType.IntType
       else if (digits <= 18 || readsAs(s, long)) DataType.LongType
-      else if (new JBigDecimal(s).precision <= MaxDecimalDigits) WideIntegerType
+      else if (digits - zeros <= MaxDecimalDigits) WideIntegerType
       else if (readsAs(s, double)) DataType.DoubleType
       else DataType.StringType
     }

@@ -1044,7 +1044,7 @@ chosen `job.json` without re-running anything.
   |---|---|
   | `INT`, `BIGINT` | an optional sign and ASCII digits (`007` is 7, `+5` is 5) |
   | `FLOAT`, `DOUBLE` | a plain decimal (`1.5`, `.5`, `5.`, `-1e-5`) the type holds, or `NaN`, `Infinity` and `-Infinity`, which the writer writes; not Java's wider grammar (`1d`, `0x1p3`, ` 1`, non-ASCII digits), and not a number past the type's range or so small it would read as 0 (`1e400`, `1e-400`; `1e40` for a `FLOAT`). A `CAST` from text reads the same grammar |
-  | `DECIMAL(p,s)` (declared, or `DECIMAL(38,0)` inferred) | a plain decimal that holds exactly at scale `s` in `p` digits, read at that scale (`1.5` as `1.50`, and `5.` in a `DECIMAL(38,0)` as 5); one that would round or has more digits fails |
+  | `DECIMAL(p,s)` (declared, or `DECIMAL(38,0)` inferred) | a plain decimal that holds exactly at scale `s` in `p` digits, read at that scale (`1.5` as `1.50`, and `5.` in a `DECIMAL(38,0)` as 5); one that would round or has more digits fails, at once whatever its exponent (`1e100000000`) |
   | `BOOLEAN` | `true` or `false`, in any case; no other word reads as `false` |
   | `DATE` | ISO `yyyy-MM-dd`, a year past 9999 or before 1 with a sign, within a `DATE`'s range (about 5.8 million years either side of 1970) |
   | `TIMESTAMP` | an ISO instant (`Z` or an offset), an ISO date-time with no zone (UTC), or a date alone (midnight UTC), kept to the microsecond toward the past, within a `TIMESTAMP`'s range (about 292,000 years either side of 1970) |
@@ -1721,7 +1721,11 @@ which have none, are errors. Text is read by the grammar CSV reads a decimal by
 (see [CSV](#csv)) and then rounded, so `CAST('-1.5e2' AS DECIMAL(5,1))` is
 -150.0, and text that is no number or is too long for the type is an error
 naming it (`Cannot cast '1e9' to decimal(5,1)`), before the query runs when it
-is a string literal. The cast says the type of what it gives, so it chooses a
+is a string literal. Its value is judged by its digits and its exponent before
+any power of ten is computed, so text of any exponent or length is read at
+once: `'1e100000000'` is that error and `'1e-300000000'` is `0.00` in a
+`DECIMAL(10,2)` (both took longer than anyone waited, from a literal and from
+a column). The cast says the type of what it gives, so it chooses a
 decimal result's type: `CAST(price AS DECIMAL(12,2)) * qty` is typed from
 `DECIMAL(12,2)` by the rules below.
 

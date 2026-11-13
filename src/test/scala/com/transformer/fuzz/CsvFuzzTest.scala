@@ -76,6 +76,41 @@ class CsvFuzzTest {
       }
     }
 
+  /** Text of the number grammar, with an exponent of up to twelve digits, is
+    * read or refused by a CAST and by a CSV column of every numeric type
+    * within a time bound, a refusal in each one's own words. A DECIMAL's text
+    * was read as a `BigDecimal` and its scale set, which computes 10 to the
+    * exponent first: `1e100000000` did not return (plans/testing/24, W1). */
+  @Test def fuzzNumberTextIsReadInBoundedTime(): Unit = {
+    val worker = java.util.concurrent.Executors.newSingleThreadExecutor { (r: Runnable) =>
+      val t = new Thread(r, "bounded-number-read"); t.setDaemon(true); t
+    }
+    try Props.forAll[CsvTextGen.BoundedNumberCase]("number-text-bounded", CsvTextGen.boundedNumberCase,
+      _ => Iterator.empty, count = Props.seedCountOr(DefaultCsvSeeds * 10)) { c =>
+      val reads = worker.submit(new java.util.concurrent.Callable[Unit] {
+        def call(): Unit = c.types.foreach { t =>
+          try t match {
+            case d: DataType.DecimalType => Casts.toWrittenDecimal(c.text, d)
+            case _ => Casts.cast(c.text, DataType.StringType, t)
+          } catch { case _: IllegalArgumentException => () }
+          try CsvValues.parseInto(ColumnVector.allocate(t, 1), 0, c.text, t)
+          catch { case _: CsvValues.Unreadable => () }
+        }
+      })
+      try reads.get(BoundSeconds, java.util.concurrent.TimeUnit.SECONDS)
+      catch {
+        case _: java.util.concurrent.TimeoutException =>
+          throw new AssertionError(s"[number-text-bounded] $c: not read or refused within $BoundSeconds s")
+        case e: java.util.concurrent.ExecutionException => throw e.getCause
+      }
+      ()
+    } finally { val _ = worker.shutdownNow() }
+  }
+
+  /** The time a number's text takes to be read by every numeric type, at
+    * most: microseconds, but for a machine that is busy. */
+  private val BoundSeconds = 5L
+
   /** What a CAST and a CSV column of the case's type read its text as. */
   private def castAndCsv(c: NumberTextCase): (Either[String, Any], Either[String, Any]) = {
     val cast =
@@ -113,6 +148,27 @@ class CsvFuzzTest {
     assertTrue(s"read $read", read > n / 5)
     assertTrue(s"refused $refused", refused > n / 5)
     assertTrue(s"Java-only $javaOnly", javaOnly > n / 20)
+  }
+
+  /** The bounded-time property needs exponents of every length from one
+    * digit to twelve, and a DECIMAL that reads some of its texts and refuses
+    * others, or it holds of texts that never reach the far side. */
+  @Test def boundedNumberCorpusReachesEveryExponentLength(): Unit = {
+    val n = 3000
+    val lengths = mutable.Map.empty[Int, Int].withDefaultValue(0)
+    var decimalRead, decimalRefused = 0
+    (0 until n).foreach { seed =>
+      val c = CsvTextGen.boundedNumberCase(new Rng(seed.toLong))
+      val e = c.text.indexWhere(ch => ch == 'e' || ch == 'E')
+      if (e >= 0) lengths(c.text.substring(e + 1).dropWhile(ch => ch == '+' || ch == '-' || ch == '0').length) += 1
+      val d = c.types.collectFirst { case d: DataType.DecimalType => d }.get
+      if (scala.util.Try(Casts.toWrittenDecimal(c.text, d)).isSuccess) decimalRead += 1 else decimalRefused += 1
+    }
+    println(s"[csv] bounded number corpus over $n seeds: exponent digits ${(1 to 12).map(lengths).mkString(" ")}, " +
+      s"decimal read=$decimalRead refused=$decimalRefused")
+    (1 to 12).foreach(k => assertTrue(s"exponents of $k digits: ${lengths(k)}", lengths(k) > n / 40))
+    assertTrue(s"decimal read $decimalRead", decimalRead > n / 10)
+    assertTrue(s"decimal refused $decimalRefused", decimalRefused > n / 10)
   }
 
   // ---- corpus health ---------------------------------------------------------

@@ -2152,6 +2152,21 @@ ship a fix or move something from "not done" to "done".
   both read through, and a number the type cannot hold is none of its values
   (plans/robustness/24); `csv_fuzz_test`'s cast property holds the two readers
   to one answer, so a third grammar fails it.
+- **A DECIMAL's text with a long exponent hung a CAST and a CSV read —
+  fixed.** `CAST('1e100000000' AS DECIMAL(10,2))` and `'1e-300000000'` were
+  still running after 90 s, a literal as the query bound and a CSV cell as it
+  ran, and so was a wide-integer column whose value past the sample was
+  `1e100000000`: the text was read as a `BigDecimal` and its scale set
+  (`Decimals.fit`, `CsvValues.decimal`), which computes 10 to the exponent
+  first. A DOUBLE cast and a number literal were refused at once. One cell
+  could hang a job. `NumberText.decimal` now judges the text by its digits and
+  exponent before any power of ten is computed: past the type's integer
+  digits it is refused, below a tenth of the scale's last digit it is 0 (a
+  CAST) or refused (a CSV column, which reads exactly), and otherwise at most
+  the type's 38 digits and one more are read, so any text reads in time
+  linear in its length (plans/testing/24, W1). `csv_fuzz_test`'s bounded
+  property reads exponents of up to twelve digits as every numeric type
+  within a time bound, so a reader that computes a power first fails it.
 - **Names, functions and `UPPER` / `LOWER` used to depend on the JVM's locale
   — fixed.** Every name the engine matches without regard to case went through
   `String.toLowerCase()` or `toUpperCase()`, which read the default locale; under

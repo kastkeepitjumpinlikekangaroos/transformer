@@ -3217,6 +3217,43 @@ class SqlEngineTest {
     assertEquals("Cannot cast DATE to DECIMAL(5,2)", bindRejection("SELECT CAST(DATE '2026-01-01' AS DECIMAL(5,2)) AS v FROM ta", cat))
   }
 
+  /** Text cast to a DECIMAL is judged by its digits and exponent before any
+    * power of ten is computed. `CAST('1e100000000' AS DECIMAL(10,2))` and
+    * `'1e-300000000'` were still running after 90 seconds, a literal as the
+    * query bound and a CSV cell as it ran, since the text was read as a
+    * `BigDecimal` and its scale set first (plans/testing/24, finding 1): one
+    * cell could hang a job. Now the first is refused as any number too long
+    * for the type is, and the second is 0 at the type's scale, as `1e-400`
+    * always was. */
+  @Test def textCastToADecimalIsJudgedBeforeAPowerOfTenIsComputed(): Unit = {
+    val cat = new Catalog
+    assertEquals("Cannot cast '1e100000000' to decimal(10,2)",
+      within(10)(bindRejection("SELECT CAST('1e100000000' AS DECIMAL(10,2)) AS v", cat)))
+    assertEquals(Seq(new java.math.BigDecimal("0.00")),
+      within(10)(collectAllRows(SqlEngine.execute("SELECT CAST('1e-300000000' AS DECIMAL(10,2)) AS v", cat)).map(_("v"))))
+    val csv = catalogWith("t" -> CsvReader.fromPath(tmpCsv("t.csv", "s\n1e100000000\n1e-300000000\n").toString, CsvOptions()))
+    assertEquals("Cannot cast '1e100000000' to decimal(10,2)",
+      within(10) {
+        try { collectAllRows(SqlEngine.execute("SELECT CAST(s AS DECIMAL(10,2)) AS v FROM t", csv)); "ran" }
+        catch { case e: IllegalArgumentException => e.getMessage }
+      })
+    assertEquals(Seq(new java.math.BigDecimal("0.00")), within(10)(collectAllRows(SqlEngine.execute(
+      "SELECT CAST(s AS DECIMAL(10,2)) AS v FROM t WHERE s LIKE '%-%'", csv)).map(_("v"))))
+  }
+
+  /** `body`'s result, or a failure once it has run `seconds`: it runs on a
+    * daemon thread, so one that does not return holds neither the test nor
+    * the JVM. */
+  private def within[A](seconds: Int)(body: => A): A = {
+    val result = new java.util.concurrent.atomic.AtomicReference[Either[Throwable, A]]()
+    val thread = new Thread(() => result.set(try Right(body) catch { case e: Throwable => Left(e) }), "time-bound")
+    thread.setDaemon(true)
+    thread.start()
+    thread.join(seconds * 1000L)
+    if (thread.isAlive) throw new AssertionError(s"not done within $seconds s")
+    result.get.fold(e => throw e, identity)
+  }
+
   /** Arithmetic on NULL alone is NULL. A projection or a WHERE, which run on
     * the vector path, threw `IllegalStateException: Arithmetic on null not
     * supported` (and `Unary - on null`), and so did an aggregate over one. A

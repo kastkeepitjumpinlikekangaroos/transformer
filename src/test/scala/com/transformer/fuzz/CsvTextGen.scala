@@ -570,6 +570,35 @@ object CsvTextGen {
     rng.weighted((8, core), (1, " " + core), (1, core + " "))
   }
 
+  // ---- 5. number text of any exponent, read in bounded time ---------------------
+
+  /** Text of the number grammar with an exponent of up to twelve digits, and
+    * the numeric types to read it as: INT, BIGINT, FLOAT, DOUBLE and a DECIMAL
+    * of any precision and scale. */
+  final case class BoundedNumberCase(text: String, types: Seq[DataType]) {
+    override def toString: String = s"BoundedNumberCase(${show(text)} as ${types.mkString(", ")})"
+  }
+
+  def boundedNumberCase(rng: Rng): BoundedNumberCase = {
+    val sb = new StringBuilder
+    if (rng.bool(0.4)) sb.append(rng.oneOf(Seq("+", "-")))
+    def digits(n: Int): String = (0 until n).map(_ => ('0' + rng.between(0, 9)).toChar).mkString
+    val whole = (if (rng.bool(0.2)) "0" * rng.between(1, 3) else "") + digits(rng.weighted((3, rng.between(0, 3)),
+      (2, rng.between(4, 20)), (1, rng.between(21, 45))))
+    val fraction = if (rng.bool(0.5)) "." + digits(rng.weighted((3, rng.between(0, 3)), (1, rng.between(4, 45)))) else ""
+    sb.append(if (whole.isEmpty && fraction.length <= 1) "0" + fraction else whole + fraction)
+    if (rng.bool(0.8)) {
+      sb.append(rng.oneOf(Seq("e", "E"))).append(rng.oneOf(Seq("", "+", "-")))
+      if (rng.bool(0.1)) sb.append("0" * rng.between(1, 4))
+      // An exponent of one to twelve digits, every length about as often.
+      val length = rng.between(1, 12)
+      sb.append(('1' + rng.between(0, 8)).toChar).append(digits(length - 1))
+    }
+    val precision = rng.between(1, 38)
+    BoundedNumberCase(sb.toString, Seq(DataType.IntType, DataType.LongType, DataType.FloatType, DataType.DoubleType,
+      DataType.DecimalType(precision, rng.between(0, precision))))
+  }
+
   // ---- rendering for failure messages --------------------------------------------
 
   /** A string with its control and non-ASCII characters escaped. */

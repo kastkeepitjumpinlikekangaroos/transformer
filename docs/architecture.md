@@ -1424,7 +1424,7 @@ the public constructor takes and whose small values the tests give. Each is
 
 Two sizes are limits, not draws, each crossed by a test of its own (W5): the
 four exponent digits `NumberText`'s fast path reads, past which a number takes
-the JDK's path (`CoreTypesTest`), and the eight packed key columns a NULL byte
+the JDK's path (`NumberTextTest`), and the eight packed key columns a NULL byte
 holds the bits of (`PackedBytesCodec`, `HashKeysTest` to seventeen); a top-n
 reads at most `2^(31 - SlotShift)` partitions, 131,072, refused past it.
 
@@ -1738,8 +1738,11 @@ target's scale whatever its digits, and may name a `DECIMAL` wider than 38
 digits. A query's `CAST(x AS DECIMAL(p,s))` binds to a node of its own,
 `DecimalCastExpr`, which fits every value to the type it names
 (`Casts.toWrittenDecimal`: rounded half up, an error past the precision, text
-read by `NumberText`'s decimal grammar, a number written in the query read as
-written through `decimalConstant`) and names only a type a query can write.
+read by `NumberText.decimal`, which judges it by its digits and exponent before
+any power of ten is computed and reads at most the type's digits and the one a
+rounding reads, as a CSV DECIMAL column reads its fields, a number written in
+the query read as written through `decimalConstant`) and names only a type a
+query can write.
 `PlanValidator` checks that last, and `PlanSql` prints the query's cast as
 itself and the binder's as its operand, which the binder casts again in the
 same place; printing the binder's as a written cast would make it round.

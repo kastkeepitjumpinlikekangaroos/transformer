@@ -176,11 +176,99 @@ object NumberText {
     else (w << 8) | ((e + 64).toLong << 1) | (if (negative) 1L else 0L)
   }
 
-  def decimal(s: String): java.math.BigDecimal = {
-    if (!isDecimal(s)) throw NotANumber
-    // An exponent past an INT's range is no BigDecimal.
-    try new java.math.BigDecimal(s) catch { case _: NumberFormatException => throw NotANumber }
+  /** A plain decimal number as a value of `t`, at its scale: rounded half up
+    * when `rounding` is `HALF_UP`, as a CAST rounds, or, when it is
+    * `UNNECESSARY`, refused unless it holds exactly at that scale, as a CSV
+    * column reads one; and refused when it has more integer digits than `t`
+    * holds (`1e9` for a DECIMAL(5,1)), or a rounding carries it past them.
+    *
+    * The value is judged by its digits and its exponent before any power of
+    * ten is computed: the digits that decide it are at most the type's 38 and
+    * one more, the one a half-up rounding reads, so text of any length or
+    * exponent is read in time linear in its length. `1e100000000` is refused
+    * at once and `1e-300000000` is 0 at the scale; reading the text as a
+    * `BigDecimal` and setting its scale computed 10 to that power first,
+    * which did not return. */
+  def decimal(s: String, t: DataType.DecimalType, rounding: java.math.RoundingMode): java.math.BigDecimal = {
+    require(rounding == java.math.RoundingMode.HALF_UP || rounding == java.math.RoundingMode.UNNECESSARY,
+      s"a decimal's text is read rounding half up or not at all, not $rounding")
+    val n = s.length
+    var i = 0
+    var negative = false
+    if (i < n && (s.charAt(i) == '+' || s.charAt(i) == '-')) { negative = s.charAt(i) == '-'; i += 1 }
+    val intStart = i
+    while (i < n && isDigit(s.charAt(i))) i += 1
+    val intEnd = i
+    var fracStart = i
+    var fracEnd = i
+    if (i < n && s.charAt(i) == '.') {
+      i += 1
+      fracStart = i
+      while (i < n && isDigit(s.charAt(i))) i += 1
+      fracEnd = i
+    }
+    val intLen = intEnd - intStart
+    val len = intLen + (fracEnd - fracStart)
+    if (len == 0) throw NotANumber
+    var exponent = 0L
+    if (i < n && (s.charAt(i) == 'e' || s.charAt(i) == 'E')) {
+      i += 1
+      var negativeExponent = false
+      if (i < n && (s.charAt(i) == '+' || s.charAt(i) == '-')) { negativeExponent = s.charAt(i) == '-'; i += 1 }
+      val start = i
+      while (i < n && isDigit(s.charAt(i))) {
+        // Past this the exponent alone decides the value, so its digits
+        // after are read but not added.
+        if (exponent < MaxDecimalExponent) exponent = exponent * 10 + (s.charAt(i) - '0')
+        i += 1
+      }
+      if (i == start) throw NotANumber
+      if (negativeExponent) exponent = -exponent
+    }
+    if (i != n) throw NotANumber
+
+    // The k-th digit of the number, the point left out, and its power of ten.
+    def digit(k: Long): Int =
+      if (k >= len) 0
+      else if (k < intLen) s.charAt(intStart + k.toInt) - '0'
+      else s.charAt(fracStart + (k - intLen).toInt) - '0'
+    def place(k: Long): Long = exponent + intLen - 1 - k
+    var first = 0
+    while (first < len && digit(first) == 0) first += 1
+    if (first == len) return java.math.BigDecimal.valueOf(0L, t.scale)
+    var last = len - 1
+    while (digit(last) == 0) last -= 1
+    val top = place(first)
+    // More integer digits than the type holds.
+    if (top >= t.precision - t.scale) throw NotANumber
+    if (rounding == java.math.RoundingMode.UNNECESSARY && place(last) < -t.scale) throw NotANumber
+    // Under a tenth of the scale's last digit, which rounds to 0.
+    if (top < -t.scale - 1L) return java.math.BigDecimal.valueOf(0L, t.scale)
+    // The digits from the first down to the scale's last place, at most the
+    // type's precision, and the one after it, which rounds them.
+    val count = (top + t.scale + 1).toInt
+    val unscaled: java.math.BigInteger =
+      if (count <= 18) {
+        var v = 0L
+        var k = 0
+        while (k < count) { v = v * 10 + digit(first.toLong + k); k += 1 }
+        java.math.BigInteger.valueOf(v)
+      } else {
+        val sb = new java.lang.StringBuilder(count)
+        var k = 0
+        while (k < count) { sb.append(('0' + digit(first.toLong + k)).toChar); k += 1 }
+        new java.math.BigInteger(sb.toString)
+      }
+    val rounded = if (digit(first.toLong + count) >= 5) unscaled.add(java.math.BigInteger.ONE) else unscaled
+    val v = new java.math.BigDecimal(if (negative) rounded.negate else rounded, t.scale)
+    if (v.precision > t.precision) throw NotANumber
+    v
   }
+
+  /** An exponent past which a decimal number's value is decided by it alone:
+    * its text cannot hold so many digits that they move its first one back
+    * within a DECIMAL's range. */
+  private final val MaxDecimalExponent = 1000000000000000L
 
   /** Whether a plain decimal number's digits, before its exponent, are other
     * than zeros. */

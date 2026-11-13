@@ -337,14 +337,16 @@ object Casts {
       // Any other number is read exactly, as the decimal it is, an integer at
       // the target's scale: the analyzer casts one to a DECIMAL to compare it
       // with one, where rounding it would change which rows match, or to a
-      // DECIMAL every value of its type fits. A CAST the query writes is
+      // DECIMAL every value of its type fits. Text, which the analyzer never
+      // casts to a DECIMAL (a string beside one is refused), is read as a
+      // CAST the query writes reads it. A CAST the query writes is
       // [[toWrittenDecimal]], which fits every value to its type.
       case t: DataType.DecimalType =>
         v match {
           case d: java.math.BigDecimal => Decimals.fit(d, t)
           case n @ (_: java.lang.Integer | _: java.lang.Long) => toDecimal(n.asInstanceOf[Number]).setScale(t.scale)
           case n: Number if isFinite(n) => toDecimal(n)
-          case s: String => parseNumber(s, to)(NumberText.decimal)
+          case s: String => toWrittenDecimal(s, t)
           case _ => throw new IllegalArgumentException(s"Cannot cast $v to $t")
         }
       case other => throw new IllegalArgumentException(s"CAST to $other not implemented")
@@ -369,10 +371,12 @@ object Casts {
     * integer part has more digits than the type holds. A FLOAT or DOUBLE is
     * read as the decimal it prints as, as everywhere a DECIMAL meets one, and
     * NaN and the infinities, which have no decimal, are errors. Text is read
-    * by the grammar CSV reads a decimal by and then fitted, so text that is no
-    * number, or one too long for the type, is an error naming it, as text
-    * past an INT's range is. A BOOLEAN is 1 or 0, as it is for every number
-    * type. */
+    * by the grammar CSV reads a decimal by, fitted the same way as it is read
+    * ([[NumberText.decimal]], judged by its digits and exponent before any
+    * power of ten is computed, so `'1e100000000'` is refused at once), so
+    * text that is no number, or one too long for the type, is an error naming
+    * it, as text past an INT's range is. A BOOLEAN is 1 or 0, as it is for
+    * every number type. */
   def toWrittenDecimal(v: Any, t: DataType.DecimalType): java.math.BigDecimal = v match {
     // A FLOAT or DOUBLE past the type is named as it prints (1.0E300), not by
     // every digit of its decimal.
@@ -381,10 +385,7 @@ object Casts {
       catch { case _: ArithmeticException => throw new ArithmeticException(s"Decimal overflow: $n does not fit $t") }
     case n: Number if isFinite(n) => Decimals.fit(toDecimal(n), t)
     case n: Number => throw new IllegalArgumentException(s"Cannot cast $n to $t")
-    case s: String =>
-      val d = parseNumber(s, t)(NumberText.decimal)
-      try Decimals.fit(d, t)
-      catch { case _: ArithmeticException => throw new IllegalArgumentException(s"Cannot cast '$s' to $t") }
+    case s: String => parseNumber(s, t)(NumberText.decimal(_, t, java.math.RoundingMode.HALF_UP))
     case b: Boolean => Decimals.fit(if (b) java.math.BigDecimal.ONE else java.math.BigDecimal.ZERO, t)
     case other => throw new IllegalArgumentException(s"Cannot cast $other to $t")
   }

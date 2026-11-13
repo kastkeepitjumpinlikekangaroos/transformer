@@ -24,6 +24,21 @@ scala_junit_test(
     ],
 )
 
+# NumberText, the one grammar a CSV field and a CAST from text read a number
+# by: the fast path and the JDK's read the same doubles and floats over
+# 200,000 texts, an exponent past the fast path's four digits too, and a
+# DECIMAL's text reads as BigDecimal set to the type's scale reads it, a
+# million digits or a twelve-digit exponent within a time bound.
+scala_junit_test(
+    name = "number_text_test",
+    srcs = ["NumberTextTest.scala"],
+    suffixes = ["Test"],
+    deps = [
+        "//src/main/scala/com/transformer/core",
+        "@maven//:junit_junit",
+    ],
+)
+
 # IndexSort, the stable sort of the Ints a sort holds: the permutation
 # Arrays.sort of boxed indices gives under the same comparator, ties included,
 # over 0 to 10^5 elements, heavy ties, input in order and reversed.

@@ -465,4 +465,36 @@ class CsvReaderTest {
     assertEquals(DataType.DoubleType, typeOf("9" * 39))
     assertEquals(DataType.DoubleType, typeOf("99999999999999999999", "0.5"))
   }
+
+  /** A DECIMAL column's text is judged by its digits and exponent before any
+    * power of ten is computed: past the inference sample of a column of wide
+    * integers, `1e100000000` was read as a `BigDecimal` and set to scale 0,
+    * which computes 10 to that power and did not return, and so did a declared
+    * DECIMAL's `1e-300000000` (plans/testing/24, finding 1): one cell could
+    * hang a job. Each fails naming its line now, as any value that does not
+    * fit its column does, and a million digits read at once. */
+  @Test def aDecimalFieldWithAHugeExponentFailsAtOnce(): Unit = {
+    val wide = tmpCsv("wide.csv", "n\n" + (0 until 3).map(i => s"1000000000000000000$i\n").mkString + "1e100000000\n")
+    val msg = within(10)(failure(rows(CsvReader.fromPath(wide.toString, CsvOptions(inferenceSampleRows = 3)))))
+    assertTrue(msg, msg.contains("line 5") && msg.contains("'1e100000000'") && msg.contains("decimal(38,0)"))
+    val small = tmpCsv("small.csv", "d\n1e-300000000\n")
+    val declared = within(10)(failure(rows(CsvReader.fromPath(small.toString, explicit("d" -> DataType.DecimalType(10, 2))))))
+    assertTrue(declared, declared.contains("line 2") && declared.contains("'1e-300000000'"))
+    val long = tmpCsv("long.csv", "d\n1." + "0" * 1000000 + "\n")
+    assertEquals(Seq(Seq(new java.math.BigDecimal("1.00"))),
+      within(10)(rows(CsvReader.fromPath(long.toString, explicit("d" -> DataType.DecimalType(10, 2))))))
+  }
+
+  /** `body`'s result, or a failure once it has run `seconds`: it runs on a
+    * daemon thread, so one that does not return holds neither the test nor
+    * the JVM. */
+  private def within[A](seconds: Int)(body: => A): A = {
+    val result = new java.util.concurrent.atomic.AtomicReference[Either[Throwable, A]]()
+    val thread = new Thread(() => result.set(try Right(body) catch { case e: Throwable => Left(e) }), "time-bound")
+    thread.setDaemon(true)
+    thread.start()
+    thread.join(seconds * 1000L)
+    if (thread.isAlive) throw new AssertionError(s"not done within $seconds s")
+    result.get.fold(e => throw e, identity)
+  }
 }
