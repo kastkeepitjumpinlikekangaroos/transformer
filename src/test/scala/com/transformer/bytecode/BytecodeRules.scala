@@ -190,12 +190,7 @@ object BytecodeRules {
       Allow("com.transformer.sql.plan.Funcs$", "apply",
         "POWER's domain test, math.floor(y) != y: whether an exponent is whole, comparing no two SQL values"),
       Allow("com.transformer.sql.exec.PhysicalPlanner$", "shouldBuildRight",
-        "compares two row estimates to choose a join's build side, no SQL value"),
-      Allow("com.transformer.job.JsonValue", "stringValue",
-        "whether a JSON number is whole, to print it as one; no SQL value"),
-      Allow("com.transformer.job.JsonNumber", "equals", "the case class's synthesized equals of a JSON number"),
-      Allow("com.transformer.core.metrics.JsonMini$JNum", "equals",
-        "the case class's synthesized equals of a JSON number in the metrics' reader")),
+        "compares two row estimates to choose a join's build side, no SQL value")),
     held = Seq(
       Allow("com.transformer.sql.plan.FunctionCatalog$", "Entries",
         "held: POWER's domain test again, math.floor(y) != y, in the catalog's description of when POWER is " +

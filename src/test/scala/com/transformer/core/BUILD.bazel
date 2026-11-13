@@ -24,6 +24,20 @@ scala_junit_test(
     ],
 )
 
+# Json, the one JSON reader and writer (plans/testing/24, W2): RFC 8259's
+# grammar and nothing else, each refusal at a position in the parser's own
+# words, a nesting limit, exact numbers, a key written twice refused, and the
+# writer's every string read back equal.
+scala_junit_test(
+    name = "json_test",
+    srcs = ["JsonTest.scala"],
+    suffixes = ["Test"],
+    deps = [
+        "//src/main/scala/com/transformer/core",
+        "@maven//:junit_junit",
+    ],
+)
+
 # NumberText, the one grammar a CSV field and a CAST from text read a number
 # by: the fast path and the JDK's read the same doubles and floats over
 # 200,000 texts, an exponent past the fast path's four digits too, and a

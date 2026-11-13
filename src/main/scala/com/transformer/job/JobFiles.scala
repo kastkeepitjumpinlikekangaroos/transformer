@@ -1,6 +1,6 @@
 package com.transformer.job
 
-import com.transformer.core.PathScheme
+import com.transformer.core.{Json, PathScheme}
 
 import java.nio.file.{Files, Path, StandardCopyOption}
 import scala.jdk.CollectionConverters._

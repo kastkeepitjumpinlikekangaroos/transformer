@@ -1,6 +1,6 @@
 package com.transformer.job
 
-import com.transformer.core.{PathScheme, TextFile}
+import com.transformer.core.{Json, JsonObject, PathScheme, TextFile}
 import com.transformer.read.csv.PathGlob
 import com.transformer.temporal.TemporalVariables
 

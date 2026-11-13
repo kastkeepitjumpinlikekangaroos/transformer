@@ -1,7 +1,7 @@
 package com.transformer.cli
 
 import com.transformer.core._
-import com.transformer.job.{Json => JsonText}
+import com.transformer.core.{Json => JsonText}
 import com.transformer.read.csv.CsvValues
 import com.transformer.write.csv.{CsvRowWriter, CsvWriteOptions}
 import org.jline.utils.WCWidth

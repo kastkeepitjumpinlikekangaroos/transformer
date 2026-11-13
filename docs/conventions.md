@@ -18,9 +18,10 @@ specific traps.
 - **`ColumnarBatch` is `final`** — don't subclass it.
 - **No emojis** in code or docs unless explicitly requested.
 - **Source files are plain text.** Spell a control character in code (`0.toChar`,
-  or an escape inside a string literal), never as the raw character:
-  `job/Json.scala` once held a raw NUL in a char literal, which made git, `file`
-  and editing tools treat the whole file as binary. Build test text past ASCII
+  or an escape inside a string literal), never as the raw character: the
+  JSON parser (`job/Json.scala` then) once held a raw NUL in a char literal,
+  which made git, `file` and editing tools treat the whole file as binary.
+  Build test text past ASCII
   from code points (`new String(Character.toChars(0x1F600))`,
   `TextPool.text(0xdf)`) for the same reason, and never as a backslash-u
   escape: the editing tools decode one into the raw character as they write

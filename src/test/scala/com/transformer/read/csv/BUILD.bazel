@@ -63,9 +63,8 @@ scala_junit_test(
         "//src/test/data/csv:files",
     ],
     deps = [
-        "//src/main/scala/com/transformer/core",
         # Json reads a case's other reading.
-        "//src/main/scala/com/transformer/job",
+        "//src/main/scala/com/transformer/core",
         "//src/main/scala/com/transformer/read/csv",
         "//src/main/scala/com/transformer/write/csv",
         # CleanRejection's markers of an internal message.

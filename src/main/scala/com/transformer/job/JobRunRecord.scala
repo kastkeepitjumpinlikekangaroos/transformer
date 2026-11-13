@@ -1,5 +1,7 @@
 package com.transformer.job
 
+import com.transformer.core.{Json, JsonArray, JsonNull, JsonValue}
+
 import java.nio.file.{Files, Path, StandardCopyOption}
 import java.time.Instant
 import scala.util.control.NonFatal

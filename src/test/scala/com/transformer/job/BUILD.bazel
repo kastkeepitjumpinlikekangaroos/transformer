@@ -39,16 +39,6 @@ scala_junit_test(
 )
 
 scala_junit_test(
-    name = "json_test",
-    srcs = ["JsonTest.scala"],
-    suffixes = ["Test"],
-    deps = [
-        "//src/main/scala/com/transformer/job",
-        "@maven//:junit_junit",
-    ],
-)
-
-scala_junit_test(
     name = "directory_job_loader_test",
     srcs = ["DirectoryJobLoaderTest.scala"],
     suffixes = ["Test"],

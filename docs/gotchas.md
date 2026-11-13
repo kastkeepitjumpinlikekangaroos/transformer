@@ -1975,10 +1975,10 @@ ship a fix or move something from "not done" to "done".
   fails a run, the task's `_run.json`, the job's `job.json` and the task's
   `_perf.json` were silently never written. The five copies of the escape (the
   two records and `JobFiles`' config writer in `job`, the perf record and its
-  operator tree in `core/metrics`) are now one per JSON reader, `Json.escape`
-  and `JsonMini.escape`, which write such a character as a `\u` hex escape that
-  both readers decode back. Found by the `Hydration` oracle's adversarial task
-  names; regressions in `job/json_test`, `job/data_job_test` and
+  operator tree in `core/metrics`) are now one, `core/Json.escape`, which
+  writes such a character as a `\u` hex escape that the one reader decodes
+  back. Found by the `Hydration` oracle's adversarial task names; regressions
+  in `core/json_test`, `job/data_job_test` and
   `core/metrics/metrics_collector_test`.
 
 - **A failed validation's sample rows have a file of their own.** The runner
@@ -2152,6 +2152,28 @@ ship a fix or move something from "not done" to "done".
   both read through, and a number the type cannot hold is none of its values
   (plans/robustness/24); `csv_fuzz_test`'s cast property holds the two readers
   to one answer, so a third grammar fails it.
+- **Two JSON parsers that had parted — fixed.** The job module read its
+  config files and run records with `job/Json.scala`, and the metrics read
+  `_perf.json` with `core/metrics/JsonMini.scala`, a copy kept below the job
+  module in the dependency graph: one refused a key written twice and the
+  other kept the last, the second's comment said numbers read as a `Long`
+  when they fit where both read a DOUBLE (a count past 2^53 lost digits),
+  and both took Java's grammar for a number and its words for an error
+  (`multiple points`, `For input string: "ZZZZ" under radix 16`), read
+  `"\u-001"` as U+FFFF, accepted a raw tab inside a string, and overflowed the
+  stack on 200,000 nested `[`. The bench tools held two more hand-rolled
+  scanners. `core/Json.scala` is the one now (plans/testing/24, decision 1
+  (a), taken as recommended while the user was away, not yet confirmed):
+  RFC 8259's grammar and nothing else, every refusal `JSON parse error at
+  position N` in its own words, nesting refused past 512 levels (a level is
+  one stack frame of the parser and of the writer, measured on a 512 KB
+  thread), a number kept as its text so a whole one reads back exact, a key
+  written twice refused, and one escape for every writer. A config file
+  stricter JSON refuses fails the job's load as any malformed one did; every
+  example's config and every record format the writer has had (plans/testing/30's
+  fixtures) reads as before. `tools/mutation`'s reader of Bazel's build
+  events stays its own, since that tool links nothing of the engine it
+  mutates.
 - **A template's quarter offset wrapped round — fixed.** `plusQuarters`
   multiplied the offset by 3 unchecked, so `{{ current_quarter +
   6148914691236517206 }}` moved the time by 2 months and rendered `1`, where

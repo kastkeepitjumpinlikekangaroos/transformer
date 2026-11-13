@@ -1,6 +1,6 @@
 package com.transformer.bench
 
-import com.transformer.core.Settings
+import com.transformer.core.{Json, JsonArray, JsonObject, Settings}
 
 import java.nio.file.{Files, Path, Paths}
 import java.time.Instant
@@ -32,9 +32,10 @@ import scala.collection.mutable
   *     flips spill on for every task without touching `output.json`. Lets us
   *     capture the spill-on baseline against the same workload as the
   *     spill-off baseline so the two diff cleanly.
-  *   - **Hand-rolled JSON.** No new Maven dep. The schema is small (per-task
-  *     wall-time stats + operator-level counter medians) so the cost of
-  *     hand-rolling is one method on each side.
+  *   - **The engine's own JSON.** No new Maven dep: the result is written by
+  *     hand (per-task wall-time stats + operator-level counter medians), and
+  *     every JSON file read, `job.json`, `_perf.json` and a result, is read by
+  *     `core/Json`, the one parser the product reads its files by.
   *
   * # Output schema
   *
@@ -334,11 +335,10 @@ object MacroBenchRunner {
           // human-readable run summary surfaces and is the right unit to gate
           // regression on.
           val wall = java.time.Duration.between(r.startedAt, r.finishedAt).toNanos
-          // Extract the operatorTree fragment verbatim from the on-disk
-          // `_perf.json` rather than re-serializing via
-          // `QueryMetrics.serializeFragment` (which is `private[metrics]`).
-          // This also means we get the exact bytes the metrics module wrote,
-          // so a future schema change in QueryMetrics doesn't double-serialize.
+          // The operatorTree as the `_perf.json` holds it, read and written
+          // back by `core/Json`, rather than re-serialized from the record
+          // (`QueryMetrics.serializeFragment` is `private[metrics]`), so a
+          // future schema change in QueryMetrics keeps every field it wrote.
           val opTreeJson =
             try sliceOperatorTreeFragment(Files.readString(perfFile))
             catch { case _: Throwable => "null" }
@@ -348,95 +348,22 @@ object MacroBenchRunner {
     }
   }
 
-  /** Pull just the `perfManifest` array out of a job.json without standing up
-    * a full JSON parser. The shape is simple — an array of strings or
-    * absent — so a hand-rolled scan suffices and keeps the macro bench from
-    * needing to depend on `//src/main/scala/com/transformer/job:job`. */
-  private[bench] def parsePerfManifest(jobJson: String): Vector[String] = {
-    val key = "\"perfManifest\""
-    val keyPos = jobJson.indexOf(key)
-    if (keyPos < 0) return Vector.empty
-    // skip "perfManifest": then whitespace
-    var i = keyPos + key.length
-    while (i < jobJson.length && jobJson.charAt(i) != '[') i += 1
-    if (i >= jobJson.length) return Vector.empty
-    i += 1 // past '['
-    val out = mutable.ArrayBuffer.empty[String]
-    while (i < jobJson.length && jobJson.charAt(i) != ']') {
-      // skip whitespace, commas
-      while (i < jobJson.length && (jobJson.charAt(i) == ' ' || jobJson.charAt(i) == '\n' ||
-        jobJson.charAt(i) == '\t' || jobJson.charAt(i) == '\r' || jobJson.charAt(i) == ',')) i += 1
-      if (i >= jobJson.length || jobJson.charAt(i) == ']') return out.toVector
-      if (jobJson.charAt(i) != '"') return out.toVector
-      i += 1
-      val sb = new java.lang.StringBuilder
-      while (i < jobJson.length && jobJson.charAt(i) != '"') {
-        val c = jobJson.charAt(i)
-        if (c == '\\' && i + 1 < jobJson.length) {
-          // basic unescape — paths shouldn't contain non-ASCII tab/newline
-          // but support the common case.
-          jobJson.charAt(i + 1) match {
-            case '"'  => sb.append('"');  i += 2
-            case '\\' => sb.append('\\'); i += 2
-            case other => sb.append(c); sb.append(other); i += 2
-          }
-        } else {
-          sb.append(c); i += 1
-        }
-      }
-      out += sb.toString
-      i += 1 // past closing quote
+  /** The paths `job.json`'s `perfManifest` lists, read by the one JSON
+    * parser ([[Json]]); none when it lists none. */
+  private[bench] def parsePerfManifest(jobJson: String): Vector[String] =
+    Json.parse(jobJson).asObject("job.json").get("perfManifest") match {
+      case Some(JsonArray(paths)) => paths.map(_.asString("job.json's perfManifest"))
+      case _ => Vector.empty
     }
-    out.toVector
-  }
 
-  /** Slice the `operatorTree` JSON sub-object out of a `_perf.json` payload
-    * verbatim. The metrics module owns the serializer; we just want the bytes
-    * it already wrote so we can embed them in our aggregate output.
-    *
-    * Returns `"null"` when the field is absent (e.g. a task whose body threw
-    * before the operator tree was materialized). */
-  private[bench] def sliceOperatorTreeFragment(perfJson: String): String = {
-    val key = "\"operatorTree\""
-    val keyPos = perfJson.indexOf(key)
-    if (keyPos < 0) return "null"
-    var i = keyPos + key.length
-    while (i < perfJson.length && perfJson.charAt(i) != ':') i += 1
-    if (i >= perfJson.length) return "null"
-    i += 1
-    while (i < perfJson.length && Character.isWhitespace(perfJson.charAt(i))) i += 1
-    if (i >= perfJson.length) return "null"
-    if (perfJson.charAt(i) != '{') {
-      // could be `null` — return that verbatim.
-      val end = math.min(perfJson.length, i + 4)
-      val token = perfJson.substring(i, end)
-      if (token == "null") return "null"
-      return "null"
+  /** The `operatorTree` of a `_perf.json` payload's query, as JSON text
+    * ([[Json.write]]); `"null"` when there is none (e.g. a task whose body
+    * threw before the operator tree was materialized). */
+  private[bench] def sliceOperatorTreeFragment(perfJson: String): String =
+    Json.parse(perfJson).asObject("_perf.json").get("query") match {
+      case Some(q: JsonObject) => q.get("operatorTree").fold("null")(Json.write)
+      case _ => "null"
     }
-    val start = i
-    var depth = 0
-    var inString = false
-    var escape = false
-    while (i < perfJson.length) {
-      val c = perfJson.charAt(i)
-      if (inString) {
-        if (escape) escape = false
-        else if (c == '\\') escape = true
-        else if (c == '"') inString = false
-      } else {
-        c match {
-          case '"' => inString = true
-          case '{' => depth += 1
-          case '}' =>
-            depth -= 1
-            if (depth == 0) return perfJson.substring(start, i + 1)
-          case _ => ()
-        }
-      }
-      i += 1
-    }
-    "null"
-  }
 
   // ---- statistics --------------------------------------------------------
 
@@ -566,7 +493,7 @@ object MacroBenchRunner {
       baseline: Option[Path] = None)
 
   /** One per-iteration sample for one task: the operator-tree-root wall
-    * time and the full operator tree JSON (kept verbatim so we can write
+    * time and the full operator tree JSON (kept as JSON text so we can write
     * the median run's tree into the result file). */
   private[bench] final case class TaskSample(
       wallNanos: Long,

@@ -329,8 +329,11 @@ reach it:
 `DataJob` API. It walks `<jobDir>/inputs/<viewName>/*.json` and
 `<jobDir>/tables/<viewName>/{main.sql,validations/*.sql,output.json}` and emits
 regular `InputFilePath` / `SQLTask` values — there's no separate runtime. The
-JSON parser itself is in `job/Json.scala` (stdlib only — no Jackson, no circe),
-beside `Json.escape`, which every JSON file the module writes goes through.
+JSON parser itself is `core/Json.scala` (stdlib only — no Jackson, no circe),
+the one every JSON file the product reads goes through, beside `Json.escape`,
+which every JSON file it writes goes through: a new key is read from the
+`JsonObject` it gives (RFC 8259's grammar, a key written twice refused), never
+from a parser of its own, and its file through `core/TextFile`.
 
 To accept a new field in an input JSON config:
 1. Add the field to `InputFilePath` (if it isn't there already).

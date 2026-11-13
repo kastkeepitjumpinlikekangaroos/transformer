@@ -225,10 +225,9 @@ navigation hint, not a comprehensive directory listing.
   `MetricsNode.scala` (`Array[LongAdder]` counter container, one per
   operator), `OperatorMetrics.scala` + `QueryMetrics.scala` (immutable
   snapshots + hand-rolled serializers), `TaskMetricsRecord.scala` (the
-  `_perf.json` on-disk record). `JsonMini.scala` is the stdlib-only JSON
-  reader scoped to this package (the `job/` module's `Json.scala` sits
-  above `core/` in the deps DAG; replicating just enough here keeps the
-  dependency graph one-way). See [docs/benchmarking.md](benchmarking.md)
+  `_perf.json` on-disk record, read by `core/Json.scala`, the one JSON
+  reader, which sits in `core/` so the metrics and the `job/` module both
+  reach it). See [docs/benchmarking.md](benchmarking.md)
   for the consumer-facing surface and [architecture.md §2d](architecture.md#2d-per-operator-instrumentation-opt-in)
   for the planner-wrap pattern.
 - `benchmarks/micro/` — JMH microbench harness (Pattern B / programmatic

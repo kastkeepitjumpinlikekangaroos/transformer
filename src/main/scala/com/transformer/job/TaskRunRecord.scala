@@ -1,6 +1,6 @@
 package com.transformer.job
 
-import com.transformer.core.{CatalogView, DataType, Faults, Field, MaterializedView, PathScheme, Schema}
+import com.transformer.core.{CatalogView, DataType, Faults, Field, Json, JsonArray, JsonBool, JsonNumber, JsonObject, JsonString, JsonValue, MaterializedView, PathScheme, Schema}
 import com.transformer.read.csv.{CsvOptions, CsvReader}
 import com.transformer.read.parquet.ParquetReader
 

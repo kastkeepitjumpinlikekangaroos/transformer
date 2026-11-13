@@ -138,7 +138,12 @@ is `true` or `false`, in any case; a size a whole number of bytes, so `64MB` is
 no size) and a `format` other than `csv` or `parquet` each fail the job's load,
 naming the file, the key and what it takes. A misspelt key used to be skipped,
 so a job with `"formatt": "parquet"` or `"partiton_by": ...` ran having done
-something else, and `"spill": "yes"` ran without spill.
+something else, and `"spill": "yes"` ran without spill. A file is JSON as RFC
+8259 has it and nothing else: no comments, no trailing comma, no `NaN`, a
+number with no leading zero or `+`, a string with no tab or line break
+written raw, a `\u` escape of four hex digits, and nesting at most 512
+levels deep; anything else is `JSON parse error at position N: ...`, the
+character it found wrong named in the parser's own words, with the file.
 
 ### Validations
 

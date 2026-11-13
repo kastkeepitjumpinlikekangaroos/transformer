@@ -2,7 +2,7 @@ package com.transformer.read.csv
 
 import com.transformer.core.{ColumnarBatch, DataType, Field, Schema}
 import com.transformer.fuzz.oracle.CleanRejection
-import com.transformer.job.{Json, JsonArray, JsonNull, JsonObject, JsonString, JsonValue}
+import com.transformer.core.{Json, JsonArray, JsonNull, JsonObject, JsonString, JsonValue}
 import com.transformer.slt.Ledger
 import com.transformer.write.csv.{CsvRowWriter, CsvWriteOptions}
 import org.junit.Assert._

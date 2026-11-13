@@ -1,5 +1,7 @@
 package com.transformer.core.metrics
 
+import com.transformer.core.{Json, JsonObject}
+
 import java.nio.file.{Files, Path, StandardCopyOption}
 import java.time.Instant
 
@@ -107,11 +109,11 @@ object TaskMetricsRecord {
     val sb = new java.lang.StringBuilder()
     sb.append("{\n")
     sb.append("  \"schemaVersion\": ").append(r.schemaVersion).append(",\n")
-    sb.append("  \"taskName\": \"").append(JsonMini.escape(r.taskName)).append("\",\n")
-    sb.append("  \"executionTime\": \"").append(JsonMini.escape(r.executionTime.toString)).append("\",\n")
-    sb.append("  \"enqueuedAt\": \"").append(JsonMini.escape(r.enqueuedAt.toString)).append("\",\n")
-    sb.append("  \"startedAt\": \"").append(JsonMini.escape(r.startedAt.toString)).append("\",\n")
-    sb.append("  \"finishedAt\": \"").append(JsonMini.escape(r.finishedAt.toString)).append("\",\n")
+    sb.append("  \"taskName\": \"").append(Json.escape(r.taskName)).append("\",\n")
+    sb.append("  \"executionTime\": \"").append(Json.escape(r.executionTime.toString)).append("\",\n")
+    sb.append("  \"enqueuedAt\": \"").append(Json.escape(r.enqueuedAt.toString)).append("\",\n")
+    sb.append("  \"startedAt\": \"").append(Json.escape(r.startedAt.toString)).append("\",\n")
+    sb.append("  \"finishedAt\": \"").append(Json.escape(r.finishedAt.toString)).append("\",\n")
     sb.append("  \"cpuNanos\": ").append(r.cpuNanos).append(",\n")
     sb.append("  \"allocBytes\": ").append(r.allocBytes).append(",\n")
     sb.append("  \"gcDeltaCount\": ").append(r.gcDeltaCount).append(",\n")
@@ -126,82 +128,64 @@ object TaskMetricsRecord {
     sb.toString
   }
 
-  // ---- parsing (developer-facing only; reuses the job module's Json) ----
+  // ---- parsing (developer-facing only) ------------------------------------
 
-  /** Minimal hand-rolled parser sufficient for tests and developer tooling.
-    * Reuses the [[com.transformer.job.Json]] helpers — this file is in the
-    * `core/metrics` package which is below `job` in the deps DAG, so we
-    * can't import `Json`. We re-implement just enough here to read what we
-    * wrote.
+  /** A `_perf.json` record, read by the one JSON parser ([[Json]]), which the
+    * job module reads its config files and run records by too.
     *
     * Failure mode: throws on malformed JSON or missing required fields; the
     * caller in [[read]] catches everything and returns None. */
   private[metrics] def parse(text: String): TaskMetricsRecord = {
-    val v = JsonMini.parse(text).asObject
-    val sv = v.field("schemaVersion").asLong.toInt
-    val taskName = v.field("taskName").asString
-    val executionTime = Instant.parse(v.field("executionTime").asString)
-    val enqueuedAt = Instant.parse(v.field("enqueuedAt").asString)
-    val startedAt = Instant.parse(v.field("startedAt").asString)
-    val finishedAt = Instant.parse(v.field("finishedAt").asString)
-    val cpuNanos = v.field("cpuNanos").asLong
-    val allocBytes = v.field("allocBytes").asLong
-    val gcDeltaCount = v.field("gcDeltaCount").asLong
-    val gcDeltaNanos = v.field("gcDeltaNanos").asLong
-    val query = v.optField("query").flatMap { jv =>
-      if (jv.isNull) None else Some(parseQuery(jv.asObject))
+    val ctx = FileName
+    val v = Json.parse(text).asObject(ctx)
+    def time(key: String): Instant = Instant.parse(v.field(key, ctx).asString(ctx))
+    val query = v.get("query").flatMap {
+      case com.transformer.core.JsonNull => None
+      case jv => Some(parseQuery(jv.asObject(ctx)))
     }
     TaskMetricsRecord(
-      schemaVersion = sv,
-      taskName = taskName,
-      executionTime = executionTime,
-      enqueuedAt = enqueuedAt,
-      startedAt = startedAt,
-      finishedAt = finishedAt,
+      schemaVersion = Math.toIntExact(v.field("schemaVersion", ctx).asLong(ctx)),
+      taskName = v.field("taskName", ctx).asString(ctx),
+      executionTime = time("executionTime"),
+      enqueuedAt = time("enqueuedAt"),
+      startedAt = time("startedAt"),
+      finishedAt = time("finishedAt"),
       query = query,
-      cpuNanos = cpuNanos,
-      allocBytes = allocBytes,
-      gcDeltaCount = gcDeltaCount,
-      gcDeltaNanos = gcDeltaNanos
+      cpuNanos = v.field("cpuNanos", ctx).asLong(ctx),
+      allocBytes = v.field("allocBytes", ctx).asLong(ctx),
+      gcDeltaCount = v.field("gcDeltaCount", ctx).asLong(ctx),
+      gcDeltaNanos = v.field("gcDeltaNanos", ctx).asLong(ctx)
     )
   }
 
-  private def parseQuery(o: JsonMini.JObj): QueryMetrics = QueryMetrics(
-    parseNanos = o.field("parseNanos").asLong,
-    // Tolerate records written before this phase field existed (default 0).
-    cteMaterializeNanos = o.optField("cteMaterializeNanos").map(_.asLong).getOrElse(0L),
-    optimizeNanos = o.field("optimizeNanos").asLong,
-    physicalPlanNanos = o.field("physicalPlanNanos").asLong,
-    executeNanos = o.field("executeNanos").asLong,
-    operatorTree = parseOperator(o.field("operatorTree").asObject)
-  )
+  private def parseQuery(o: JsonObject): QueryMetrics = {
+    val ctx = s"$FileName's query"
+    QueryMetrics(
+      parseNanos = o.field("parseNanos", ctx).asLong(ctx),
+      // Tolerate records written before this phase field existed (default 0).
+      cteMaterializeNanos = o.get("cteMaterializeNanos").map(_.asLong(ctx)).getOrElse(0L),
+      optimizeNanos = o.field("optimizeNanos", ctx).asLong(ctx),
+      physicalPlanNanos = o.field("physicalPlanNanos", ctx).asLong(ctx),
+      executeNanos = o.field("executeNanos", ctx).asLong(ctx),
+      operatorTree = parseOperator(o.field("operatorTree", ctx).asObject(ctx))
+    )
+  }
 
-  private def parseOperator(o: JsonMini.JObj): OperatorMetrics = {
-    val counters = o.field("counters").asObject
-    val (names, vals) = {
-      val ns = scala.collection.mutable.ArrayBuffer.empty[String]
-      val vs = scala.collection.mutable.ArrayBuffer.empty[Long]
-      counters.fields.foreach { case (k, v) =>
-        ns += k
-        vs += v.asLong
-      }
-      (ns.toArray, vs.toArray)
-    }
-    val children = o.field("children").asArray.iterator
-      .map(c => parseOperator(c.asObject))
-      .toVector
+  private def parseOperator(o: JsonObject): OperatorMetrics = {
+    val ctx = s"$FileName's operator"
+    val counters = o.field("counters", ctx).asObject(ctx).fields
     OperatorMetrics(
-      id = o.field("id").asLong.toInt,
-      name = o.field("name").asString,
-      partition = o.field("partition").asLong.toInt,
-      rowsIn = o.field("rowsIn").asLong,
-      rowsOut = o.field("rowsOut").asLong,
-      batchesIn = o.field("batchesIn").asLong,
-      batchesOut = o.field("batchesOut").asLong,
-      wallNanos = o.field("wallNanos").asLong,
-      counters = vals,
-      counterNames = names,
-      children = children
+      id = Math.toIntExact(o.field("id", ctx).asLong(ctx)),
+      name = o.field("name", ctx).asString(ctx),
+      partition = Math.toIntExact(o.field("partition", ctx).asLong(ctx)),
+      rowsIn = o.field("rowsIn", ctx).asLong(ctx),
+      rowsOut = o.field("rowsOut", ctx).asLong(ctx),
+      batchesIn = o.field("batchesIn", ctx).asLong(ctx),
+      batchesOut = o.field("batchesOut", ctx).asLong(ctx),
+      wallNanos = o.field("wallNanos", ctx).asLong(ctx),
+      counters = counters.valuesIterator.map(_.asLong(ctx)).toArray,
+      counterNames = counters.keysIterator.toArray,
+      children = o.field("children", ctx).asArray(ctx).map(c => parseOperator(c.asObject(ctx)))
     )
   }
 }

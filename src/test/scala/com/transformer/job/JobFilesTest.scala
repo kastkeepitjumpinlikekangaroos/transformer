@@ -1,5 +1,6 @@
 package com.transformer.job
 
+import com.transformer.core.Json
 import org.junit.Assert._
 import org.junit.Test
 

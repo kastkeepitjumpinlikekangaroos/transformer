@@ -1,5 +1,7 @@
 package com.transformer.bench
 
+import com.transformer.core.{Json, JsonArray, JsonNumber, JsonObject, JsonString}
+
 import java.nio.file.{Files, Paths}
 import scala.collection.mutable
 
@@ -81,50 +83,26 @@ object BenchDiff {
   /** Each task's operators, in the order their tree lists them (an
     * operator, then its children), each its name and `rowsOut`: from a bench
     * JSON's `operatorTreeMedian`, which a baseline holds and nothing
-    * compared. An operator's fields come before its children's, so the names
-    * and the rows read in the order written pair up. */
-  def operatorRows(text: String): Map[String, Vector[(String, Long)]] =
-    taskObjects(text).flatMap { obj =>
-      val tree = obj.indexOf("\"operatorTreeMedian\"")
-      extractStringField(obj, "taskName").filter(_ => tree >= 0).map { name =>
-        val treeText = obj.substring(tree)
-        val names = "\"name\"\\s*:\\s*\"([^\"]*)\"".r.findAllMatchIn(treeText).map(_.group(1)).toVector
-        val rows = "\"rowsOut\"\\s*:\\s*(-?\\d+)".r.findAllMatchIn(treeText).map(_.group(1).toLong).toVector
-        name -> names.zip(rows)
+    * compared. */
+  def operatorRows(text: String): Map[String, Vector[(String, Long)]] = {
+    def walk(op: JsonObject): Vector[(String, Long)] =
+      (op.field("name", "an operator").asString("an operator") -> op.field("rowsOut", "an operator").asLong("an operator")) +:
+        op.get("children").map(_.asArray("an operator's children")).getOrElse(Vector.empty)
+          .flatMap(c => walk(c.asObject("an operator")))
+    tasks(text).flatMap { t =>
+      t.get("operatorTreeMedian").collect { case tree: JsonObject =>
+        t.field("taskName", "a task").asString("a task") -> walk(tree)
       }
     }.toMap
-
-  /** The objects of `text`'s `tasks` array, each as its text. */
-  private def taskObjects(text: String): Vector[String] = {
-    val keyPos = text.indexOf("\"tasks\"")
-    if (keyPos < 0) return Vector.empty
-    var i = text.indexOf('[', keyPos)
-    if (i < 0) return Vector.empty
-    i += 1
-    val out = mutable.ArrayBuffer.empty[String]
-    var depth = 0
-    var inString = false
-    var escape = false
-    var objStart = -1
-    while (i < text.length) {
-      val c = text.charAt(i)
-      if (inString) {
-        if (escape) escape = false
-        else if (c == '\\') escape = true
-        else if (c == '"') inString = false
-      } else c match {
-        case '"' => inString = true
-        case '{' => if (depth == 0) objStart = i; depth += 1
-        case '}' =>
-          depth -= 1
-          if (depth == 0 && objStart >= 0) { out += text.substring(objStart, i + 1); objStart = -1 }
-        case ']' if depth == 0 => return out.toVector
-        case _ => ()
-      }
-      i += 1
-    }
-    out.toVector
   }
+
+  /** The objects of a bench JSON's `tasks` array, read by the one JSON parser
+    * ([[Json]]). */
+  private def tasks(text: String): Vector[JsonObject] =
+    Json.parse(text).asObject("a bench result").get("tasks") match {
+      case Some(JsonArray(items)) => items.map(_.asObject("a task"))
+      case _ => throw new IllegalArgumentException("input missing 'tasks' field")
+    }
 
   /** Where `fresh`'s operators return other rows than `baseline`'s, a task
     * at a time: a plan of other operators, named both ways, or an operator's
@@ -226,98 +204,14 @@ object BenchDiff {
     sb.toString
   }
 
-  /** Pull the `tasks` array out of a macro-bench result JSON, returning one
-    * row per task. We hand-roll because the schema is small and re-using
-    * `JsonMini` would force a `core/metrics`-internal API into the public
-    * surface. */
-  private[bench] def parseBenchJson(text: String): Vector[BenchRow] = {
-    // Find "tasks": [ ... ] then walk objects looking for taskName + wallNanosMedian.
-    val key = "\"tasks\""
-    val keyPos = text.indexOf(key)
-    if (keyPos < 0) throw new IllegalArgumentException("input missing 'tasks' field")
-    var i = keyPos + key.length
-    while (i < text.length && text.charAt(i) != '[') i += 1
-    if (i >= text.length) return Vector.empty
-    i += 1 // past '['
-    val out = mutable.ArrayBuffer.empty[BenchRow]
-    var depth = 0
-    var inString = false
-    var escape = false
-    var objStart = -1
-    while (i < text.length) {
-      val c = text.charAt(i)
-      if (inString) {
-        if (escape) escape = false
-        else if (c == '\\') escape = true
-        else if (c == '"') inString = false
-      } else {
-        c match {
-          case '"' => inString = true
-          case '{' => if (depth == 0) objStart = i; depth += 1
-          case '}' =>
-            depth -= 1
-            if (depth == 0 && objStart >= 0) {
-              val obj = text.substring(objStart, i + 1)
-              val name = extractStringField(obj, "taskName")
-              val wall = extractLongField(obj, "wallNanosMedian")
-              (name, wall) match {
-                case (Some(n), Some(w)) => out += BenchRow(n, w)
-                case _ => // skip malformed
-              }
-              objStart = -1
-            }
-          case ']' if depth == 0 => return out.toVector
-          case _ => ()
-        }
-      }
-      i += 1
-    }
-    out.toVector
-  }
-
-  /** Extract a string-valued JSON field from a single object literal. Naive
-    * but works for the macro-bench shape (we control the writer; we control
-    * the parser). */
-  private[bench] def extractStringField(obj: String, name: String): Option[String] = {
-    val key = "\"" + name + "\""
-    val p = obj.indexOf(key)
-    if (p < 0) return None
-    var i = p + key.length
-    while (i < obj.length && obj.charAt(i) != ':') i += 1
-    i += 1
-    while (i < obj.length && (obj.charAt(i) == ' ' || obj.charAt(i) == '\t')) i += 1
-    if (i >= obj.length || obj.charAt(i) != '"') return None
-    i += 1
-    val sb = new java.lang.StringBuilder
-    while (i < obj.length && obj.charAt(i) != '"') {
-      val c = obj.charAt(i)
-      if (c == '\\' && i + 1 < obj.length) {
-        obj.charAt(i + 1) match {
-          case '"'  => sb.append('"');  i += 2
-          case '\\' => sb.append('\\'); i += 2
-          case other => sb.append(c); sb.append(other); i += 2
-        }
-      } else {
-        sb.append(c); i += 1
+  /** The `tasks` array of a macro-bench result JSON, one row per task that
+    * names itself and its median wall time. */
+  private[bench] def parseBenchJson(text: String): Vector[BenchRow] =
+    tasks(text).flatMap { t =>
+      (t.get("taskName"), t.get("wallNanosMedian")) match {
+        case (Some(JsonString(name)), Some(n: JsonNumber)) => n.longValue.map(BenchRow(name, _))
+        case _ => None
       }
     }
-    Some(sb.toString)
-  }
 
-  /** Extract a long-valued field. Same caveats as [[extractStringField]]. */
-  private[bench] def extractLongField(obj: String, name: String): Option[Long] = {
-    val key = "\"" + name + "\""
-    val p = obj.indexOf(key)
-    if (p < 0) return None
-    var i = p + key.length
-    while (i < obj.length && obj.charAt(i) != ':') i += 1
-    i += 1
-    while (i < obj.length && (obj.charAt(i) == ' ' || obj.charAt(i) == '\t')) i += 1
-    val start = i
-    if (i < obj.length && obj.charAt(i) == '-') i += 1
-    while (i < obj.length && obj.charAt(i).isDigit) i += 1
-    if (i == start) return None
-    try Some(obj.substring(start, i).toLong)
-    catch { case _: NumberFormatException => None }
-  }
 }

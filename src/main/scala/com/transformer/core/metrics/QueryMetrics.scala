@@ -1,5 +1,7 @@
 package com.transformer.core.metrics
 
+import com.transformer.core.Json
+
 /** Per-query measurements: SQL pipeline timings plus the operator-tree
   * snapshot. Captured once per `SqlExecutor.execute` call when
   * `opts.metricsEnabled` is true.
@@ -86,7 +88,7 @@ object QueryMetrics {
     val pad2 = spaces(indent + 2)
     sb.append("{\n")
     sb.append(pad2).append("\"id\": ").append(op.id).append(",\n")
-    sb.append(pad2).append("\"name\": \"").append(JsonMini.escape(op.name)).append("\",\n")
+    sb.append(pad2).append("\"name\": \"").append(Json.escape(op.name)).append("\",\n")
     sb.append(pad2).append("\"partition\": ").append(op.partition).append(",\n")
     sb.append(pad2).append("\"rowsIn\": ").append(op.rowsIn).append(",\n")
     sb.append(pad2).append("\"rowsOut\": ").append(op.rowsOut).append(",\n")
@@ -99,7 +101,7 @@ object QueryMetrics {
       var i = 0
       while (i < op.counters.length) {
         sb.append(spaces(indent + 4))
-        sb.append('"').append(JsonMini.escape(op.counterNames(i))).append("\": ").append(op.counters(i))
+        sb.append('"').append(Json.escape(op.counterNames(i))).append("\": ").append(op.counters(i))
         if (i < op.counters.length - 1) sb.append(',')
         sb.append('\n')
         i += 1
