@@ -50,10 +50,13 @@ scala_junit_test(
 # by: the fast path and the JDK's read the same doubles and floats over
 # 200,000 texts, an exponent past the fast path's four digits too, and a
 # DECIMAL's text reads as BigDecimal set to the type's scale reads it, a
-# million digits or a twelve-digit exponent within a time bound.
+# million digits or a twelve-digit exponent within a time bound; and a sample
+# of parse-number-fxx-test-data, each line read as its FLOAT and DOUBLE bits
+# (with NUMBER_CORPUS naming the corpus's data/, every line: the offline run).
 scala_junit_test(
     name = "number_text_test",
     srcs = ["NumberTextTest.scala"],
+    data = ["//src/test/data/numbers:files"],
     suffixes = ["Test"],
     deps = [
         "//src/main/scala/com/transformer/core",

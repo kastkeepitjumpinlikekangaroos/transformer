@@ -3241,6 +3241,59 @@ class SqlEngineTest {
       "SELECT CAST(s AS DECIMAL(10,2)) AS v FROM t WHERE s LIKE '%-%'", csv)).map(_("v"))))
   }
 
+  /** A DOUBLE and a FLOAT print as the shortest digits that read back as
+    * them, as Gay's `dtoa` gives them: google/double-conversion's vectors
+    * (src/test/data/numbers/README.md), every float entry and a fifth of the
+    * double entries in every run, each printed by a CAST to STRING and as a
+    * CSV file holds it, the digits and the decimal point each entry says
+    * (plans/testing/24, W5). With `SHORTEST_VECTORS` naming a file of every
+    * double entry, all 100,000 (docs/testing.md, the offline run). */
+  @Test def aDoubleAndAFloatPrintAsTheShortestDigitsThatReadBackAsThem(): Unit = {
+    /** The digits of a printed number, leading and trailing zeros dropped,
+      * and where its point is: `1.25E-3` is `125` and -2. */
+    def digits(printed: String): (String, Int) = {
+      val t = printed.stripPrefix("-")
+      val (mantissa, exponent) = t.indexOf('E') match {
+        case -1 => (t, 0)
+        case e => (t.substring(0, e), t.substring(e + 1).toInt)
+      }
+      val dot = mantissa.indexOf('.')
+      val all = mantissa.replace(".", "")
+      var point = (if (dot < 0) mantissa.length else dot) + exponent
+      val lead = all.takeWhile(_ == '0').length
+      point -= lead
+      (all.drop(lead).reverse.dropWhile(_ == '0').reverse, point)
+    }
+    def check(file: java.nio.file.Path, single: Boolean): Int = {
+      var n = 0
+      val lines = java.nio.file.Files.readAllLines(file).iterator()
+      while (lines.hasNext) {
+        val Array(value, want, point) = lines.next().split(" ")
+        val printed =
+          if (single) {
+            val f = java.lang.Float.parseFloat(value)
+            val v = ColumnVector.allocate(DataType.FloatType, 1).asInstanceOf[FloatVector]; v.set(0, f)
+            Seq(com.transformer.sql.plan.Casts.cast(f, DataType.FloatType, DataType.StringType).toString,
+              com.transformer.read.csv.CsvValues.format(v, 0))
+          } else {
+            val d = java.lang.Double.parseDouble(value)
+            val v = ColumnVector.allocate(DataType.DoubleType, 1).asInstanceOf[DoubleVector]; v.set(0, d)
+            Seq(com.transformer.sql.plan.Casts.cast(d, DataType.DoubleType, DataType.StringType).toString,
+              com.transformer.read.csv.CsvValues.format(v, 0))
+          }
+        printed.foreach(p => assertEquals(s"$value printed '$p'", (want, point.toInt), digits(p)))
+        n += 1
+      }
+      n
+    }
+    val dir = java.nio.file.Paths.get("src/test/data/numbers/double-conversion")
+    assertEquals(10000, check(dir.resolve("shortest-single.txt"), single = true))
+    sys.env.get("SHORTEST_VECTORS") match {
+      case Some(all) => assertEquals(100000, check(java.nio.file.Paths.get(all), single = false))
+      case None => assertEquals(20000, check(dir.resolve("shortest-sample.txt"), single = false))
+    }
+  }
+
   /** `body`'s result, or a failure once it has run `seconds`: it runs on a
     * daemon thread, so one that does not return holds neither the test nor
     * the JVM. */

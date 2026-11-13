@@ -1,0 +1,12 @@
+# Number texts other people wrote (README.md: a sample of nigeltao's
+# parse-number-fxx-test-data, Apache-2.0, and google/double-conversion's
+# shortest vectors, BSD-3-Clause), read by //src/test/scala/com/transformer/core:number_text_test
+# and //src/test/scala/com/transformer/sql/exec:sql_engine_test.
+filegroup(
+    name = "files",
+    srcs = glob(
+        ["**"],
+        exclude = ["BUILD.bazel"],
+    ),
+    visibility = ["//visibility:public"],
+)

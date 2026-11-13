@@ -4,6 +4,7 @@ import org.junit.Assert._
 import org.junit.Test
 
 import java.math.{BigDecimal => JBigDecimal, RoundingMode}
+import scala.jdk.CollectionConverters._
 
 /** `NumberText`, the one grammar a CSV field and a CAST from text read a
   * number by: its fast path and the JDK's read the same doubles and floats,
@@ -148,6 +149,47 @@ class NumberTextTest {
       assertEquals(s"${text.take(20)}... as $dt", halfUp, read(HalfUp))
       assertEquals(s"${text.take(20)}... as $dt, exactly", exact, read(Exact))
     }
+  }
+
+  /** nigeltao/parse-number-fxx-test-data (src/test/data/numbers/README.md):
+    * each line's text reads as the FLOAT and the DOUBLE its bits say, but
+    * where those bits are an infinity, or a zero for text with a nonzero
+    * digit, which the engine's grammar refuses as no value of the type
+    * (plans/robustness/24). The vendored sample in every run; with
+    * `NUMBER_CORPUS` naming the corpus's `data/` directory, every line of it
+    * (docs/testing.md, the offline run). */
+  @Test def everyLineOfTheFloatCorpusReadsAsItsBitsSay(): Unit = {
+    val files = sys.env.get("NUMBER_CORPUS") match {
+      case Some(dir) =>
+        val s = java.nio.file.Files.list(java.nio.file.Paths.get(dir))
+        try s.iterator().asScala.filter(_.toString.endsWith(".txt")).toVector.sortBy(_.toString) finally s.close()
+      case None => Vector(java.nio.file.Paths.get("src/test/data/numbers/parse-number-fxx/sample.txt"))
+    }
+    val counts = scala.collection.mutable.Map.empty[String, Long].withDefaultValue(0L)
+    val wrong = Vector.newBuilder[String]
+    for (file <- files) {
+      val lines = java.nio.file.Files.lines(file)
+      try lines.forEach { line =>
+        val f32 = java.lang.Long.parseLong(line.substring(5, 13), 16).toInt
+        val f64 = java.lang.Long.parseUnsignedLong(line.substring(14, 30), 16)
+        val text = line.substring(31)
+        val nonzero = text.takeWhile(c => c != 'e' && c != 'E').exists(c => c >= '1' && c <= '9')
+        def check(kind: String, bits: Long, infinite: Boolean, zero: Boolean, read: => Long): Unit = {
+          val got = try Some(read) catch { case NumberText.NotANumber => None }
+          val want = if (infinite || (zero && nonzero)) None else Some(bits)
+          counts(s"$kind ${if (want.isEmpty) if (infinite) "refused past the range" else "refused as 0" else "read"}") += 1
+          if (got != want) wrong += s"$kind '$text' (${file.getFileName}): ${got.map(_.toHexString)} where ${want.map(_.toHexString)}"
+        }
+        check("DOUBLE", f64, (f64 & 0x7fffffffffffffffL) == 0x7ff0000000000000L, (f64 & 0x7fffffffffffffffL) == 0L,
+          java.lang.Double.doubleToRawLongBits(NumberText.double(text)))
+        check("FLOAT", f32.toLong & 0xffffffffL, (f32 & 0x7fffffff) == 0x7f800000, (f32 & 0x7fffffff) == 0,
+          java.lang.Float.floatToRawIntBits(NumberText.float(text)).toLong & 0xffffffffL)
+      } finally lines.close()
+    }
+    println(s"[number] ${files.size} file(s): ${counts.toSeq.sorted.map { case (k, v) => s"$k $v" }.mkString(", ")}")
+    val w = wrong.result()
+    assertTrue(s"${w.size} wrong, the first: ${w.take(10).mkString("; ")}", w.isEmpty)
+    if (sys.env.get("NUMBER_CORPUS").isEmpty) assertEquals(50488L, counts.collect { case (k, v) if k.startsWith("DOUBLE") => v }.sum)
   }
 
   /** `body`'s result, or a failure once it has run `seconds`: it runs on a
