@@ -504,11 +504,14 @@ object MetaQueryGen {
 
   def generate(rng: Rng): MetaCase = {
     val env = genEnv(rng.split())
-    val q = genQuery(rng.split(), env)
-    val tlp = genTlpPred(rng.split(), q.tlpCandidates)
-    // Drawn last, from a stream of its own, so each seed's case is the one it
-    // drew before.
-    MetaCase(env, q, tlp, DataGen.SpillThreshold.draw(rng.split()))
+    val queryRng = rng.split()
+    val tlpRng = rng.split()
+    // Drawn last, from streams of their own, so each seed's case is the one it
+    // drew before: the spill threshold, and which comparisons with a literal
+    // are IN lists.
+    val spillRng = rng.split()
+    val q = InLists.withValue(Some(rng.split()))(genQuery(queryRng, env))
+    MetaCase(env, q, genTlpPred(tlpRng, q.tlpCandidates), DataGen.SpillThreshold.draw(spillRng))
   }
 
   /** A case whose query has 1-3 CTEs, most named as a relation of its
@@ -1415,7 +1418,23 @@ object MetaQueryGen {
     if (strCols.nonEmpty) options += ((3, () => genTextAtom(rng, strCols)))
     if (boolCols.nonEmpty) options += ((2, () => rng.oneOf(boolCols).ref))
     options += ((1, () => LitExpr(rng.bool(), DataType.BooleanType)))
-    rng.weighted(options.toSeq: _*)()
+    asInList(rng.weighted(options.toSeq: _*)())
+  }
+
+  /** The stream that turns a comparison with a literal into an IN list, set
+    * by [[generate]] for the query it draws, so a seed's query is the one it
+    * drew before, its atoms aside. */
+  private val InLists = new scala.util.DynamicVariable[Option[Rng]](None)
+
+  /** `atom` as the IN list it means, on a share of the comparisons `x = lit`
+    * and `x <> lit`: `x IN (lit)` or `x NOT IN (lit)`, the literal written
+    * once or twice. The set the IN kernel hoists for a list of constants,
+    * which no producer here reached (plans/testing/27, W2), over the same
+    * rows the comparison kept. */
+  private def asInList(atom: Expr): Expr = (InLists.value, atom) match {
+    case (Some(r), BinOpExpr(op @ ("=" | "<>"), x, lit @ LitExpr(v, _), _)) if v != null && r.bool(0.5) =>
+      InListExpr(x, if (r.bool()) Seq(lit) else Seq(lit, lit), negated = op == "<>")
+    case _ => atom
   }
 
   /** A predicate over a string column, as it is or through `UPPER`, `LOWER`,

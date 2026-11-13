@@ -2,11 +2,11 @@ package com.transformer.slt
 
 import com.transformer.core._
 import com.transformer.fuzz.{DataGen, Rng}
-import com.transformer.fuzz.oracle.{Eet, PlanRoundTrip}
+import com.transformer.fuzz.oracle.{Eet, LiteralsAsColumns, PlanRoundTrip}
 import com.transformer.read.parquet.ParquetReader
 import com.transformer.sql.exec.{CteResolver, NestedLoopGuardException, PhysicalPlanner, SqlEngine}
 import com.transformer.sql.parse.NestingLimitException
-import com.transformer.sql.plan.{LogicalBuilder, LogicalOptimizer, PlanSql}
+import com.transformer.sql.plan.{BuiltQuery, LogicalBuilder, LogicalOptimizer, PlanSql}
 import com.transformer.write.parquet.ParquetWriter
 
 import java.nio.file.{Files, Path}
@@ -80,6 +80,11 @@ object Modes {
       * order of rows an ORDER BY leaves tied, so the result is compared as a
       * multiset ([[Mode.unordered]]); the order is the baseline's to check. */
     case object Rewritten extends Text
+    /** The query's bound plan with each literal a column of its value, `CASE
+      * WHEN TRUE THEN lit END` ([[LiteralsAsColumns]]), which no kernel takes
+      * for a constant, run as it is: each fast path for a constant against
+      * the general path it stands for (plans/testing/27, W2). */
+    case object LiteralsAsColumns extends Text
   }
 
   final case class Mode(name: String, layout: Layout, options: ExecutionOptions, optimizer: Optimizer,
@@ -92,7 +97,7 @@ object Modes {
 
     /** Whether this mode's rows are compared with the baseline's as a
       * multiset rather than in their order. */
-    def unordered: Boolean = text == Text.Rewritten
+    def unordered: Boolean = text == Text.Rewritten || text == Text.LiteralsAsColumns
   }
 
   /** Spill with no limit on the runs: `spill_max_runs` stops a workload whose
@@ -139,7 +144,9 @@ object Modes {
     Mode("projection-pushdown-only", Layout.Split(2, 2, gaps = false), ExecutionOptions.Default, Optimizer.ProjectionPushdownOnly),
     Mode("reprinted", Layout.Split(2, 2, gaps = false), ExecutionOptions.Default, Optimizer.Full, Text.Reprinted),
     Mode("optimized-reprinted", Layout.Single, ExecutionOptions.Default, Optimizer.Off, Text.OptimizedReprinted),
-    Mode("rewritten", Layout.Split(2, 2, gaps = false), ExecutionOptions.Default, Optimizer.Full, Text.Rewritten))
+    Mode("rewritten", Layout.Split(2, 2, gaps = false), ExecutionOptions.Default, Optimizer.Full, Text.Rewritten),
+    Mode("literals-as-columns", Layout.Split(2, 3, gaps = false), ExecutionOptions.Default, Optimizer.Full,
+      Text.LiteralsAsColumns))
 
   /** Run `sql` over `catalog` under `mode`. The plan is built eagerly, as
     * `SqlEngine.execute` builds it, so a refusal throws here and a failure on
@@ -159,6 +166,18 @@ object Modes {
         throw new IllegalStateException("The optimized plan has no SQL"))
       executeText(printed, catalog, mode)
     case Text.Rewritten => executeRewritten(sql, catalog, mode)
+    case Text.LiteralsAsColumns =>
+      executeBuilt(sql, LiteralsAsColumns.rewrite(LogicalBuilder.build(sql, catalog)), mode)
+  }
+
+  /** `built`, the plan of `sql` made over, run under `mode` as
+    * `SqlEngine.execute` runs a query's plan, a spilling mode at the query's
+    * own threshold. */
+  private def executeBuilt(sql: String, built: BuiltQuery, mode: Mode): ExecutedQuery = {
+    val options = optionsFor(sql, mode)
+    val physical = PhysicalPlanner.plan(LogicalOptimizer.optimize(CteResolver.resolve(built, options)), options)
+    PhysicalPlanner.preMaterialize(physical)
+    new ExecutedQuery(physical.outputSchema, (0 until physical.numPartitions).map(p => physical.execute(p)))
   }
 
   /** `sql` rewritten ([[Eet.rewrite]]) under a seed its text fixes, and run.
@@ -219,15 +238,19 @@ object Modes {
     most
   }
 
+  /** `mode`'s options for `sql`: a spilling mode's at the query's own
+    * threshold. */
+  private def optionsFor(sql: String, mode: Mode): ExecutionOptions =
+    if (!mode.options.spillEnabled) mode.options
+    else {
+      val threshold = spillThreshold(sql)
+      val _ = SpillRuns(SpillThresholds.indexOf(threshold)).incrementAndGet()
+      mode.options.copy(spillThresholdBytes = Some(threshold))
+    }
+
   /** `sql` run under `mode`, a spilling mode at the query's own threshold. */
   private def executeText(sql: String, catalog: Catalog, mode: Mode): ExecutedQuery = {
-    val options =
-      if (!mode.options.spillEnabled) mode.options
-      else {
-        val threshold = spillThreshold(sql)
-        val _ = SpillRuns(SpillThresholds.indexOf(threshold)).incrementAndGet()
-        mode.options.copy(spillThresholdBytes = Some(threshold))
-      }
+    val options = optionsFor(sql, mode)
     mode.optimizer match {
       case Optimizer.Full => SqlEngine.execute(sql, catalog, options)
       case partial => executePartly(sql, catalog, partial, options)

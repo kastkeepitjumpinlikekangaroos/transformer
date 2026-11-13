@@ -75,8 +75,13 @@ object RelEngine {
     * sees the query once it is drained. */
   def answer(catalog: Catalog, sql: String, opts: ExecutionOptions,
       after: ExecutedQuery => Unit = _ => ()): Either[String, Answer] =
+    answerOf(execute(catalog, sql, opts), after)
+
+  /** [[answer]] of the query `run` executes: a plan an oracle made and runs
+    * as it is, which no SQL text binds to. */
+  def answerOf(run: => ExecutedQuery, after: ExecutedQuery => Unit = _ => ()): Either[String, Answer] =
     try {
-      val q = execute(catalog, sql, opts)
+      val q = run
       val rows = collectRows(q)
       after(q)
       Right(Answer(q.schema, rows))

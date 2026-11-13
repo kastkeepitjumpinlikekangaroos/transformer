@@ -671,6 +671,7 @@ object VecOps {
   /** `v op c` for the constant `c` ([[comparesScalar]]), compared as
     * [[compare]] compares two columns, without making a column of `c`. */
   def compareScalar(op: String, v: ColumnVector, vt: DataType, c: Any, ct: DataType, n: Int): BooleanVector = {
+    Kernels.reached(Kernels.Family.CompareScalar)
     val cap = math.max(1, n)
     val values = new Array[Boolean](cap)
     val nulls = new util.BitSet(cap)
@@ -707,6 +708,7 @@ object VecOps {
     * as the cast widens it, rather than into a column of its own, which cost
     * a scan of two FLOAT columns compared with numbers 128 KB a batch. */
   def compareWidenedScalar(op: String, v: ColumnVector, c: Double, n: Int): BooleanVector = {
+    Kernels.reached(Kernels.Family.CompareWidenedScalar)
     val cap = math.max(1, n)
     val values = new Array[Boolean](cap)
     val nulls = new util.BitSet(cap)
@@ -898,6 +900,7 @@ object VecOps {
     * a column of values that never repeat pays those compares a row more. */
   def answerByInstance(a: Array[String], n: Int, out: Array[Boolean], nulls: util.BitSet,
                        f: String => Boolean): Unit = {
+    Kernels.reached(Kernels.Family.AnswerByInstance)
     var s0: String = null; var s1: String = null; var s2: String = null; var s3: String = null
     var a0 = false; var a1 = false; var a2 = false; var a3 = false
     var next = 0
@@ -1410,6 +1413,7 @@ object VecOps {
     addNulls(l, nulls, n)
     addNulls(r, nulls, n)
     val none = nulls.isEmpty
+    if (none) Kernels.reached(Kernels.Family.NoNullArithmetic)
     var i = 0
     op match {
       case "+" =>
@@ -1461,6 +1465,7 @@ object VecOps {
     addNulls(l, nulls, n)
     addNulls(r, nulls, n)
     val none = nulls.isEmpty
+    if (none) Kernels.reached(Kernels.Family.NoNullArithmetic)
     var i = 0
     op match {
       case "+" =>
@@ -1501,6 +1506,7 @@ object VecOps {
     addNulls(l, nulls, n)
     addNulls(r, nulls, n)
     val none = nulls.isEmpty
+    if (none) Kernels.reached(Kernels.Family.NoNullArithmetic)
     var i = 0
     op match {
       case "+" =>
@@ -1544,6 +1550,7 @@ object VecOps {
     addNulls(l, nulls, n)
     addNulls(r, nulls, n)
     val none = nulls.isEmpty
+    if (none) Kernels.reached(Kernels.Family.NoNullArithmetic)
     var i = 0
     op match {
       case "+" =>

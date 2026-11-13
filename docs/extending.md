@@ -848,6 +848,33 @@ several passes walk every kind of it, so a new node (as `SwitchCaseExpr` and
    node's name added to `RequiredKinds` if the generators write it (else a
    case in `PlanSqlTest`'s queries).
 
+## Add an expression kernel
+
+A kernel that does less than the general path where its input lets it (a
+constant on one side, a column with no NULL in the batch, a `String` it has
+answered before) is a fast path, right only where it answers as the general
+path does. Each has three parts (plans/testing/27, W2):
+
+1. **Its counter.** A family of `sql/plan/Kernels` (`Kernels.Family`, its
+   name and a `LongAdder`), and `Kernels.reached(family)` once a batch where
+   the kernel does a batch's work, never a row. Tests alone read it.
+2. **Its guard.** `fuzz/vector_forms_fuzz_test`'s
+   `eachCorpusReachesEveryKernelFamily` asserts each of the three SQL
+   generators' corpora reaches every family, and `slt/kernel_reach_test` the
+   slt scripts it runs; a family no corpus reaches
+   needs a producer in a generator first, with its own guard
+   ([Add a property / generator](#add-a-property--generator)).
+3. **Its twin.** The form of the input the kernel does not take, run beside
+   it: a literal as a column (`oracle/LiteralsAsColumns`) for a constant's
+   kernel, a scrambled batch (`DataGen.Dataset.scrambled`,
+   `--config=scramble`) for one that skips its per-row test where the NULL
+   bits are empty, a string re-instantiated (`DataGen.fresh`) for one keyed
+   by a `String` instance. A new kind of fast path whose twin none of these
+   gives adds its form to that oracle.
+
+The kernel reads no NULL slot and nothing past the batch's rows
+(docs/conventions.md), and `ExprBatchTest` gets its hand table first.
+
 ## Add a sqllogictest script
 
 For SQL whose answer is known: a semantics decision, a regression, a function's

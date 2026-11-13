@@ -2035,6 +2035,15 @@ of the box. Hot nodes override for primitive-array speed:
   gives a column runs of one `String`. Column-pattern path still goes
   through the global pattern cache per row (rare; documented slow path).
 
+Each fast path above that does less than the general path where its input
+lets it is a family of `sql/plan/Kernels`, counted a batch with a
+`LongAdder` and read only by tests (plans/testing/27, W2): `compareScalar`,
+`compareWidenedScalar`, `answerByInstance`, LIKE's `Segments`, a folded
+CAST, the hoisted IN set and the arithmetic loops over two columns with no
+NULL. The slt `literals-as-columns` mode and `fuzz/vector_forms_fuzz_test`
+run each query again with its literals as columns of their values, which no
+kernel takes for a constant, and their guards require every family reached.
+
 `VecOps` (in `sql/plan/Ops.scala`) is the column-at-a-time companion to `Ops`;
 `VecFuncs` (in `sql/plan/Funcs.scala`) is the same idea for scalar functions.
 Each helper:

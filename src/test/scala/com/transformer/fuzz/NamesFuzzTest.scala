@@ -84,7 +84,9 @@ class NamesFuzzTest {
         val shadows = withItems(stmt).filter(item => tables(name(item.getAlias.getName)))
         if (shadows.nonEmpty) counts("shadowing") += 1
         if (shadows.exists(item => namesIn(item.getSelect)(name(item.getAlias.getName)))) counts("reads its own name") += 1
-        if (oldViewsRead(sql) != TaskDag.viewsRead(sql)) oldRuleWrong += sql
+        // The old rule threw on some statements too (a window frame written
+        // as its start alone, plans/testing/28), which is it failing.
+        if (scala.util.Try(oldViewsRead(sql)).toOption != Some(TaskDag.viewsRead(sql))) oldRuleWrong += sql
       }
     }
     (0 until GuardSeeds).foreach { i =>

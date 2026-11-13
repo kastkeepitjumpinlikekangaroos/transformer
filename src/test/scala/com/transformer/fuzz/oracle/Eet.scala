@@ -203,6 +203,15 @@ object Eet {
     case other => Shrinker.childrenOf(other).exists(readsAColumn)
   }
 
+  /** `built` with `f` applied to every subexpression of every slot no
+    * rewrite may stand in but by changing which tied rows an operator keeps
+    * ([[frozen]]), post order, with the slot's position ([[Positions]]), its
+    * scope and how many of its columns an expression there may read: how
+    * another oracle wraps expressions where EET's forms stand
+    * (`BinderForms`, plans/testing/27). */
+  def mapUnfrozen(built: BuiltQuery, f: (Expr, String, Schema, Int) => Expr): BuiltQuery =
+    mapAll(built, (e, slot, _) => if (slot.frozen) e else f(e, slot.position, slot.scope, slot.readable))
+
   /** `built` with `f` applied to every subexpression of every slot, post
     * order, with whether it is a branch of a CASE. */
   private def mapAll(built: BuiltQuery, f: (Expr, Slot, Boolean) => Expr): BuiltQuery = {

@@ -483,6 +483,15 @@ specific traps.
   keys). `--config=scramble` and the scrambled layout of the differentials
   and of `slt_test` hold every operator to it, with values at their types'
   edges in those slots.
+- **A fast path has a form that feeds its general twin.** A kernel that
+  answers a constant, or a column of no NULL, or a run of one `String`,
+  without the general path's work is right only where it answers as the
+  general path would, and a test sees a difference only if it feeds both:
+  each is a family of `sql/plan/Kernels`, counted a batch, and the slt
+  `literals-as-columns` mode and `fuzz/vector_forms_fuzz_test` run every
+  query again with its literals as columns, which no kernel takes for a
+  constant (plans/testing/27, W2; docs/extending.md, "Add an expression
+  kernel").
 - **Anything that ORDERS values compares through the one total order,
   wherever it lives.** Boxed: `Ops.cmp`. Primitive `double` slot:
   `Ops.floatCompare`, the same order without the boxing (`MinMaxState` keeps

@@ -1,8 +1,10 @@
 package com.transformer.fuzz
 
 import com.transformer.core._
-import com.transformer.fuzz.oracle.RelEngine
-import com.transformer.sql.plan.PlanSql
+import com.transformer.fuzz.MetaQueryGen.MetaCase
+import com.transformer.fuzz.QueryGen.QueryCase
+import com.transformer.fuzz.oracle.{LiteralsAsColumns, RelEngine}
+import com.transformer.sql.plan.{Kernels, PlanSql}
 import org.junit.Assert._
 import org.junit.Test
 
@@ -22,6 +24,12 @@ import scala.collection.mutable
   * batch). The differentials' scrambled layout reaches an operator only where
   * a generated query reads a column bare; this battery reads every column
   * bare at every operator, as `--config=scramble` does for every test.
+  *
+  * '''A literal as a column''' (W2): every query the three SQL generators write
+  * answers as its bound plan with each literal a column of its value
+  * ([[LiteralsAsColumns]]), which no kernel takes for a constant: each fast
+  * path for a constant against the general path it stands for, and each
+  * corpus reaches every kernel family ([[Kernels.Family]]).
   */
 class VectorFormsFuzzTest {
 
@@ -49,9 +57,105 @@ class VectorFormsFuzzTest {
     println(s"[scrambled-columns] over $ScrambleGuardSeeds datasets, a column holding a NULL read by: $report")
     Kinds.foreach(k => assertTrue(s"$k rarely reads a column holding a NULL: $report", reached(k) >= ScrambleFloor))
   }
+
+  // ---- W2: a literal as a column -----------------------------------------
+
+  @Test def fuzzLiteralsAsColumnsOfSingleTableQueries(): Unit =
+    Props.forAll[QueryCase](
+      name = "literals-as-columns-query",
+      gen = QueryGen.generate,
+      shrink = Shrinker.queryCase,
+      count = Props.seedCountOr(LiteralSeeds)
+    ) { qc => LiteralsAsColumns.check(qc.sql, queryCatalog(qc)); () }
+
+  @Test def fuzzLiteralsAsColumnsOfMultiRelationQueries(): Unit =
+    Props.forAll[MetaCase](
+      name = "literals-as-columns-meta",
+      gen = MetaQueryGen.generate,
+      shrink = Shrinker.metaCase,
+      count = Props.seedCountOr(LiteralSeeds)
+    ) { mc => LiteralsAsColumns.check(mc.bodySql, mc.env.catalog()); () }
+
+  @Test def fuzzLiteralsAsColumnsOfFrontendTexts(): Unit =
+    Props.forAll[SqlTextGen.HonouredCase](
+      name = "literals-as-columns-honoured",
+      gen = SqlTextGen.genHonouredCase,
+      shrink = Shrinker.honouredCase,
+      count = Props.seedCountOr(LiteralSeeds)
+    ) { hc => LiteralsAsColumns.check(hc.contextSql, hc.tables.catalog()); () }
+
+  /** Each of the three generators' corpora reaches every kernel family
+    * ([[Kernels.Family]]) through its queries as written, so the property
+    * compares each fast path with its general twin: a block of each run as
+    * written and with its literals as columns, each family's batches
+    * counted. */
+  @Test def eachCorpusReachesEveryKernelFamily(): Unit = {
+    val reports = KernelCorpora.map { case (name, gen) =>
+      val before = Kernels.snapshot()
+      var checked, literals = 0
+      (0 until Props.probeSeedsOr(KernelGuardSeeds)).foreach { i =>
+        gen(KernelGuardBase + i).foreach { case (sql, catalog) =>
+          LiteralsAsColumns.check(sql, catalog) match {
+            case LiteralsAsColumns.Checked(n) => checked += 1; literals += n
+            case _ => ()
+          }
+        }
+      }
+      val reached = Kernels.since(before)
+      val report = s"$name: $checked queries checked, $literals literals as columns; " +
+        Kernels.Family.All.map(f => s"$f ${reached(f)}").mkString(", ")
+      println(s"[literals-as-columns] $report")
+      (name, reached, checked, report)
+    }
+    reports.foreach { case (name, reached, checked, report) =>
+      assertTrue(s"$name checks too few queries: $report", checked >= KernelGuardSeeds / 2)
+      Kernels.Family.All.foreach { f =>
+        assertTrue(s"$name rarely reaches $f: $report", reached(f) >= KernelFloors(name)(f))
+      }
+    }
+  }
 }
 
 object VectorFormsFuzzTest {
+
+  val LiteralSeeds: Int = 200
+  val KernelGuardSeeds: Int = 300
+  val KernelGuardBase: Long = 2710000L
+
+  /** The three SQL generators' corpora: a seed's queries and their catalog,
+    * `SqlTextGen`'s an honoured clause in its context and both spellings of
+    * a shape. */
+  val KernelCorpora: Seq[(String, Long => Seq[(String, Catalog)])] = Seq(
+    "QueryGen" -> { seed => val qc = QueryGen.generate(new Rng(seed)); Seq((qc.sql, queryCatalog(qc))) },
+    "MetaQueryGen" -> { seed => val mc = MetaQueryGen.generate(new Rng(seed)); Seq((mc.bodySql, mc.env.catalog())) },
+    "SqlTextGen" -> { seed =>
+      val hc = SqlTextGen.genHonouredCase(new Rng(seed))
+      val sc = SqlTextGen.genSpellingCase(new Rng(seed))
+      val spellings = sc.tables.catalog()
+      Seq((hc.contextSql, hc.tables.catalog()), (sc.left, spellings), (sc.right, spellings))
+    })
+
+  /** The fewest batches each corpus takes through each family over the
+    * guard's 300 seeds: a third of each count measured there (2026-11-13),
+    * in the order of `Kernels.Family.All`. Over 3,000 seeds
+    * (`FUZZ_PROBE_SEEDS=3000`) the thinnest were MetaQueryGen's LIKE
+    * `Segments`, 30, and SqlTextGen's `compareWidenedScalar`, 74, the two
+    * shapes each first reached by a producer new with this guard (an IN list
+    * of a comparison with a literal; a spelling of an INT beside a DOUBLE). */
+  val KernelFloors: Map[String, Map[Kernels.Family, Long]] = {
+    def floors(counts: Long*): Map[Kernels.Family, Long] =
+      Kernels.Family.All.zip(counts).map { case (f, n) => f -> math.max(1L, n / 3) }.toMap
+    Map(
+      "QueryGen" -> floors(336, 79, 229, 48, 519, 136, 570),
+      "MetaQueryGen" -> floors(77, 16, 20, 1, 45, 12, 60),
+      "SqlTextGen" -> floors(258, 8, 96, 16, 33, 34, 48))
+  }
+
+  def queryCatalog(qc: QueryCase): Catalog = {
+    val c = new Catalog
+    c.register(QueryGen.ViewName, qc.dataset.evenPartitions(2, 3))
+    c
+  }
 
   val ScrambleSeeds: Int = 300
   val ScrambleGuardSeeds: Int = 2000

@@ -30,21 +30,42 @@ scala_library(
 # Every script under src/test/slt, each a JUnit case, each query under every
 # verification mode, each skipped record once in the baseline to check that
 # it still diverges as the rule its skip cites in docs/gotchas.md's ledger
-# says. Eight shards split the scripts between eight JVMs, a script a shard in
+# says. Ten shards split the scripts between ten JVMs, a script a shard in
 # turn: at four, the slowest shard took from 110 to 173 s of its 300 in the
-# parallel suite on a quiet machine, 41 s alone (plans/testing/20, W5). Part of
+# parallel suite on a quiet machine, 41 s alone (plans/testing/20, W5); eight
+# until plans/testing/27 added three modes, a fifth more runs a query. Part of
 # `bazel test //...`.
 scala_junit_test(
     name = "slt_test",
     srcs = ["SltTest.scala"],
     suffixes = ["Test"],
-    shard_count = 8,
+    shard_count = 10,
     data = [
         "//:docs/gotchas.md",
         "//src/test/slt:scripts",
     ],
     deps = [
         ":slt",
+        "@maven//:junit_junit",
+    ],
+)
+
+# The slt corpus reaches every kernel family (sql/plan/Kernels): the agreed
+# scripts, which the fuzz generators drew, and this repo's own scripts of
+# types, NULLs and conditionals, run in the baseline and the
+# literals-as-columns mode alone, each family's batches counted
+# (plans/testing/27, W2). Part of `bazel test //...`.
+scala_junit_test(
+    name = "kernel_reach_test",
+    srcs = ["KernelReachTest.scala"],
+    suffixes = ["Test"],
+    data = [
+        "//:docs/gotchas.md",
+        "//src/test/slt:scripts",
+    ],
+    deps = [
+        ":slt",
+        "//src/main/scala/com/transformer/sql/plan",
         "@maven//:junit_junit",
     ],
 )

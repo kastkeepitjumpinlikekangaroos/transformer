@@ -238,7 +238,9 @@ final case class CastExpr(child: Expr, target: DataType) extends Expr {
     }
 
   override def evalVec(batch: ColumnarBatch): ColumnVector = folded match {
-    case Some(v) => LitExpr.broadcast(v, target, batch.numRows)
+    case Some(v) =>
+      Kernels.reached(Kernels.Family.FoldedCast)
+      LitExpr.broadcast(v, target, batch.numRows)
     case None => VecOps.cast(child.evalVec(batch), child.dataType, target, batch.numRows)
   }
 }
@@ -662,6 +664,7 @@ final case class InListExpr(child: Expr, items: Seq[Expr], negated: Boolean) ext
 
     val allLits = items.forall(_.isInstanceOf[LitExpr])
     if (allLits) {
+      Kernels.reached(Kernels.Family.HoistedIn)
       // Hoist literal values out of the per-row loop; choose a HashSet keyed
       // by the comparator-relevant form so the inner loop is a single
       // `.contains` call, comparing as `Ops.eq` does: integers key on their
@@ -847,7 +850,9 @@ final case class LikeExpr(
         // failing the batch. Each distinct `String` is matched once
         // (`VecOps.answerByInstance`).
         val matches: String => Boolean = LikeExpr.segments(p.toString, syntax) match {
-          case Some(seg) => s => seg.matches(s)
+          case Some(seg) =>
+            Kernels.reached(Kernels.Family.LikeSegments)
+            s => seg.matches(s)
           case None =>
             lazy val matcher = LikeExpr.toRegex(p.toString, syntax).matcher("")
             s => { matcher.reset(s); matcher.matches() }

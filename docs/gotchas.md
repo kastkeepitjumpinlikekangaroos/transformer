@@ -3489,7 +3489,12 @@ literal is printed as its own type: an IN list's BIGINT item `CAST(1 AS
 BIGINT)` prints as `CAST('1' AS BIGINT)` and its NULL as `NULL`, and a
 negation of a BIGINT, FLOAT or DOUBLE written as a CAST prints as the CAST
 of the negative value; no golden plan held either
-(`PlanSqlTest.aNegatedLiteralAndAnInListsCastLiteralsBindAsLiterals`).
+(`PlanSqlTest.aNegatedLiteralAndAnInListsCastLiteralsBindAsLiterals`). Over
+the kernel guard's 300 seeds the fold moved `QueryGen`'s comparisons with a
+constant from 258 batches to 336 and its hoisted IN sets from 84 to 136
+(`MetaQueryGen` 6 to 12, `SqlTextGen` 12 to 34, the slt guard's scripts 102
+to 145). Run beside the general paths, with each literal a column
+(`literals-as-columns`, W2), no constant kernel answered otherwise.
 
 ## What the literature oracles held out (2026-11-02, held for the user)
 

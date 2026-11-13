@@ -746,6 +746,10 @@ object SqlTextGen {
       where("!(a = {x})")), Some(where("a = {x}"))),
     Spelling("NOT <", Vector(where("NOT (a < b)"), where("a >= b"), where("NOT a < b")), Some(where("a < b"))),
     Spelling("NOT >=", Vector(where("NOT (a >= b)"), where("a < b"), where("NOT a >= b")), Some(where("a >= b"))),
+    // An INT column against a DOUBLE: the binder widens the column, and the
+    // kernel reads it widened as it compares (plans/testing/27, W2).
+    Spelling("an INT beside a DOUBLE", Vector(where("a > {fx}"), where("{fx} < a"), where("CAST(a AS DOUBLE) > {fx}")),
+      Some(TAll)),
     Spelling("IN one", Vector(where("a IN ({x})"), where("a = {x}"), where("(a) IN (({x}))")), Some(TAll)),
     Spelling("IN two", Vector(where("a IN ({x}, {y})"), where("a = {x} OR a = {y}"), where("(a = {x}) OR (a = {y})")),
       Some(TAll)),
