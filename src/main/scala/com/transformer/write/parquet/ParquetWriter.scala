@@ -115,8 +115,8 @@ final class ParquetWriter(target: Path, schema: Schema, options: Map[String, Str
     }
 
   /** Write every batch of `batches` a slice at a time. A slice ends after
-    * the batch that brings it to [[ParquetWriter.SliceGroups]] times the row
-    * group size, as the engine holds batches ([[Spill.estimateBytes]]); it is
+    * the batch that brings it to `sliceGroups` times the row group size, as
+    * the engine holds batches ([[Spill.estimateBytes]]); it is
     * encoded on the pool into row groups of about the row group size each
     * ([[encodeSlice]]) while the next slice fills, and its row groups go to
     * the file here, in order. At most `inFlight` slices are held, encoding or
@@ -127,8 +127,8 @@ final class ParquetWriter(target: Path, schema: Schema, options: Map[String, Str
     * them, so the file is the same, byte for byte, on any number of threads.
     * A row group never spans two slices: one written by [[write]] instead
     * ends only when its pages reach the row group size. */
-  private[parquet] def writeSliced(batches: Iterator[ColumnarBatch], inFlight: Int): Unit = {
-    val sliceBytes = ParquetWriter.sliceBytesOf(rowGroupSize)
+  private[parquet] def writeSliced(batches: Iterator[ColumnarBatch], inFlight: Int, sliceGroups: Long): Unit = {
+    val sliceBytes = ParquetWriter.sliceBytesOf(rowGroupSize, sliceGroups)
     if (inFlight < 1) {
       var held = 0L
       while (batches.hasNext) {
@@ -449,15 +449,18 @@ object ParquetWriter {
 
   /** Drain an iterator of batches into a single Parquet file, encoded on the
     * pool a slice of rows at a time ([[ParquetWriter.writeSliced]] says how),
-    * at most `inFlight` slices at once (by default as many as
-    * [[slicesInFlight]] says; 0 encodes them on this thread): a query's
-    * result written to one file. Returns rows written. */
+    * a slice `sliceGroups` row groups' worth of rows, at most `inFlight`
+    * slices at once (by default as many as [[slicesInFlight]] says; 0
+    * encodes them on this thread): a query's result written to one file.
+    * Returns rows written. */
   def writeSliced(target: Path, schema: Schema, batches: Iterator[ColumnarBatch],
                   options: Map[String, String] = Map.empty, inFlight: Int = -1,
-                  pages: PageSizes = PageSizes.Default): Long = {
+                  pages: PageSizes = PageSizes.Default, sliceGroups: Long = SliceGroups): Long = {
+    require(sliceGroups >= 1, s"a slice of a sliced parquet write is 1 row group's worth or more, not $sliceGroups")
     val w = new ParquetWriter(target, schema, options, pages)
     try {
-      w.writeSliced(batches, if (inFlight >= 0) inFlight else slicesInFlight(rowGroupSizeOf(options)))
+      w.writeSliced(batches, if (inFlight >= 0) inFlight else slicesInFlight(rowGroupSizeOf(options), sliceGroups),
+        sliceGroups)
       w.close()
     } catch {
       case e: Throwable =>
@@ -467,31 +470,33 @@ object ParquetWriter {
   }
 
   /** A slice of a sliced write is this many row groups' worth of rows, as
-    * the engine holds them. Smaller slices spread a file over more threads
-    * but repeat each column's dictionary in more, smaller row groups: at 4,
-    * the 20M rows of polymarket's orderbook a `LIKE '0x1%'` keeps are 68 row
-    * groups, 7% larger a file than as 6 row groups, and at 2 they are 133,
-    * 15% larger, with no faster a write. */
-  val SliceGroups: Long = 4L
+    * the engine holds them, unless a test gives another (plans/testing/25);
+    * under `transformer.metamorphic` (`Metamorphic`) a draw from 1 to 4.
+    * Smaller slices spread a file over more threads but repeat each column's
+    * dictionary in more, smaller row groups: at 4, the 20M rows of
+    * polymarket's orderbook a `LIKE '0x1%'` keeps are 68 row groups, 7%
+    * larger a file than as 6 row groups, and at 2 they are 133, 15% larger,
+    * with no faster a write. */
+  val SliceGroups: Long = Metamorphic.long("parquet_slice_groups", 4L, 1L, 4L)
 
   /** The bytes of a slice, as the engine holds them, of a write of row groups
-    * of `rowGroupSize` bytes. */
-  private[parquet] def sliceBytesOf(rowGroupSize: Long): Long =
-    if (rowGroupSize > Long.MaxValue / SliceGroups) Long.MaxValue else SliceGroups * rowGroupSize
+    * of `rowGroupSize` bytes, `sliceGroups` of them a slice. */
+  private[parquet] def sliceBytesOf(rowGroupSize: Long, sliceGroups: Long): Long =
+    if (rowGroupSize > Long.MaxValue / sliceGroups) Long.MaxValue else sliceGroups * rowGroupSize
 
   /** How many slices a sliced write holds at once: one a core, as long as
     * they, their row groups and the slice filling fit in a quarter of the
     * JVM's heap, taking a slice's row groups to be as large as its rows; and
     * none, each batch encoded on the calling thread as it comes, when two
     * would not. */
-  private[parquet] def slicesInFlight(rowGroupSize: Long): Int =
-    slicesInFlight(rowGroupSize, Runtime.getRuntime.availableProcessors, Runtime.getRuntime.maxMemory)
+  private[parquet] def slicesInFlight(rowGroupSize: Long, sliceGroups: Long): Int =
+    slicesInFlight(rowGroupSize, Runtime.getRuntime.availableProcessors, Runtime.getRuntime.maxMemory, sliceGroups)
 
   /** [[slicesInFlight]] on a machine of `processors` cores and a heap of
-    * `maxHeap` bytes. */
-  def slicesInFlight(rowGroupSize: Long, processors: Int, maxHeap: Long): Int = {
+    * `maxHeap` bytes, a slice `sliceGroups` row groups' worth. */
+  def slicesInFlight(rowGroupSize: Long, processors: Int, maxHeap: Long, sliceGroups: Long = SliceGroups): Int = {
     val cores = math.max(1, processors)
-    val slices = maxHeap / 4L / sliceBytesOf(rowGroupSize)
+    val slices = maxHeap / 4L / sliceBytesOf(rowGroupSize, sliceGroups)
     math.max(0L, math.min(cores.toLong, (slices - 1L) / 2L)).toInt
   }
 

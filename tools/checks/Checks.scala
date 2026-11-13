@@ -83,6 +83,7 @@ object Catalog {
     campaign("parquet", "ParquetFuzzTest", nightly = 15000),
     campaign("parquet_pushdown", "ParquetPushdownFuzzTest", nightly = 20000),
     campaign("parquet_mutation", "ParquetMutationFuzzTest", nightly = 900000),
+    campaign("parquet_writer", "ParquetWriterFuzzTest", nightly = 15000),
     campaign("csv", "CsvFuzzTest", nightly = 120000),
     campaign("dag_scheduler", "DagSchedulerFuzzTest", nightly = 24000),
     campaign("sharded_dag_scheduler", "DagSchedulerFuzzTest", nightly = 24000),

@@ -275,6 +275,43 @@ the file. A new one:
    `ParquetMutationFuzzTest.Required`, so the mutation property is known to
    reach it.
 
+## Write a new parquet type or encoding
+
+The writer encodes a column itself (`write/parquet/ColumnEncoder`) and hands
+parquet-mr's page store each page, its statistics and its encodings;
+`fuzz:parquet_writer_fuzz_test` holds every file it writes to its pages, its
+footer, a pass over its rows and two readers that are not it
+(plans/testing/25). A new type or encoding:
+
+1. **A type**: its layout in `ParquetSchema.toMessageType`, its vector's
+   values in `ColumnEncoder.write` (a dictionary keyed on the value itself, as
+   the `LongIds` and `BinaryIds` are, or plain), and each value fed to the
+   page's statistics once a page. A value the layout cannot hold fails the
+   write naming the value and the column, never rounded (plans/perf/16).
+2. **Its row in the property**: `ParquetWriterDifferential.Col` says what the
+   file stores (`physical`, and `stored`, the value as the file holds it), how
+   parquet-mr's stringifier prints it (`ParquetGen.Kind`, whose `rendered` is
+   held to parquet-mr by `parquet_fuzz_test`), the bytes a statistic holds
+   (`statBytes`), the column's order (`compare`, parquet-mr's comparator for
+   the type) and the value the engine reads back (`engine`); and
+   `ParquetWriterGen` draws it, a narrow pool that repeats (`narrowPool`) and
+   values that do not (`wide`), its edges among them. `ExprGen.GenTypes`
+   lists the types every generator draws.
+3. **An encoding**: a page's values in `ColumnEncoder.writePage`, labelled
+   with its `Encoding` as parquet-mr's own writer would label it. Teach the
+   oracle's page walk the encoding (`checkChunk` names the encodings a data
+   page and a dictionary page may carry, and which types may have a
+   dictionary), and add a guard to `writesReachEveryPageDictionaryAndStatisticShape`
+   counting the chunks that use it, measured over 20,000 seeds before its
+   bound is set. The reader must decode it too (§ "Read a new parquet
+   encoding or codec"), and `read/parquet:page_decoder_test` holds its pages
+   to parquet-mr's reader.
+4. A statistic the format gives a rule for (as it does NaN and zeros in a
+   float's bounds) is checked against a pass over the rows in
+   `ParquetWriterDifferential.checkChunk`; a rule the writer does not follow
+   is a decision for the user (plans/testing/25, decision 2), and a reader
+   that the file could mislead is named in docs/gotchas.md.
+
 ## Add a pushed parquet shape
 
 A shape `ParquetFilterTranslator` pushes lets a parquet scan skip a row group

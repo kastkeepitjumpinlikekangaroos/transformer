@@ -685,18 +685,27 @@ class ParquetRoundtripTest {
   /** A sliced write holds one slice a core, as long as two of them, their
     * row groups and the slice filling fit a quarter of the heap, and none
     * where two would not (plans/testing/21, W4): a slice is four row groups,
-    * 128 MB at the default 32 MB. */
+    * 128 MB at the default 32 MB. A slice of no row group is refused as it is
+    * given (plans/testing/25). */
   @Test def slicesInFlightAreACoreEachWithinAQuarterOfTheHeap(): Unit = {
     val group = TParquetWriter.DefaultRowGroupSize
     val GiB = 1L << 30
-    assertEquals("16 GiB on 8 cores: one a core", 8, TParquetWriter.slicesInFlight(group, 8, 16 * GiB))
-    assertEquals("16 GiB on 16 cores: (32 slices - 1) / 2", 15, TParquetWriter.slicesInFlight(group, 16, 16 * GiB))
-    assertEquals("2 GiB: four slices' room, one in flight", 1, TParquetWriter.slicesInFlight(group, 8, 2 * GiB))
-    assertEquals("1 GiB: two slices' room, none in flight", 0, TParquetWriter.slicesInFlight(group, 8, GiB))
-    assertEquals("no core is one", 1, TParquetWriter.slicesInFlight(group, 0, 16 * GiB))
-    assertEquals("row groups of 1 MB on 4 cores", 4, TParquetWriter.slicesInFlight(1L << 20, 4, 512L << 20))
+    assertEquals("16 GiB on 8 cores: one a core", 8, TParquetWriter.slicesInFlight(group, 8, 16 * GiB, 4L))
+    assertEquals("16 GiB on 16 cores: (32 slices - 1) / 2", 15, TParquetWriter.slicesInFlight(group, 16, 16 * GiB, 4L))
+    assertEquals("2 GiB: four slices' room, one in flight", 1, TParquetWriter.slicesInFlight(group, 8, 2 * GiB, 4L))
+    assertEquals("1 GiB: two slices' room, none in flight", 0, TParquetWriter.slicesInFlight(group, 8, GiB, 4L))
+    assertEquals("no core is one", 1, TParquetWriter.slicesInFlight(group, 0, 16 * GiB, 4L))
+    assertEquals("row groups of 1 MB on 4 cores", 4, TParquetWriter.slicesInFlight(1L << 20, 4, 512L << 20, 4L))
     assertEquals("a row group past what a slice can count", 0,
-      TParquetWriter.slicesInFlight(Long.MaxValue, 8, 64 * GiB))
+      TParquetWriter.slicesInFlight(Long.MaxValue, 8, 64 * GiB, 4L))
+    assertEquals("slices of one group: twice the room", 8, TParquetWriter.slicesInFlight(group, 8, 4 * GiB, 1L))
+    val target = Files.createTempFile("pq-no-slice-", ".parquet")
+    Files.delete(target)
+    val e = assertThrows(classOf[IllegalArgumentException], () => {
+      val _ = TParquetWriter.writeSliced(target, Schema(Field("v", DataType.IntType)), Iterator.empty, sliceGroups = 0L)
+    })
+    assertEquals("requirement failed: a slice of a sliced parquet write is 1 row group's worth or more, not 0", e.getMessage)
+    assertFalse(Files.exists(target))
   }
 
   /** Our writer and parquet-mr's write the same `n` rows at `sizes`: both

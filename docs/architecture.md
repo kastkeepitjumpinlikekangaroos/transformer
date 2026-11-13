@@ -1107,7 +1107,7 @@ Both directions skip the `Group`/`SimpleGroup` row-object model that
   now write the same bytes (decision 1 of plans/testing/25). `ParquetWriter.write` encodes on the calling thread: a part
   file of `writePartitioned`, several written at once, and a spill file.
   `writeSliced` encodes one file on several threads: the calling thread cuts
-  the rows into slices of `SliceGroups` (4) row groups' worth as
+  the rows into slices of `SliceGroups` (4; a test gives another) row groups' worth as
   `Spill.estimateBytes` counts them, each slice is encoded into row groups on
   the pool while the next fills, and the calling thread appends them in
   order, holding at most `slicesInFlight` slices (a core each, while (2n + 1)
@@ -1485,7 +1485,8 @@ the public constructor takes and whose small values the tests give. Each is
 | The buckets a spilling hash join routes both sides to, and a spilling window its rows | `ExecutionOptions.DefaultSpillBuckets` | 16 | `ExecutionOptions.spillBuckets` | `hash_join_spill_test`, `window_exec_spill_test`: 1, 2, 3, 16, 64 |
 | The groups a join's key table is first sized for | `KeyedRows.apply` | a group a row | `KeyedRows`' `expectedGroups`, `private[exec]` | `keyed_rows_test`: 1 |
 | The pool's threads, and the shards an exchange routes to | `Settings.defaultParallelism` | twice the processors, the shards as many | `transformer.scheduler.parallelism`, `transformer.scheduler.shard_count`, read once a JVM | `streaming_join_pool2_test` (2), `--config=serial` (1), `--config=sharded` (4), `exchange_exec_test` (3, 5, 6, 12) |
-| A parquet page's bytes and rows, and a column's dictionary's bytes | `ParquetWriter.PageSizes.Default` | parquet-mr's: 1 MB (a page ends at nine tenths of it), 20,000 rows, 1 MB | `ParquetWriter`'s `pages`, and `writeAll`'s, `writeSliced`'s and `writePartitioned`'s | `parquet_roundtrip_test`'s comparison with parquet-mr's writer |
+| A parquet page's bytes and rows, and a column's dictionary's bytes | `ParquetWriter.PageSizes.Default` | parquet-mr's: 1 MB (a page ends at nine tenths of it), 20,000 rows, 1 MB | `ParquetWriter`'s `pages`, and `writeAll`'s, `writeSliced`'s and `writePartitioned`'s | `parquet_roundtrip_test`'s comparison with parquet-mr's writer; `parquet_writer_fuzz_test` |
+| The row groups a slice of a sliced parquet write holds | `ParquetWriter.SliceGroups` | 4 | `writeSliced`'s `sliceGroups` | `parquet_writer_fuzz_test`: 1 to 4 |
 | The bytes a spilling operator holds before it writes a run | `Spill.effectiveThresholdBytes` (`min(1 GiB, max(64 MiB, heap / 4 / parallelism))`) | that formula | `ExecutionOptions.spillThresholdBytes`, an output's `spill_threshold_bytes` | the mode differential, its meta twin, the aggregate decomposition and the slt spill modes; `SpillTest` pins the formula |
 
 Two sizes are limits, not draws, each crossed by a test of its own (W5): the
@@ -1506,7 +1507,8 @@ so every JVM given a seed draws the same sizes whatever it reads first: the
 default a quarter of the time, else a value whose bit length is drawn evenly,
 so a buffer of a few bytes is as likely as one of a megabyte. The ranges: a
 CSV buffer and block, 1 byte to 1 MB; a chunk, 1 row to a batch; a parquet
-page, 1 KB to 1 MB and 64 to 20,000 rows, its dictionary 1 byte to 1 MB; the
+page, 1 KB to 1 MB and 64 to 20,000 rows, its dictionary 1 byte to 1 MB, a
+sliced write's slice 1 to 4 row groups; the
 spill buckets, 1 to 64; a query's default spill threshold, 1 MiB to the
 formula. Two ranges stop short of what the code takes, for time and limits a
 test may not pass: pages of 4 rows took `slt_test`, whose parquet mode writes

@@ -441,6 +441,28 @@ scala_junit_test(
     ],
 )
 
+# The engine's parquet writer under generated data (plans/testing/25, W1):
+# tables of every type (ParquetWriterGen), written down writeAll, writeSliced
+# at 0 to 4 slices in flight and writePartitioned, under SNAPPY, GZIP and no
+# codec, at page, dictionary, row-group and slice sizes drawn small, held by
+# oracle/ParquetWriterDifferential to the same bytes on a second write, to
+# what their pages, encodings, offset and column indexes must say, to
+# statistics a pass over the rows computes, and to parquet-mr's reader and
+# the engine's. Default budget part of `bazel test //...`.
+scala_junit_test(
+    name = "parquet_writer_fuzz_test",
+    srcs = ["ParquetWriterFuzzTest.scala"],
+    suffixes = ["Test"],
+    deps = [
+        ":fuzz",
+        "//src/main/scala/com/transformer/core",
+        "//src/test/scala/com/transformer/read/parquet:external_parquet",
+        # The footer's Thrift record the oracle's self-check edits.
+        "@maven//:org_apache_parquet_parquet_format_structures",
+        "@maven//:junit_junit",
+    ],
+)
+
 # CSV round trips: data CsvWriter writes under any option bag, read back as a job
 # re-reads a task's output; CSV text with its fields known, read through the
 # parser and the reader; and inference, held to the narrowest type its sample
@@ -661,6 +683,20 @@ scala_junit_test(
     tags = ["fuzz"],
     deps = [
         ":fuzz",
+        "@maven//:junit_junit",
+    ],
+)
+
+scala_junit_test(
+    name = "parquet_writer_fuzz_campaign",
+    srcs = ["ParquetWriterFuzzTest.scala"],
+    suffixes = ["Test"],
+    tags = ["fuzz"],
+    deps = [
+        ":fuzz",
+        "//src/main/scala/com/transformer/core",
+        "//src/test/scala/com/transformer/read/parquet:external_parquet",
+        "@maven//:org_apache_parquet_parquet_format_structures",
         "@maven//:junit_junit",
     ],
 )
