@@ -3469,6 +3469,21 @@ architecture §2), so a reader that reads either is a defect:
   rows' bits alone now
   (`OperatorCountersTest.exchangeExecCountsNoNullBitPastABatchsRows`).
 
+What the narrow door into the constant kernels kept out (finding 1, no wrong
+answer): a constant was a `LitExpr` or a CAST of one, and `-5` bound as a
+minus over the literal 5, so `x > -5` compared two columns, and the IN kernel
+hoisted its set only for a list of bare literals, which `big IN (1, 2)` (its
+items cast to BIGINT) and any list with a negative number are not. The
+binder folds both now (decision 1 (a), taken as recommended while the user
+was away, not yet confirmed; architecture §5a), and the plan round trip
+compares the folded form with nothing to normalize: `PlanRoundTrip` folded a
+chain of negations itself before. A printed plan changes only where a
+literal is printed as its own type: an IN list's BIGINT item `CAST(1 AS
+BIGINT)` prints as `CAST('1' AS BIGINT)` and its NULL as `NULL`, and a
+negation of a BIGINT, FLOAT or DOUBLE written as a CAST prints as the CAST
+of the negative value; no golden plan held either
+(`PlanSqlTest.aNegatedLiteralAndAnInListsCastLiteralsBindAsLiterals`).
+
 ## What the literature oracles held out (2026-11-02, held for the user)
 
 Three findings of [plans/testing/16](../plans/testing/16-literature-oracles.md)'s

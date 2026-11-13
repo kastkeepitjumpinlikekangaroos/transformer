@@ -102,10 +102,14 @@ object PlanRoundTrip {
     *   - a projection that passes every column of its input on in order,
     *     which a CTE's `SELECT` list adds over a query that ends in none;
     *   - a projection of some of a scan's columns, which is a scan of those
-    *     columns, as the optimizer prunes one;
-    *   - a negation of a number, which is the negative number: the printer
-    *     writes `-5` for the literal -5, and the binder reads the negation,
-    *     and a negation of that, two the binder reads.
+    *     columns, as the optimizer prunes one.
+    *
+    * A negative number needs nothing: the printer writes `-5` for the literal
+    * -5, and `-(-9223372036854775807)` for the negation of the BIGINT
+    * -9223372036854775807, and the binder folds a negated literal into the
+    * literal (decision 1 (a) of plans/testing/27), so each binds back to
+    * what was printed. An IN list's items cast to the list's type are
+    * literals of it, which the printer writes as literals of that type.
     */
   def normalize(plan: LogicalPlan): LogicalPlan = plan match {
     case LogicalScan(name, view, _) =>
@@ -155,10 +159,6 @@ object PlanRoundTrip {
     case l: LitExpr => l
     case CastExpr(c, t) => CastExpr(erase(c), t)
     case DecimalCastExpr(c, t) => DecimalCastExpr(erase(c), t)
-    case u @ UnaryOpExpr("-", _, _) => foldNegations(u) match {
-      case UnaryOpExpr("-", c, t) => UnaryOpExpr("-", erase(c), t)
-      case folded => erase(folded)
-    }
     case UnaryOpExpr(op, c, t) => UnaryOpExpr(op, erase(c), t)
     case BinOpExpr(op, l, r, t) => BinOpExpr(op, erase(l), erase(r), t)
     case FuncExpr(n, args, t) => FuncExpr(n, args.map(erase), t)
@@ -171,28 +171,6 @@ object PlanRoundTrip {
     case IsNullExpr(c, negated) => IsNullExpr(erase(c), negated)
     case InListExpr(c, items, negated) => InListExpr(erase(c), items.map(erase), negated)
     case l: LikeExpr => l.copy(child = erase(l.child), pattern = erase(l.pattern))
-  }
-
-  /** `e` with each negation of a number, innermost first, the negative
-    * number: the printer writes `-(-9223372036854775807)` for the negation
-    * of the literal -9223372036854775807, which binds as two negations. */
-  private def foldNegations(e: Expr): Expr = e match {
-    case UnaryOpExpr("-", c, t) => foldNegations(c) match {
-      case l @ LitExpr(v, lt) if lt == t => negated(v, t).getOrElse(UnaryOpExpr("-", l, t))
-      case other => UnaryOpExpr("-", other, t)
-    }
-    case other => other
-  }
-
-  /** `-v` as a literal of `t`, where it is one. */
-  private def negated(v: Any, t: com.transformer.core.DataType): Option[LitExpr] = (v, t) match {
-    case (null, _) => None
-    case (i: Integer, com.transformer.core.DataType.IntType) if i != Int.MinValue => Some(LitExpr(-i.intValue, t))
-    case (l: java.lang.Long, com.transformer.core.DataType.LongType) if l != Long.MinValue => Some(LitExpr(-l.longValue, t))
-    case (f: java.lang.Float, com.transformer.core.DataType.FloatType) => Some(LitExpr(-f.floatValue, t))
-    case (d: java.lang.Double, com.transformer.core.DataType.DoubleType) => Some(LitExpr(-d.doubleValue, t))
-    case (d: java.math.BigDecimal, _: com.transformer.core.DataType.DecimalType) => Some(LitExpr(d.negate, t))
-    case _ => None
   }
 
   private def eraseAgg(a: AggExpr): AggExpr = a match {

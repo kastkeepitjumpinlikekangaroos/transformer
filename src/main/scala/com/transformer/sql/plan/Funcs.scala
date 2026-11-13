@@ -605,7 +605,8 @@ private[plan] object Rounding {
           if (args.size == 1) Some(0L)
           else args(1) match {
             case LitExpr(v: java.lang.Number, _) => Some(v.longValue)
-            // `-1` binds as a minus over the literal 1.
+            // `-1` binds as the literal -1; a negation the binder leaves, of
+            // the least INT, as the number it negates.
             case UnaryOpExpr("-", LitExpr(v: java.lang.Number, _), _) => Some(-v.longValue)
             case _ => None
           }

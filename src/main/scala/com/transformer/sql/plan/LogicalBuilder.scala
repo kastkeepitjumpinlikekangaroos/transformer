@@ -1059,7 +1059,7 @@ object LogicalBuilder {
       sign match {
         case '-' =>
           Analyzer.checkArithmetic(inner.dataType)
-          UnaryOpExpr("-", inner, inner.dataType)
+          Analyzer.negation(inner)
         // A plus is arithmetic on a number too, as a minus is: `+'abc'` and
         // `+TRUE` were their operands.
         case '+' =>
@@ -1113,7 +1113,8 @@ object LogicalBuilder {
       if (items.isEmpty) throw new IllegalArgumentException(
         s"${if (in.isNot) "NOT IN" else "IN"} needs at least one value in its list")
       val (operands, _) = Analyzer.unify(comparedBesideDecimals(left +: items, leftBound +: items.map(b)))
-      InListExpr(operands.head, operands.tail, in.isNot)
+      val folded = operands.map(Analyzer.foldedCast)
+      InListExpr(folded.head, folded.tail, in.isNot)
 
     case bw: Between =>
       val (operands, _) = Analyzer.unify(bindCompared(
@@ -1289,7 +1290,7 @@ object LogicalBuilder {
       case d: DoubleValue => Some(Decimals.literal(writtenDigits(d)))
       case s: SignedExpression if s.getSign == '+' => decimalConstant(s.getExpression)
       case s: SignedExpression if s.getSign == '-' =>
-        decimalConstant(s.getExpression).map(c => UnaryOpExpr("-", c, c.dataType))
+        decimalConstant(s.getExpression).map(Analyzer.negation)
       case _ if integerConstant(e) =>
         val integer = bindExpr(e, Seq.empty)
         Some(CastExpr(integer, Decimals.ofIntegral(integer.dataType)))

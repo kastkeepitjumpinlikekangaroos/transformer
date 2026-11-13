@@ -72,6 +72,39 @@ object Analyzer {
       CastExpr(e, to)
     }
 
+  /** `-inner`, a number's negation: the negative number itself when `inner`
+    * is a number literal, so `x > -5` compares `x` with the constant -5,
+    * which the comparison kernels take for one (`Expr.constant`), rather than
+    * with a column of a negation (decision 1 (a) of plans/testing/27). A
+    * negation that fails, of the least INT or BIGINT, is left to fail where
+    * it is read, on the rows that read it, as a cast of a literal that fails
+    * is ([[CastExpr]]). */
+  def negation(inner: Expr): Expr = inner match {
+    case LitExpr(v: Number, t) => negated(v, t).getOrElse(UnaryOpExpr("-", inner, inner.dataType))
+    case _ => UnaryOpExpr("-", inner, inner.dataType)
+  }
+
+  private def negated(v: Number, t: DataType): Option[LitExpr] = (v, t) match {
+    case (i: Integer, DataType.IntType) if i != Int.MinValue => Some(LitExpr(-i.intValue, t))
+    case (l: java.lang.Long, DataType.LongType) if l != Long.MinValue => Some(LitExpr(-l.longValue, t))
+    case (f: java.lang.Float, DataType.FloatType) => Some(LitExpr(-f.floatValue, t))
+    case (d: java.lang.Double, DataType.DoubleType) => Some(LitExpr(-d.doubleValue, t))
+    case (d: java.math.BigDecimal, _: DataType.DecimalType) => Some(LitExpr(d.negate, t))
+    case _ => None
+  }
+
+  /** `e` as a literal of its type when it is the binder's cast of a literal,
+    * worked out once: an IN list's items, cast to the type the list meets as
+    * ([[unify]]), are literals again, so `big IN (1, 2)` takes the set the
+    * IN kernel hoists for a list of literals (decision 1 (a) of
+    * plans/testing/27). A NULL item stays a NULL of the list's type. A cast
+    * that fails is left as it is, to fail where it is read. */
+  def foldedCast(e: Expr): Expr = e match {
+    case CastExpr(LitExpr(null, _), t) => LitExpr(null, t)
+    case c @ CastExpr(LitExpr(_, _), t) => c.folded.fold(e)(v => LitExpr(v, t))
+    case _ => e
+  }
+
   /** Promote `(l, r)` to a common type for arithmetic and comparison: the
     * two-operand case of [[unify]]. */
   def promotePair(l: Expr, r: Expr): (Expr, Expr, DataType) = {
@@ -179,8 +212,9 @@ object Analyzer {
   private def isDecimal(t: DataType): Boolean = t.isInstanceOf[DataType.DecimalType]
 
   /** `e` as the decimal it is, when it is a number written in the query:
-    * `2.5` is a DECIMAL(2,1), and `-1.5`, which binds as a minus over the
-    * literal 1.5, that decimal's negation. */
+    * `2.5` is a DECIMAL(2,1), `-1.5`, the literal -1.5, a DECIMAL(2,1) too,
+    * and a negation the binder leaves of the least INT or BIGINT
+    * ([[negation]]) the decimal of the number negated. */
   private def writtenDecimal(e: Expr): Option[LitExpr] = e match {
     case LitExpr(n: Number, t) if !isDecimal(t) => Some(Decimals.literal(n))
     case UnaryOpExpr("-", LitExpr(n: Number, t), _) if !isDecimal(t) =>

@@ -1943,7 +1943,16 @@ of the box. Hot nodes override for primitive-array speed:
   casts a literal to the type it meets, `CAST(0 AS DOUBLE)` beside a DOUBLE
   column, and every batch made a column of the literal and cast it a row at a
   time, boxing both ends. A cast of a literal that fails is not folded, so it
-  still fails only on the rows that read it.
+  still fails only on the rows that read it. Two constants are folded once,
+  by the binder, into the literal they are (`Analyzer.negation` and
+  `Analyzer.foldedCast`, decision 1 (a) of plans/testing/27, taken while the
+  user was away, not yet confirmed): a negated number, so `x > -5` is `x`
+  against the literal -5, which bound as a minus over the literal 5 and took
+  the kernel for two columns; and each cast literal of an IN list, which the
+  binder casts to the type the list meets as, so `big IN (1, 2)` and any list
+  holding a negative number take the hoisted set below, which a list of casts
+  never took. A negation that would overflow (the least INT or BIGINT) and a
+  cast that fails are left to fail on the rows that read them.
 - `UnaryOpExpr.evalVec` — `VecOps.negate` / `VecOps.not`.
 - `BinOpExpr.evalVec` — dispatches to `VecOps.{arith,compare,concat}` for
   the binary ops. A comparison with a constant (`Expr.constant`: a literal, or
@@ -1995,7 +2004,9 @@ of the box. Hot nodes override for primitive-array speed:
   on a row holding `'x'` (plans/robustness/17). `IF` and `COALESCE` read
   every argument on the row path too, before `FuncExpr.eval` became lazy for
   them.
-- `InListExpr.evalVec` — when items are all literals, pre-builds a typed
+- `InListExpr.evalVec` — when items are all literals (the binder folds the
+  casts it puts on an IN list's literals, and a NULL item is a NULL of the
+  list's type), pre-builds a typed
   HashSet keyed the way `Ops.eq` compares (`Long` for integers via
   `longValue`; `Double` via `doubleValue` for other numbers when a FLOAT or
   DOUBLE is involved; `String` for string columns; a linear `Ops.eq` scan

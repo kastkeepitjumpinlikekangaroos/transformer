@@ -218,6 +218,52 @@ class PlanSqlTest {
       PlanSql.expression(LitExpr(dec("-9223372036854775809"), DataType.DecimalType(19, 0)), _ => "c"))
   }
 
+  /** A negated literal and an IN list's cast literals are literals in the
+    * plan (decision 1 (a) of plans/testing/27), so `a > -5` takes the
+    * comparison kernel for a constant and `b IN (1, 2)` the IN kernel's
+    * hoisted set; the printer writes each as a literal of its type, which
+    * binds back to it. A negation that would overflow is left to fail on
+    * the rows that read it. */
+  @Test def aNegatedLiteralAndAnInListsCastLiteralsBindAsLiterals(): Unit = {
+    def predicate(sql: String): Expr = {
+      def find(p: LogicalPlan): Expr = p match {
+        case LogicalFilter(_, pred) => pred
+        case other => find(other.children.head)
+      }
+      find(LogicalBuilder.build(sql, catalog).main)
+    }
+    val a = ColRefExpr(0, "a", DataType.IntType)
+    val b = ColRefExpr(1, "b", DataType.LongType)
+    assertEquals(BinOpExpr(">", a, LitExpr(-5, DataType.IntType), DataType.BooleanType),
+      predicate("SELECT a FROM t WHERE a > -5"))
+    assertEquals(BinOpExpr("<", CastExpr(a, DataType.DoubleType), LitExpr(-2.5, DataType.DoubleType), DataType.BooleanType),
+      predicate("SELECT a FROM t WHERE a < -2.5"))
+    assertEquals(InListExpr(b, Seq(LitExpr(1L, DataType.LongType), LitExpr(-2L, DataType.LongType),
+      LitExpr(null, DataType.LongType)), negated = false), predicate("SELECT b FROM t WHERE b IN (1, -2, NULL)"))
+    assertEquals(InListExpr(ColRefExpr(7, "m", DataType.DecimalType(10, 2)),
+      Seq(LitExpr(dec("1.00"), DataType.DecimalType(10, 2)), LitExpr(dec("-2.50"), DataType.DecimalType(10, 2))),
+      negated = true), predicate("SELECT m FROM t WHERE m NOT IN (1, -2.5)"))
+    val overflow = predicate("SELECT a FROM t WHERE a > -CAST('-2147483648' AS INT)")
+    assertEquals(BinOpExpr(">", a, UnaryOpExpr("-", LitExpr(Int.MinValue, DataType.IntType), DataType.IntType),
+      DataType.BooleanType), overflow)
+    def printed(sql: String) = PlanSql.print(LogicalBuilder.build(sql, catalog), catalog)
+    assertEquals("SELECT t.b AS b\nFROM t\nWHERE t.b IN (CAST('1' AS BIGINT), CAST('-2' AS BIGINT), NULL)",
+      printed("SELECT b FROM t WHERE b IN (1, -2, NULL)"))
+    assertEquals("SELECT t.a AS a\nFROM t\nWHERE t.a > -5", printed("SELECT a FROM t WHERE a > -5"))
+    Seq("SELECT b FROM t WHERE b IN (1, -2, NULL)", "SELECT m FROM t WHERE m NOT IN (1, -2.5)",
+      "SELECT a FROM t WHERE a > -5 AND d IN (-1, 2.5)", "SELECT -(-a) AS x, -(-5) AS y, -CAST(5 AS BIGINT) AS z FROM t"
+    ).foreach { sql =>
+      PlanRoundTrip.check(sql, catalog) match {
+        case PlanRoundTrip.Same(text) => assertSameAnswer(sql, text, optimize = true)
+        case other => fail(s"$sql\n  did not round trip: $other")
+      }
+    }
+    val failing = "SELECT a FROM t WHERE a > -CAST('-2147483648' AS INT) AND a IN (CAST('-2147483648' AS INT))"
+    assertTrue(failing, PlanRoundTrip.check(failing, catalog).isInstanceOf[PlanRoundTrip.Same])
+    val e = assertThrows(classOf[ArithmeticException], () => { val _ = RelEngine.runRows(catalog, failing, ExecutionOptions.Default) })
+    assertTrue(e.getMessage, e.getMessage.contains("-2147483648"))
+  }
+
   @Test def aPlanThePrinterCannotWriteSaysWhy(): Unit = {
     val built = LogicalBuilder.build("WITH c AS (SELECT a FROM t) SELECT x.a FROM c x JOIN c y ON x.a = y.a", catalog)
     val resolved = CteResolver.resolve(built, ExecutionOptions.Default)

@@ -179,12 +179,12 @@ object ParquetFilterTranslator {
   }
 
   /** The value `e` has on every row, and its type, when it is a constant
-    * the binder made: a literal, a CAST of one, which `Expr.constant` works
-    * out once (the binder casts a literal to the type it meets, so `big = 5`
-    * binds as `big = CAST(5 AS BIGINT)`), or the negation of either, as `-5`
-    * binds (a minus over the literal 5). A negation the engine would refuse,
-    * of the least INT or BIGINT, is no constant here: the residual filter
-    * meets it as the query does. */
+    * the binder made: a literal (`-5` among them, which the binder folds), a
+    * CAST of one, which `Expr.constant` works out once (the binder casts a
+    * literal to the type it meets, so `big = 5` binds as `big = CAST(5 AS
+    * BIGINT)`), or the negation of a CAST of one. A negation the engine would
+    * refuse, of the least INT or BIGINT, is no constant here: the residual
+    * filter meets it as the query does. */
   private def constant(e: Expr): Option[(Any, DataType)] = e match {
     case UnaryOpExpr("-", c, dt) => constant(c).flatMap { case (v, _) => negation(v, dt).map(n => (n, dt)) }
     case _ => Expr.constant(e).map(v => (v, e.dataType))
