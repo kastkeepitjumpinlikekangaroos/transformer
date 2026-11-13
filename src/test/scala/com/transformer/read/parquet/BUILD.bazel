@@ -139,6 +139,26 @@ scala_junit_test(
     ],
 )
 
+# The footer's compact-Thrift walker (CompactThrift), on its own and as the
+# reader walks a footer before parquet-mr reads it (plans/testing/23, W5):
+# every compact type read and walked alike, each of its guards made to fire
+# by changing a valid footer (the bytes ending inside a value, a varint of
+# eleven bytes, a count past the bytes left, structs nested past 64, a double
+# past the bytes, an unknown type), the reader refusing each such file, a
+# footer holding a Thrift map read past, and the reader and the walk agreeing
+# on 3,000 changed footers.
+scala_junit_test(
+    name = "parquet_footer_test",
+    srcs = ["ParquetFooterTest.scala"],
+    suffixes = ["Test"],
+    deps = [
+        ":external_parquet",
+        "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/read/parquet",
+        "@maven//:junit_junit",
+    ],
+)
+
 # The page decoder against parquet-mr's, a page at a time, in memory
 # (plans/testing/23, W2): pages parquet-mr's own value writers encode, of
 # every physical type in every encoding the decoder reads, optional and
