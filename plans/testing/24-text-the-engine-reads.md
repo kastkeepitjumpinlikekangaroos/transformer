@@ -1,6 +1,16 @@
 # Plan 24: text the engine reads: numbers, JSON, timestamps and encodings
 
-> Status: **not started** · from the 2026-11-09 test survey, category 4 of 11
+> Status: **done** 2026-11-13 on `testing-round-4`: dbdd159 (W1), 8edf308
+> (W6), e53e6b2 (W7), a2ad067 (W2), 6b090fc (W3), d663c63 (W4), c052b87 (W8),
+> de7aeab (W5), c08bbe2 (what a fresh metamorphic seed found), and the ledger
+> with this file; see [Outcome](#outcome).
+> Decisions 1, 2, 4, 5 and 6 taken as recommended (a) while the user was away
+> (2026-11-10), not yet confirmed; decision 3, whose recommendation is
+> conditional on a licence reading nobody has accepted, taken as (b), the
+> option that vendors least. All six findings fixed; one more found and fixed
+> (a run record's unreadable reason named no file); no example's input, config
+> or record is refused; no benchmark moved
+> · from the 2026-11-09 test survey, category 4 of 11
 > (bytes the engine did not write, part 2) · Effort: 6-8 days · Risk: medium
 > (one hang to fix in CAST and the CSV reader; one JSON parser where there are
 > two; an encoding rule every text file then obeys) · Depends on:
@@ -179,10 +189,16 @@ test reads README's table and renders every variable it lists.
 
 ## Decisions for the user
 
-1. **The two JSON parsers.** (a) One, in `core` **(recommended)**: they have
+1. **The two JSON parsers.** *Taken as recommended while the user was away
+   (2026-11-10), not yet confirmed: (a). `core/Json.scala` is the one reader
+   and writer for the job module, the metrics and the bench tools
+   (a2ad067).* (a) One, in `core` **(recommended)**: they have
    already diverged, and the repo's rule is one rule per concept; (b) keep
    two, each held to the corpus.
 2. **A byte-order mark, and bytes that are not UTF-8, in SQL and JSON text.**
+   *Taken as recommended while the user was away (2026-11-10), not yet
+   confirmed: (a), plan 30's `core/TextFile` rule extended to every door
+   (d663c63).*
    - (a) A leading UTF-8 mark is skipped, as the CSV reader skips one; any
      other encoding is refused, naming the file and the first bad byte's
      offset; standard input the same **(recommended)**: editors on Windows
@@ -192,18 +208,29 @@ test reads README's table and renders every variable it lists.
    to be under the ICU licence only on their index page; the files say "as
    is". (a) Vendor the converted subset, citing the source and that statement
    **(recommended if the licence reading is accepted)**; (b) run them offline
-   once and record the result, vendoring nothing.
+   once and record the result, vendoring nothing. *The recommendation is
+   conditional on a licence reading nobody has accepted, so taken while the
+   user was away (2026-11-10), not yet confirmed, as (b), the option that
+   vendors least: run once offline, the result in [Outcome](#outcome) and
+   docs/testing.md, nothing vendored (de7aeab).*
 4. **How much of the float corpus to vendor.** (a) A stratified sample of
    about 50,000 lines **(recommended)**; (b) nothing vendored, the offline run
-   only.
+   only. *Taken as recommended while the user was away (2026-11-10), not yet
+   confirmed: (a), 50,488 lines, 2.4 MB, and the whole set run once offline
+   (de7aeab).*
 5. **The timestamp forms CSV reads and CAST refuses** (`T24:00:00`, a
    lowercase `t` or `z`, a leap second). (a) Refuse them in both, the strict
    reading the CSV rules already take elsewhere **(recommended)**; (b) read
-   them in both, as CSV does today.
+   them in both, as CSV does today. *Taken as recommended while the user was
+   away (2026-11-10), not yet confirmed: (a), said in the commit (8edf308) and
+   in docs/gotchas.md; a CSV input holding one of these forms reads it no
+   more.*
 6. **A limit on one CSV row.** (a) A row past a limit (an input option, with
    a large default) is refused naming the line its quote opened on
    **(recommended)**: a missing quote otherwise reads the rest of the file
-   into memory; (b) no limit.
+   into memory; (b) no limit. *Taken as recommended while the user was away
+   (2026-11-10), not yet confirmed: (a), `maxRowChars`, 64 Mi characters by
+   default (c052b87).*
 
 ## Decisions already made
 
@@ -243,6 +270,178 @@ docs/extending.md (adding a config key reads through the one parser).
   over the examples and say what changed.
 - Decision 5(a) refuses timestamps a CSV input reads today; say so in the
   commit and in gotchas.
+
+## Outcome
+
+Done 2026-11-13 on `testing-round-4`, base ee900ef, one commit a workstream:
+dbdd159 (W1), 8edf308 (W6), e53e6b2 (W7), a2ad067 (W2), 6b090fc (W3),
+d663c63 (W4), c052b87 (W8), de7aeab (W5), c08bbe2 (a test's skip a fresh
+metamorphic seed asked for), and this file with the ledger.
+Each regression was checked against its base in place (the commit's main code
+reverse-applied, the tree compared byte for byte after), a shim kept where a
+test calls an API the fix adds.
+
+### Each finding, before and after
+
+Before is the deploy jar of ee900ef, after the jar of the commit that fixed it.
+
+| # | Repro | Before | After |
+|---|---|---|---|
+| 1 | `CAST('1e100000000' AS DECIMAL(10,2))`; `'1e-300000000'`; a CSV cell `1e100000000` cast; a wide-integer column whose value past the sample is `1e100000000` | each still running at 30 s (killed); `1e10000000` 1.7 s, `1e-10000000` 3.1 s | `Cannot cast '1e100000000' to decimal(10,2)` in 0.3 s; `0.00` in 0.3 s; the same refusal for the cell; the column's line named, 0.3 s |
+| 2 | config.json with `1.2.3`; `1e`; `"\uZZZZ"`; `"\u-001"`; a truncated object; 200,000 nested `[` | `multiple points`; `For input string: "1e"`; `For input string: "ZZZZ" under radix 16`; loaded (U+FFFF); `got '` and a NUL; `StackOverflowError` and a Java stack trace | `JSON parse error at position 3: text follows the value: '.'`; `position 2: a number's exponent is followed by the end of the text, not a digit`; `position 1: a \u escape is not followed by four hex digits` (both); `position 21: the text ends inside an object`; `position 512: the text nests arrays and objects deeper than 512 levels` |
+| 3 | `query --file` Latin-1; `.read` of it; `--file` with a byte-order mark; the mark on standard input; Latin-1 on standard input | `MalformedInputException` and a stack trace; `Error: Input length = 3`; `Lexical error at line 1, column 1. Encountered: '\ufeff'` (both); `caf` and U+FFFD, exit 0 | `Error: latin1.sql is not UTF-8 text: the byte at offset 11, 0xE9, is no part of a UTF-8 character; save the file as UTF-8`, exit 1 (both doors); the query runs (both); `Error: standard input is not UTF-8 text: ...`, exit 1 |
+| 4 | a CSV column of `2024-01-01T24:00:00Z`, `2024-01-01t12:00:00z`, `2016-12-31T23:59:60Z`, read and cast | CSV: the next day's midnight, noon, `23:59:59`; CAST: each refused | each text to inference (a STRING column), a failure naming it in a TIMESTAMP column; CAST unchanged |
+| 5 | `{{ current_quarter + 6148914691236517206 }}` | `1` (the offset wrapped to 2 months) | `'{{ current_quarter + 6148914691236517206 }}' moves the time past what a date can be` |
+| 6 | a quote left open, by reading | the rest of the file read into one row (byte parser's buffer doubled, text parser's `StringBuilder`), then `never closed` | refused once the row passes `maxRowChars` (64 Mi), naming the quote's line, in both parsers' one wording |
+
+Found on the way and fixed: a run record that was no JSON, or held a time
+that is no instant, was `unreadable: JSON parse error at position 40: ...`,
+naming no file (W8's mutation property, its first run, seed 1; c052b87).
+
+### The corpora
+
+- **JSONTestSuite** (MIT, commit 1ef36fa, 354,380 bytes): 93 of the 95 `y_`
+  files read and written back equal; the two that write a key twice in one
+  object (`y_object_duplicated_key`, `y_object_duplicated_key_and_value`)
+  refused by plans/robustness/27's decision, pinned in MANIFEST. All 188 `n_`
+  files refused at a position: 176 by the parser, 12 by the encoding rule.
+  The 35 `i_` files pinned: 22 read (10 numbers past a DOUBLE or a BIGINT,
+  kept as their text; 10 holding half a surrogate pair, which the writer
+  escapes a name's into; 500 nested arrays; a byte-order mark before `{}`),
+  13 refused as not UTF-8. The 22 `test_transform` files pinned: 16 read,
+  each pinned as written back, 3 keys written twice and 3 raw invalid code
+  points refused. The property: 3,000 seeds in every run, a tenth read, the
+  rest refused at a position; with the old `\u` reading it fails at seed 44.
+- **parse-number-fxx-test-data** (Apache-2.0, commit 55d79b1): the sample,
+  50,488 lines, 2.4 MB: 48,173 DOUBLEs read, 1,388 refused past the range and
+  927 as 0; 29,571 FLOATs read, 11,405 and 9,512 refused. The whole set
+  offline, 5,299,993 lines, 276 MB: none wrong; 5,246,562 DOUBLEs read,
+  30,700 and 22,731 refused; 1,301,566 FLOATs read, 2,037,613 and 1,960,814
+  refused.
+- **double-conversion's shortest vectors** (BSD-3-Clause, commit 71b329c):
+  10,000 floats and 20,000 of 100,000 doubles vendored, 1.5 MB; all 110,000
+  print as Gay's digits by a CAST to STRING and in a CSV file, the doubles
+  all run offline: none wrong (JDK 21's `Double.toString` is shortest).
+- **General Decimal Arithmetic** (decision 3 (b), nothing vendored): 2,197
+  cases of add, subtract, multiply, divide, compare and quantize with an
+  exact result and DECIMAL(38) operands; 2,143 agree, none differs, 54 not
+  comparable (2 quotients past their type's scale of 6, 52 quantizes to a
+  positive exponent). How: docs/testing.md, "Corpora run offline".
+- **Markus Kuhn's UTF-8 decoder stress test** (CC BY 4.0, 22,781 bytes): each
+  of its 300 lines a quoted field, text exactly where the JDK's decoder set
+  to report says (232 lines text, 68 not), at buffers of 1, 3 bytes and the
+  default.
+
+Bytes added to the repo: 4,291,719 in `src/test/data/json`, `text` and
+`numbers` (the corpora with their licences, READMEs and MANIFEST), no
+corpus past 2.5 MB.
+
+### What the stricter rules refuse that loaded before
+
+- **JSON**: anything past RFC 8259 (a leading zero or `+`, `.5`, `1.`,
+  `NaN`, a raw tab or line break in a string, a `\u` without four hex digits,
+  nesting past 512). Every example's 45 JSON files (configs and
+  `output.json`s), every record jaffle-shop, polymarket and the directory
+  example write (reopened by `transformer query --job`), and every record
+  generation of plan 30's fixtures read as before.
+- **Encoding**: a run record, a script by `--file`, `.read` or standard
+  input, that is not UTF-8, which `Files.readString` refused in Java's words
+  or standard input read with U+FFFD; none in the examples.
+- **Timestamps**: a CSV field of `T24:00`, a lowercase `t` or `z`, a leap
+  second or an offset with seconds (`+02:00:30`); a zone after a time with no
+  seconds and an offset of hours alone, which a CAST read, are now read by a
+  CSV column too. jaffle-shop's timestamps (`2024-09-01T15:01:00`) and the
+  directory example's (`2026-01-01T05:30:00Z`) are none of these; polymarket's
+  inputs are parquet.
+- **Rows**: a CSV row past 64 Mi characters; none in the examples.
+
+### Runs
+
+- `bazel test //...` through the runner at every commit as committed, green
+  (115 targets from dbdd159, 282-304 s); jaffle-shop's deploy jar 15/15, Job
+  SUCCEEDED, at every commit touching the engine or the runner.
+- Polymarket, base jar against W6's, three runs interleaved: 19.3, 14.2,
+  13.6 s against 13.0, 14.2, 13.6 s, the same 14 Succeeded, 2
+  ValidationFailed, 1 Skipped. compare.py's csv suite, base jar against
+  W8's (its data made again by `compare.py prepare`: the 2026-11-08 session's
+  copy was gone): `trcsv_gb` 1.21 s against 1.14 s, `ftcsv_agg` 1.50 s against
+  1.46 s, each answer checked against DuckDB's.
+- The ten configurations through the runner at de7aeab, one at a time, on a
+  clean tree, all green: batch1 318 s, batch2 305, sharded 314, serial 308,
+  zone 306, hashzero 376, verify 304, leaks 321, chaos (seed 1) 344,
+  metamorphic (seed 1) 310; the slowest target `chaos`'s
+  `metamorphic_fuzz_test` at 47% of its timeout. `metamorphic` at a fresh
+  seed, 2424, was red on `sql/exec:sort_memory_test`, whose sort of two
+  million rows held millions of chunks of 3 rows past its heap of 256 MB (a
+  plan 21 gap, nothing of this plan's): it says with `assumeTrue` that it needs
+  chunks of 1,024 rows or more (c08bbe2), and seed 2424 was then
+  green in 297 s (`fuzz:frontend_fuzz_test` 122 of 300 s).
+- Campaigns at seed 20261113240000, 20,000 seeds each, all green: `csv`
+  (W1's, W6's and W8's properties) 131 s, `dag_scheduler` (records through
+  the one parser and TextFile, the hydration oracle) 504 s, `frontend` (the
+  CAST changes) 87 s, `expr_parity` 12 s.
+- At c08bbe2 through the runner: `default` green, 115 of 115 targets, in
+  302 s; `examples` green in 24 s (jaffle-shop 15 of 15; polymarket exit 0 in
+  22 s, its expected pattern). All in tools/checks/ledger.tsv.
+
+### Held for the user
+
+- **Instants outside CSV and CAST.** `transformer run` and `query`'s
+  `--execution-time`, and the run records' times, are still read by the JDK's
+  `Instant.parse`, which takes a lowercase `t` or `z`, `T24:00` and a leap
+  second. Neither is a CSV field or a CAST, decision 5's scope; a record's
+  times are the engine's own `Instant.toString`. One grammar for them too
+  (`DateTimeText`, which would also take a date alone and no zone) is the
+  user's call.
+- **The JSON nesting limit's number.** 512 levels, not SQL's 256: a
+  `_perf.json` nests two levels an operator, so a deep plan's record would
+  pass 256; one level is one stack frame of the parser and of the writer,
+  measured on a 512 KB thread. Jackson's default is 1,000.
+
+### Claude's own calls, none changing an answer a decision settled
+
+- The one timestamp grammar is a CAST's (ISO 8601's extended format): beyond
+  decision 5's three forms, a CSV column now reads a zone after a time with no
+  seconds (`2024-01-01T12:00Z`) and an offset of hours alone (`+02`), which a
+  CAST read and a CSV column refused, and refuses an offset with seconds
+  (`+02:00:30`), which ISO 8601 has none of and no CAST read. A CAST's space
+  before the time stays its own, pinned. `DateVector` and `TimestampVector`
+  read a boxed string by the same grammar.
+- `Casts.cast` of text to a DECIMAL, which no query reaches (the analyzer
+  refuses a string beside a DECIMAL), reads it as a written CAST does,
+  rounded, where it read it exactly; inference counts a wide integer's
+  digits without building a `BigDecimal`.
+- A JSON number is kept as its text: `JsonValue.stringValue` gives a whole
+  number a BIGINT holds as its digits (`1e3` as `1000`, as before) and any
+  other as written, where it gave `Double.toString` (`1.0E20`, `1.0E-7`); a
+  metrics counter that is no whole number is refused, where it was truncated.
+  An object keeps its written order (a `VectorMap`), where more than four keys
+  were a `HashMap`'s order whatever its comment said.
+- The bench tools (`BenchDiff`, `MacroBenchRunner`) read through the one
+  parser too; `tools/mutation`'s reader of Bazel's build events stays its own,
+  since that tool links nothing of the engine it mutates.
+- JSONTestSuite's two `y_` files that write a key twice are refused, by the
+  user's earlier decision (plans/robustness/27), and pinned in MANIFEST.
+- `maxRowChars` counts UTF-16 characters, a row's line breaks among them, in
+  both parsers, so the two agree to the character; its key is camelCase like
+  the CSV options beside it; 64 Mi by default.
+- A run record's unreadable reason names its file where its own words do not
+  (found by the mutation property).
+- Standard input's refusal ends as a file's does, `save the file as UTF-8`.
+- R12 bans `Files.readAllBytes` and `InputStream.readAllBytes` too, so a
+  `new String` of them cannot bypass the door; TextFile and the CSV reader's
+  `open` are its only entries.
+- The JSON property lives in `core:json_test` (on the fuzz harness, scaled by
+  `FUZZ_SEEDS`), and W8's properties in `csv_fuzz_test`, which the `csv`
+  campaign runs; no campaign was added. The UTF-8 differential and Kuhn's
+  file are in `csv_byte_parser_test`, the package that can give the parser a
+  buffer of a byte.
+- The General Decimal Arithmetic runner was a temporary test, not committed;
+  docs/testing.md says how to make it again.
+
+### Left undone
+
+Nothing of the plan.
 
 ## Launch prompt
 
