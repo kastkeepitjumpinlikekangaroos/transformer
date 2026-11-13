@@ -40,7 +40,7 @@ navigation hint, not a comprehensive directory listing.
   Each spillable state additionally implements `writeSelf` / `readSelf`;
   the `AggSpiller` helper at the bottom of the file
   handles per-partition parquet flush + fold-back at emit time.
-- `sql/exec/SortExec.scala` (~930 LOC) — `SortExec` and `TopNExec`, and what
+- `sql/exec/SortExec.scala` (~1180 LOC) — `SortExec` and `TopNExec`, and what
   both build on: `SortLayout` (where each key is read: a column in place, any
   other computed once a batch), `SortRun` (a partition's rows in typed chunks,
   what they hold, their sort by `IndexSort` and their gather; `comparator`,
@@ -58,11 +58,13 @@ navigation hint, not a comprehensive directory listing.
   allocation (`OperatorSpillDir`, whose `closeOnDrain` wipes the subdir
   when an operator's output iterator drains or is closed), `ColumnarBatch`
   byte estimator, and the `effectiveThresholdBytes` helper that turns
-  `ExecutionOptions` into a concrete flush threshold. `core/Closing.scala`
+  `ExecutionOptions` into a concrete flush threshold (`thresholdFormula`, a
+  default `--config=metamorphic` draws below, architecture §3k). `core/Closing.scala`
   holds the close protocol's helpers (architecture §3h) and
   `core/LeakAudit.scala` the `--config=leaks` audit.
-- `core/ExecutionOptions.scala` (~120 LOC) — per-query knobs threaded from
-  `DataJob.runOneTask` to spill-capable operators. `fromOutputOptions`
+- `core/ExecutionOptions.scala` (~190 LOC) — per-query knobs threaded from
+  `DataJob.runOneTask` to spill-capable operators, and the sizes a query
+  carries to them (`chunkRows`, `spillBuckets`, plans/testing/21). `fromOutputOptions`
   parses the `output.json` `options` map with tolerance for typos.
 - `job/DataJob.scala` (~1090 LOC) — runner orchestration: unified input + task
   DAG scheduler (`runUnifiedDag`), writeOutput, validation re-read, per-status
@@ -132,10 +134,11 @@ navigation hint, not a comprehensive directory listing.
   `ParquetFooter.scala` (~310 LOC), with the lenient Thrift walker
   `CompactThrift`. `PageCodecs.scala` (~110 LOC) decompresses `SNAPPY` and
   `ZSTD` pages without waiting for a native library.
-- `write/parquet/ParquetWriter.scala` (~620 LOC) — `ParquetWriter` (one file,
+- `write/parquet/ParquetWriter.scala` (~670 LOC) — `ParquetWriter` (one file,
   staged under a temp name and committed: `write` encodes on the calling
   thread, `writeSliced` a slice of rows at a time on the pool, appended in
   order), `writePartitioned` (part files written at once, committed together),
+  `PageSizes` (where a page ends and a dictionary falls back, given to each),
   and `RowGroupEncoder`, a row group's `ColumnEncoder`s over parquet-mr's page
   store.
 - `write/parquet/ColumnEncoder.scala` (~660 LOC) — one column chunk's pages

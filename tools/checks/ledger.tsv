@@ -124,3 +124,5 @@ utc	commit	tree	check	seed	seeds	jobs	outcome	seconds	slowest
 2026-11-13T03:38:03Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	campaign:metamorphic	20261113210000	25000	-	green	514	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_campaign 514/3600s 14%
 2026-11-13T03:46:47Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	campaign:sharded_mode	20261113210000	30000	-	green	524	//src/test/scala/com/transformer/fuzz:sharded_mode_fuzz_campaign 524/3600s 15%
 2026-11-13T03:57:08Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	campaign:dag_scheduler	20261113210000	24000	-	green	620	//src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign 620/3600s 17%
+2026-11-13T04:08:54Z	13f41bb207531baddd56454490172245ae8fc22f	clean	hashzero	-	-	-	green	369	//src/test/scala/com/transformer/fuzz:eet_fuzz_test 115/300s 38%
+2026-11-13T04:14:05Z	13f41bb207531baddd56454490172245ae8fc22f	clean	metamorphic	2112	-	-	green	310	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 132/300s 44%
