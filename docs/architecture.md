@@ -1093,7 +1093,12 @@ Both directions skip the `Group`/`SimpleGroup` row-object model that
   row group size, `seal` encodes the last pages and the dictionary pages (all
   the CPU work) and `appendTo` hands them to parquet-mr's
   `ParquetFileWriter`, which writes them, their column and offset indexes and
-  the footer. `ParquetWriter.write` encodes on the calling thread: a part
+  the footer. `finish` then lists each chunk's encodings in that footer in the
+  format's order of their numbers (`ParquetWriter.orderEncodings`, written
+  where it lies, its length unchanged): parquet-mr gathers them in a
+  `HashSet`, whose order follows its enum constants' identity hashes and so
+  differed from one JVM to the next, and the same rows, options and threads
+  now write the same bytes (decision 1 of plans/testing/25). `ParquetWriter.write` encodes on the calling thread: a part
   file of `writePartitioned`, several written at once, and a spill file.
   `writeSliced` encodes one file on several threads: the calling thread cuts
   the rows into slices of `SliceGroups` (4) row groups' worth as

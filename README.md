@@ -1329,7 +1329,11 @@ new CsvReader(files, CsvOptions(header = false, inferSchema = false, columns = S
   number of threads, and as many slices are held at once as there are cores,
   while they fit in a quarter of the heap, counting each string in full (8 at
   `-Xmx12g`, 1 at `-Xmx2g`; none below 1.5 GB, each batch then encoded as it
-  comes, into the same row groups). Compression defaults to `snappy`
+  comes, into the same row groups). The same rows, options and number of
+  threads write the same bytes, run after run: a footer lists each column
+  chunk's encodings in the format's order of their numbers, where
+  parquet-mr's writer listed them in an order that changed from one JVM to
+  the next. Compression defaults to `snappy`
   (see the options table above); override per-table via `output.json`'s
   `options.compression` — `uncompressed` is the right opt-in for pure
   narrow-numeric tables where dictionary encoding alone is enough.

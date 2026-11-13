@@ -6,13 +6,17 @@ import org.apache.hadoop.conf.Configuration
 import org.apache.parquet.bytes.BytesInput
 import org.apache.parquet.column.ParquetProperties
 import org.apache.parquet.compression.CompressionCodecFactory
+import org.apache.parquet.format.Util
 import org.apache.parquet.hadoop.{CodecFactory, ColumnChunkPageWriteStore, ParquetFileWriter}
 import org.apache.parquet.hadoop.ParquetWriter.DEFAULT_PAGE_SIZE
 import org.apache.parquet.hadoop.metadata.CompressionCodecName
 import org.apache.parquet.io.LocalOutputFile
 import org.apache.parquet.schema.MessageType
 
-import java.nio.file.{Files, Path, StandardCopyOption}
+import java.io.{ByteArrayInputStream, ByteArrayOutputStream}
+import java.nio.{ByteBuffer, ByteOrder}
+import java.nio.channels.FileChannel
+import java.nio.file.{Files, Path, StandardCopyOption, StandardOpenOption}
 import java.util.Locale
 import java.util.concurrent.Callable
 import scala.collection.mutable.ArrayBuffer
@@ -227,13 +231,15 @@ final class ParquetWriter(target: Path, schema: Schema, options: Map[String, Str
 
   private var committed = false
 
-  /** Write the footer and close the staged file, still under its temp name.
-    * Returns the rows written. */
+  /** Write the footer and close the staged file, still under its temp name,
+    * its chunks' encodings listed in the format's order
+    * ([[ParquetWriter.orderEncodings]]). Returns the rows written. */
   def finish(): Long = {
     endGroup()
     file.end(new java.util.HashMap[String, String]())
     ended = true
     LeakAudit.closed(this)
+    ParquetWriter.orderEncodings(tmp)
     rowsWritten
   }
 
@@ -310,6 +316,57 @@ object ParquetWriter {
     val c = new Configuration()
     c.set("fs.defaultFS", "file:///")
     c
+  }
+
+  /** List each column chunk's encodings in the footer of the file at `path`
+    * in the format's order of their numbers. parquet-mr's file writer
+    * gathers them in a `HashSet`, which iterates its enum constants by their
+    * identity hashes, and those differ from one JVM to the next: the same
+    * rows, options and threads gave a file of other bytes on every run
+    * (plans/testing/25, finding 7). The list keeps its entries, so the
+    * footer keeps its length and is written again where it lies; a footer
+    * already in order is left as it is. */
+  private[parquet] def orderEncodings(path: Path): Unit = {
+    val channel = FileChannel.open(path, StandardOpenOption.READ, StandardOpenOption.WRITE)
+    try {
+      val size = channel.size
+      val tail = readFully(channel, size - 8, 8)
+      val length = ByteBuffer.wrap(tail).order(ByteOrder.LITTLE_ENDIAN).getInt
+      val start = size - 8 - length
+      val meta = Util.readFileMetaData(new ByteArrayInputStream(readFully(channel, start, length)))
+      var changed = false
+      meta.getRow_groups.forEach { group =>
+        group.getColumns.forEach { chunk =>
+          val m = chunk.getMeta_data
+          val listed = m.getEncodings
+          val ordered = new java.util.ArrayList[org.apache.parquet.format.Encoding](listed)
+          ordered.sort((a, b) => Integer.compare(a.getValue, b.getValue))
+          if (ordered != listed) {
+            m.setEncodings(ordered)
+            changed = true
+          }
+        }
+      }
+      if (changed) {
+        val out = new ByteArrayOutputStream(length)
+        Util.writeFileMetaData(meta, out)
+        if (out.size != length) throw new IllegalStateException(
+          s"the footer of '$path' with its encodings in order is ${out.size} bytes, not its ${length}")
+        val bytes = ByteBuffer.wrap(out.toByteArray)
+        var at = start
+        while (bytes.hasRemaining) at += channel.write(bytes, at)
+      }
+    } finally channel.close()
+  }
+
+  /** `n` bytes of `channel` from `at`. */
+  private def readFully(channel: FileChannel, at: Long, n: Int): Array[Byte] = {
+    if (at < 0 || n < 0) throw new IllegalStateException(s"no footer of $n bytes at $at")
+    val buf = ByteBuffer.allocate(n)
+    while (buf.hasRemaining) {
+      if (channel.read(buf, at + buf.position) < 0) throw new IllegalStateException(s"the file ends before byte ${at + n}")
+    }
+    buf.array
   }
 
   /** The option keys a parquet output's writer reads. */

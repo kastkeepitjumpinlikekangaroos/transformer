@@ -574,6 +574,34 @@ class ParquetRoundtripTest {
     }
   }
 
+  /** The same rows, options and threads are the same bytes in every JVM
+    * (decision 1 of plans/testing/25, its finding 7): parquet-mr's file
+    * writer gathers a chunk's encodings in a `HashSet`, which iterates its
+    * enum constants by identity hashes that differ from one JVM to the next,
+    * and the footer listed them in that order. They are listed in the
+    * format's order of their numbers. Three other JVMs each write the file
+    * this one writes, a column of each set of encodings the writer uses, and
+    * each is its bytes. */
+  @Test def theSameRowsAreTheSameBytesInEveryJvm(): Unit = {
+    val dir = Files.createTempDirectory("pq-every-jvm-")
+    val here = dir.resolve("here.parquet")
+    WriteEveryEncoding.write(here)
+    ExternalParquet.formatFooter(here).getRow_groups.asScala.foreach(_.getColumns.asScala.foreach { c =>
+      val listed = c.getMeta_data.getEncodings.asScala.toSeq
+      assertEquals(s"${c.getMeta_data.getPath_in_schema}'s encodings", listed.sortBy(_.getValue), listed)
+    })
+    val javaBin = java.nio.file.Paths.get(System.getProperty("java.home"), "bin", "java").toString
+    (1 to 3).foreach { k =>
+      val there = dir.resolve(s"jvm-$k.parquet")
+      val child = new ProcessBuilder(javaBin, "-cp", System.getProperty("java.class.path"),
+        WriteEveryEncoding.getClass.getName.stripSuffix("$"), there.toString).redirectErrorStream(true).start()
+      val out = new String(child.getInputStream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)
+      assertTrue("the child JVM did not end", child.waitFor(120, java.util.concurrent.TimeUnit.SECONDS))
+      assertEquals(out, 0, child.exitValue)
+      assertArrayEquals(s"the file JVM $k wrote", Files.readAllBytes(here), Files.readAllBytes(there))
+    }
+  }
+
   /** A size below 1 is refused as it is given (decision 3). */
   @Test def aPageSizeBelowOneIsRefused(): Unit = {
     def refused(make: => Any): String = assertThrows(classOf[IllegalArgumentException], () => { val _ = make }).getMessage
@@ -776,5 +804,36 @@ class ParquetRoundtripTest {
       Map("parquet_row_group_size" -> "200000"))
     assertTrue(ExternalParquet.rowGroupSizes(target).length > 1)
     assertEquals(rows.map(_.map(v => if (v == null) null else v.toString)), ExternalParquet.read(target))
+  }
+}
+
+/** Writes the file [[ParquetRoundtripTest]]'s `theSameRowsAreTheSameBytesInEveryJvm`
+  * writes, in a JVM of its own, to the path its argument names. */
+object WriteEveryEncoding {
+  def main(args: Array[String]): Unit = write(java.nio.file.Paths.get(args(0)))
+
+  /** A column of each set of encodings the writer uses: a REQUIRED one of a
+    * dictionary, a nullable string whose dictionary its later pages give up
+    * for PLAIN, a REQUIRED one of distinct values written plain, a BOOLEAN,
+    * a FIXED_LEN_BYTE_ARRAY decimal; in several row groups. */
+  def write(target: Path): Unit = {
+    val schema = Schema(Field("k", DataType.LongType, nullable = false), Field("s", DataType.StringType),
+      Field("u", DataType.LongType, nullable = false), Field("b", DataType.BooleanType),
+      Field("x", DataType.DecimalType(30, 2)))
+    def batch(from: Int): ColumnarBatch = {
+      val b = new ColumnarBatch(schema, 1000)
+      (0 until 1000).foreach { r =>
+        val i = from + r
+        b.column(0).setBoxed(r, (i % 10).toLong)
+        if (i % 7 == 0) b.column(1).setNull(r) else b.column(1).setBoxed(r, if (i < 1000) s"v${i % 5}" else s"w$i")
+        b.column(2).setBoxed(r, i.toLong * 7919L)
+        if (i % 3 == 0) b.column(3).setNull(r) else b.column(3).setBoxed(r, i % 2 == 0)
+        if (i % 11 == 0) b.column(4).setNull(r) else b.column(4).setBoxed(r, java.math.BigDecimal.valueOf(i.toLong, 2))
+      }
+      b.setNumRows(1000)
+      b
+    }
+    val _ = TParquetWriter.writeAll(target, schema, Iterator(batch(0), batch(1000), batch(2000)),
+      Map("parquet_row_group_size" -> "16384"), TParquetWriter.PageSizes(4096, 300, 512))
   }
 }

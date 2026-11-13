@@ -414,6 +414,27 @@ object ExternalParquet {
   def statistics(path: Path): Seq[Seq[org.apache.parquet.column.statistics.Statistics[_]]] =
     footer(path).getBlocks.asScala.map(_.getColumns.asScala.map(c => c.getStatistics: org.apache.parquet.column.statistics.Statistics[_]).toSeq).toSeq
 
+  /** The footer of `path` as the format's own Thrift record holds it, as
+    * written: parquet-mr's reading of a footer keeps a chunk's encodings in
+    * a set, and sets aside a float's bounds that hold NaN. */
+  def formatFooter(path: Path): FileMetaData = {
+    val bytes = Files.readAllBytes(path)
+    val footerLength = ByteBuffer.wrap(bytes, bytes.length - 8, 4).order(ByteOrder.LITTLE_ENDIAN).getInt
+    Util.readFileMetaData(new ByteArrayInputStream(bytes, bytes.length - 8 - footerLength, footerLength))
+  }
+
+  /** The column index of chunk `column` of row group `group` of `path`, as
+    * the format's own record, or None where the chunk has none. */
+  def formatColumnIndex(path: Path, group: Int, column: Int): Option[org.apache.parquet.format.ColumnIndex] = {
+    val chunk = formatFooter(path).getRow_groups.get(group).getColumns.get(column)
+    if (!chunk.isSetColumn_index_offset) None
+    else {
+      val bytes = Files.readAllBytes(path)
+      Some(Util.readColumnIndex(new ByteArrayInputStream(bytes, chunk.getColumn_index_offset.toInt,
+        chunk.getColumn_index_length)))
+    }
+  }
+
   /** The footer schema of `path`, as parquet-mr reads it. */
   def footerSchema(path: Path): MessageType = footer(path).getFileMetaData.getSchema
 

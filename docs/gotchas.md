@@ -3368,6 +3368,37 @@ Every size is checked against the bytes that can hold it first now
   are clean outcomes for a file with no CRC (decision 2); a valid frame
   decodes to the same bytes in both.
 
+## Defects the parquet writer property found (2026-11-13, fixed)
+
+`fuzz:parquet_writer_fuzz_test` (plans/testing/25) writes generated tables
+through the engine's own writer at sizes drawn small and holds each file to a
+second write's bytes, to its pages and footer, to statistics a pass over the
+rows computes, and to parquet-mr's reader and the engine's. Before it, one
+seed of 30,000 rows held the encoder, and nothing read a written file's
+footer as written. Its first seeds found:
+
+- **A page under 64 bytes failed every page of levels or dictionary
+  numbers.** `ParquetWriter.PageSizes` takes a page of a byte or more, but
+  `ColumnEncoder` gave parquet-mr's RLE / bit-packed hybrid encoder the page
+  size as the most its buffer grows to, beside a first slab of 64 bytes, and
+  the encoder refuses a most below its first slab (`maxCapacityHint can't be
+  less than initialSlabSize 64 27`, seed 0). No default size is that small;
+  the encoder takes its first slab as its most now, a hint that changes no
+  byte (`ParquetRoundtripTest.aPageOfFewerBytesThanAHybridEncodersFirstSlabIsWritten`).
+- **The same rows wrote other bytes from one JVM to the next.** parquet-mr's
+  `ParquetFileWriter` gathers a column chunk's encodings in a `HashSet`,
+  which iterates the `Encoding` enum's constants by their identity hashes,
+  and the footer listed them in that order: identity hashes follow the order
+  threads first hash an object, so a chunk listed `PLAIN_DICTIONARY, PLAIN,
+  BIT_PACKED, RLE` in one JVM and another order in the next (the perf round
+  saw files of equal rows and other bytes, plans/perf/16). Decision 1 (a) of
+  plans/testing/25 promises the bytes: the same rows, options and thread count
+  give the same file. `ParquetWriter.finish` reads the footer parquet-mr wrote
+  as the format's Thrift record and lists each chunk's encodings in the order
+  of their numbers; the list keeps its entries, so the footer keeps its length
+  and is written where it lies (`ParquetRoundtripTest.theSameRowsAreTheSameBytesInEveryJvm`,
+  three other JVMs writing the same file).
+
 ## What the literature oracles held out (2026-11-02, held for the user)
 
 Three findings of [plans/testing/16](../plans/testing/16-literature-oracles.md)'s

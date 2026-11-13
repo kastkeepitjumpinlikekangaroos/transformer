@@ -19,6 +19,8 @@ scala_junit_test(
         "@maven//:org_apache_parquet_parquet_common",
         # The footers our encoder's chunks and parquet-mr's are compared by.
         "@maven//:org_apache_parquet_parquet_column",
+        # The footer's own Thrift record, its encodings as listed.
+        "@maven//:org_apache_parquet_parquet_format_structures",
         "@maven//:org_apache_parquet_parquet_hadoop",
         "@maven//:org_xerial_snappy_snappy_java",
         "@maven//:junit_junit",
