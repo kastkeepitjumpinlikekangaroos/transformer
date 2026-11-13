@@ -1413,6 +1413,7 @@ the public constructor takes and whose small values the tests give. Each is
 | A CSV range | `CsvOptions.DefaultPartitionBytes` | 64 MB | `CsvOptions.partitionBytes`, an input's `read_partition_size_bytes` | the cuts; `csv_fuzz_test`'s inference round trip |
 | The rows a chunk of a sort's or a window's rows holds | `ExecutionOptions.DefaultChunkRows` | a batch's, 8,192 | `ExecutionOptions.chunkRows`, which a query carries to `SortExec` and `WindowExec` (§2e) | `sort_parity`, `sort_key_order`, the window frames and window cross-check properties |
 | The rows a sort partition holds | `SortRun.maxRows` | as many as `chunk << shift \| row` names tell apart | `SortRun`'s `maxRows`, `private[exec]` | `SortExecSpillTest`, a limit of 5 |
+| The bytes a spilling operator holds before it writes a run | `Spill.effectiveThresholdBytes` (`min(1 GiB, max(64 MiB, heap / 4 / parallelism))`) | that formula | `ExecutionOptions.spillThresholdBytes`, an output's `spill_threshold_bytes` | the mode differential, its meta twin, the aggregate decomposition and the slt spill modes; `SpillTest` pins the formula |
 
 The properties that draw them, and the guards that hold each draw to its far
 side, are in [testing.md](testing.md#sizes-drawn-small).

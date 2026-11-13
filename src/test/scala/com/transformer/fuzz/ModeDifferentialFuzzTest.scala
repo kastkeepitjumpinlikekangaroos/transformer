@@ -37,6 +37,11 @@ class ModeDifferentialFuzzTest {
     * case executes the engine once per mode; raise via `-Dfuzz.seeds=N`. */
   private val DefaultModeDiffSeeds: Int = 120
 
+  /** The spill guard's block, a run of one mode a case, and its bound, below
+    * half of each side's count over it. */
+  private val SpillGuardSeeds: Int = 1200
+  private val SpillSideFloor: Int = 18
+
   // This JVM's spill directory is read once (`Spill.baseDir`, under
   // java.io.tmpdir, which Bazel sets to the target's own TEST_TMPDIR), so a
   // test cannot move it. Every operator that spills closes its directory once
@@ -208,6 +213,43 @@ class ModeDifferentialFuzzTest {
       // divergence throws AssertionError, which Props minimizes and reports.
       ModeDifferential.check(qc)
       ()
+    }
+  }
+
+  /** Coverage guard for the spill thresholds [[fuzzModeDifferential]] draws
+    * (`DataGen.SpillThreshold`, plans/testing/21): each is drawn, and each
+    * reaches its own side of a spilling GROUP BY or DISTINCT in the
+    * spill+metrics mode, read from the operators' counters: at a byte, every
+    * batch a run; at a batch and a half's worth, a run of two batches or rows
+    * left in the heap at the end (a run at least, and fewer than batches); past
+    * the input, no run. At a byte alone, as every spilling mode ran before, no
+    * run held two batches and nothing was left to fold with the runs. */
+  @Test def spillThresholdsReachEachSide(): Unit = {
+    val n = SpillGuardSeeds
+    val drawn = scala.collection.mutable.Map.empty[DataGen.SpillThreshold, Int].withDefaultValue(0)
+    val spilling = scala.collection.mutable.Map.empty[DataGen.SpillThreshold, Int].withDefaultValue(0)
+    val reached = scala.collection.mutable.Map.empty[DataGen.SpillThreshold, Int].withDefaultValue(0)
+    (0 until n).foreach { seed =>
+      val qc = QueryGen.generate(new Rng(seed.toLong))
+      drawn(qc.spill) += 1
+      ModeDifferential.spillReach(qc).foreach { case (runs, batches) =>
+        if (batches > 0) {
+          spilling(qc.spill) += 1
+          val side = qc.spill match {
+            case DataGen.SpillThreshold.OneByte => runs >= batches
+            case DataGen.SpillThreshold.FewBatches => runs > 0 && runs < batches
+            case DataGen.SpillThreshold.PastInput => runs == 0
+          }
+          if (side) reached(qc.spill) += 1
+        }
+      }
+    }
+    val report = DataGen.SpillThreshold.All.map(t =>
+      s"$t: drawn ${drawn(t)}, a GROUP BY or DISTINCT ${spilling(t)}, its side ${reached(t)}").mkString("; ")
+    println(s"[mode-differential] spill thresholds over $n seeds: $report")
+    DataGen.SpillThreshold.All.foreach { t =>
+      assertTrue(s"$t is rarely drawn: $report", drawn(t) >= n / 8)
+      assertTrue(s"$t rarely reaches its side: $report", reached(t) >= SpillSideFloor)
     }
   }
 

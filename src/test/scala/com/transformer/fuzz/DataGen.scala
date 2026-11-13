@@ -42,6 +42,55 @@ object DataGen {
     * a chunk; 64; and the default batch's 8,192. */
   val ChunkRows: Seq[Int] = Seq(1, 2, 3, 64, 8192)
 
+  /** The spill threshold a case's spilling mode runs at, drawn per case
+    * (plans/testing/21): a byte, so every batch an operator holds is a run of
+    * its own and nothing is left in the heap when the runs are folded; a
+    * batch and a half of the input's, read in batches of [[FewBatchRows]]
+    * rows, so a run holds two batches and rows are left in the heap at the
+    * end; or past the whole input, so spill is on and nothing spills. */
+  sealed abstract class SpillThreshold(val label: String) {
+    /** The threshold over input of batches of `batchBytes` bytes each, as the
+      * spilling operators count a batch ([[Spill.estimateBytes]]). */
+    def bytes(batchBytes: Seq[Long]): Long
+    override def toString: String = label
+  }
+
+  object SpillThreshold {
+    case object OneByte extends SpillThreshold("a byte") {
+      def bytes(batchBytes: Seq[Long]): Long = 1L
+    }
+    case object FewBatches extends SpillThreshold("a batch and a half") {
+      def bytes(batchBytes: Seq[Long]): Long = {
+        val held = batchBytes.filter(_ > 0)
+        if (held.isEmpty) 1L else math.max(2L, 3L * held.sum / (2L * held.length))
+      }
+    }
+    case object PastInput extends SpillThreshold("past the input") {
+      def bytes(batchBytes: Seq[Long]): Long = 4L * batchBytes.sum + 4096L
+    }
+    val All: Seq[SpillThreshold] = Seq(OneByte, FewBatches, PastInput)
+
+    def draw(rng: Rng): SpillThreshold = rng.weighted((2, OneByte), (2, FewBatches), (1, PastInput))
+
+    /** The rows of a batch the spilling mode reads under [[FewBatches]], so a
+      * threshold of a batch and a half is below the input. */
+    val FewBatchRows: Int = 4
+
+    /** Each batch of `views`, as a spilling operator counts it. */
+    def batchBytes(views: Seq[CatalogView]): Seq[Long] =
+      views.flatMap { v =>
+        (0 until v.numPartitions).flatMap { p =>
+          val it = v.readPartition(p)
+          try it.map(Spill.estimateBytes).toVector finally Closing.close(it)
+        }
+      }
+
+    /** The options of a spilling mode over `views` at `threshold`. */
+    def options(threshold: SpillThreshold, views: Seq[CatalogView], metrics: Boolean = false): ExecutionOptions =
+      ExecutionOptions(spillEnabled = true, spillThresholdBytes = Some(threshold.bytes(batchBytes(views))),
+        metricsEnabled = metrics)
+  }
+
   /** A logical dataset: a schema and its rows, each row an `Array[Any]` aligned
     * to schema field order with SQL NULL as `null`. Carries no partition state —
     * the physical layout is chosen per-mode via [[reshape]] and friends. */

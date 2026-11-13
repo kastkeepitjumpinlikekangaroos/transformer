@@ -1,7 +1,7 @@
 package com.transformer.slt
 
 import org.junit.Assert._
-import org.junit.Test
+import org.junit.{AfterClass, Test}
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import org.junit.runners.Parameterized.Parameters
@@ -57,6 +57,19 @@ class SltTest(name: String, path: Path) {
 }
 
 object SltTest {
+
+  /** Every spill threshold a query can draw ([[Modes.spillThreshold]],
+    * plans/testing/21) ran a fifth of the spilling modes' queries in this
+    * JVM's scripts, once they ran 300 or more. */
+  @AfterClass def everySpillThresholdRan(): Unit = {
+    val runs = Modes.SpillRuns.map(_.get)
+    val total = runs.sum
+    val report = Modes.SpillThresholds.zip(runs).map { case (t, n) => s"$t bytes: $n" }.mkString(", ")
+    println(s"[slt] spilling modes' queries by threshold: $report")
+    if (total >= 300) runs.indices.foreach(i =>
+      assertTrue(s"a threshold of ${Modes.SpillThresholds(i)} bytes ran ${runs(i)} of $total: $report", runs(i) >= total / 5))
+  }
+
 
   /** Where the scripts are: the runfiles tree under Bazel, the source tree
     * otherwise. */

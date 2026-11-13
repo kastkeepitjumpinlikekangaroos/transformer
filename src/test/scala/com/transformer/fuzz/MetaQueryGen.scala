@@ -328,10 +328,24 @@ object MetaQueryGen {
   /** A generated relation environment + a row-producing query over it, plus the
     * TLP partition predicate chosen over the query's output columns. The seed
     * reproduces all three exactly. */
-  final case class MetaCase(env: RelEnv, query: MetaQuery, tlp: Option[TlpPred]) {
+  /** A query over an environment of relations, its TLP partition, and the
+    * threshold its spilling modes run at (plans/testing/21). */
+  final case class MetaCase(env: RelEnv, query: MetaQuery, tlp: Option[TlpPred],
+      spill: DataGen.SpillThreshold = DataGen.SpillThreshold.OneByte) {
     def bodySql: String = query.renderBody
     override def toString: String =
-      s"MetaCase(\n  body = $bodySql\n  tlp  = ${tlp.getOrElse("<none>")}\n  env  = $env)"
+      s"MetaCase(\n  body = $bodySql\n  tlp  = ${tlp.getOrElse("<none>")}\n  spill at $spill\n  env  = $env)"
+
+    /** The relations laid out for a spilling mode at [[spill]]: in four-row
+      * batches at a batch and a half's worth, which one batch of every row
+      * could not hold; one batch a relation otherwise. */
+    def spillCatalog(): Catalog =
+      if (spill == DataGen.SpillThreshold.FewBatches) env.catalog(_.singlePartition(batchRows = DataGen.SpillThreshold.FewBatchRows))
+      else env.catalog()
+
+    /** The options of a spilling mode over [[spillCatalog]]'s relations. */
+    def spillOptions(catalog: Catalog): ExecutionOptions =
+      DataGen.SpillThreshold.options(spill, catalog.viewNames.map(catalog(_)))
   }
 
   /** The query body (the text that becomes a CTE body / the base query).
@@ -492,7 +506,9 @@ object MetaQueryGen {
     val env = genEnv(rng.split())
     val q = genQuery(rng.split(), env)
     val tlp = genTlpPred(rng.split(), q.tlpCandidates)
-    MetaCase(env, q, tlp)
+    // Drawn last, from a stream of its own, so each seed's case is the one it
+    // drew before.
+    MetaCase(env, q, tlp, DataGen.SpillThreshold.draw(rng.split()))
   }
 
   /** A case whose query has 1-3 CTEs, most named as a relation of its

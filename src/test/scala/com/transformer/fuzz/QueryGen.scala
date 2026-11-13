@@ -77,17 +77,22 @@ object QueryGen {
   private val RelOps = Seq("<", "<=", ">", ">=", "=", "<>")
 
   /** A generated dataset + query. The seed reproduces both exactly. */
-  final case class QueryCase(dataset: DataGen.Dataset, query: GenQuery) {
+  /** A dataset, a query over it, and the threshold its spilling modes run
+    * at (plans/testing/21). */
+  final case class QueryCase(dataset: DataGen.Dataset, query: GenQuery,
+      spill: DataGen.SpillThreshold = DataGen.SpillThreshold.OneByte) {
     def sql: String = query.render(ViewName)
-    override def toString: String = s"QueryCase(\n  sql = $sql\n  data = $dataset)"
+    override def toString: String = s"QueryCase(\n  sql = $sql\n  spill at $spill\n  data = $dataset)"
   }
 
-  /** Build one case from a seed: a dataset, then a query over its schema. Split
-    * streams keep the two independent for a given seed. */
+  /** Build one case from a seed: a dataset, then a query over its schema, then
+    * the spill threshold. Split streams keep the three independent for a given
+    * seed, so each seed's dataset and query are those it drew before the
+    * threshold was drawn. */
   def generate(rng: Rng): QueryCase = {
     val dataset = DataGen.generate(rng.split())
     val query = genQuery(rng.split(), dataset.schema)
-    QueryCase(dataset, query)
+    QueryCase(dataset, query, DataGen.SpillThreshold.draw(rng.split()))
   }
 
   // ---- structured query AST ----------------------------------------------

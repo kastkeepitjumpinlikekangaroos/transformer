@@ -248,15 +248,14 @@ object Spill {
 
   /** Effective per-operator spill threshold in bytes. If the caller's
     * `opts.spillThresholdBytes` is set, use it. Otherwise default to
-    * `min(1 GiB, maxHeap / 4 / parallelism)` — matches the table in
-    * plans/perf/09-spill-to-disk.md. */
-  def effectiveThresholdBytes(opts: ExecutionOptions, parallelism: Int): Long = {
+    * `min(1 GiB, max(64 MiB, maxHeap / 4 / parallelism))`, the JVM's heap
+    * unless one is given (plans/perf/09-spill-to-disk.md). */
+  def effectiveThresholdBytes(opts: ExecutionOptions, parallelism: Int,
+      maxHeap: Long = Runtime.getRuntime.maxMemory()): Long =
     opts.spillThresholdBytes.getOrElse {
-      val maxHeap = Runtime.getRuntime.maxMemory()
       val perOp = maxHeap / 4L / math.max(1, parallelism).toLong
       math.min(1L << 30, math.max(64L << 20, perOp))
     }
-  }
 }
 
 /** One operator's allocated subdirectory. Use [[newSpillFile]] to mint

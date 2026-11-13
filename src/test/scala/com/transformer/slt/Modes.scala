@@ -20,7 +20,7 @@ import scala.collection.mutable
   * A mode varies what the query text cannot: the tables' physical layout (one
   * row per batch, several partitions with empty ones between, parquet files
   * read back through the reader's pushdown), the execution options (spill at a
-  * one-byte threshold, metrics), and how much of the logical optimizer runs
+  * threshold each query draws, metrics), and how much of the logical optimizer runs
   * (none of it, or each pass alone). The planner's JVM-wide gates (sharding,
   * the pool's parallelism, the batch capacity every operator emits) are read
   * once per JVM, so they are the separate test targets that run these scripts
@@ -88,12 +88,32 @@ object Modes {
     def unordered: Boolean = text == Text.Rewritten
   }
 
-  /** Spill at a one-byte threshold, so each batch an operator holds is a run
-    * of its own, and with no limit on the runs: `spill_max_runs` stops a
-    * workload whose runs never end, and a table here is a script's, the
-    * largest Postgres's tenk1, whose 10,000 rows in two-row batches write about
-    * 1,700 runs a partition in spill/3-partitions, past the default 1,000. */
+  /** Spill with no limit on the runs: `spill_max_runs` stops a workload whose
+    * runs never end, and a table here is a script's, the largest Postgres's
+    * tenk1, whose 10,000 rows in two-row batches write about 1,700 runs a
+    * partition in spill/3-partitions at a byte, past the default 1,000. The
+    * threshold is each query's ([[spillThreshold]]). */
   private val Spill = ExecutionOptions(spillEnabled = true, spillThresholdBytes = Some(1L), spillMaxRuns = Int.MaxValue)
+
+  /** The thresholds a query's spilling modes run at, one a query, drawn from
+    * its text (plans/testing/21): a byte, so each batch an operator holds is a
+    * run of its own; 512 bytes, a few of a script's batches, so a run holds
+    * several and rows are left in the heap at the end; and past any script's
+    * tables, so spill is on and nothing spills. */
+  val SpillThresholds: Seq[Long] = Seq(1L, 512L, 1L << 40)
+
+  /** `sql`'s spilling modes' threshold. */
+  def spillThreshold(sql: String): Long =
+    SpillThresholds(new Rng(SpillSeed ^ sql.hashCode.toLong).nextInt(SpillThresholds.length))
+
+  /** Mixed with a query's text into the seed its spill threshold is drawn
+    * from. */
+  private val SpillSeed: Long = 0x5911L
+
+  /** How many runs of a spilling mode each threshold had, in this JVM:
+    * `slt_test`'s guard that every threshold is drawn. */
+  private[slt] val SpillRuns: Array[java.util.concurrent.atomic.AtomicLong] =
+    Array.fill(SpillThresholds.length)(new java.util.concurrent.atomic.AtomicLong)
 
   val Baseline: Mode = Mode("baseline", Layout.Single, ExecutionOptions.Default, Optimizer.Full)
 
@@ -191,17 +211,30 @@ object Modes {
     most
   }
 
-  private def executeText(sql: String, catalog: Catalog, mode: Mode): ExecutedQuery = mode.optimizer match {
-    case Optimizer.Full => SqlEngine.execute(sql, catalog, mode.options)
-    case partial =>
+  /** `sql` run under `mode`, a spilling mode at the query's own threshold. */
+  private def executeText(sql: String, catalog: Catalog, mode: Mode): ExecutedQuery = {
+    val options =
+      if (!mode.options.spillEnabled) mode.options
+      else {
+        val threshold = spillThreshold(sql)
+        val _ = SpillRuns(SpillThresholds.indexOf(threshold)).incrementAndGet()
+        mode.options.copy(spillThresholdBytes = Some(threshold))
+      }
+    mode.optimizer match {
+      case Optimizer.Full => SqlEngine.execute(sql, catalog, options)
+      case partial => executePartly(sql, catalog, partial, options)
+    }
+  }
+
+  private def executePartly(sql: String, catalog: Catalog, partial: Optimizer, options: ExecutionOptions): ExecutedQuery = {
       val built = LogicalBuilder.build(sql, catalog)
-      val resolved = CteResolver.resolve(built, mode.options)
+      val resolved = CteResolver.resolve(built, options)
       val optimized = partial match {
         case Optimizer.FilterPushdownOnly => LogicalOptimizer.filterPushdown(resolved)
         case Optimizer.ProjectionPushdownOnly => LogicalOptimizer.projectionPushdown(resolved)
         case _ => resolved
       }
-      val physical = PhysicalPlanner.plan(optimized, mode.options)
+      val physical = PhysicalPlanner.plan(optimized, options)
       PhysicalPlanner.preMaterialize(physical)
       new ExecutedQuery(physical.outputSchema, (0 until physical.numPartitions).map(p => physical.execute(p)))
   }

@@ -13,7 +13,9 @@ import com.transformer.sql.plan.{LogicalBuilder, Ops}
   * text is fixed, so all modes parse, bind, optimize and plan it identically —
   * only [[ExecutionOptions]] and the physical input layout vary:
   *
-  *   - '''spill''' on (1-byte threshold, forcing flushes) vs off;
+  *   - '''spill''' on vs off, at the threshold the case draws
+  *     (`DataGen.SpillThreshold`: a byte, forcing a flush a batch; a batch
+  *     and a half's worth, read in four-row batches; past the input);
   *   - '''metrics''' on (operators wrapped in metered iterators) vs off;
   *   - '''layout''' — the same logical rows replayed as a [[MaterializedView]]
   *     with one big batch, many tiny batches, several partitions, and partitions
@@ -54,12 +56,8 @@ object ModeDifferential {
   /** The engine rejected the generated SQL at bind/plan time. */
   final case class Rejected(reason: String) extends Result
 
-  private val SpillOn: ExecutionOptions =
-    ExecutionOptions(spillEnabled = true, spillThresholdBytes = Some(1L))
   private val MetricsOn: ExecutionOptions =
     ExecutionOptions(metricsEnabled = true)
-  private val SpillAndMetrics: ExecutionOptions =
-    ExecutionOptions(spillEnabled = true, spillThresholdBytes = Some(1L), metricsEnabled = true)
 
   /** Run `qc` under every mode and assert agreement. Returns [[Agreed]] /
     * [[Rejected]]; throws `AssertionError` on a genuine divergence. */
@@ -81,7 +79,7 @@ object ModeDifferential {
     baseline.foreach(a => assertSorted(a.schema, a.rows, qc.query.orderBy, "baseline", sql))
     val movable = qc.query.movableFailure
 
-    modes(dataset).foreach { case (label, view, opts) =>
+    modes(dataset, qc.spill).foreach { case (label, view, opts) =>
       // Drain-then-snapshot exercises the metrics path end to end without
       // affecting the result; the snapshot is discarded.
       val other = RelEngine.answer(catalogOf(view), sql, opts, q => if (opts.metricsEnabled) q.metricsSnapshot)
@@ -118,20 +116,53 @@ object ModeDifferential {
     catch { case e: IllegalArgumentException => Some(rejectReason(e)) }
 
   /** The baseline and every comparison mode, for a property that holds each
-    * to an answer of its own rather than to the baseline. */
-  private[fuzz] def allModes(d: DataGen.Dataset): Seq[(String, MaterializedView, ExecutionOptions)] =
-    ("baseline", d.singlePartition(), ExecutionOptions.Default) +: modes(d)
+    * to an answer of its own rather than to the baseline; the spilling modes at
+    * `spill`. */
+  private[fuzz] def allModes(d: DataGen.Dataset, spill: DataGen.SpillThreshold = DataGen.SpillThreshold.OneByte)
+      : Seq[(String, MaterializedView, ExecutionOptions)] =
+    ("baseline", d.singlePartition(), ExecutionOptions.Default) +: modes(d, spill)
 
   /** The comparison modes (baseline excluded): each is a (label, input layout,
     * options). One execution per entry; keep the count modest so the default
-    * `bazel test //...` run stays fast. */
-  private def modes(d: DataGen.Dataset): Seq[(String, MaterializedView, ExecutionOptions)] = Seq(
-    ("layout=1part/tiny-batches", d.singlePartition(batchRows = 3), ExecutionOptions.Default),
-    ("layout=4-partitions", d.evenPartitions(4, batchRows = 5), ExecutionOptions.Default),
-    ("layout=empty-partitions", d.withEmptyPartitions(5, batchRows = 4), ExecutionOptions.Default),
-    ("spill-on", d.singlePartition(), SpillOn),
-    ("metrics-on", d.singlePartition(), MetricsOn),
-    ("spill+metrics/4-partitions", d.evenPartitions(3, batchRows = 4), SpillAndMetrics))
+    * `bazel test //...` run stays fast. The two spilling modes run at `spill`,
+    * the first reading four-row batches when the threshold is a batch and a
+    * half's worth, which one batch of every row could not hold. */
+  private def modes(d: DataGen.Dataset, spill: DataGen.SpillThreshold)
+      : Seq[(String, MaterializedView, ExecutionOptions)] = {
+    val spillView =
+      if (spill == DataGen.SpillThreshold.FewBatches) d.singlePartition(batchRows = DataGen.SpillThreshold.FewBatchRows)
+      else d.singlePartition()
+    val spillMetricsView = d.evenPartitions(3, batchRows = 4)
+    Seq(
+      ("layout=1part/tiny-batches", d.singlePartition(batchRows = 3), ExecutionOptions.Default),
+      ("layout=4-partitions", d.evenPartitions(4, batchRows = 5), ExecutionOptions.Default),
+      ("layout=empty-partitions", d.withEmptyPartitions(5, batchRows = 4), ExecutionOptions.Default),
+      (s"spill-on at $spill", spillView, DataGen.SpillThreshold.options(spill, Seq(spillView))),
+      ("metrics-on", d.singlePartition(), MetricsOn),
+      (s"spill+metrics/4-partitions at $spill", spillMetricsView,
+        DataGen.SpillThreshold.options(spill, Seq(spillMetricsView), metrics = true)))
+  }
+
+  /** What `qc`'s spill+metrics mode did in its GROUP BYs and DISTINCTs: the
+    * runs they flushed and the batches they read, summed, or None for a
+    * query with neither, or one that does not run. The coverage guard reads it
+    * to show each threshold reaches its side (plans/testing/21). */
+  private[fuzz] def spillReach(qc: QueryCase): Option[(Long, Long)] = {
+    val view = qc.dataset.evenPartitions(3, batchRows = 4)
+    val opts = DataGen.SpillThreshold.options(qc.spill, Seq(view), metrics = true)
+    var snapshot: Option[com.transformer.core.metrics.QueryMetrics] = None
+    try { val _ = RelEngine.answer(catalogOf(view), qc.sql, opts, q => snapshot = q.metricsSnapshot) }
+    catch { case _: IllegalArgumentException => () }
+    snapshot.flatMap { m =>
+      val spilling = flatten(m.operatorTree).filter(o => o.name == "HashAggregateExec" || o.name == "DistinctExec")
+      if (spilling.isEmpty) None
+      else Some((spilling.iterator.map(_.counter("spillEvents")).sum,
+        spilling.iterator.map(_.children.iterator.map(_.batchesOut).sum).sum))
+    }
+  }
+
+  private def flatten(o: com.transformer.core.metrics.OperatorMetrics): Seq[com.transformer.core.metrics.OperatorMetrics] =
+    o +: o.children.flatMap(flatten)
 
   private def catalogOf(view: MaterializedView): Catalog = {
     val c = new Catalog

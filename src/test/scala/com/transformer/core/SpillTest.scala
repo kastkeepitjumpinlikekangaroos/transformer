@@ -146,4 +146,25 @@ class SpillTest {
     assertTrue(s"default should be positive: $v", v > 0L)
     assertTrue(s"default should not exceed 1 GiB: $v", v <= (1L << 30))
   }
+
+  /** The default threshold is `min(1 GiB, max(64 MiB, heap / 4 /
+    * parallelism))` (plans/testing/21, W4): a quarter of the heap shared by
+    * the pool's threads, never below 64 MiB nor above 1 GiB, a parallelism
+    * below 1 read as 1. */
+  @Test def theDefaultThresholdIsAQuarterOfTheHeapAThreadWithinItsBounds(): Unit = {
+    val none = ExecutionOptions(spillEnabled = true)
+    val GiB = 1L << 30
+    val MiB = 1L << 20
+    def at(heapBytes: Long, parallelism: Int): Long = Spill.effectiveThresholdBytes(none, parallelism, heapBytes)
+    assertEquals("16 GiB on 16 threads: 256 MiB", 256 * MiB, at(16 * GiB, 16))
+    assertEquals("4 GiB on 2 threads: 512 MiB", 512 * MiB, at(4 * GiB, 2))
+    assertEquals("64 GiB on 8 threads: 2 GiB, capped at 1 GiB", GiB, at(64 * GiB, 8))
+    assertEquals("1 GiB on 16 threads: 16 MiB, raised to 64 MiB", 64 * MiB, at(GiB, 16))
+    assertEquals("one thread: a quarter of the heap", 128 * MiB, at(512 * MiB, 1))
+    assertEquals("no thread is one", at(512 * MiB, 1), at(512 * MiB, 0))
+    assertEquals("the edges", 64 * MiB, at(256 * MiB * 16, 16))
+    assertEquals(GiB, at(4 * GiB, 1))
+    assertEquals("a threshold given wins", 7L,
+      Spill.effectiveThresholdBytes(none.copy(spillThresholdBytes = Some(7L)), 16, 64 * GiB))
+  }
 }

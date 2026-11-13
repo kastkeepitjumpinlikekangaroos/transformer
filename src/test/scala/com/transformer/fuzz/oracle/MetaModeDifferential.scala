@@ -31,8 +31,6 @@ import com.transformer.fuzz.RowOracle
   */
 object MetaModeDifferential {
 
-  private val SpillOn: ExecutionOptions =
-    ExecutionOptions(spillEnabled = true, spillThresholdBytes = Some(1L))
   private val MetricsOn: ExecutionOptions =
     ExecutionOptions(metricsEnabled = true)
 
@@ -84,11 +82,12 @@ object MetaModeDifferential {
     * plans/bugfixes/01), so spill exercises join queries on every seed. */
   private def modes(mc: MetaCase): Seq[(String, Catalog, ExecutionOptions)] = {
     val env = mc.env
+    val spilling = mc.spillCatalog()
     Seq(
       ("layout=1part/tiny-batches", env.catalog(_.singlePartition(batchRows = 3)), ExecutionOptions.Default),
       ("layout=4-partitions", env.catalog(_.evenPartitions(4, batchRows = 5)), ExecutionOptions.Default),
       ("layout=empty-partitions", env.catalog(_.withEmptyPartitions(5, batchRows = 4)), ExecutionOptions.Default),
       ("metrics-on", env.catalog(), MetricsOn),
-      ("spill-on", env.catalog(), SpillOn))
+      (s"spill-on at ${mc.spill}", spilling, mc.spillOptions(spilling)))
   }
 }

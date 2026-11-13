@@ -1,6 +1,6 @@
 package com.transformer.fuzz.oracle
 
-import com.transformer.core.{DataType, ExecutionOptions}
+import com.transformer.core.{Catalog, DataType, ExecutionOptions}
 import com.transformer.fuzz.MetaQueryGen.{MetaCase, Relation}
 import com.transformer.fuzz.RowOracle
 import com.transformer.sql.plan.{AggExprSum, ColRefExpr}
@@ -47,9 +47,6 @@ import com.transformer.sql.plan.{AggExprSum, ColRefExpr}
   */
 object AggDecomposition {
 
-  private val SpillOn: ExecutionOptions =
-    ExecutionOptions(spillEnabled = true, spillThresholdBytes = Some(1L))
-
   /** One decomposition to check: the SQL for both sides, the type its scalar
     * result compares as, and whether a NULL result normalizes to 0 (the
     * `SUM`-of-`COUNT`s case over an empty relation). */
@@ -66,13 +63,15 @@ object AggDecomposition {
     // `aggDecompositionCoversEveryColumnType` asserts that stays true, so a
     // generator change cannot quietly turn this relation into a no-op.
 
-    Seq(("heap", ExecutionOptions.Default), ("spill", SpillOn)).foreach { case (mode, opts) =>
+    val spilling = mc.spillCatalog()
+    Seq(("heap", mc.env.catalog(), ExecutionOptions.Default),
+      (s"spill at ${mc.spill}", spilling, mc.spillOptions(spilling))).foreach { case (mode, catalog, opts) =>
       pairs.foreach { p =>
         val a =
-          try scalar(mc, p.oneShot, opts, p)
+          try scalar(catalog, p.oneShot, opts, p)
           catch { case e: IllegalArgumentException => return RelEngine.Rejected(RelEngine.rejectReason(e)) }
         val b =
-          try scalar(mc, p.grouped, opts, p)
+          try scalar(catalog, p.grouped, opts, p)
           catch { case e: IllegalArgumentException => return RelEngine.Rejected(RelEngine.rejectReason(e)) }
         (a, b) match {
           case (Right(x), Right(y)) =>
@@ -93,8 +92,8 @@ object AggDecomposition {
   }
 
   /** The one value `sql` answers, or the failure on its data it stops with. */
-  private def scalar(mc: MetaCase, sql: String, opts: ExecutionOptions, p: Pair): Either[String, Any] =
-    RelEngine.answer(mc.env.catalog(), sql, opts).map { answered =>
+  private def scalar(catalog: Catalog, sql: String, opts: ExecutionOptions, p: Pair): Either[String, Any] =
+    RelEngine.answer(catalog, sql, opts).map { answered =>
       val v = answered.rows.headOption.map(_(0)).orNull
       if (v == null && p.nullIsZero) java.lang.Long.valueOf(0L) else v
     }

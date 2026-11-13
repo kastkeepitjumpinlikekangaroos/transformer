@@ -177,6 +177,18 @@ class MetamorphicFuzzTest {
       count = Props.seedCountOr(DefaultMetaSeeds * 3)
     ) { c => WindowCrossCheck.check(c); () }
 
+  /** Every spill threshold is drawn for the meta properties' spilling modes
+    * (`DataGen.SpillThreshold`, plans/testing/21); what each reaches in a
+    * spilling operator is `mode_differential_fuzz_test`'s guard. Generation
+    * only. */
+  @Test def metaCasesDrawEverySpillThreshold(): Unit = {
+    val n = 2000
+    val drawn = (0 until n).map(seed => MetaQueryGen.generate(new Rng(seed.toLong)).spill).groupBy(identity)
+      .map { case (t, cs) => t -> cs.size }
+    println(s"[mode-differential] meta spill thresholds over $n seeds: ${drawn.toSeq.map { case (t, k) => s"$t $k" }.sorted.mkString(", ")}")
+    DataGen.SpillThreshold.All.foreach(t => assertTrue(s"$t is rarely drawn: $drawn", drawn.getOrElse(t, 0) >= n / 8))
+  }
+
   /** Every kind of window is drawn, beside one of another kind and spec, and
     * most cases run; every chunk size is drawn ([[DataGen.ChunkRows]],
     * plans/testing/21), and a third of the cases hold more rows than a chunk,
