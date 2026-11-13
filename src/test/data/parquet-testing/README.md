@@ -10,7 +10,8 @@ and `read/parquet:parquet_testing_test` holds every file to its line.
 
 ## What is here
 
-`data/` and `bad_data/` are upstream's; `pyarrow/` is this repo's own (below).
+`data/` and `bad_data/` are upstream's; `pyarrow/` is this repo's own (below);
+`arrow-testing/` and `duckdb/` are two fuzzers' finds (last section).
 
 - `bad_data/`: all 24 files (`variants/` included).
 - `data/`: every file of upstream's `data/` under 100 KB (74, the encrypted
@@ -69,3 +70,34 @@ A line is remade when the engine's reading of its file changes on purpose:
 compare the engine's reading with pyarrow's again, as above, and only then
 write the expect file anew. Two readers agreeing is the bar, so a value both
 read wrong stays wrong here.
+
+## The fuzzers' finds: `arrow-testing/` and `duckdb/`
+
+Files other readers' fuzzers made, each of which once crashed or misled a
+reader, vendored for plans/testing/23 (W4), every one held to a line of
+`MANIFEST` and read or refused within the bounds of the mutation property
+(15 s, and under 128 MB allocated on every thread):
+
+- `arrow-testing/`: apache/arrow-testing at commit
+  `5a26d35785ff8761e56d79eebff971f6f737e18c` (2026-10-22), Apache License 2.0
+  (`arrow-testing/LICENSE.txt`, upstream's): all of `data/parquet/fuzzing`
+  (137 files and its README) and `data/parquet/encoding-fuzzing` (5 and its
+  README), as they are there, named as Arrow's fuzzers named them, most with
+  no extension. 3.8 MB.
+- `duckdb/`: duckdb/duckdb at commit
+  `8d84c776a3718c9a2d28dc2c0ed0e9421265237e` (2026-11-13), MIT License
+  (`duckdb/LICENSE`, upstream's): all of `data/parquet-testing/broken` (34),
+  `corrupt` (24), `afl` (8), `oob_gzip` (8, four of them gzip files, not
+  parquet) and `invalid_decimal` (6). 0.34 MB.
+
+Their lines are `reads <rows>` (19: the file reads that many rows, `COUNT(*)`
+as many; their values, a fuzzer's, are held to no other reader) or a refusal,
+`refused by-design <id>` (40) where a ledger rule refuses it, else `refused
+<text>` (163), each in the reader's words. Before plans/testing/23 one of them
+(`duckdb/broken/crafted_rowgroup_huge_columns.parquet`) ran the reader's heap
+out; every other file was read or refused as it is now, and the three of
+`duckdb/oob_gzip/` whose gzip members end without their trailer read as they
+did. The 222 files are 4.1 MB, within the 5 MB plans/testing/23 allowed them
+(its decision 3, taken as recommended while the user was away (2026-11-10),
+not yet confirmed), apart from plans/testing/13's budget above.
+

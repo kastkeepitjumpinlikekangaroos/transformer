@@ -381,7 +381,13 @@ private[parquet] object PageCodecs {
         var n = 0
         var r = 0
         while (n < out.length && { r = in.read(out, n, out.length - n); r > 0 }) n += r
-        if (n == out.length && in.read() >= 0)
+        // Bytes past the header's size: the page is not the one its header
+        // describes. A member whose trailer (its CRC and its size) is cut
+        // short or missing, once the header's bytes are out, reads as
+        // Hadoop's codec read it, never looking at the trailer (DuckDB's
+        // oob_gzip files).
+        val more = n == out.length && (try in.read() >= 0 catch { case _: IOException => false })
+        if (more)
           throw new ParquetReader.Malformed("gzip-past-its-size",
             s"a GZIP page decompresses to more than the ${out.length} bytes its header gives")
         n

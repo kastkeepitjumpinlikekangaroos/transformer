@@ -9,9 +9,15 @@
 #                                       (docs/gotchas.md), its refusal's text in it
 #   <file> refused <text>               refused, the message holding <text>
 #
+#   <file> reads <rows>                 reads <rows> rows, COUNT(*) as many: the
+#                                       fuzzers' files of arrow-testing/ and
+#                                       duckdb/, whose values no other reader holds
+#
 # Every refusal names the file and none shows parquet-mr's words. Text after
 # a # is a comment; "held" marks a refusal where pyarrow reads the file, a
-# finding no decision covers yet (plans/testing/13).
+# finding no decision covers yet (plans/testing/13). A file of arrow-testing/
+# or duckdb/ is read or refused within the bounds of the mutation property
+# (plans/testing/23, W3 and W4).
 bad_data/ARROW-GH-41317.parquet refused has a column chunk of 'timestampWus_no_tz', which its schema does not have
 bad_data/ARROW-GH-41321.parquet refused by-design refused-parquet-type
 bad_data/ARROW-GH-43605.parquet reads 21186 expect/bad_data/ARROW-GH-43605.parquet.csv.gz
@@ -145,3 +151,225 @@ pyarrow/text.parquet reads 6 expect/pyarrow/text.parquet.csv
 pyarrow/timestamps_int96.parquet reads 6 expect/pyarrow/timestamps_int96.parquet.csv
 pyarrow/timestamps_nanos.parquet reads 5 expect/pyarrow/timestamps_nanos.parquet.csv
 pyarrow/timestamps.parquet reads 6 expect/pyarrow/timestamps.parquet.csv  # seconds stored as MILLIS; local ones read as UTC
+arrow-testing/encoding-fuzzing/clusterfuzz-testcase-minimized-parquet-encoding-fuzz-6365311967494144 refused is not a parquet file: it does not end in PAR1, parquet's magic bytes
+arrow-testing/encoding-fuzzing/clusterfuzz-testcase-minimized-parquet-encoding-fuzz-6493708102205440 refused is not a parquet file: it does not end in PAR1, parquet's magic bytes
+arrow-testing/encoding-fuzzing/clusterfuzz-testcase-parquet-encoding-fuzz-5530405595054080 refused is not a parquet file: it does not end in PAR1, parquet's magic bytes
+arrow-testing/encoding-fuzzing/clusterfuzz-testcase-parquet-encoding-fuzz-5921871337160704 refused is not a parquet file: it does not end in PAR1, parquet's magic bytes
+arrow-testing/encoding-fuzzing/clusterfuzz-testcase-parquet-encoding-fuzz-6275824868458496 refused is not a parquet file: it does not end in PAR1, parquet's magic bytes
+arrow-testing/fuzzing/clusterfuzz-testcase-5913005913407488 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-6606237035003904 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-dictbitwidth-4680774947569664 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-dictbitwidth-5882232959270912 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-4570087119192064 refused column 'c_customer_id', row group 0: a page does not decode: its header at byte 2563 is not a page header: a value of the unknown type 13
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-4577763874111488 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-4612343993794560 refused column 'col_22', row group 1: its column chunk of 6783 bytes at byte 219154 runs past the file's end, at byte 221005
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-4656328221196288 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-4705426173394944 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-4738122420715520 refused column 'c_salutation', row group 0: a page does not decode: its header at byte 8252 is not a page header: a value of the unknown type 15
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-4740205688193024 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-4787906620489728 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-4819270771146752 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-4866999088447488 refused column 'c_login', row group 0: a page does not decode: its header at byte 35983 is not a page header: a value of the unknown type 13
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-4890562181464064 refused has a column chunk of 'avlue', which its schema does not have
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-4899358320623616 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-4914963406389248.fuzz refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-4938338763669504 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5004902418481152 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5017972913864704 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5068991573000192 refused by-design refused-parquet-annotation
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5095252022788096 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5103039558582272 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5104438567239680 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5106889906585600 refused column 'c_first_name' is compressed with the codec numbered -9, which this reader does not have
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5110585828311040 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5125226590633984 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5125747499073536 refused column 'd.list.item', row group 2: its column chunk of 17695 bytes at byte 89945 runs past the file's end, at byte 98545
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5138681717587968 refused column 'b', row group 0: its column chunk of 3513 bytes at byte 1767 runs past the file's end, at byte 2762
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5152654819459072.fuzz refused column 'c_preferred_cust_flag', row group 0: a page does not decode: its header at byte 25164 is not a page header: a value of the unknown type 14
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5157653963866112 refused column 'b', row group 0: its column chunk of 3513 bytes at byte 1767 runs past the file's end, at byte 2900
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5166462995267584 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5191952833445888 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5197148372336640 refused by-design refused-parquet-annotation
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5205317732532224 refused by-design refused-parquet-nested
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5251250357141504 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5336907530960896 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5362519066279936 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5382863341289472 reads 5120
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5385788188131328 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5488918901620736 refused column 'g.inner1_a.inner1_ab', row group 0: its column chunk of 3469 bytes at byte 62466 runs past the file's end, at byte 65508
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5504019512754176 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5633048948506624 refused column 'd.list.item', row group 0: its column chunk of 29931 bytes at byte 7093 runs past the file's end, at byte 7047
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5634251217436672 refused column 'd.list.item', row group 1: its column chunk of 28786 bytes at byte 49772 runs past the file's end, at byte 53036
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5634349073694720 refused column 'value' is encoded in the encoding numbered 15, which this reader does not decode
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5638988460785664 refused by-design refused-parquet-nested
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5639431718699008 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5640198106120192 refused has a column chunk of 'Int_Array.l�st.element', which its schema does not have
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5650096073211904 refused column 'd.list.item', row group 0: its column chunk of 29931 bytes at byte 7093 runs past the file's end, at byte 10735
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5653681249976320 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5654199003250688 refused column 'smallint_col', row group 0: a page does not decode: its header at byte 227 is not a page header: a value of the unknown type 13
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5658629287182336 refused column 'e', row group 0: its column chunk of 75 bytes at byte 37117 runs past the file's end, at byte 37027
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5662105355419648 refused is not a parquet file: it does not end in PAR1, parquet's magic bytes
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5663528385249280 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5664058981548032 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5664112902930432 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5665099979423744 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5665152419758080 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5667493425446912 refused has a column chunk of 'd.lisv.item', which its schema does not have
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5668768225427456 refused column 'd.list.item', row group 0: its column chunk of 29931 bytes at byte 7093 runs past the file's end, at byte 10066
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5670235492581376 refused has a column chunk of 'avl�e', which its schema does not have
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5671667462569984 refused column 'd.list.item', row group 0: its column chunk of 29931 bytes at byte 7093 runs past the file's end, at byte 8749
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5672125707059200 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5674948678123520 refused column 'value', row group 0: a page does not decode: a byte array of -67108863 bytes past its page
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5682250927833088 refused column 'value', row group 0: a page does not decode: its header at byte 4 gives -1 bytes uncompressed
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5683528215035904 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5685456455073792 refused column 'd.list.item', row group 1: its column chunk of 28786 bytes at byte 49772 runs past the file's end, at byte 51723
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5688350264786944 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5689850864074752.fuzz refused column 'value' is compressed with the codec numbered -4, which this reader does not have
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5691277162315776 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5697144926502912.fuzz refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5706704584179712 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5707695493742592 refused column 'b', row group 0: its column chunk of 3513 bytes at byte 1767 runs past the file's end, at byte 2890
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5708286756388864 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5725463236575232 refused column 'b', row group 0: its column chunk of 3513 bytes at byte 1767 runs past the file's end, at byte 1706
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5728601904513024.fuzz refused column 'd.list.item', row group 0: its column chunk of 29931 bytes at byte 7093 runs past the file's end, at byte 7375
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5736510608637952 refused column 'b', row group 1: its column chunk of 3513 bytes at byte 44488 runs past the file's end, at byte 47731
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5737320855896064 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5741282380742656 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5742363563786240 refused column 'e', row group 0: its column chunk of 75 bytes at byte 37117 runs past the file's end, at byte 37124
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5742713808093184 refused column 'value' is compressed with the codec numbered 16, which this reader does not have
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5745965288128512 refused column 'b', row group 1: its column chunk of 3513 bytes at byte 44488 runs past the file's end, at byte 44781
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5747132009283584 refused column 'd.list.item', row group 0: its column chunk of 29931 bytes at byte 7093 runs past the file's end, at byte 15009
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5747849626386432 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5749006555938816 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5749399310565376 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5749949046456320 refused column 'a' is compressed with the codec numbered -47, which this reader does not have
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5751743737757696 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5754721228029952 refused has a column chunk of 'value', which its schema does not have
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5759654514917376 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5761340172140544 refused column 'b', row group 0: its column chunk of 3513 bytes at byte 1767 runs past the file's end, at byte 1707
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5798108001337344 refused column 'c_preferred_cust_flag', row group 0: a page does not decode: its header at byte 25164 gives no field 3
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5841507574743040 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5843248142942208 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5915095763386368 refused column 'c_login', row group 0: a page does not decode: its header at byte 35983 is not a page header: a count of 52 past the bytes left
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-5992530547310592.fuzz refused column 'region_key', row group 0: its column chunk of 125 bytes at byte 466 runs past the file's end, at byte 551
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-6122962147737600.fuzz refused by-design refused-parquet-annotation
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-6125206807642112.fuzz refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-6149453871644672 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-6189954201092096 refused by-design refused-parquet-type
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-6289584196026368 refused column 'c_last_name', row group 0: a page does not decode: its header at byte 18209 is not a page header: a value of the unknown type 13
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-6308870479937536 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-6358005443592192 refused column 'bitwidth14', row group 0: a page does not decode: its pages end at byte 4283, before its chunk's 192 last values
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-6431142657196032 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-6539993600884736 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-6634425377161216 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-minimized-parquet-arrow-fuzz-6696667471020032 refused column 'c_preferred_cust_flag', row group 0: a page does not decode: its header at byte 25164 gives no field 3
+arrow-testing/fuzzing/clusterfuzz-testcase-parquet-arrow-fuzz-4550303804620800 refused has a column chunk of 'a.key_value.key', which its schema does not have
+arrow-testing/fuzzing/clusterfuzz-testcase-parquet-arrow-fuzz-4747568180101120 refused column 'c1', row group 0: a page does not decode: its header at byte 199 gives no field 3
+arrow-testing/fuzzing/clusterfuzz-testcase-parquet-arrow-fuzz-5004902418481152 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-parquet-arrow-fuzz-5076612654301184 refused column 'c0', row group 0: a page does not decode: its header at byte 4 is not a page header: a value of the unknown type 14
+arrow-testing/fuzzing/clusterfuzz-testcase-parquet-arrow-fuzz-5086499571499008 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-parquet-arrow-fuzz-5131422543904768 refused has a column chunk of 'nqtonki_ey', which its schema does not have
+arrow-testing/fuzzing/clusterfuzz-testcase-parquet-arrow-fuzz-5139857778409472 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-parquet-arrow-fuzz-5415048864989184 refused column 'bitwidth24', row group 0: a page does not decode: its header at byte 9903 is not a page header: a varint longer than ten bytes
+arrow-testing/fuzzing/clusterfuzz-testcase-parquet-arrow-fuzz-5630594391474176.fuzz refused has a column chunk of 'int_Map_Array.list.ele-ent.map.value', which its schema does not have
+arrow-testing/fuzzing/clusterfuzz-testcase-parquet-arrow-fuzz-5634357839790080 refused column 'd.list.item', row group 0: its column chunk of 29931 bytes at byte 7093 runs past the file's end, at byte 20105
+arrow-testing/fuzzing/clusterfuzz-testcase-parquet-arrow-fuzz-5657332229603328 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-parquet-arrow-fuzz-5662612223426560.fuzz refused column 'd.list.item', row group 1: its column chunk of 28786 bytes at byte 49772 runs past the file's end, at byte 76711
+arrow-testing/fuzzing/clusterfuzz-testcase-parquet-arrow-fuzz-5673014655188992 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-parquet-arrow-fuzz-5694968720261120 refused column 'value' is compressed with the codec numbered -4, which this reader does not have
+arrow-testing/fuzzing/clusterfuzz-testcase-parquet-arrow-fuzz-5706564565729280 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-parquet-arrow-fuzz-5726376042954752 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-parquet-arrow-fuzz-5737307070791680 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-parquet-arrow-fuzz-5747222405447680.fuzz refused column 'c1', row group 0: a page does not decode: its header at byte 228 gives no field 1
+arrow-testing/fuzzing/clusterfuzz-testcase-parquet-arrow-fuzz-5763056434151424.fuzz refused by-design refused-parquet-annotation
+arrow-testing/fuzzing/clusterfuzz-testcase-parquet-arrow-fuzz-5973249794637824 refused by-design refused-parquet-annotation
+arrow-testing/fuzzing/clusterfuzz-testcase-parquet-arrow-fuzz-6015129204424704 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-parquet-arrow-fuzz-6193345128038400 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-parquet-arrow-fuzz-6196357887557632.fuzz refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-parquet-arrow-fuzz-6246447962652672 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-parquet-arrow-fuzz-6268365762199552 refused is not a parquet file: it does not end in PAR1, parquet's magic bytes
+arrow-testing/fuzzing/clusterfuzz-testcase-parquet-arrow-fuzz-6307367001784320 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/clusterfuzz-testcase-parquet-arrow-fuzz-6702965604876288 refused has a footer that is not valid parquet metadata
+arrow-testing/fuzzing/crash-61d6204d481340860da54e30f1937b67234ad0f7 refused column 'c_current_addr_sk:', row group 0: a page does not decode: its header at byte 703 is not a page header: a value of the unknown type 14
+arrow-testing/fuzzing/crash-649c71a618ae2fd80cec177a9676eb3e280fc1fa refused has a column chunk of 'nested_struct.g.map.key', which its schema does not have
+arrow-testing/fuzzing/crash-9840a7b1a0d24996069f6ee0779bbe9875e8aca3 refused column 'bitwidth8', row group 0: a page does not decode: its header at byte 1497 is not a page header: a value of the unknown type 14
+duckdb/afl/1.parquet refused column 'd', row group 1: a page does not decode: a dictionary of -22 values
+duckdb/afl/2.parquet refused column 'd', row group 0: a page does not decode: a dictionary of -13 values
+duckdb/afl/3.parquet refused column 'd', row group 1: a page does not decode
+duckdb/afl/4.parquet refused column 'd', row group 1: a page does not decode
+duckdb/afl/5.parquet refused column 'd', row group 0: a page does not decode
+duckdb/afl/6.parquet refused column 'd', row group 0: a page does not decode: a dictionary of -16 values
+duckdb/afl/7.parquet refused column 'd', row group 1: a page does not decode
+duckdb/afl/8.parquet refused column 'd', row group 0: a page does not decode
+duckdb/broken/boolean_stats_not_0_or_1.parquet reads 2
+duckdb/broken/broken_bigint.parquet refused by-design refused-parquet-annotation
+duckdb/broken/broken_date.parquet refused by-design refused-parquet-annotation
+duckdb/broken/broken_int.parquet refused by-design refused-parquet-annotation
+duckdb/broken/broken_smallint.parquet refused by-design refused-parquet-annotation
+duckdb/broken/broken_timestamp_ms.parquet refused by-design refused-parquet-annotation
+duckdb/broken/broken_timestamp.parquet refused by-design refused-parquet-annotation
+duckdb/broken/broken_tinyint.parquet refused by-design refused-parquet-annotation
+duckdb/broken/broken_ubigint.parquet refused by-design refused-parquet-annotation
+duckdb/broken/broken_uinteger.parquet refused by-design refused-parquet-annotation
+duckdb/broken/broken_usmallint.parquet refused by-design refused-parquet-annotation
+duckdb/broken/broken_utinyint.parquet refused by-design refused-parquet-annotation
+duckdb/broken/crafted_rowgroup_huge_columns.parquet refused has a footer that is not valid parquet metadata
+duckdb/broken/dbp_empty_miniblock.parquet refused by-design refused-parquet-checksum
+duckdb/broken/deep_schema.parquet refused by-design refused-parquet-nested
+duckdb/broken/delta_byte_array_length_overflow.parquet reads 2
+duckdb/broken/duckdb_fuzzer_4384.parquet refused has a column chunk of 'tags.key', which its schema does not have
+duckdb/broken/fuzzer4360.parquet refused has a column chunk of 'tags.key', which its schema does not have
+duckdb/broken/fuzzer4362.parquet refused column 'i', row group 0: a page does not decode: its header at byte 4 is not a page header: a value of the unknown type 0
+duckdb/broken/fuzzer4381.parquet refused column 'start_timestamp_micros', row group 0: its column chunk starts at byte -256
+duckdb/broken/geoparquet_wrong_geometry_types.parquet refused by-design refused-parquet-type
+duckdb/broken/huge_rg_num_rows.parquet refused column 'i', row group 0: a page does not decode: the column chunk ends before its row group's last row
+duckdb/broken/internal_6129.parquet refused column 'j', row group 0: a page does not decode: a DELTA_BINARY_PACKED stream of blocks of 1 values, where a block holds a multiple of 128 up to 65536
+duckdb/broken/internal_6165.parquet refused has a footer that is not valid parquet metadata
+duckdb/broken/interval_converted_type.parquet refused by-design refused-parquet-annotation
+duckdb/broken/issue22325_datapage_v2_neg_compressed_bytes.parquet refused by-design refused-parquet-nested
+duckdb/broken/issue22325_datapage_v2_negative_def_levels.parquet refused column 'b', row group 0: a page does not decode: its header at byte 4 gives levels of -1 bytes in a page of 14
+duckdb/broken/issue22325_datapage_v2_zero_compressed_size.parquet refused by-design refused-parquet-nested
+duckdb/broken/missing_column_metadata.parquet refused has a footer that is not valid parquet metadata
+duckdb/broken/neg_compressed_size.parquet refused by-design refused-parquet-type
+duckdb/broken/negative_type_length.parquet refused by-design refused-parquet-annotation
+duckdb/broken/unreachable_schema_elements.parquet reads 1
+duckdb/broken/variant_metadata_geometry.parquet refused by-design refused-parquet-type
+duckdb/broken/variant_value_int96.parquet refused by-design refused-parquet-type
+duckdb/corrupt/boolean_dba_null.parquet refused column 'x', row group 0: a page does not decode
+duckdb/corrupt/boolean_plain_truncated.parquet refused column 'x', row group 0: a page does not decode: a page ends before its booleans
+duckdb/corrupt/brotli_short_output.parquet refused by-design refused-parquet-codec
+duckdb/corrupt/bss_level_slicing_overread.parquet refused column 'x', row group 0: a page does not decode: its definition levels give 4 bytes, where the page holds 3
+duckdb/corrupt/decimal_stats_signed_overflow.parquet reads 4
+duckdb/corrupt/encrypted_module_size_larger.parquet refused is encrypted, and transformer reads no encrypted parquet
+duckdb/corrupt/encrypted_module_size_smaller.parquet refused is encrypted, and transformer reads no encrypted parquet
+duckdb/corrupt/f1_scratch_buffer_stale_ptr.parquet reads 4096
+duckdb/corrupt/footer_len_overflow.parquet refused has a footer that is not valid parquet metadata
+duckdb/corrupt/geometry_add_wkb_type_oob.parquet refused by-design refused-parquet-type
+duckdb/corrupt/gzip_short_output.parquet refused column 'x', row group 0: a page does not decode
+duckdb/corrupt/int96_nanosecond_subtraction_overflow.parquet reads 1
+duckdb/corrupt/int96_struct_day_infinity.parquet refused by-design refused-parquet-timestamp-range
+duckdb/corrupt/int96_struct_day_max.parquet refused by-design refused-parquet-timestamp-range
+duckdb/corrupt/int96_struct_day_out_of_range.parquet reads 1
+duckdb/corrupt/int96_struct_day_zero.parquet reads 1
+duckdb/corrupt/int96_struct_time_full_day.parquet reads 1
+duckdb/corrupt/int96_struct_time_past_day.parquet reads 1
+duckdb/corrupt/list_short_output.parquet refused by-design refused-parquet-nested
+duckdb/corrupt/metadata_column_count_mismatch.parquet refused column 'y', row group 1: a page does not decode
+duckdb/corrupt/page_index_row_count_overflow.parquet reads 4
+duckdb/corrupt/rle_truncated_literal_run.parquet reads 139264
+duckdb/corrupt/v2_is_compressed_direct_copy_overflow.parquet reads 10
+duckdb/corrupt/variant_null_metadata_read.parquet refused by-design refused-parquet-type
+duckdb/invalid_decimal/dec_p0.parquet refused by-design refused-parquet-annotation
+duckdb/invalid_decimal/dec_pneg.parquet refused by-design refused-parquet-annotation
+duckdb/invalid_decimal/dec_s20.parquet refused by-design refused-parquet-annotation
+duckdb/invalid_decimal/dec_s63.parquet refused by-design refused-parquet-annotation
+duckdb/invalid_decimal/dec_sneg.parquet refused by-design refused-parquet-annotation
+duckdb/invalid_decimal/dec4_stats.parquet reads 1
+duckdb/oob_gzip/complete.gz refused is not a parquet file: it does not end in PAR1, parquet's magic bytes
+duckdb/oob_gzip/complete.parquet reads 100
+duckdb/oob_gzip/half_footer.gz refused is not a parquet file: it does not end in PAR1, parquet's magic bytes
+duckdb/oob_gzip/half_footer.parquet reads 100
+duckdb/oob_gzip/no_footer.gz refused is not a parquet file: it does not end in PAR1, parquet's magic bytes
+duckdb/oob_gzip/no_footer.parquet reads 100
+duckdb/oob_gzip/one_byte_footer.gz refused is not a parquet file: it does not end in PAR1, parquet's magic bytes
+duckdb/oob_gzip/one_byte_footer.parquet reads 100

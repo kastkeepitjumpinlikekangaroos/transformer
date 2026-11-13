@@ -3320,6 +3320,14 @@ Every size is checked against the bytes that can hold it first now
   within the page's values, its widths and miniblocks within its bytes), and
   `DeltaStrings` puts a `DELTA_BYTE_ARRAY` value together itself, its prefix
   checked against the value before it.
+- **The fuzzers' finds.** Of the 222 files of arrow-testing's and DuckDB's
+  corpora (vendored beside parquet-testing's), the reader of e417f92 ran its
+  heap out on one, DuckDB's `crafted_rowgroup_huge_columns.parquet` (a
+  footer list parquet-mr's Thrift allocated), and read or refused the rest as
+  it does now. W1's `GZIP` check first refused DuckDB's three `oob_gzip`
+  files whose members end without their trailer, which Hadoop's codec read
+  (it never looked at a trailer): a member's trailer cut short or missing,
+  once the header's bytes are out, reads again.
 - **A read that ran out of heap went out as the JVM's error**, naming no
   file: `libraryFailure` let a fatal error through. It is refused naming the
   file, the column and the row group, as needing more heap.

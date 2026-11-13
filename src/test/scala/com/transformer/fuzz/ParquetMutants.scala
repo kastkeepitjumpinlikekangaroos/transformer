@@ -57,11 +57,13 @@ object ParquetMutants {
   val ExtremeInts: Vector[Int] = Vector(-1, 0, Int.MaxValue, Int.MinValue, 0x7ffffff0, 300 << 20, 0x00ffffff)
 
   /** The vendored files that read, under 20 KB: the MANIFEST's `reads`
-    * lines. */
+    * lines, but the fuzzers' own finds (`arrow-testing/`, `duckdb/`), which
+    * are mutants already. */
   lazy val vendored: Vector[String] = {
     val manifest = new String(Files.readAllBytes(Root.resolve("MANIFEST")), "UTF-8")
     manifest.split("\n").toVector.map(_.takeWhile(_ != '#').trim).filter(_.nonEmpty).map(_.split("\\s+"))
       .collect { case Array(f, "reads", _*) if Files.size(Root.resolve(f)) < 20000 => f }
+      .filterNot(f => f.startsWith("arrow-testing/") || f.startsWith("duckdb/"))
   }
 
   def generate(rng: Rng): Mutant = {

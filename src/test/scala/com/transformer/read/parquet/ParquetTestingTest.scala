@@ -2,7 +2,7 @@ package com.transformer.read.parquet
 
 import com.transformer.core.{Catalog, ColumnarBatch, ExecutionOptions, MaterializedView}
 import com.transformer.fuzz.{PushdownGen, PushdownSql, Rng}
-import com.transformer.fuzz.oracle.{ParquetRefusal, PushdownDifferential}
+import com.transformer.fuzz.oracle.{ParquetMutation, ParquetRefusal, PushdownDifferential}
 import com.transformer.slt.Ledger
 import com.transformer.sql.exec.SqlEngine
 import com.transformer.write.csv.{CsvRowWriter, CsvWriteOptions}
@@ -23,6 +23,9 @@ import scala.util.control.NonFatal
   *   - `reads <rows> <expect>`: the file reads, `SELECT *` giving `rows` rows
   *     and `COUNT(*)` as many, and the engine's CSV text of them is the
   *     expect file's, or their values are those of upstream's `*_expect.csv`;
+  *   - `reads <rows>`: the file reads `rows` rows and `COUNT(*)` as many, its
+  *     values held to nothing (a fuzzer's file of `arrow-testing/` or
+  *     `duckdb/`);
   *   - `refused by-design <id>`: it is refused under the ledger's rule `id`
   *     (docs/gotchas.md), the message holding the rule's refusal text;
   *   - `refused <text>`: it is refused, the message holding `text`.
@@ -34,7 +37,9 @@ import scala.util.control.NonFatal
   * refused fails too, so a refusal held as a finding cannot outlive its fix.
   *
   * Each file is read within [[TimeLimitSeconds]], at the batch capacity of
-  * the run (`--config=batch1` reads every file a row at a time).
+  * the run (`--config=batch1` reads every file a row at a time), and a file
+  * of the fuzzers' corpora ([[Corpora]]) within the bounds of the mutation
+  * property, its time and every thread's allocation (plans/testing/23, W4).
   */
 class ParquetTestingTest {
   import ParquetTestingTest._
@@ -45,8 +50,10 @@ class ParquetTestingTest {
     val onDisk = parquetFiles(Root)
     assertEquals("files with no line", Vector.empty, onDisk.filterNot(listed.toSet))
     assertEquals("lines with no file", Vector.empty, listed.filterNot(onDisk.toSet))
-    manifest.collect { case Line(f, Reads(_, expect), _) if !Files.isRegularFile(Root.resolve(expect)) => f }
+    manifest.collect { case Line(f, Reads(_, Some(expect)), _) if !Files.isRegularFile(Root.resolve(expect)) => f }
       .foreach(f => fail(s"$f: its expect file is not there"))
+    manifest.collect { case Line(f, Reads(_, None), _) if !Corpora.exists(c => f.startsWith(c)) => f }
+      .foreach(f => fail(s"$f: a file outside the fuzzers' corpora reads to an expect file"))
   }
 
   @Test def everyFileIsReadOrRefusedAsItsLineSays(): Unit = {
@@ -99,7 +106,7 @@ class ParquetTestingTest {
   @Test def aPushedPredicateAnswersAsEachFilesRowsDo(): Unit = {
     val started = System.nanoTime
     var queries, refused, pushed, skipping = 0
-    manifest.collect { case Line(f, Reads(_, _), _) => f }.foreach { f =>
+    manifest.collect { case Line(f, Reads(_, Some(_)), _) => f }.foreach { f =>
       val path = Root.resolve(f)
       val view = ParquetReader.fromPath(path.toString, ColumnarBatch.DefaultCapacity, 1L)
       val held = MaterializedView.materializeInParallel(view)
@@ -126,13 +133,22 @@ class ParquetTestingTest {
   /** What is wrong with `l`'s file against its line, if anything. */
   private def check(l: Line): Option[String] = {
     val path = Root.resolve(l.file)
-    withTimeLimit(read(path)) match {
+    val corpus = Corpora.exists(c => l.file.startsWith(c))
+    val before = ParquetMutation.allocated()
+    val started = System.nanoTime
+    val outcome = withTimeLimit(read(path))
+    val (spent, millis) = (ParquetMutation.allocated() - before, (System.nanoTime - started) / 1000000)
+    if (corpus && millis > ParquetMutation.TimeLimitSeconds * 1000)
+      return Some(s"read or refused in $millis ms, past the mutation property's ${ParquetMutation.TimeLimitSeconds} s")
+    if (corpus && spent > ParquetMutation.AllocationBound)
+      return Some(s"every thread allocated $spent bytes reading it, past the mutation property's ${ParquetMutation.AllocationBound}")
+    outcome match {
       case None => Some(s"not read or refused within $TimeLimitSeconds s")
       case Some(Right(r)) => l.outcome match {
         case Reads(rows, expect) =>
           if (r.rows != rows) Some(s"read ${r.rows} rows, where its line says $rows")
           else if (r.count != rows) Some(s"COUNT(*) is ${r.count}, where a scan reads $rows rows")
-          else differs(r.text, Root.resolve(expect))
+          else expect.flatMap(e => differs(r.text, Root.resolve(e)))
         case _ => Some(s"read ${r.rows} rows, where its line says it is refused")
       }
       case Some(Left(e)) => l.outcome match {
@@ -160,8 +176,14 @@ object ParquetTestingTest {
 
   val TimeLimitSeconds: Long = 60L
 
+  /** The fuzzers' corpora: arrow-testing's `data/parquet/fuzzing` and
+    * `encoding-fuzzing`, and DuckDB's broken files (plans/testing/23, W4),
+    * whose files are named as their fuzzers named them, most with no
+    * extension. */
+  val Corpora: Seq[String] = Seq("arrow-testing/", "duckdb/")
+
   sealed trait Outcome
-  final case class Reads(rows: Long, expect: String) extends Outcome
+  final case class Reads(rows: Long, expect: Option[String]) extends Outcome
   final case class RefusedByDesign(id: String) extends Outcome
   final case class Refused(text: String) extends Outcome
 
@@ -174,7 +196,8 @@ object ParquetTestingTest {
       if (l.isEmpty) None
       else Some(l.split("\\s+", 3) match {
         case Array(f, "reads", rest) => rest.split("\\s+") match {
-          case Array(n, expect) if n.forall(_.isDigit) => Line(f, Reads(n.toLong, expect), i + 1)
+          case Array(n, expect) if n.forall(_.isDigit) => Line(f, Reads(n.toLong, Some(expect)), i + 1)
+          case Array(n) if n.forall(_.isDigit) => Line(f, Reads(n.toLong, None), i + 1)
           case _ => throw new IllegalArgumentException(s"MANIFEST:${i + 1}: 'reads' takes a row count and an expect file")
         }
         case Array(f, "refused", rest) =>
@@ -191,11 +214,18 @@ object ParquetTestingTest {
 
   lazy val ledger: Ledger = Ledger.load(Ledger.DefaultPath)
 
-  /** The parquet files under `dir`, by their paths from it. */
+  /** The parquet files under `dir`, by their paths from it: every file of
+    * the fuzzers' corpora but their READMEs and licences, whatever its name,
+    * and elsewhere each file named as parquet. */
   def parquetFiles(dir: Path): Vector[String] = {
     val walk = Files.walk(dir)
+    def corpusFile(n: String) = Corpora.exists(n.startsWith) && {
+      val name = n.substring(n.lastIndexOf('/') + 1)
+      name != "README.md" && !name.startsWith("LICENSE")
+    }
     try walk.iterator.asScala.filter(Files.isRegularFile(_)).map(p => dir.relativize(p).toString.replace('\\', '/'))
-      .filter(n => n.endsWith(".parquet") || n.endsWith(".parquet.encrypted")).filterNot(_.startsWith("expect/"))
+      .filter(n => corpusFile(n) || n.endsWith(".parquet") || n.endsWith(".parquet.encrypted"))
+      .filterNot(_.startsWith("expect/")).filterNot(n => Corpora.exists(n.startsWith) && !corpusFile(n))
       .toVector.sorted
     finally walk.close()
   }

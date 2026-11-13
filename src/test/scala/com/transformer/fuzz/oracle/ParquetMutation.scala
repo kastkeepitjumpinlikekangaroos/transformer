@@ -35,7 +35,8 @@ object ParquetMutation {
 
   private lazy val threads = ManagementFactory.getThreadMXBean.asInstanceOf[com.sun.management.ThreadMXBean]
 
-  private def allocated(): Long = threads.getThreadAllocatedBytes(threads.getAllThreadIds).iterator.filter(_ > 0).sum
+  /** The bytes every live thread has allocated. */
+  def allocated(): Long = threads.getThreadAllocatedBytes(threads.getAllThreadIds).iterator.filter(_ > 0).sum
 
   @volatile private var reader: ExecutorService = newReader()
 
