@@ -3132,6 +3132,23 @@ and what a user is told when one SQL file is wrong
   `macro_bench_runner --baseline` fail on an operator whose rows differ from
   its baseline's.
 
+## Defects the small sizes found (2026-11-12, fixed)
+
+Every size the engine holds is a value its code is given since
+[plans/testing/21](../plans/testing/21-metamorphic-constants.md), and the
+properties draw them small, so the code past each (a refill, a second chunk, a
+fallback) runs in the default suite (architecture §3k). What that reached:
+
+- **A CSV parser whose buffer was smaller than three bytes read a byte-order
+  mark as text, and a gzipped file as CSV.** The parser looked for both in
+  what its first fill held, one buffer, so at a buffer of one or two bytes the
+  mark was the first field's text (`\uFEFFa` for the header `a`) and gzip's
+  two magic bytes were never seen together. The default buffer, 1 MB, always
+  holds the first three bytes of a file's first range, so no read gave a wrong
+  answer; a buffer small enough to show it existed only once the tests could
+  give one. The parser now reads the file's first three bytes before it looks
+  for either (`CsvByteParserTest.aByteOrderMarkAndGzipAreKnownWhateverTheBuffer`).
+
 ## What the literature oracles held out (2026-11-02, held for the user)
 
 Three findings of [plans/testing/16](../plans/testing/16-literature-oracles.md)'s

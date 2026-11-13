@@ -93,11 +93,14 @@ private[csv] final class CsvByteParser(
     if (from == 0L) 1L else 1L + CsvByteParser.breaksBefore(file, from, math.min(bufferBytes, LineCountBytes))
 
   // A file that starts with gzip's magic bytes is refused as compressed, as
-  // CsvReader.open refuses it; a byte-order mark is not text.
+  // CsvReader.open refuses it; a byte-order mark is not text. Both are told
+  // by the file's first three bytes, which a buffer smaller than that grows
+  // to hold.
   locally {
     if (atFileStart) {
       try {
         fill()
+        while (limit < 3 && nextRead < until) fill()
         if (CsvSplit.gzipped(buf, limit)) throw new IllegalArgumentException(
           s"CSV file '$file' is compressed with gzip, and CSV is read as text: decompress it first")
       } catch { case e: Throwable => channel.close(); throw e }

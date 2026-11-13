@@ -76,8 +76,9 @@ class CsvByteParserTest {
   private def byText(text: String, options: CsvOptions, source: String): Either[String, Vector[Record]] =
     records(new CsvRowParser(new StringReader(text), options, source))
 
-  private def whole(file: Path, options: CsvOptions): Either[String, Vector[Record]] =
-    try records(new CsvByteParser(file, 0L, Files.size(file), atFileStart = true, options, file.toString))
+  private def whole(file: Path, options: CsvOptions, buffer: Int = CsvByteParser.BufferBytes)
+      : Either[String, Vector[Record]] =
+    try records(new CsvByteParser(file, 0L, Files.size(file), atFileStart = true, options, file.toString, buffer))
     catch { case e: IllegalArgumentException => Left(e.getMessage) }
 
   /** The file's ranges at `target` bytes, each read on its own, in order. */
@@ -189,6 +190,24 @@ class CsvByteParserTest {
     assertEquals(1, CsvSplit.ranges(file, Files.size(file), Default, 16L).length)
     assertEquals(s"CSV file '$file' is compressed with gzip, and CSV is read as text: decompress it first",
       whole(file, Default).swap.getOrElse(fail("read without failing")))
+  }
+
+  /** A byte-order mark is skipped, and a gzipped file refused, whatever the
+    * parser's buffer: the parser reads the file's first three bytes before it
+    * looks for either, growing a buffer smaller than that to hold them. With
+    * a buffer of one or two bytes it looked at what one buffer held, so it
+    * read the mark as the first field's text and a gzipped file as text
+    * (plans/testing/21, found by the small buffers its W2 draws). */
+  @Test def aByteOrderMarkAndGzipAreKnownWhateverTheBuffer(): Unit = {
+    val marked = write("\uFEFFa,b\n1,2\n")
+    val gzipped = Files.createTempFile("csv-bytes-", ".csv")
+    Files.write(gzipped, Array[Byte](0x1f, 0x8b.toByte) ++ Array.fill[Byte](30)('a'.toByte))
+    val refusal = s"CSV file '$gzipped' is compressed with gzip, and CSV is read as text: decompress it first"
+    for (buffer <- Seq(1, 2, 3, 4, 7, CsvByteParser.BufferBytes)) {
+      assertEquals(s"a marked file read with a buffer of $buffer", Right(Vector((Seq("a", "b"), false, 1L),
+        (Seq("1", "2"), false, 2L))), whole(marked, Default, buffer))
+      assertEquals(s"a gzipped file read with a buffer of $buffer", Left(refusal), whole(gzipped, Default, buffer))
+    }
   }
 
   /** Every size is 1 or more, and a smaller one is refused as it is given: a
