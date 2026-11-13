@@ -65,7 +65,8 @@ final class ParquetReader private (
     partitions: IndexedSeq[ParquetReader.PartitionMeta],
     pushdownFilter: Option[FilterPredicate],
     comparableColumns: Set[String],
-    binaryAsString: Boolean
+    binaryAsString: Boolean,
+    maxPageBytes: Long
 ) extends CatalogView {
   require(files.nonEmpty, "ParquetReader requires at least one file")
 
@@ -87,7 +88,7 @@ final class ParquetReader private (
   def readPartition(p: Int): Iterator[ColumnarBatch] = {
     val m = partitions(p)
     new ParquetPartitionIterator(m.file, schema, batchSize,
-      m.startRowGroup, m.endRowGroup, pushdownFilter, null, binaryAsString, m.label, m.footer)
+      m.startRowGroup, m.endRowGroup, pushdownFilter, null, binaryAsString, m.label, m.footer, maxPageBytes)
   }
 
   /** Instrumented partition read — funnels per-partition decode statistics
@@ -104,7 +105,7 @@ final class ParquetReader private (
     // happens inside ParquetPartitionIterator's loadNextGroup.
     if (pushdownFilter.isDefined) recorder.addPredicatePushedDown(1L)
     new ParquetPartitionIterator(m.file, schema, batchSize,
-      m.startRowGroup, m.endRowGroup, pushdownFilter, recorder, binaryAsString, m.label, m.footer)
+      m.startRowGroup, m.endRowGroup, pushdownFilter, recorder, binaryAsString, m.label, m.footer, maxPageBytes)
   }
 
   /** Sum the per-partition row counts already collected from each footer. Used
@@ -136,7 +137,7 @@ final class ParquetReader private (
     val keep = names.iterator.filter(available.contains).toSet
     if (keep.isEmpty || keep.size == parquetSchema_.length) None
     else Some(new ParquetReader(files, batchSize, Some(keep), parquetSchema_, partitions, pushdownFilter, comparableColumns,
-      binaryAsString))
+      binaryAsString, maxPageBytes))
   }
 
   /** Translate `predicate` into a parquet `FilterPredicate` and attach it to a
@@ -156,7 +157,7 @@ final class ParquetReader private (
   def withPushdownFilter(predicate: Expr): Option[CatalogView] = {
     ParquetFilterTranslator.translate(predicate, comparableColumns.contains).map { fp =>
       new ParquetReader(files, batchSize, projectedNames, parquetSchema_, partitions, Some(fp), comparableColumns,
-        binaryAsString)
+        binaryAsString, maxPageBytes)
     }
   }
 }
@@ -220,8 +221,15 @@ object ParquetReader {
     * now say. parquet-mr and pyarrow check none by default. A file need not
     * carry them: Arrow writes none unless asked, parquet-mr one on every page.
     * Only a refusal's diagnosis reads with them unchecked. */
-  private[parquet] def open(file: LocalParquetFile, verifyChecksums: Boolean = true): ParquetFileReader =
-    new ParquetFileReader(file, readOptions(verifyChecksums, range = None))
+  private[parquet] def open(file: LocalParquetFile, verifyChecksums: Boolean = true,
+      maxPageBytes: Long = DefaultMaxPageBytes): ParquetFileReader = {
+    // parquet-mr's Thrift reads a list or a byte string into an array of the
+    // length it gives, up to 100 MB, and a list of structs of any length:
+    // the footer is walked first by a reader that holds every length to the
+    // bytes left.
+    ParquetFooter.check(file.path)
+    new ParquetFileReader(file, readOptions(verifyChecksums, range = None, maxPageBytes))
+  }
 
   /** `file` opened for row groups `[start, end)` of `footer`, the footer its
     * view read, and where the first of them lies among the reader's groups.
@@ -232,11 +240,13 @@ object ParquetReader {
     * those groups, in order; one a writer's offsets placed elsewhere (a
     * dictionary page at offset 0) fails the check, and the file is opened
     * whole, its first `start` groups to be skipped. */
-  private[parquet] def openGroups(file: LocalParquetFile, footer: ParquetMetadata, start: Int, end: Int): (ParquetFileReader, Int) = {
+  private[parquet] def openGroups(file: LocalParquetFile, footer: ParquetMetadata, start: Int, end: Int,
+      maxPageBytes: Long): (ParquetFileReader, Int) = {
     val blocks = footer.getBlocks
-    if (start < 0 || start >= end || end > blocks.size) return (open(file), start)
+    if (start < 0 || start >= end || end > blocks.size) return (open(file, maxPageBytes = maxPageBytes), start)
     val until = if (end < blocks.size) blocks.get(end).getStartingPos else file.getLength
-    val reader = new ParquetFileReader(file, readOptions(verifyChecksums = true, range = Some((blocks.get(start).getStartingPos, until))))
+    val reader = new ParquetFileReader(file,
+      readOptions(verifyChecksums = true, range = Some((blocks.get(start).getStartingPos, until)), maxPageBytes))
     val held = reader.getRowGroups
     val same = held.size == end - start && (0 until held.size).forall { i =>
       val a = held.get(i)
@@ -246,18 +256,18 @@ object ParquetReader {
     if (same) (reader, 0)
     else {
       reader.close()
-      (open(file), start)
+      (open(file, maxPageBytes = maxPageBytes), start)
     }
   }
 
   /** A reader's options: its pages checked against their CRCs when asked,
-    * decompressed by [[PageCodecs]], and, given a `range`, only the row
-    * groups whose middle byte lies in it. Built over parquet-mr's plain
-    * configuration, which reads no Hadoop resource. */
-  private def readOptions(verifyChecksums: Boolean, range: Option[(Long, Long)]): ParquetReadOptions = {
+    * decompressed by [[PageCodecs]] within `maxPageBytes` each, and, given a
+    * `range`, only the row groups whose middle byte lies in it. Built over
+    * parquet-mr's plain configuration, which reads no Hadoop resource. */
+  private def readOptions(verifyChecksums: Boolean, range: Option[(Long, Long)], maxPageBytes: Long): ParquetReadOptions = {
     val b = new ParquetReadOptions.Builder(new PlainParquetConfiguration())
       .usePageChecksumVerification(verifyChecksums)
-      .withCodecFactory(new PageCodecs)
+      .withCodecFactory(new PageCodecs(maxPageBytes))
     range.foreach { case (from, until) => b.withRange(from, until) }
     b.build()
   }
@@ -270,6 +280,172 @@ object ParquetReader {
     * input caused is. */
   final class Unreadable(message: String, cause: Throwable) extends IllegalArgumentException(message, cause)
 
+  /** A length, count, width or offset a file gives that its bytes cannot
+    * hold, found by one of the reader's own checks before anything is
+    * allocated or looped over for it (plans/testing/23): `guard` names the
+    * check, and `what` says what the file gives. An `IOException`, as
+    * parquet-mr's failures to read a file are, which the reader turns into
+    * its refusal naming the file, the column and the row group, `what` in
+    * its words. */
+  final class Malformed(val guard: String, val what: String) extends java.io.IOException(what)
+
+  /** The input option that sets the most bytes one page may hold
+    * uncompressed ([[DefaultMaxPageBytes]]). */
+  val MaxPageBytesOption: String = "maxPageBytes"
+
+  /** The most bytes one page may hold uncompressed unless an input says
+    * otherwise (`maxPageBytes`): 1 GiB, 32 times the 32 MiB row group the
+    * engine's writer cuts, and a thousand times the 1 MiB pages parquet-mr,
+    * pyarrow and the engine write. A page whose header gives more is refused
+    * before anything is allocated for it, naming the option (decision 1 of
+    * plans/testing/23): the check against a codec's own frame catches a
+    * header that lies, and this catches one whose codec gives no length. */
+  val DefaultMaxPageBytes: Long = 1L << 30
+
+  /** What a refusal says of a read that ran out of memory: the read of the
+    * file needed more than the heap had, which, with every size the file
+    * gives checked against its bytes and the ceiling first, is a heap too
+    * small for what the file holds. */
+  private[parquet] val NeedsMoreHeap: String =
+    "reading it needs more memory than the heap has; give the JVM more heap with -Xmx"
+
+  /** Whether `t`, or a cause of it, is the heap running out. */
+  private[parquet] def outOfMemory(t: Throwable): Boolean = causes(t).exists(_.isInstanceOf[OutOfMemoryError])
+
+  /** What a refusal of a page says about `thrown`: the reader's own check
+    * that found the page malformed, in its words, or that the page does not
+    * decode, its cause kept. */
+  private[parquet] def pageProblem(thrown: Throwable): String =
+    causes(thrown).collectFirst {
+      case c: PageCodecs.PastCeiling =>
+        s"a page holds ${c.claimed} bytes uncompressed, past the ${c.ceiling} bytes the input's $MaxPageBytesOption " +
+          s"allows; raise $MaxPageBytesOption to read it"
+      case m: Malformed => s"a page does not decode: ${m.what}"
+    }.getOrElse("a page does not decode")
+
+  /** Every column chunk of `blocks`, the row groups of the file `label`
+    * of `length` bytes, within the file: parquet-mr reads a row group's
+    * chunks into buffers of the sizes its footer gives before reading a byte
+    * of them, so a chunk the footer says is 17 GB long had a 4.8 KB file
+    * allocate that (plans/testing/23, finding 1). */
+  private[parquet] def checkChunks(label: String, length: Long, blocks: java.util.List[BlockMetaData]): Unit = {
+    var g = 0
+    while (g < blocks.size) {
+      val it = blocks.get(g).getColumns.iterator
+      while (it.hasNext) {
+        val c = it.next()
+        val start = c.getStartingPos
+        val size = c.getTotalSize
+        val what =
+          if (size < 0) s"its column chunk is $size bytes long"
+          else if (start < 0) s"its column chunk starts at byte $start"
+          else if (size > length - start) s"its column chunk of $size bytes at byte $start runs past the file's end, at byte $length"
+          else null
+        if (what != null)
+          throw new Unreadable(s"Parquet file '$label' column '${c.getPath.toDotString}', row group $g: $what",
+            new Malformed("chunk-past-file", what))
+      }
+      g += 1
+    }
+  }
+
+  /** The page headers of the column chunks a read of `requested` reads of
+    * row group `group` (`block`) of the file `label`, of `length` bytes,
+    * walked in the bytes the read reads (`LocalParquetFile.Stream` hands
+    * them over as it reads them, [[record]]) before parquet-mr parses them,
+    * and so before it allocates what they say ([[walkPages]]). */
+  private[parquet] final class PageCheck(val label: String, val group: Int, val chunks: Vector[ColumnChunkMetaData],
+      val maxPageBytes: Long, val length: Long) {
+    /** The bytes the read reads: each chunk's, as parquet-mr reads them. */
+    val bytes: Long = chunks.iterator.map(_.getTotalSize).sum
+    private val segments = mutable.ArrayBuffer.empty[(Long, ByteBuffer)]
+    private var recorded = 0L
+
+    /** The bytes `read` holds, which a read put at byte `at` of the file;
+      * whether the chunks' bytes are all read now. */
+    def record(at: Long, read: ByteBuffer): Boolean = {
+      segments += ((at, read))
+      recorded += read.remaining
+      recorded >= bytes
+    }
+
+    /** Walk the chunks' pages in the bytes read, `channel` reading any past
+      * them (a group's last chunk read on past its end). */
+    def run(channel: FileChannel): Unit = walkPages(this, new CompactThrift.SegmentBytes(segments.toSeq, channel, length))
+  }
+
+  /** The check of the pages a read of `requested` reads of `block`. */
+  private[parquet] def pageCheck(label: String, group: Int, block: BlockMetaData, requested: MessageType,
+      maxPageBytes: Long, length: Long): PageCheck = {
+    val paths = requested.getColumns.asScala.iterator.map(d => d.getPath.mkString(".")).toSet
+    new PageCheck(label, group, block.getColumns.asScala.filter(c => paths(c.getPath.toDotString)).toVector,
+      maxPageBytes, length)
+  }
+
+  /** Every page of `check`'s chunks, its header walked in `bytes`: a page's
+    * header must be a page header whose byte strings its bytes hold, its
+    * bytes must lie in its chunk, a page v2's levels in its bytes, and its
+    * size uncompressed within `maxPageBytes`. parquet-mr's Thrift reads a
+    * header's byte strings into arrays of the lengths they give before
+    * reading them; and it reads the last chunk of a group past the chunk's
+    * end when a page says it is longer (its `WorkaroundChunk`, for files
+    * whose writer left a dictionary page's header out of the chunk's
+    * length), allocating what the page's header says before reading it. So
+    * that chunk's pages may run on to the file's end, as parquet-mr reads
+    * them, and no further. Throws the refusal of the page, naming the file,
+    * the column and the row group. */
+  private[parquet] def walkPages(check: PageCheck, bytes: CompactThrift.Bytes): Unit = {
+    val length = check.length
+    val chunks = check.chunks
+    chunks.indices.foreach { i =>
+      val c = chunks(i)
+      val column = c.getPath.toDotString
+      def refuse(guard: String, what: String) =
+        new Unreadable(s"Parquet file '${check.label}' column '$column', row group ${check.group}: a page does not decode: $what",
+          new Malformed(guard, what))
+      // Where the chunk's pages must end: the chunk's end, or for the group's
+      // last chunk read, the file's.
+      val limit = if (i == chunks.length - 1) length else math.min(length, c.getStartingPos + c.getTotalSize)
+      val within = bytes.upTo(limit)
+      var pos = c.getStartingPos
+      var values = 0L
+      val total = c.getValueCount
+      while (values < total) {
+        if (pos >= limit) throw refuse("page-header", s"its pages end at byte $pos, before its chunk's ${total - values} last values")
+        val (header, end) =
+          try CompactThrift.structAt(within, pos)
+          catch { case e: CompactThrift.Malformed => throw refuse("page-header", s"its header at byte $pos is not a page header: ${e.getMessage}") }
+        def int(m: Map[Int, Any], id: Int): Long = m.get(id) match {
+          case Some(v: Long) => v
+          case _ => throw refuse("page-header", s"its header at byte $pos gives no field $id")
+        }
+        def struct(id: Int): Option[Map[Int, Any]] = header.get(id).collect { case m: Map[Int, Any] @unchecked => m }
+        val compressed = int(header, 3)
+        val uncompressed = int(header, 2)
+        if (compressed < 0) throw refuse("page-size-negative", s"its header at byte $pos gives $compressed bytes")
+        if (compressed > limit - end)
+          throw refuse("page-past-chunk", s"its page of $compressed bytes at byte $end runs past its column chunk's end, " +
+            s"at byte $limit")
+        if (uncompressed < 0) throw refuse("page-size-negative", s"its header at byte $pos gives $uncompressed bytes uncompressed")
+        if (uncompressed > check.maxPageBytes) {
+          val past = new PageCodecs.PastCeiling(uncompressed, check.maxPageBytes)
+          throw new Unreadable(s"Parquet file '${check.label}' column '$column', row group ${check.group}: ${pageProblem(past)}", past)
+        }
+        int(header, 1) match {
+          case 0 => struct(5).foreach(d => values += int(d, 1))
+          case 3 => struct(8).foreach { d =>
+            val levels = int(d, 5) + int(d, 6)
+            if (int(d, 5) < 0 || int(d, 6) < 0 || levels > compressed)
+              throw refuse("page-levels-past-page", s"its header at byte $pos gives levels of $levels bytes in a page of $compressed")
+            values += int(d, 1)
+          }
+          case _ => ()
+        }
+        pos = end + compressed
+      }
+    }
+  }
+
   /** A stored value that has no engine value, a timestamp past the range of
     * microseconds: a failure on the data, as a CAST that cannot read its text
     * is. */
@@ -277,12 +453,17 @@ object ParquetReader {
 
   /** Whether `e`, thrown as parquet-mr reads a file, is the library's own
     * failure on it, which the reader names in its own words: anything but the
-    * reader's own refusals, a fatal error and an interruption. A codec whose
-    * library is missing throws a `LinkageError` (`NoClassDefFoundError`),
-    * which is the file's codec at fault, not the JVM. */
+    * reader's own refusals, a fatal error other than the heap running out,
+    * and an interruption. A codec whose library is missing throws a
+    * `LinkageError` (`NoClassDefFoundError`), which is the file's codec at
+    * fault, not the JVM. */
   private[parquet] def libraryFailure(e: Throwable): Boolean = e match {
     case _: Unreadable | _: OutOfRange => false
     case _: LinkageError => true
+    // A read that ran out of memory: refused naming the file, the column and
+    // the row group, as needing more heap ([[NeedsMoreHeap]]), where it went
+    // out as the JVM's own error, naming nothing.
+    case _: OutOfMemoryError => true
     case _ => NonFatal(e) && !causes(e).exists {
       case _: InterruptedException | _: java.io.InterruptedIOException | _: ClosedByInterruptException => true
       case _ => false
@@ -352,11 +533,21 @@ object ParquetReader {
       batchSize: Int,
       targetBytesPerPartition: Long,
       binaryAsString: Boolean
+  ): ParquetReader = fromPath(pathOrGlob, batchSize, targetBytesPerPartition, binaryAsString, DefaultMaxPageBytes)
+
+  /** `maxPageBytes` is the most bytes one page may hold uncompressed (an
+    * input's option of the name, [[DefaultMaxPageBytes]]). */
+  def fromPath(
+      pathOrGlob: String,
+      batchSize: Int,
+      targetBytesPerPartition: Long,
+      binaryAsString: Boolean,
+      maxPageBytes: Long
   ): ParquetReader = {
     val files = PathGlob.expand(pathOrGlob).toIndexedSeq
     if (files.isEmpty)
       throw new IllegalArgumentException(s"No Parquet files matched '$pathOrGlob'")
-    fromFiles(files, batchSize, targetBytesPerPartition, binaryAsString)
+    fromFiles(files, batchSize, targetBytesPerPartition, binaryAsString, maxPageBytes)
   }
 
   /** A view of exactly `files`, as a task's output is read back: the part
@@ -365,12 +556,14 @@ object ParquetReader {
       files: IndexedSeq[Path],
       batchSize: Int = ColumnarBatch.DefaultCapacity,
       targetBytesPerPartition: Long = DefaultTargetBytesPerPartition,
-      binaryAsString: Boolean = false
+      binaryAsString: Boolean = false,
+      maxPageBytes: Long = DefaultMaxPageBytes
   ): ParquetReader = {
     require(files.nonEmpty, "ParquetReader requires at least one file")
+    require(maxPageBytes >= 1, s"a parquet page may hold 1 byte or more, not $maxPageBytes")
     val footers = readFooters(files, math.max(1L, targetBytesPerPartition), binaryAsString)
     new ParquetReader(files, batchSize, projectedNames = None, footers.schema, footers.partitions,
-      pushdownFilter = None, footers.comparableColumns, binaryAsString)
+      pushdownFilter = None, footers.comparableColumns, binaryAsString, maxPageBytes)
   }
 
   /** What [[readFooters]] learns from every file of a view: its schema, its
@@ -407,6 +600,7 @@ object ParquetReader {
             if (reader.getFooter.getFileMetaData.getEncryptionType != FileMetaData.EncryptionType.UNENCRYPTED)
               throw new Unreadable(s"Parquet file '$f' ${ParquetFooter.Encrypted}", null)
             val blocks = reader.getRowGroups
+            checkChunks(f.toString, file.getLength, blocks)
             val codecs = blocks.asScala.iterator.flatMap(_.getColumns.asScala.map(c => c.getPath.toDotString -> c.getCodec))
               .toVector.distinct
             // Each partition judges its row groups by this footer's
@@ -529,11 +723,17 @@ final class ParquetPartitionIterator(
     metricsRecorder: ParquetReader.MetricsRecorder = null,
     binaryAsString: Boolean = false,
     label: String = null,
-    footer: ParquetMetadata = null
+    footer: ParquetMetadata = null,
+    maxPageBytes: Long = ParquetReader.DefaultMaxPageBytes
 ) extends Iterator[ColumnarBatch] with AutoCloseable {
 
   // The file as messages name it: the path its view was given, else its own.
   private val fileLabel: String = if (label != null) label else file.path.toString
+
+  // The file as this iterator's reader reads it, its own: a row group's
+  // page headers are walked in the bytes its reader reads (`PageCheck`),
+  // which a file shared by a view's partitions cannot carry.
+  private val own: LocalParquetFile = new LocalParquetFile(file.path)
 
   // The file, open from the first row group read to the last. Over the view's
   // footer it opens for just this partition's row groups (`openGroups`), and
@@ -550,8 +750,8 @@ final class ParquetPartitionIterator(
     * the reader then at `startRowGroup`. */
   private def openReader(): Unit = {
     val (r, skip) =
-      try if (footer != null) ParquetReader.openGroups(file, footer, startRowGroup, endRowGroup)
-        else (ParquetReader.open(file), startRowGroup)
+      try if (footer != null) ParquetReader.openGroups(own, footer, startRowGroup, endRowGroup, maxPageBytes)
+        else (ParquetReader.open(own, maxPageBytes = maxPageBytes), startRowGroup)
       catch {
         case e: Throwable if ParquetReader.libraryFailure(e) => throw ParquetFooter.refusal(fileLabel, file.path, e)
       }
@@ -569,18 +769,25 @@ final class ParquetPartitionIterator(
       case e: Throwable =>
         closeQuietly()
         if (!ParquetReader.libraryFailure(e)) throw e
-        throw new ParquetReader.Unreadable(s"Parquet file '$fileLabel' row group $startRowGroup cannot be read", e)
+        throw groupUnreadable(startRowGroup, e)
     }
   }
 
+  /** The refusal of row group `group`, whose opening failed with `thrown`. */
+  private def groupUnreadable(group: Int, thrown: Throwable): ParquetReader.Unreadable =
+    new ParquetReader.Unreadable(s"Parquet file '$fileLabel' row group $group " +
+      (if (ParquetReader.outOfMemory(thrown)) s"cannot be read: ${ParquetReader.NeedsMoreHeap}" else "cannot be read"), thrown)
+
   if (footer == null) {
     val r =
-      try ParquetReader.open(file)
+      try ParquetReader.open(own, maxPageBytes = maxPageBytes)
       catch {
         case e: Throwable if ParquetReader.libraryFailure(e) => throw ParquetFooter.refusal(fileLabel, file.path, e)
       }
     reader = r
     LeakAudit.opened(this, s"the parquet file '$fileLabel'")
+    try ParquetReader.checkChunks(fileLabel, own.getLength, r.getRowGroups)
+    catch { case e: Throwable => closeQuietly(); throw e }
   }
   private val columns: ParquetColumns.FileColumns =
     try ParquetColumns.resolve(schema, (if (footer != null) footer else reader.getFooter).getFileMetaData.getSchema,
@@ -596,7 +803,7 @@ final class ParquetPartitionIterator(
       case e: Throwable =>
         closeQuietly()
         if (!ParquetReader.libraryFailure(e)) throw e
-        throw new ParquetReader.Unreadable(s"Parquet file '$fileLabel' row group $startRowGroup cannot be read", e)
+        throw groupUnreadable(startRowGroup, e)
     }
   }
 
@@ -690,9 +897,22 @@ final class ParquetPartitionIterator(
           try reader.skipNextRowGroup() catch { case _: Throwable => () }
           readerAt += 1
         }
+        // The group's page headers are walked in the bytes the read reads,
+        // before parquet-mr parses them and allocates what they say; a read
+        // that did not go through the stream as it reads a group is walked
+        // in the file after.
+        own.pending = ParquetReader.pageCheck(fileLabel, absoluteIdx, allBlocks.get(absoluteIdx), columns.requested,
+          maxPageBytes, own.getLength)
         val pages: PageReadStore =
-          try reader.readNextRowGroup()
-          catch { case e: Throwable if ParquetReader.libraryFailure(e) => throw groupRefusal(absoluteIdx, e) }
+          try {
+            val p = reader.readNextRowGroup()
+            val unwalked = own.pending
+            own.pending = null
+            if (unwalked != null && p != null) own.walk(unwalked)
+            p
+          }
+          catch { case e: Throwable if ParquetReader.libraryFailure(e) => own.pending = null; throw groupRefusal(absoluteIdx, e) }
+          finally own.pending = null
         readerAt += 1
         if (pages == null) {
           closeQuietly()
@@ -757,11 +977,13 @@ final class ParquetPartitionIterator(
   }
 
   /** The refusal for column `c` of row group `group`, a page of which
-    * parquet-mr failed to decode with `thrown`. Closes the file. */
+    * failed to decode with `thrown`: what the reader's check found wrong, in
+    * its words ([[ParquetReader.pageProblem]]), or that the read needed more
+    * heap. Closes the file. */
   private def columnRefusal(c: Int, group: Int, thrown: Throwable): ParquetReader.Unreadable = {
     closeQuietly()
-    new ParquetReader.Unreadable(
-      s"Parquet file '$fileLabel' column '${schema.fields(c).name}', row group $group: a page does not decode", thrown)
+    val what = if (ParquetReader.outOfMemory(thrown)) ParquetReader.NeedsMoreHeap else ParquetReader.pageProblem(thrown)
+    new ParquetReader.Unreadable(s"Parquet file '$fileLabel' column '${schema.fields(c).name}', row group $group: $what", thrown)
   }
 
   /** The refusal for row group `group`, whose column chunks parquet-mr failed
@@ -772,13 +994,15 @@ final class ParquetPartitionIterator(
     * Closes the file. */
   private def groupRefusal(group: Int, thrown: Throwable): ParquetReader.Unreadable = {
     closeQuietly()
+    // A read that ran out of heap would run out again read a column at a time.
+    if (ParquetReader.outOfMemory(thrown)) return groupUnreadable(group, thrown)
     columnDescriptors.indices.find(c => !readsAlone(c, group, verifyChecksums = true)) match {
       case Some(c) =>
         val what =
           if (readsAlone(c, group, verifyChecksums = false)) "a page does not match its checksum, so its bytes are not the ones written"
-          else "a page does not decode"
+          else ParquetReader.pageProblem(thrown)
         new ParquetReader.Unreadable(s"Parquet file '$fileLabel' column '${schema.fields(c).name}', row group $group: $what", thrown)
-      case None => new ParquetReader.Unreadable(s"Parquet file '$fileLabel' row group $group cannot be read", thrown)
+      case None => groupUnreadable(group, thrown)
     }
   }
 
@@ -786,7 +1010,7 @@ final class ParquetPartitionIterator(
     * included, reads when it is the only column read. */
   private def readsAlone(c: Int, group: Int, verifyChecksums: Boolean): Boolean = {
     val alone =
-      try ParquetReader.open(file, verifyChecksums)
+      try ParquetReader.open(file, verifyChecksums, maxPageBytes)
       catch { case e: Throwable if ParquetReader.libraryFailure(e) => return false }
     try {
       alone.setRequestedSchema(new MessageType(columns.requested.getName, columns.requested.getType(c)))
@@ -852,14 +1076,25 @@ private[parquet] final class LocalParquetFile(val path: Path) extends InputFile 
 
   def getLength: Long = size
 
-  def newStream(): SeekableInputStream = new LocalParquetFile.Stream(FileChannel.open(path, StandardOpenOption.READ), path)
+  def newStream(): SeekableInputStream = new LocalParquetFile.Stream(FileChannel.open(path, StandardOpenOption.READ), path, this)
+
+  /** The page check the next row group read through this file's stream
+    * runs on the bytes it reads ([[ParquetReader.PageCheck]]), set by the
+    * one iterator that reads through it. */
+  private[parquet] var pending: ParquetReader.PageCheck = null
+
+  /** Walk `check`'s pages in the file itself. */
+  private[parquet] def walk(check: ParquetReader.PageCheck): Unit = {
+    val channel = FileChannel.open(path, StandardOpenOption.READ)
+    try check.run(channel) finally channel.close()
+  }
 
   override def toString: String = path.toString
 }
 
 private[parquet] object LocalParquetFile {
 
-  private final class Stream(channel: FileChannel, path: Path) extends SeekableInputStream {
+  private final class Stream(channel: FileChannel, path: Path, file: LocalParquetFile) extends SeekableInputStream {
     private var pos: Long = 0L
 
     def getPos: Long = pos
@@ -888,12 +1123,27 @@ private[parquet] object LocalParquetFile {
 
     def readFully(bytes: Array[Byte], start: Int, len: Int): Unit = readFully(ByteBuffer.wrap(bytes, start, len))
 
-    def readFully(buf: ByteBuffer): Unit =
+    def readFully(buf: ByteBuffer): Unit = {
+      val at = pos
+      val from = buf.position
       while (buf.hasRemaining) {
         val n = channel.read(buf, pos)
         if (n < 0) throw new EOFException(s"$path ends at byte $pos, ${buf.remaining} bytes before what was asked of it")
         pos += n
       }
+      // A row group's chunks, read a buffer at a time: once they are all
+      // read, their pages are walked before parquet-mr parses one.
+      val check = file.pending
+      if (check != null) {
+        val read = buf.duplicate
+        read.position(from)
+        read.limit(buf.position)
+        if (check.record(at, read)) {
+          file.pending = null
+          check.run(channel)
+        }
+      }
+    }
 
     override def skip(n: Long): Long = {
       val skipped = math.max(0L, math.min(n, channel.size - pos))

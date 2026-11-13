@@ -114,6 +114,31 @@ scala_junit_test(
     ],
 )
 
+# A length, count or offset a parquet file gives is checked against the bytes
+# that can hold it before anything is allocated for it (plans/testing/23, W1):
+# the audit's mutant and a file lying at each place a size was trusted
+# (a chunk past the file, a page past its chunk, a page's size against its
+# codec and the input's maxPageBytes, a dictionary's count, a delta stream's
+# count and prefix, Hadoop's LZ4 frame, a footer list, a page header's byte
+# string), each refused naming the file, the column and the row group with
+# under 16 MB allocated on every thread; and a read that runs out of heap,
+# in a JVM of 64 MB, refused naming what it read.
+scala_junit_test(
+    name = "parquet_malformed_test",
+    srcs = ["ParquetMalformedTest.scala"],
+    data = ["//src/test/data/parquet-testing:files"],
+    suffixes = ["Test"],
+    deps = [
+        ":external_parquet",
+        "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/read/parquet",
+        # The page header's Thrift record a test edits.
+        "@maven//:org_apache_parquet_parquet_format_structures",
+        "@maven//:org_apache_parquet_parquet_hadoop",
+        "@maven//:junit_junit",
+    ],
+)
+
 # Every parquet file of apache/parquet-testing vendored under
 # src/test/data/parquet-testing held to its line of that directory's
 # MANIFEST: read, its CSV text the expect file's (or its values upstream's

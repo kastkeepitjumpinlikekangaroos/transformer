@@ -901,11 +901,12 @@ Both directions skip the `Group`/`SimpleGroup` row-object model that
 
 - Read: parquet-mr reads each row group's column chunks (`readNextRowGroup`)
   and hands over their pages, decompressed and checked against their CRCs;
-  the decompressors are the reader's own for `SNAPPY` and `ZSTD`
-  (`PageCodecs`, given to parquet-mr as its codec factory): aircompressor's,
-  in Java, for `SNAPPY`, and for `ZSTD` zstd-jni's byte-array call once its
-  library has loaded, which the first `ZSTD` reader starts on a thread of its
-  own, aircompressor's until then. zstd-jni and snappy-java load a native
+  the decompressors are the reader's own (`PageCodecs`, given to parquet-mr as
+  its codec factory), each page's size checked first (below):
+  aircompressor's, in Java, for `SNAPPY`, `LZ4` (Hadoop's frame, walked here)
+  and `LZ4_RAW`, the JDK's inflater for `GZIP`, and for `ZSTD` zstd-jni's
+  byte-array call once its library has loaded, which the first `ZSTD` reader
+  starts on a thread of its own, aircompressor's until then. zstd-jni and snappy-java load a native
   library from a temporary copy they make every run, which macOS checks
   before it loads (170 ms before a query's first page); both decoders give a
   page the same bytes, so which decodes a page changes no result. A page's
@@ -925,9 +926,11 @@ Both directions skip the `Group`/`SimpleGroup` row-object model that
   index, with no `String` and no hash a row. A segment of rows with NULLs
   decodes its values packed together and spreads them over the non-NULL
   rows. The encodings few writers use (`DELTA_BINARY_PACKED`,
-  `DELTA_LENGTH_BYTE_ARRAY`, `DELTA_BYTE_ARRAY`, `BYTE_STREAM_SPLIT`, and
-  old `BIT_PACKED` levels) go through parquet-mr's own value readers a value
-  at a time. parquet-mr's `ColumnReader`, a virtual call or three for each
+  `DELTA_LENGTH_BYTE_ARRAY`, `BYTE_STREAM_SPLIT`, and old `BIT_PACKED`
+  levels) go through parquet-mr's own value readers a value at a time, each
+  delta stream walked first (`Deltas.end`); `DELTA_BYTE_ARRAY` is put
+  together here (`DeltaStrings`), its prefix lengths and suffixes from
+  parquet-mr's readers. parquet-mr's `ColumnReader`, a virtual call or three for each
   value's level, value and advance and the dictionary index decoded one at a
   time, took three quarters of a polymarket scan's CPU, and a `HashMap` the
   reader kept to intern strings hashed every value of a string column; with
@@ -987,6 +990,48 @@ Both directions skip the `Group`/`SimpleGroup` row-object model that
   integer, `UnsignedNarrowInts`, reads as an `INT` but is ordered unsigned).
   Only a column that pushes comparisons in every file takes a pushed one
   (see 3d).
+- **A size a file gives is checked against the bytes that can hold it
+  before it is used** (plans/testing/23, W1). A length, count, width or
+  offset read from a file is compared with what can be there (the bytes left
+  in the page, the chunk or the file, or what a codec can make of them)
+  before anything is allocated or looped over for it, at each place a size
+  was trusted:
+  - the footer is walked by `CompactThrift.check` before parquet-mr's Thrift
+    reads it (`ParquetReader.open`): parquet-mr's reads a list of structs
+    into an array of the length it gives, and a list or a byte string into
+    one of up to 100 MB, before reading them;
+  - each column chunk the footer places must end within the file
+    (`ParquetReader.checkChunks`, as the view opens): parquet-mr allocates a
+    row group's chunks at the sizes the footer gives before reading them,
+    17 GB for a 4.8 KB file whose footer said so;
+  - each page header of the chunks a row group read reads is walked in the
+    bytes the read reads, before parquet-mr parses one (`ParquetReader.PageCheck`,
+    `walkPages`, `CompactThrift.structAt`, its byte strings skipped, not
+    read): the reader's own stream (`LocalParquetFile.Stream`) hands each
+    buffer parquet-mr fills to the check its iterator armed, and walks the
+    pages once the chunks are all read, so the walk reads nothing twice (a
+    walk in the file first, a read at every page header, cost a cold scan of
+    the polymarket files 26 s of 39). Each page must lie in its chunk, the
+    group's last chunk on to the file's end (where parquet-mr's
+    `WorkaroundChunk` reads, allocating what the header says first), a page
+    v2's levels in its bytes, its size uncompressed within the input's
+    `maxPageBytes`;
+  - each page's size uncompressed against its codec (`PageCodecs.Pages`): a
+    `SNAPPY` block's length and a `ZSTD` frame's content size must be the
+    header's, a `ZSTD` frame without one is walked a block at a time
+    (`zstdFrame`), `GZIP`, `LZ4` and `LZ4_RAW` cannot make more than 1,032 or
+    255 times their bytes, Hadoop's `LZ4` frame gives each chunk's length,
+    each checked against the bytes left; and every codec's against the
+    ceiling (`PastCeiling`);
+  - a dictionary's count against its page's bytes (`ChunkDictionary`), a
+    delta stream's header against its page's values and bytes
+    (`Deltas.end`: parquet-mr's reader allocates the count it gives and its
+    miniblocks' padding), and each `DELTA_BYTE_ARRAY` prefix against the
+    value before it (`DeltaStrings`).
+  Every check that finds a page malformed throws a `ParquetReader.Malformed`
+  naming its guard and what the file gives, which the refusal says. A read
+  that runs out of heap anyway is refused naming the file, the column and the
+  row group, as needing more heap (`NeedsMoreHeap`).
 - A file the reader cannot read fails in the reader's words, never
   parquet-mr's: a `ParquetReader.Unreadable` (an `IllegalArgumentException`)
   whose message names the file, and the column and row group where the
@@ -1006,9 +1051,11 @@ Both directions skip the `Group`/`SimpleGroup` row-object model that
   batch is read): the column is the one being read, and anything the decoder
   throws on a page that does not decode (its bytes ending before its values,
   a run or a length past them, a dictionary index past the dictionary) is the
-  page's refusal. `ParquetReader.libraryFailure` says what
+  page's refusal, which says what the reader's check found
+  (`ParquetReader.pageProblem`). `ParquetReader.libraryFailure` says what
   is the library's to wrap: not the reader's own refusals, not a fatal error
-  or an interruption, but a missing codec library's `LinkageError`. A codec
+  but the heap running out, not an interruption, but a missing codec
+  library's `LinkageError`. A codec
   the classpath cannot decompress (`ParquetReader.decompresses`, a
   decompressor made once a codec) fails the view as it opens, as an engine
   type the file's column has none of does.

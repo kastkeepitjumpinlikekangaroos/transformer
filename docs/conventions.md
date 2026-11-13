@@ -267,6 +267,16 @@ specific traps.
   `IllegalArgumentException`), so a wrapper never wraps them again; a value
   past what the engine holds stays an `ArithmeticException`
   (`ParquetReader.OutOfRange`), a failure on the data.
+- **A length a file gives is checked against the bytes present before it is
+  used.** A count, length, width or offset read out of a file a reader did
+  not write is compared with what can be there (the bytes left in the page,
+  the chunk or the file, what a codec can make of them, an input's ceiling)
+  before anything is allocated for it or a loop runs over it, and a library
+  that would allocate it is handed the bytes only after the check: a 4.8 KB
+  parquet file once had the reader allocate 17 GB (plans/testing/23). A check
+  that fails throws the reader's own `Malformed` with a name for the guard and
+  what the file gives, which the refusal says, and each guard has a file or a
+  page that makes it fire (`read/parquet:parquet_malformed_test`).
 - **Vendored data says where it came from and how its expectations were
   made.** A directory of another project's files (`src/test/slt/postgres/`,
   `src/test/data/parquet-testing/`) carries the upstream licence, and a

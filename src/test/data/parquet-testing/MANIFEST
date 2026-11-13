@@ -18,7 +18,7 @@ bad_data/ARROW-GH-43605.parquet reads 21186 expect/bad_data/ARROW-GH-43605.parqu
 bad_data/ARROW-GH-45185.parquet refused by-design refused-parquet-nested
 bad_data/ARROW-GH-47662.parquet refused column 'flba_field', row group 0: a page does not decode
 bad_data/ARROW-RS-GH-11261-FLBA-DICT.parquet refused by-design refused-parquet-nested
-bad_data/ARROW-RS-GH-6229-DICTHEADER.parquet refused column 'nation_key', row group 0: a page does not decode
+bad_data/ARROW-RS-GH-6229-DICTHEADER.parquet refused column 'region_key', row group 0: its column chunk of 125 bytes at byte 466 runs past the file's end, at byte 533
 bad_data/ARROW-RS-GH-6229-LEVELS.parquet refused by-design refused-parquet-nested
 bad_data/PARQUET-1481.parquet refused has a footer that is not valid parquet metadata
 bad_data/variants/duplicate_field_offsets.parquet reads 1 expect/bad_data/variants/duplicate_field_offsets.parquet.csv
@@ -97,7 +97,7 @@ data/list_columns.parquet refused by-design refused-parquet-nested
 data/lz4_raw_compressed.parquet reads 4 expect/data/lz4_raw_compressed.parquet.csv
 data/map_no_value.parquet refused by-design refused-parquet-nested
 data/nan_in_stats.parquet reads 2 expect/data/nan_in_stats.parquet.csv
-data/nation.dict-malformed.parquet refused row group 0 cannot be read  # held: pyarrow reads its 25 rows; parquet-mr reads its column 'name' alone wrong
+data/nation.dict-malformed.parquet refused column 'name', row group 0: a page does not decode: its page of 28 bytes at byte 438 runs past its column chunk's end, at byte 451  # held: pyarrow reads its 25 rows; parquet-mr reads its column 'name' alone wrong
 data/nested_lists.snappy.parquet refused by-design refused-parquet-nested
 data/nested_maps.snappy.parquet refused by-design refused-parquet-nested
 data/nested_structs.rust.parquet refused by-design refused-parquet-nested

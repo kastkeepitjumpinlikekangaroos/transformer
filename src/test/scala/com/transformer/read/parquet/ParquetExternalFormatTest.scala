@@ -1155,8 +1155,10 @@ class ParquetExternalFormatTest {
   }
 
   /** A page header that is not parquet's Thrift failed with Thrift's text,
-    * `can not read class org.apache.parquet.format.PageHeader: ...`. Its
-    * column is found by reading each alone, and named with its row group. */
+    * `can not read class org.apache.parquet.format.PageHeader: ...`. Each
+    * page header is walked before parquet-mr reads it (plans/testing/23, W1),
+    * and the refusal names its column and row group and what is wrong with
+    * it. */
   @Test def aPageThatDoesNotDecodeIsRefusedNamingTheColumnAndRowGroup(): Unit = {
     val file = newDir().resolve("pages.parquet")
     val schema = ExternalParquet.schema("message m { required int32 id; required int32 n; }")
@@ -1170,7 +1172,8 @@ class ParquetExternalFormatTest {
     val view = read(file)
     assertEquals(Some(10L), view.exactRowCount)
     val msg = refusalOf(file)(rows(view))
-    assertTrue(msg, msg.endsWith("column 'n', row group 1: a page does not decode"))
+    assertTrue(msg, msg.contains("column 'n', row group 1: a page does not decode: its header at byte "))
+    assertTrue(msg, msg.endsWith("is not a page header: a value of the unknown type 15"))
   }
 
   /** parquet-mr writes a CRC of each page's bytes into its header, and read

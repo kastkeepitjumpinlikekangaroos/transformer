@@ -270,6 +270,30 @@ class DirectoryJobLoaderTest {
     assertTrue(s"${within.warnings} ${within.tasks}", within.succeeded)
   }
 
+  /** A parquet input's `"maxPageBytes"` is the most bytes one of its pages
+    * may hold uncompressed: a page past it fails the input naming the
+    * column, the row group, the page's size and the option, and a page
+    * within it reads (plans/testing/23, decision 1). */
+  @Test def anInputsMaxPageBytesRefusesAPagePastIt(): Unit = {
+    val jobDir = tmpDir("djl-page-limit-")
+    val schema = com.transformer.core.Schema(com.transformer.core.Field("n", com.transformer.core.DataType.LongType))
+    val batch = new com.transformer.core.ColumnarBatch(schema, 1000)
+    (0 until 1000).foreach(i => batch.column(0).setBoxed(i, i.toLong))
+    batch.setNumRows(1000)
+    Files.createDirectories(jobDir.resolve("data"))
+    com.transformer.write.parquet.ParquetWriter.writeAll(jobDir.resolve("data/n.parquet"), schema, Iterator(batch))
+    writeFile(jobDir.resolve("inputs/n/config.json"), """{"path": "data/n.parquet", "options": {"maxPageBytes": 100}}""")
+    writeFile(jobDir.resolve("tables/t/main.sql"), "SELECT SUM(n) AS s FROM n")
+    val result = DirectoryJobLoader.load(jobDir, outputDir = Some(tmpDir("djl-page-limit-out-").toString)).run()
+    assertFalse(result.succeeded)
+    val said = (result.warnings ++ result.tasks.map(_.status.toString)).mkString("\n")
+    assertTrue(said, said.contains("column 'n', row group 0: a page holds ") &&
+      said.contains(" bytes uncompressed, past the 100 bytes the input's maxPageBytes allows; raise maxPageBytes to read it"))
+    writeFile(jobDir.resolve("inputs/n/config.json"), """{"path": "data/n.parquet", "options": {"maxPageBytes": 1048576}}""")
+    val within = DirectoryJobLoader.load(jobDir, outputDir = Some(tmpDir("djl-page-limit-out-").toString)).run()
+    assertTrue(s"${within.warnings} ${within.tasks}", within.succeeded)
+  }
+
   /** A CSV input read in ranges (`read_partition_size_bytes`) is one
     * partition a range, and a table over it writes a part file a partition,
     * every row once: no job read a CSV input in ranges (plans/testing/30,

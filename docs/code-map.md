@@ -119,21 +119,27 @@ navigation hint, not a comprehensive directory listing.
   `VimText.scala` (~540 LOC: words, paragraphs, objects, vim regex). A new
   command is an `Action` there and a case in `execute` here; see
   [extending.md](extending.md#extend-the-gui).
-- `read/parquet/ParquetReader.scala` (~830 LOC) — `ParquetReader` (the footer
-  pass that packs row groups into partitions and checks every file of a glob
-  against the first, the reader's own exceptions and what of parquet-mr's it
-  wraps), `ParquetPartitionIterator`, which reads a partition's row groups
-  and refuses what does not read, and `LocalParquetFile`, the `java.nio`
-  `InputFile` parquet-mr reads through. Its pages are decoded by
-  `ColumnChunkReader.scala` (~850 LOC): a page's definition levels and
-  values in bulk (`RleHybrid`, `PlainValues`, `DictionaryValues` over a
-  `ChunkDictionary`, parquet-mr's own readers for the rare encodings), and
-  `decodeValues`, one case per `ParquetColumns.Decoding`. Reading a new kind
-  of parquet column is a `Decoding` case in `ParquetColumns.scala` plus its
-  case in `decodeValues`. Why a footer parquet-mr refused does not read is
-  `ParquetFooter.scala` (~310 LOC), with the lenient Thrift walker
-  `CompactThrift`. `PageCodecs.scala` (~110 LOC) decompresses `SNAPPY` and
-  `ZSTD` pages without waiting for a native library.
+- `read/parquet/ParquetReader.scala` (~1,090 LOC) — `ParquetReader` (the
+  footer pass that packs row groups into partitions and checks every file of
+  a glob against the first and every column chunk against the file's end,
+  the reader's own exceptions and what of parquet-mr's it wraps, and
+  `PageCheck`, which walks a row group's page headers in the bytes its read
+  reads before parquet-mr parses them), `ParquetPartitionIterator`, which reads a
+  partition's row groups and refuses what does not read, and
+  `LocalParquetFile`, the `java.nio` `InputFile` parquet-mr reads through.
+  Its pages are decoded by `ColumnChunkReader.scala` (~970 LOC): a page's
+  definition levels and values in bulk (`RleHybrid`, `PlainValues`,
+  `DictionaryValues` over a `ChunkDictionary`, `DeltaStrings`, parquet-mr's
+  own readers for the rare encodings, their delta streams walked first by
+  `Deltas`), and `decodeValues`, one case per `ParquetColumns.Decoding`.
+  Reading a new kind of parquet column is a `Decoding` case in
+  `ParquetColumns.scala` plus its case in `decodeValues`. Why a footer
+  parquet-mr refused does not read is `ParquetFooter.scala` (~430 LOC), with
+  `CompactThrift`, the Thrift walker that holds every length to the bytes
+  left, over a footer or over a page header in the file. `PageCodecs.scala`
+  (~440 LOC) decompresses every codec's pages, each size checked against its
+  frame or its codec's expansion and the ceiling first, without waiting for
+  a native library.
 - `write/parquet/ParquetWriter.scala` (~670 LOC) — `ParquetWriter` (one file,
   staged under a temp name and committed: `write` encodes on the calling
   thread, `writeSliced` a slice of rows at a time on the pool, appended in

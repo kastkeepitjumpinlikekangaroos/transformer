@@ -2,6 +2,7 @@ package com.transformer.job
 
 import com.transformer.core.{OptionValues, PathScheme}
 import com.transformer.read.csv.CsvOptions
+import com.transformer.read.parquet.ParquetReader
 
 import java.util.Locale
 
@@ -67,9 +68,16 @@ object InputFilePath {
     * default, when such a column is a `BINARY`. */
   val ParquetBinaryAsStringKey: String = "binaryAsString"
 
+  /** A parquet input's: the most bytes one page of it may hold uncompressed,
+    * a whole number of 1 or more; a page whose header gives more is refused
+    * before anything is allocated for it, naming the option. 1 GiB by
+    * default (`ParquetReader.DefaultMaxPageBytes`). */
+  val ParquetMaxPageBytesKey: String = ParquetReader.MaxPageBytesOption
+
   /** The option keys an input of `format` reads. */
   def optionKeys(format: String): Seq[String] =
-    if (format == "parquet") Seq(PartitionSizeKey, ParquetBinaryAsStringKey) else CsvOptions.Keys :+ PartitionSizeKey
+    if (format == "parquet") Seq(PartitionSizeKey, ParquetBinaryAsStringKey, ParquetMaxPageBytesKey)
+    else CsvOptions.Keys :+ PartitionSizeKey
 
   /** `format`, when it names one of [[Formats]]; `role` says whose. */
   private[job] def checkFormat(format: Option[String], role: String): Unit =
@@ -89,9 +97,10 @@ object InputFilePath {
     val format = in.detectedFormat
     refuseUnknown(in.options, optionKeys(format), s"a $format input")
     in.options.get(PartitionSizeKey).foreach(OptionValues.positiveLong(PartitionSizeKey, _))
-    if (format == "parquet")
+    if (format == "parquet") {
       in.options.get(ParquetBinaryAsStringKey).foreach(OptionValues.bool(ParquetBinaryAsStringKey, _))
-    else if (!CsvOptions.fromMap(in.options).inferSchema) throw new IllegalArgumentException(
+      in.options.get(ParquetMaxPageBytesKey).foreach(OptionValues.positiveLong(ParquetMaxPageBytesKey, _))
+    } else if (!CsvOptions.fromMap(in.options).inferSchema) throw new IllegalArgumentException(
       "Option 'inferSchema' false reads a CSV file by declared column types, which an input cannot declare, so its " +
         "load always failed; leave it true, and CAST a column whose inferred type is not the one wanted")
   }

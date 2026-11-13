@@ -62,7 +62,7 @@ read_partition_size_bytes: "64MB"    -> refused: input 't' (config.json): Option
 read_partition_size_bytes: -1        -> refused: input 't' (config.json): Option 'read_partition_size_bytes' must be a whole number, 1 or more, not '-1'
 binaryAsString: true                 -> refused: input 't' (config.json): Unknown option 'binaryAsString' for a csv input, which reads inferSchema, header, delimiter, quote, escape, nullValue, charset, maxRowChars, read_partition_size_bytes
 
-# config.json's options, a parquet input's: read_partition_size_bytes, binaryAsString
+# config.json's options, a parquet input's: read_partition_size_bytes, binaryAsString, maxPageBytes
 read_partition_size_bytes: 1048576   -> loads: options Map(read_partition_size_bytes -> 1048576)
 read_partition_size_bytes: "1048576" -> loads: options Map(read_partition_size_bytes -> 1048576)
 read_partition_size_bytes: "0"       -> refused: input 't' (config.json): Option 'read_partition_size_bytes' must be a whole number, 1 or more, not '0'
@@ -72,7 +72,12 @@ binaryAsString: true                 -> loads: options Map(binaryAsString -> tru
 binaryAsString: "FALSE"              -> loads: options Map(binaryAsString -> FALSE)
 binaryAsString: "yes"                -> refused: input 't' (config.json): Option 'binaryAsString' must be true or false, not 'yes'
 binaryAsString: 1                    -> refused: input 't' (config.json): Option 'binaryAsString' must be true or false, not '1'
-header: true                         -> refused: input 't' (config.json): Unknown option 'header' for a parquet input, which reads read_partition_size_bytes, binaryAsString
+maxPageBytes: 1048576                -> loads: options Map(maxPageBytes -> 1048576)
+maxPageBytes: "1048576"              -> loads: options Map(maxPageBytes -> 1048576)
+maxPageBytes: "0"                    -> refused: input 't' (config.json): Option 'maxPageBytes' must be a whole number, 1 or more, not '0'
+maxPageBytes: "64MB"                 -> refused: input 't' (config.json): Option 'maxPageBytes' must be a whole number, 1 or more, not '64MB'
+maxPageBytes: -1                     -> refused: input 't' (config.json): Option 'maxPageBytes' must be a whole number, 1 or more, not '-1'
+header: true                         -> refused: input 't' (config.json): Unknown option 'header' for a parquet input, which reads read_partition_size_bytes, binaryAsString, maxPageBytes
 
 # output.json, a table's: partitionBy, format, maxPartitions, options
 partitionBy: "day={{ today }}" -> loads: output <job>/out/q/day={{ today }}

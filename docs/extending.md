@@ -234,6 +234,38 @@ a window function takes one argument but an offset function's.
    and two wrong answers hid behind statistics parquet-mr wrote and
    predicates built as literals of the column's own type
    (`fuzz/parquet_pushdown_fuzz_test`, plans/testing/22).
+8. Check every length, count, width and offset the reader takes out of a
+   file against the bytes that can hold it before allocating for it or
+   looping over it (conventions.md), and give each check a file that makes
+   it fire: a lying size was a 17 GB allocation for a 4.8 KB parquet file
+   (`read/parquet:parquet_malformed_test`, plans/testing/23).
+
+## Read a new parquet encoding or codec
+
+The reader decodes a page's values itself (`ColumnChunkReader.valuesOf`) and
+decompresses every codec itself (`PageCodecs`), and each takes sizes out of
+the file. A new one:
+
+1. **An encoding**: a `Values` of its own in `ColumnChunkReader`, or
+   parquet-mr's `ValuesReader` for it behind `LibraryValues` if it is rare.
+   Every length its bytes give (a run's count, a value's length, a header's
+   count) is checked against the bytes left in the page before it is used,
+   and a check that fails throws `ParquetReader.Malformed(guard, what)`, a
+   name for the check and what the page gives, which the refusal says. A
+   library reader that allocates what a header says before reading (the
+   delta readers do) gets its header walked first, as `Deltas.end` walks a
+   delta stream.
+2. **A codec**: a `Pages` of its own in `PageCodecs`, whose `frame` says what
+   the page's bytes can decompress to: the length its frame gives (`exact`,
+   as `SNAPPY`'s block and `ZSTD`'s content size do), or the most its
+   codec's most compact encoding makes of them (`most`, 1,032 to 1 for
+   deflate, 255 to 1 for LZ4). The header's size is checked against both and
+   against the input's `maxPageBytes` before the page's array is made, and a
+   frame's own lengths are checked against the bytes left as they are read.
+   Add it to `PageCodecs.decodes`.
+3. A file that lies about each new size, in
+   `read/parquet:parquet_malformed_test`: refused naming the file, the column
+   and the row group, with under 16 MB allocated.
 
 ## Add a pushed parquet shape
 

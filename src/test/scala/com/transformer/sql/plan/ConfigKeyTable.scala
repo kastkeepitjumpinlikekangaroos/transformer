@@ -65,6 +65,7 @@ object ConfigKeyTable {
       "maxRowChars" -> size,
       InputFilePath.PartitionSizeKey -> size,
       InputFilePath.ParquetBinaryAsStringKey -> bool,
+      InputFilePath.ParquetMaxPageBytesKey -> size,
       "partitionBy" -> Seq("\"day={{ today }}\"", "\"\"", "1"),
       "maxPartitions" -> Seq("4", "\"4\"", "0", "1.5", "\"x\""),
       "lineEnding" -> Seq("\"\\r\\n\"", "\"\\r\"", "\"x\""),

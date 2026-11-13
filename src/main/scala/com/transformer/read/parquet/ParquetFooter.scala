@@ -38,9 +38,16 @@ private[parquet] object ParquetFooter {
   /** The refusal for `file`, named `label` in messages, whose footer
     * parquet-mr failed to read with `thrown`. */
   def refusal(label: String, file: Path, thrown: Throwable): ParquetReader.Unreadable = {
-    def refuse(what: String) = new ParquetReader.Unreadable(s"Parquet file '$label' $what", thrown)
+    // Why the walk of the footer failed, kept with the refusal.
+    var walkFailure: Throwable = null
+    def refuse(what: String) = {
+      val r = new ParquetReader.Unreadable(s"Parquet file '$label' $what", thrown)
+      if (walkFailure != null && walkFailure != thrown) r.addSuppressed(walkFailure)
+      r
+    }
     if (ParquetReader.causes(thrown).exists(_.isInstanceOf[ParquetCryptoRuntimeException]))
       return refuse(Encrypted)
+    if (ParquetReader.outOfMemory(thrown)) return refuse(s"cannot be read: ${ParquetReader.NeedsMoreHeap}")
     val tail = try Some(readTail(file)) catch { case NonFatal(_) => None }
     tail match {
       case None => refuse("cannot be read")
@@ -49,12 +56,26 @@ private[parquet] object ParquetFooter {
         refuse("is not a parquet file: it does not end in PAR1, parquet's magic bytes")
       case Some(Tail(_, _, None)) => refuse(NotMetadata)
       case Some(Tail(_, _, Some(footer))) =>
-        val walked = try Some(CompactThrift.struct(footer)) catch { case NonFatal(_) => None }
-        walked.flatMap(newerThanTheLibrary).orElse(annotationNotAllowed(footer)) match {
+        val walked = try Some(CompactThrift.struct(footer)) catch { case NonFatal(e) => walkFailure = e; None }
+        // parquet-mr's Thrift reads the footer again only when the walk held
+        // every length in it to the bytes left.
+        walked.flatMap(newerThanTheLibrary).orElse(walked.flatMap(_ => annotationNotAllowed(footer))) match {
           case Some(what) => refuse(what)
           case None => refuse(NotMetadata)
         }
     }
+  }
+
+  /** The footer of `file`, when the file ends in one, walked by
+    * [[CompactThrift.check]], which holds every count and length it gives
+    * to the bytes left: throws [[CompactThrift.Malformed]] when it is not
+    * compact Thrift those bytes hold. Run before parquet-mr reads the footer,
+    * whose Thrift reads a list into an array of the length it gives (a list
+    * of structs of any length) and a byte string into one of up to 100 MB. A
+    * file that does not end in a footer is left to parquet-mr to refuse. */
+  def check(file: Path): Unit = {
+    val tail = readTail(file)
+    tail.footer.foreach(CompactThrift.check)
   }
 
   val Encrypted: String = "is encrypted, and transformer reads no encrypted parquet"
@@ -216,21 +237,107 @@ private[parquet] object ParquetFooter {
   * drop it or fail. Every length is bounded by the bytes left, and nesting by
   * [[MaxDepth]], so corrupt bytes fail with [[Malformed]], never an
   * allocation of what a corrupt length says.
+  *
+  * Read from an array (a footer), or from the bytes a read has read and the
+  * file past them (a page header, [[structAt]], whose byte strings are
+  * skipped, not read).
   */
 private[parquet] object CompactThrift {
 
-  final class Malformed(message: String) extends Exception(message)
+  /** Bytes that are not compact Thrift their length holds: `guard` names
+    * the check that found it (`bytes-end`, `varint-length`,
+    * `count-past-bytes`, `depth`, `double-past-bytes`, `type`). */
+  final class Malformed(val guard: String, message: String) extends Exception(message)
 
   val MaxDepth: Int = 64
 
-  def struct(bytes: Array[Byte]): Map[Int, Any] = new Reader(bytes).struct(0)
+  /** A byte string a reader skipped rather than read: its length. */
+  final case class Skipped(length: Long)
 
-  private final class Reader(b: Array[Byte]) {
-    private var pos = 0
+  def struct(bytes: Array[Byte]): Map[Int, Any] = new Reader(new ArrayBytes(bytes), 0L, keepBytes = true).struct(0)
+
+  /** Walk the struct at the start of `bytes` as [[struct]] reads it, every
+    * count and length held to the bytes left and nesting to [[MaxDepth]],
+    * keeping nothing: throws [[Malformed]] where `struct` would. */
+  def check(bytes: Array[Byte]): Unit = new Reader(new ArrayBytes(bytes), 0L, keepBytes = true).skipStruct(0)
+
+  /** The struct at byte `at` of `bytes`, and the byte after it; its byte
+    * strings [[Skipped]]. */
+  def structAt(bytes: Bytes, at: Long): (Map[Int, Any], Long) = {
+    val r = new Reader(bytes, at, keepBytes = false)
+    val s = r.struct(0)
+    (s, r.position)
+  }
+
+  /** Bytes a reader takes one at a time, by position, up to `until`. */
+  abstract class Bytes(val until: Long) {
+    def apply(pos: Long): Int
+
+    /** These bytes up to `end`, at most. */
+    def upTo(end: Long): Bytes = {
+      val outer = this
+      new Bytes(math.min(end, until)) { def apply(pos: Long): Int = outer(pos) }
+    }
+  }
+
+  private final class ArrayBytes(b: Array[Byte]) extends Bytes(b.length.toLong) {
+    def apply(pos: Long): Int = b(pos.toInt) & 0xff
+    def double(pos: Long): Double = ByteBuffer.wrap(b, pos.toInt, 8).order(ByteOrder.LITTLE_ENDIAN).getDouble
+  }
+
+  /** Bytes of a file a read has read already, each segment where it lies in
+    * the file, and the rest of the file up to `until` read through
+    * `channel`. */
+  final class SegmentBytes(segments: Seq[(Long, ByteBuffer)], channel: FileChannel, until: Long) extends Bytes(until) {
+    private val sorted = segments.sortBy(_._1).toArray
+    private lazy val rest = new FileBytes(channel, until)
+    private var last = 0
+
+    private def holds(i: Int, pos: Long): Boolean = {
+      val (at, b) = sorted(i)
+      pos >= at && pos - at < b.remaining
+    }
+
+    def apply(pos: Long): Int = {
+      if (last >= sorted.length || !holds(last, pos)) {
+        var i = 0
+        while (i < sorted.length && !holds(i, pos)) i += 1
+        if (i == sorted.length) return rest(pos)
+        last = i
+      }
+      val (at, b) = sorted(last)
+      b.get(b.position + (pos - at).toInt) & 0xff
+    }
+  }
+
+  /** A file's bytes up to `until`, read 4 KiB at a time. */
+  final class FileBytes(channel: FileChannel, until: Long) extends Bytes(until) {
+    private val block = ByteBuffer.allocate(4096)
+    private var blockAt = 0L
+    private var blockLength = 0
+
+    def apply(pos: Long): Int = {
+      if (pos < blockAt || pos >= blockAt + blockLength) {
+        block.clear()
+        block.limit(math.min(block.capacity.toLong, until - pos).toInt)
+        var at = pos
+        while (block.hasRemaining && { val n = channel.read(block, at); if (n > 0) at += n; n > 0 }) ()
+        blockAt = pos
+        blockLength = block.position
+        if (blockLength == 0) throw new Malformed("bytes-end", "the bytes end inside a value")
+      }
+      block.get((pos - blockAt).toInt) & 0xff
+    }
+  }
+
+  private final class Reader(b: Bytes, from: Long, keepBytes: Boolean) {
+    private var pos = from
+
+    def position: Long = pos
 
     private def byte(): Int = {
-      if (pos >= b.length) throw new Malformed("the bytes end inside a value")
-      val v = b(pos) & 0xff
+      if (pos >= b.until) throw new Malformed("bytes-end", "the bytes end inside a value")
+      val v = b(pos)
       pos += 1
       v
     }
@@ -244,7 +351,7 @@ private[parquet] object CompactThrift {
         if ((x & 0x80) == 0) return result
         shift += 7
       }
-      throw new Malformed("a varint longer than ten bytes")
+      throw new Malformed("varint-length", "a varint longer than ten bytes")
     }
 
     private def zigzag(): Long = {
@@ -254,12 +361,52 @@ private[parquet] object CompactThrift {
 
     /** A count that the bytes left could hold, each item a byte at least. */
     private def count(n: Long): Int = {
-      if (n < 0 || n > b.length - pos) throw new Malformed(s"a count of $n past the bytes left")
+      if (n < 0 || n > b.until - pos) throw new Malformed("count-past-bytes", s"a count of $n past the bytes left")
       n.toInt
     }
 
+    private def double(): Unit =
+      if (b.until - pos < 8) throw new Malformed("double-past-bytes", "a double past the bytes left")
+
+    def skipStruct(depth: Int): Unit = {
+      if (depth > MaxDepth) throw new Malformed("depth", "structs nested too deep")
+      var h = byte()
+      while (h != 0) {
+        if ((h >>> 4) == 0) { val _ = zigzag() }
+        skip(h & 0x0f, depth)
+        h = byte()
+      }
+    }
+
+    private def skip(t: Int, depth: Int): Unit = t match {
+      case 1 | 2 => ()
+      case 3 => val _ = byte()
+      case 4 | 5 | 6 => val _ = varint()
+      case 7 => double(); pos += 8
+      case 8 =>
+        // The length first: `pos += count(varint())` would add it to where
+        // the length began.
+        val n = count(varint())
+        pos += n
+      case 9 | 10 =>
+        val h = byte()
+        val n = count(if ((h >>> 4) == 15) varint() else (h >>> 4).toLong)
+        val et = h & 0x0f
+        var i = 0
+        while (i < n) { if (et == 1 || et == 2) { val _ = byte() } else skip(et, depth + 1); i += 1 }
+      case 11 =>
+        val n = count(varint())
+        if (n > 0) {
+          val kv = byte()
+          var i = 0
+          while (i < n) { skip(kv >>> 4, depth + 1); skip(kv & 0x0f, depth + 1); i += 1 }
+        }
+      case 12 => skipStruct(depth + 1)
+      case other => throw new Malformed("type", s"a value of the unknown type $other")
+    }
+
     def struct(depth: Int): Map[Int, Any] = {
-      if (depth > MaxDepth) throw new Malformed("structs nested too deep")
+      if (depth > MaxDepth) throw new Malformed("depth", "structs nested too deep")
       val out = Map.newBuilder[Int, Any]
       var last = 0
       var h = byte()
@@ -279,13 +426,18 @@ private[parquet] object CompactThrift {
       case 3 => byte().toByte.toLong
       case 4 | 5 | 6 => zigzag()
       case 7 =>
-        if (b.length - pos < 8) throw new Malformed("a double past the bytes left")
-        val v = ByteBuffer.wrap(b, pos, 8).order(ByteOrder.LITTLE_ENDIAN).getDouble
+        double()
+        val v = b match {
+          case a: ArrayBytes => a.double(pos)
+          case _ => java.lang.Double.longBitsToDouble((0 until 8).foldLeft(0L)((v, i) => v | (b(pos + i).toLong << (8 * i))))
+        }
         pos += 8
         v
       case 8 =>
         val n = count(varint())
-        val v = java.util.Arrays.copyOfRange(b, pos, pos + n)
+        val v =
+          if (keepBytes) Array.tabulate[Byte](n)(i => b(pos + i).toByte)
+          else Skipped(n.toLong)
         pos += n
         v
       case 9 | 10 =>
@@ -301,7 +453,7 @@ private[parquet] object CompactThrift {
           Vector.fill(n)((value(kv >>> 4, depth + 1), value(kv & 0x0f, depth + 1)))
         }
       case 12 => struct(depth + 1)
-      case other => throw new Malformed(s"a value of the unknown type $other")
+      case other => throw new Malformed("type", s"a value of the unknown type $other")
     }
   }
 }

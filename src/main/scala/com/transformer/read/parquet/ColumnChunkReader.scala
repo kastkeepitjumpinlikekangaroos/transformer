@@ -67,7 +67,7 @@ private[parquet] final class ColumnChunkReader(
     else {
       page.getEncoding match {
         case Encoding.PLAIN | Encoding.PLAIN_DICTIONARY => ()
-        case other => throw new IllegalStateException(s"a dictionary page encoded $other")
+        case other => throw new ParquetReader.Malformed("dictionary-encoding", s"a dictionary page encoded $other")
       }
       val bytes = PageBytes.of(page.getBytes)
       new ChunkDictionary(physical, descriptor.getPrimitiveType.getTypeLength, bytes, page.getDictionarySize)
@@ -210,7 +210,7 @@ private[parquet] final class ColumnChunkReader(
         val out = vec.asInstanceOf[FloatVector].values
         var i = 0
         while (i < m) {
-          if (s.lengths(i) != 2) throw new IllegalStateException(s"a FLOAT16 of ${s.lengths(i)} bytes")
+          if (s.lengths(i) != 2) throw new ParquetReader.Malformed("float16-length", s"a FLOAT16 of ${s.lengths(i)} bytes")
           val a = s.arrays(i)
           val o = s.offsets(i)
           out(at + i) = java.lang.Float.float16ToFloat(((a(o + 1) & 0xff) << 8 | (a(o) & 0xff)).toShort)
@@ -319,7 +319,8 @@ private[parquet] final class ColumnChunkReader(
     * each read as its encoding says. */
   private def nextPage(): Unit = {
     val page = pages.readPage()
-    if (page == null) throw new IllegalStateException("the column chunk ends before its row group's last row")
+    if (page == null)
+      throw new ParquetReader.Malformed("chunk-ends-early", "the column chunk ends before its row group's last row")
     page match {
       case p: DataPageV1 =>
         val bytes = PageBytes.of(p.getBytes)
@@ -329,7 +330,8 @@ private[parquet] final class ColumnChunkReader(
             val length = PageBytes.intAt(bytes.array, from, bytes.until)
             from += 4
             if (length < 0 || length > bytes.until - from)
-              throw new IllegalStateException(s"definition levels of $length bytes in a page of ${bytes.until - from}")
+              throw new ParquetReader.Malformed("levels-length",
+                s"its definition levels give $length bytes, where the page holds ${bytes.until - from}")
             rleLevels.reset(bytes.array, from, from + length, levelWidth)
             levels = rleLevels
             from += length
@@ -366,21 +368,37 @@ private[parquet] final class ColumnChunkReader(
         plain.reset(buf, from, until)
         plain
       case Encoding.PLAIN_DICTIONARY | Encoding.RLE_DICTIONARY =>
-        if (dictionary == null) throw new IllegalStateException("a dictionary-encoded page in a chunk with no dictionary")
+        if (dictionary == null)
+          throw new ParquetReader.Malformed("dictionary-missing", "a dictionary-encoded page in a chunk with no dictionary")
         // A page of NULLs alone may have no bytes at all; any value read
         // from it then fails, as it should.
         val width = if (from < until) buf(from) & 0xff else 0
-        if (width > 32) throw new IllegalStateException(s"dictionary indices of $width bits")
+        if (width > 32) throw new ParquetReader.Malformed("dictionary-index-width", s"dictionary indices of $width bits")
         dictionaryValues.reset(buf, math.min(from + 1, until), until, width)
         dictionaryValues
       case Encoding.RLE if physical == PrimitiveTypeName.BOOLEAN =>
         val length = PageBytes.intAt(buf, from, until)
         if (length < 0 || length > until - from - 4)
-          throw new IllegalStateException(s"booleans of $length bytes in a page of ${until - from - 4}")
+          throw new ParquetReader.Malformed("booleans-length", s"its booleans give $length bytes, where the page holds ${until - from - 4}")
         val rle = new RleBooleans
         rle.reset(buf, from + 4, from + 4 + length)
         rle
+      // The delta encodings through parquet-mr's readers, which allocate
+      // what a stream's header says before reading it: each stream is walked
+      // first (`Deltas.end`). DELTA_BYTE_ARRAY is put together here, each
+      // value's prefix checked against the value before it.
+      case Encoding.DELTA_BYTE_ARRAY =>
+        val _ = Deltas.end(buf, Deltas.end(buf, from, until, count), until, count)
+        val in = ByteBufferInputStream.wrap(ByteBuffer.wrap(buf, from, until - from))
+        val prefixes = new org.apache.parquet.column.values.delta.DeltaBinaryPackingValuesReader
+        prefixes.initFromPage(count, in)
+        val suffixes = new org.apache.parquet.column.values.deltalengthbytearray.DeltaLengthByteArrayValuesReader
+        suffixes.initFromPage(count, in)
+        new DeltaStrings(prefixes, suffixes)
       case other =>
+        if (other == Encoding.DELTA_BINARY_PACKED || other == Encoding.DELTA_LENGTH_BYTE_ARRAY) {
+          val _ = Deltas.end(buf, from, until, count)
+        }
         val reader = other.getValuesReader(descriptor, ValuesType.VALUES)
         reader.initFromPage(count, ByteBufferInputStream.wrap(ByteBuffer.wrap(buf, from, until - from)))
         new LibraryValues(reader)
@@ -433,7 +451,7 @@ private[parquet] object ColumnChunkReader {
 
     /** The little-endian `Int` at `at`, which must end by `until`. */
     def intAt(a: Array[Byte], at: Int, until: Int): Int = {
-      if (at < 0 || at + 4 > until) throw new IllegalStateException("a page ends inside a length")
+      if (at < 0 || at + 4 > until) throw new ParquetReader.Malformed("length-past-page", "a page ends inside a length")
       (a(at) & 0xff) | (a(at + 1) & 0xff) << 8 | (a(at + 2) & 0xff) << 16 | (a(at + 3) & 0xff) << 24
     }
   }
@@ -500,19 +518,19 @@ private[parquet] object ColumnChunkReader {
     }
 
     private def nextRun(): Unit = {
-      if (pos >= limit) throw new IllegalStateException("RLE / bit-packed data ends before its values")
+      if (pos >= limit) throw new ParquetReader.Malformed("rle-ends", "RLE / bit-packed data ends before its values")
       var header = 0
       var shift = 0
       var b = 0
       do {
-        if (pos >= limit || shift > 28) throw new IllegalStateException("a run header past its data")
+        if (pos >= limit || shift > 28) throw new ParquetReader.Malformed("rle-header", "a run header past its data")
         b = buf(pos) & 0xff
         pos += 1
         header |= (b & 0x7f) << shift
         shift += 7
       } while ((b & 0x80) != 0)
       if ((header & 1) == 0) {
-        if (pos + valueBytes > limit) throw new IllegalStateException("an RLE run's value past its data")
+        if (pos + valueBytes > limit) throw new ParquetReader.Malformed("rle-value", "an RLE run's value past its data")
         var v = 0
         var i = 0
         while (i < valueBytes) { v |= (buf(pos + i) & 0xff) << (8 * i); i += 1 }
@@ -621,7 +639,7 @@ private[parquet] object ColumnChunkReader {
     }
 
     private def take(bytes: Long): Int = {
-      if (bytes > limit - pos) throw new IllegalStateException("a page ends before its values")
+      if (bytes > limit - pos) throw new ParquetReader.Malformed("plain-ends", "a page ends before its values")
       val at = pos
       pos += bytes.toInt
       at
@@ -655,7 +673,7 @@ private[parquet] object ColumnChunkReader {
       var i = 0
       while (i < n) {
         val byte = pos + (bit >>> 3)
-        if (byte >= limit) throw new IllegalStateException("a page ends before its booleans")
+        if (byte >= limit) throw new ParquetReader.Malformed("booleans-ends", "a page ends before its booleans")
         out(at + i) = ((buf(byte.toInt) >>> (bit & 7).toInt) & 1) != 0
         bit += 1
         i += 1
@@ -667,7 +685,8 @@ private[parquet] object ColumnChunkReader {
         var i = 0
         while (i < n) {
           val len = PageBytes.intAt(buf, pos, limit)
-          if (len < 0 || len > limit - pos - 4) throw new IllegalStateException(s"a byte array of $len bytes past its page")
+          if (len < 0 || len > limit - pos - 4)
+            throw new ParquetReader.Malformed("binary-length", s"a byte array of $len bytes past its page")
           out.arrays(i) = buf
           out.offsets(i) = pos + 4
           out.lengths(i) = len
@@ -690,7 +709,8 @@ private[parquet] object ColumnChunkReader {
         var i = 0
         while (i < n) {
           val len = PageBytes.intAt(buf, pos, limit)
-          if (len < 0 || len > limit - pos - 4) throw new IllegalStateException(s"a byte array of $len bytes past its page")
+          if (len < 0 || len > limit - pos - 4)
+            throw new ParquetReader.Malformed("binary-length-converted", s"a byte array of $len bytes past its page")
           out(at + i) = conv(buf, pos + 4, len)
           pos += 4 + len
           i += 1
@@ -702,7 +722,18 @@ private[parquet] object ColumnChunkReader {
   /** A chunk's dictionary: its values decoded once, as the physical type
     * they are, and each byte-array value converted on its first use. */
   final class ChunkDictionary(physical: PrimitiveTypeName, typeLength: Int, page: PageBytes, size: Int) {
-    if (size < 0) throw new IllegalStateException(s"a dictionary of $size values")
+    if (size < 0) throw new ParquetReader.Malformed("dictionary-size-negative", s"a dictionary of $size values")
+    // Every value takes bytes of the page, a byte array its length's four at
+    // least: a dictionary is checked against them before its arrays are made.
+    private val least: Long = physical match {
+      case PrimitiveTypeName.INT64 | PrimitiveTypeName.DOUBLE => 8L
+      case PrimitiveTypeName.INT96 => 12L
+      case PrimitiveTypeName.FIXED_LEN_BYTE_ARRAY => math.max(1L, typeLength.toLong)
+      case _ => 4L
+    }
+    if (size * least > page.until - page.from)
+      throw new ParquetReader.Malformed("dictionary-size-past-its-bytes",
+        s"a dictionary of $size values in ${page.until - page.from} bytes, which hold ${(page.until - page.from) / least} at most")
     private val plain = new PlainValues(physical, typeLength)
     plain.reset(page.array, page.from, page.until)
     val ints: Array[Int] = if (physical == PrimitiveTypeName.INT32) { val a = new Array[Int](size); plain.ints(a, 0, size); a } else null
@@ -713,7 +744,7 @@ private[parquet] object ColumnChunkReader {
       case PrimitiveTypeName.BINARY | PrimitiveTypeName.FIXED_LEN_BYTE_ARRAY | PrimitiveTypeName.INT96 =>
         val s = new Slices(size); plain.binaries(s, size); s
       case PrimitiveTypeName.INT32 | PrimitiveTypeName.INT64 | PrimitiveTypeName.FLOAT | PrimitiveTypeName.DOUBLE => null
-      case other => throw new IllegalStateException(s"a dictionary of $other values")
+      case other => throw new ParquetReader.Malformed("dictionary-type", s"a dictionary of $other values")
     }
     // Each byte-array value as its conversion made it, null until its first use.
     val converted: Array[AnyRef] = if (slices == null) null else new Array[AnyRef](size)
@@ -809,6 +840,96 @@ private[parquet] object ColumnChunkReader {
       rle.read(bits, 0, n)
       var i = 0
       while (i < n) { out(at + i) = bits(i) != 0; i += 1 }
+    }
+  }
+
+  /** DELTA_BINARY_PACKED streams, walked before parquet-mr's reader reads
+    * them: it allocates an array of the values a stream's header gives, padded
+    * to its miniblocks, and one of its miniblocks' widths, before reading a
+    * value. */
+  object Deltas {
+
+    /** The most values a block may hold: 512 times parquet-mr's, Arrow's and
+      * parquet-rs's 128, 32 times DuckDB's 2,048. */
+    val MaxBlockValues: Long = 65536L
+
+    /** The byte after the DELTA_BINARY_PACKED stream in `buf` from `from`
+      * to `until`, which holds at most `count` values: its header held to the
+      * format's rules (a block a multiple of 128 values, a miniblock a
+      * multiple of 8), its values to `count`, and each block's widths and
+      * miniblocks to the bytes left. */
+    def end(buf: Array[Byte], from: Int, until: Int, count: Int): Int = {
+      var pos = from
+      def malformed(what: String) = new ParquetReader.Malformed("delta-header", s"a DELTA_BINARY_PACKED stream $what")
+      def varint(): Long = {
+        var v = 0L
+        var shift = 0
+        var more = true
+        while (more) {
+          if (pos >= until || shift > 63) throw malformed("ends inside a number")
+          val b = buf(pos) & 0xff
+          pos += 1
+          v |= (b & 0x7fL) << shift
+          shift += 7
+          more = (b & 0x80) != 0
+        }
+        v
+      }
+      val block = varint()
+      val miniblocks = varint()
+      val total = varint()
+      val _ = varint()
+      if (block <= 0 || block % 128 != 0 || block > MaxBlockValues)
+        throw malformed(s"of blocks of $block values, where a block holds a multiple of 128 up to $MaxBlockValues")
+      if (miniblocks <= 0 || block % miniblocks != 0 || (block / miniblocks) % 8 != 0)
+        throw malformed(s"of $miniblocks miniblocks a block of $block values, where a miniblock holds a multiple of 8")
+      if (total > count) throw malformed(s"of $total values in a page of $count")
+      val per = block / miniblocks
+      var left = total - 1
+      while (left > 0) {
+        val _ = varint()
+        if (until - pos < miniblocks) throw malformed("ends inside a block's widths")
+        val widths = pos
+        pos += miniblocks.toInt
+        var i = 0
+        while (i < miniblocks && left > 0) {
+          val w = buf(widths + i) & 0xff
+          if (w > 64) throw malformed(s"of $w-bit deltas")
+          val bytes = w * per / 8
+          if (bytes > until - pos) throw malformed("ends inside a miniblock")
+          pos += bytes.toInt
+          left -= per
+          i += 1
+        }
+      }
+      pos
+    }
+  }
+
+  /** DELTA_BYTE_ARRAY: each value a prefix of the value before it, its
+    * length from `prefixes`, and a suffix from `suffixes`, which parquet-mr's
+    * own reader allocated before checking the prefix against the value it
+    * comes from. A page's first value has none before it. */
+  final class DeltaStrings(prefixes: ValuesReader, suffixes: ValuesReader) extends Values {
+    private var previous: Array[Byte] = Array.emptyByteArray
+
+    override def binaries(out: Slices, n: Int): Unit = {
+      var i = 0
+      while (i < n) {
+        val p = prefixes.readInteger()
+        val suffix = suffixes.readBytes()
+        if (p < 0 || p > previous.length)
+          throw new ParquetReader.Malformed("delta-prefix",
+            s"a DELTA_BYTE_ARRAY value's prefix of $p bytes, past the ${previous.length} of the value before it")
+        val v = new Array[Byte](p + suffix.length)
+        System.arraycopy(previous, 0, v, 0, p)
+        suffix.toByteBuffer.get(v, p, suffix.length)
+        previous = v
+        out.arrays(i) = v
+        out.offsets(i) = 0
+        out.lengths(i) = v.length
+        i += 1
+      }
     }
   }
 

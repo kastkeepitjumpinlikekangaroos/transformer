@@ -1118,6 +1118,7 @@ Options (passed via `InputFilePath.options` / `OutputFilePath.options`):
 | `lineEnding` (output) | `\n` | `\n`, `\r\n` or `\r` |
 | `inferSchema` (input) | `true` | `false` is refused by an input, whose options cannot declare the columns' types it would read by: CAST a column whose inferred type is not the one wanted. A `CsvReader` built in Scala with `CsvOptions.columns` reads by them |
 | `read_partition_size_bytes` (input) | 256 MB of parquet row groups, 64 MB of CSV text | The bytes one partition reads, a whole number: a parquet file's row groups, or a UTF-8 CSV file's text, cut where rows start |
+| `maxPageBytes` (input, parquet only) | 1073741824 (1 GiB) | The most bytes one page may hold uncompressed, a whole number; a page whose header gives more fails the read before anything is allocated for it, naming the file, the column, the row group, the page's size and the option |
 | `binaryAsString` (input, parquet only) | `false` | Read each `BINARY` column with no annotation as a `STRING` of its UTF-8 bytes (Spark's option of the name), for the text older writers such as Impala and Hive stored unannotated; a value that is not UTF-8 fails the read, naming its column and its row of the file. `BSON`, `FIXED_LEN_BYTE_ARRAY` and annotated columns keep their types |
 | `charset` | `UTF-8` | Bytes it cannot decode, or characters it cannot encode, fail the read or write |
 | `maxRowChars` (input) | 67108864 (64 Mi) | The most characters one row may hold, its line breaks included, a whole number. A longer row fails the read, naming the line of the quoted field open at its first character past the limit (`the quoted field that opens on line 3 runs past ... characters ...; is its closing quote missing?`), else the line the row starts on; a quote left open read the rest of the file into memory as one row |
@@ -1188,19 +1189,44 @@ new CsvReader(files, CsvOptions(header = false, inferSchema = false, columns = S
   as the bytes it is stored in.
 - Codecs read: `UNCOMPRESSED`, `SNAPPY`, `GZIP`, `ZSTD`, `LZ4_RAW`, and `LZ4`,
   the legacy codec older Hadoop and Spark wrote (framed as Hadoop frames a
-  block; the lz4 library decompresses it, where such a file failed with a
-  `NoClassDefFoundError`). An `LZ4` file written without Hadoop's framing, as
-  early parquet-cpp wrote one, fails as a page that does not decode. A column
+  block, each length of the frame checked against the page's bytes before it
+  is read). An `LZ4` file written without Hadoop's framing, as early
+  parquet-cpp wrote one, fails as a page that does not decode. A column
   compressed with a codec the reader does not have (`BROTLI`, `LZO`) fails the
   view as it opens, naming the file, the column and the codec, rather than at
-  its first page partway through a scan. `SNAPPY` pages are decompressed, and
-  written, in Java (aircompressor), and `ZSTD` pages in Java until zstd-jni's
-  native library has loaded on a thread of its own, then by it: each native
-  library loads from a temporary copy of itself every run, which macOS checks
-  first, 0.17 s of every query over the polymarket files, all `ZSTD`, that a
-  small query no longer waits for. An encrypted file is refused as one,
-  whether its footer is encrypted or only its columns: the reader holds no
-  keys.
+  its first page partway through a scan. `SNAPPY`, `LZ4` and `LZ4_RAW` pages
+  are decompressed in Java (aircompressor), `GZIP` pages by the JDK, and `ZSTD`
+  pages in Java until zstd-jni's native library has loaded on a thread of its
+  own, then by it: each native library loads from a temporary copy of itself
+  every run, which macOS checks first, 0.17 s of every query over the
+  polymarket files, all `ZSTD`, that a small query no longer waits for. An
+  encrypted file is refused as one, whether its footer is encrypted or only
+  its columns: the reader holds no keys.
+- Every length, count and offset a file gives is checked against the bytes
+  that can hold it before anything is allocated or looped over for it: each
+  column chunk the footer places against the file's end; each page header,
+  walked in the bytes a read reads before it is parsed, against its chunk (a row group's last
+  chunk read may run on to the file's end, as parquet-mr reads files whose
+  writer left a dictionary page's header out of the chunk's length); a page's
+  size uncompressed against its codec's own frame (a `SNAPPY` block's length,
+  a `ZSTD` frame's content size or its blocks) or against the most its codec
+  makes of its bytes (1,032 to 1 for `GZIP`, 255 to 1 for `LZ4` and
+  `LZ4_RAW`); a dictionary's count against its page's bytes; a delta-encoded
+  stream's header against its page; and every count and length of the footer
+  and of a page header against the bytes left. A file that lies is refused,
+  naming the file, the column and the row group and what it gives
+  (`Parquet file 'x.parquet' column 'c', row group 0: a page does not decode:
+  its page of 314572800 bytes at byte 22 runs past its column chunk's end, at
+  byte 126`): before, a 4.8 KB file with four bytes changed had the reader
+  allocate 17 GB, and fail with the JVM's out-of-memory error. A page may hold
+  at most an input's `maxPageBytes` uncompressed (1 GiB by default, a
+  thousand times the pages writers write); one whose header gives more is
+  refused before anything is allocated for it, naming the size and the
+  option. A read that runs out of heap is refused naming the file, the column
+  and the row group (`... reading it needs more memory than the heap has;
+  give the JVM more heap with -Xmx`). A page without a CRC has no check of
+  its values: a value byte changed after it was written reads as another
+  value.
 - A page whose header carries a CRC is checked against it, and one whose
   bytes do not match fails the read, naming the file, the column and the row
   group (`... column 'c', row group 0: a page does not match its checksum`):
@@ -2731,8 +2757,8 @@ back here and into `docs/`.
 .
 ├── MODULE.bazel               Bazel deps: rules_scala 7.0.0, scala 2.13.16,
 │                              jsqlparser 5.2, parquet-hadoop 1.14.3 (+ minimal
-│                              hadoop 3.4.3, lz4-java 1.12.1 for its LZ4
-│                              codec), openjfx 21.0.1, richtextfx
+│                              hadoop 3.4.3; lz4-java 1.12.1, tests only, for
+│                              its LZ4 codec), openjfx 21.0.1, richtextfx
 │                              0.11.7 and atlantafx 2.0.1 (gui only), jline
 │                              4.4.8 (the query shell), junit, jimfs 1.2
 │                              (tests only)

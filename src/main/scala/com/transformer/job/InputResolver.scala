@@ -25,9 +25,13 @@ object InputResolver {
           .getOrElse(ParquetReader.DefaultTargetBytesPerPartition)
         val binaryAsString = input.options.get(InputFilePath.ParquetBinaryAsStringKey)
           .exists(OptionValues.bool(InputFilePath.ParquetBinaryAsStringKey, _))
+        val maxPageBytes = input.options.get(InputFilePath.ParquetMaxPageBytesKey)
+          .map(OptionValues.positiveLong(InputFilePath.ParquetMaxPageBytesKey, _))
+          .getOrElse(ParquetReader.DefaultMaxPageBytes)
         val files = filesOf(input)
         if (files.isEmpty) throw new IllegalArgumentException(s"No Parquet files matched '${input.path}'")
-        ParquetReader.fromFiles(files, com.transformer.core.ColumnarBatch.DefaultCapacity, target, binaryAsString)
+        ParquetReader.fromFiles(files, com.transformer.core.ColumnarBatch.DefaultCapacity, target, binaryAsString,
+          maxPageBytes)
       case other =>
         throw new IllegalArgumentException(
           s"Unsupported format '$other' for path '${input.path}'. Supported: csv, parquet."

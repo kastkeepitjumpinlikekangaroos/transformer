@@ -58,7 +58,8 @@ object ExternalParquet {
     *   - `statisticsTruncateLength` cuts a byte or string column's bounds in
     *     the footer to that many bytes, the minimum to a prefix of itself and
     *     the maximum to one raised past every value it bounds, as parquet-mr's
-    *     `BinaryTruncator` does (a string at a character's end). */
+    *     `BinaryTruncator` does (a string at a character's end).
+    *   - `checksums` writes a CRC of each page's bytes into its header. */
   final case class Layout(
       dictionary: Boolean = ParquetProperties.DEFAULT_IS_DICTIONARY_ENABLED,
       dictionaryPageSize: Int = ParquetProperties.DEFAULT_DICTIONARY_PAGE_SIZE,
@@ -67,7 +68,8 @@ object ExternalParquet {
       writerVersion: WriterVersion = WriterVersion.PARQUET_1_0,
       byteStreamSplit: Boolean = ParquetProperties.DEFAULT_IS_BYTE_STREAM_SPLIT_ENABLED,
       codec: CompressionCodecName = CompressionCodecName.UNCOMPRESSED,
-      statisticsTruncateLength: Int = ParquetProperties.DEFAULT_STATISTICS_TRUNCATE_LENGTH) {
+      statisticsTruncateLength: Int = ParquetProperties.DEFAULT_STATISTICS_TRUNCATE_LENGTH,
+      checksums: Boolean = ParquetProperties.DEFAULT_PAGE_WRITE_CHECKSUM_ENABLED) {
 
     /** Only what differs from parquet-mr's defaults, so a failure message
       * shows the choices that were made. */
@@ -82,7 +84,8 @@ object ExternalParquet {
         if (byteStreamSplit != d.byteStreamSplit) Some("byteStreamSplit") else None,
         if (codec != d.codec) Some(s"$codec") else None,
         if (statisticsTruncateLength != d.statisticsTruncateLength)
-          Some(s"statisticsTruncateLength=$statisticsTruncateLength") else None
+          Some(s"statisticsTruncateLength=$statisticsTruncateLength") else None,
+        if (checksums != d.checksums) Some(s"checksums=$checksums") else None
       ).flatten.mkString("Layout(", ", ", ")")
     }
   }
@@ -111,6 +114,7 @@ object ExternalParquet {
       .withByteStreamSplitEncoding(layout.byteStreamSplit)
       .withCompressionCodec(layout.codec)
       .withStatisticsTruncateLength(layout.statisticsTruncateLength)
+      .withPageWriteChecksumEnabled(layout.checksums)
       .build()
     try {
       rows.foreach { row =>
@@ -215,6 +219,101 @@ object ExternalParquet {
       Util.writeFileMetaData(metadata, footer)
       footer.toByteArray
     }
+
+  /** A page of a file as [[rewritePages]] gives it: where it is, by row
+    * group, column (in the footer's order) and its place in its chunk; its
+    * header's Thrift record; and its bytes as stored, compressed if its
+    * chunk is. */
+  final case class Page(group: Int, column: Int, index: Int, header: org.apache.parquet.format.PageHeader, data: Array[Byte])
+
+  /** Rewrite pages of the file at `path` in place, as a writer that got a
+    * page wrong would have written it: `edit` gives the header, as the bytes
+    * of its Thrift, and the bytes to write in place of a page, or None to
+    * leave it. The header bytes are written as given, so they may say what
+    * the format's Thrift classes cannot hold, a length its bytes do not
+    * have; [[headerBytes]] writes a record as parquet-mr does. Every offset
+    * the footer gives past a page that changed length moves with it, and each
+    * chunk's and row group's sizes with its pages: what the edit says, and
+    * nothing else, is wrong. A CRC is not taken again. */
+  def rewritePages(path: Path)(edit: Page => Option[(Array[Byte], Array[Byte])]): Unit = {
+    val bytes = Files.readAllBytes(path)
+    val footerLength = ByteBuffer.wrap(bytes, bytes.length - 8, 4).order(ByteOrder.LITTLE_ENDIAN).getInt
+    val footerStart = bytes.length - 8 - footerLength
+    val metadata = Util.readFileMetaData(new ByteArrayInputStream(bytes, footerStart, footerLength))
+    // Every chunk, by where it starts, with its pages' (start, header length, data length).
+    final case class Chunk(group: Int, column: Int, meta: org.apache.parquet.format.ColumnMetaData, start: Long, end: Long)
+    val chunks = metadata.getRow_groups.asScala.zipWithIndex.flatMap { case (g, gi) =>
+      g.getColumns.asScala.zipWithIndex.map { case (c, ci) =>
+        val m = c.getMeta_data
+        val start = if (m.isSetDictionary_page_offset && m.getDictionary_page_offset > 0 &&
+          m.getDictionary_page_offset < m.getData_page_offset) m.getDictionary_page_offset else m.getData_page_offset
+        Chunk(gi, ci, m, start, start + m.getTotal_compressed_size)
+      }
+    }.sortBy(_.start).toVector
+    val out = new ByteArrayOutputStream
+    // Where each byte that starts something the footer points at moved to.
+    val moved = mutable.Map.empty[Long, Long]
+    var copied = 0L
+    def copyTo(until: Long): Unit = { out.write(bytes, copied.toInt, (until - copied).toInt); copied = until }
+    val newEnds = mutable.Map.empty[(Int, Int), (Long, Long)]
+    chunks.foreach { c =>
+      copyTo(c.start)
+      val newStart = out.size.toLong
+      var pos = c.start
+      var index = 0
+      while (pos < c.end) {
+        moved(pos) = out.size.toLong
+        val in = new ByteArrayInputStream(bytes, pos.toInt, (c.end - pos).toInt)
+        val header = Util.readPageHeader(in)
+        val headerLength = (c.end - pos).toInt - in.available
+        val dataAt = pos + headerLength
+        val data = java.util.Arrays.copyOfRange(bytes, dataAt.toInt, (dataAt + header.getCompressed_page_size).toInt)
+        edit(Page(c.group, c.column, index, header, data)) match {
+          case Some((h, d)) => out.write(h); out.write(d)
+          case None => out.write(bytes, pos.toInt, headerLength + data.length)
+        }
+        pos = dataAt + data.length
+        copied = pos
+        index += 1
+      }
+      newEnds((c.group, c.column)) = (newStart, out.size.toLong)
+    }
+    copyTo(footerStart.toLong)
+    val shift = out.size.toLong - footerStart
+    def at(old: Long): Long = moved.getOrElse(old, if (old >= chunks.last.end) old + shift else old)
+    metadata.getRow_groups.asScala.zipWithIndex.foreach { case (g, gi) =>
+      var total = 0L
+      g.getColumns.asScala.zipWithIndex.foreach { case (c, ci) =>
+        val m = c.getMeta_data
+        val (start, end) = newEnds((gi, ci))
+        val grew = (end - start) - m.getTotal_compressed_size
+        m.setData_page_offset(at(m.getData_page_offset))
+        if (m.isSetDictionary_page_offset && m.getDictionary_page_offset > 0) m.setDictionary_page_offset(at(m.getDictionary_page_offset))
+        if (m.isSetIndex_page_offset) m.setIndex_page_offset(at(m.getIndex_page_offset))
+        m.setTotal_compressed_size(end - start)
+        m.setTotal_uncompressed_size(m.getTotal_uncompressed_size + grew)
+        if (c.isSetOffset_index_offset) c.setOffset_index_offset(at(c.getOffset_index_offset))
+        if (c.isSetColumn_index_offset) c.setColumn_index_offset(at(c.getColumn_index_offset))
+        if (m.isSetBloom_filter_offset) m.setBloom_filter_offset(at(m.getBloom_filter_offset))
+        total += end - start
+      }
+      if (g.isSetFile_offset) g.setFile_offset(newEnds((gi, 0))._1)
+      if (g.isSetTotal_compressed_size) g.setTotal_compressed_size(total)
+    }
+    val footer = new ByteArrayOutputStream
+    Util.writeFileMetaData(metadata, footer)
+    out.write(footer.toByteArray)
+    out.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(footer.size).array)
+    out.write("PAR1".getBytes(StandardCharsets.US_ASCII))
+    Files.write(path, out.toByteArray)
+  }
+
+  /** A page header's Thrift record as parquet-mr writes it. */
+  def headerBytes(header: org.apache.parquet.format.PageHeader): Array[Byte] = {
+    val out = new ByteArrayOutputStream
+    Util.writePageHeader(header, out)
+    out.toByteArray
+  }
 
   /** Rewrite each column chunk's statistics in the footer of the file at
     * `path` in place, as another writer would have written them: `edit(group,

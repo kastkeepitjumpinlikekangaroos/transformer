@@ -10,8 +10,8 @@ scala_library(
         # sql/plan supplies Expr — needed by ParquetFilterTranslator to lower a
         # bound transformer predicate into parquet-mr's FilterApi.
         "//src/main/scala/com/transformer/sql/plan",
-        # The ZSTD and SNAPPY decoders PageCodecs decompresses pages with,
-        # which parquet-hadoop already depends on.
+        # The ZSTD, SNAPPY and LZ4 decoders PageCodecs decompresses pages
+        # with, which parquet-hadoop already depends on.
         "@maven//:com_github_luben_zstd_jni",
         "@maven//:io_airlift_aircompressor",
         "@maven//:org_apache_hadoop_hadoop_common",
@@ -26,10 +26,10 @@ scala_library(
     ],
     # What parquet-mr and Hadoop load as they run, which no source here names
     # and parquet-hadoop's own dependencies leave out: Hadoop's mapreduce
-    # classes, commons-collections, the logging binding they log through, and
-    # the lz4 library Hadoop's LZ4 codec decompresses with.
+    # classes, commons-collections and the logging binding they log through.
+    # Every codec's pages are decompressed by PageCodecs, LZ4 by aircompressor,
+    # so the lz4 library Hadoop's LZ4 codec calls is not one of them.
     runtime_deps = [
-        "@maven//:at_yawk_lz4_lz4_java",
         "@maven//:commons_collections_commons_collections",
         "@maven//:org_apache_hadoop_hadoop_mapreduce_client_core",
         "@maven//:org_slf4j_slf4j_nop",

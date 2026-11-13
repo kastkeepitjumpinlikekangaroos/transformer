@@ -998,22 +998,23 @@ ship a fix or move something from "not done" to "done".
   library at. An empty `SNAPPY` or `ZSTD` input decompressing to no bytes is
   no block or frame, which a data page v2 of no values holds and parquet-mr's
   codecs read as nothing; `PageCodecs` reads it so too.
-- **parquet's `LZ4` is Hadoop's codec, which needs the lz4 library; `BROTLI`
-  and `LZO` have no codec here.** parquet-mr decompresses `LZ4` through
-  Hadoop's `Lz4Codec`, which calls `net.jpountz.lz4` (lz4-java), a dependency
-  Hadoop leaves optional, so without it every `LZ4` file failed with a
-  `NoClassDefFoundError`, an `Error`. `at.yawk.lz4:lz4-java` is a runtime
-  dependency of `read/parquet` and `read/parquet:external_parquet`: the
-  coordinates `org.lz4:lz4-java` relocate there past 1.8.0, and the release
-  is pinned at one with every published decompression flaw fixed, since a
-  file's pages are untrusted input. Hadoop's codec reads a block framed with
-  its lengths, so an `LZ4` file early parquet-cpp wrote as bare blocks fails
-  as a page that does not decode (pyarrow falls back to bare blocks;
-  parquet-testing's `non_hadoop_lz4_compressed.parquet`). `BROTLI` needs a
+- **parquet's `LZ4` is Hadoop's frame; `BROTLI` and `LZO` have no codec
+  here.** parquet-mr decompresses `LZ4` through Hadoop's `Lz4Codec`, which
+  calls `net.jpountz.lz4` (lz4-java), a dependency Hadoop leaves optional, so
+  without it every `LZ4` file failed with a `NoClassDefFoundError`, an
+  `Error`; and Hadoop's frame reader allocated each chunk at the length the
+  frame gave before reading it. The reader decodes the frame itself
+  (`PageCodecs.Lz4Hadoop`, every length checked against the bytes left,
+  each chunk by aircompressor), so `read/parquet` no longer needs lz4-java;
+  `read/parquet:external_parquet` keeps `at.yawk.lz4:lz4-java` (the
+  coordinates `org.lz4:lz4-java` relocate there past 1.8.0) to write `LZ4`
+  fixtures through parquet-mr. An `LZ4` file early parquet-cpp wrote as bare
+  blocks fails as a page that does not decode (pyarrow falls back to bare
+  blocks; parquet-testing's `non_hadoop_lz4_compressed.parquet`). `BROTLI` needs a
   codec class with a native library, and `LZO` one under the GPL, so neither
   ships: `ParquetReader.decompresses` asks parquet-mr for a decompressor once
   a codec, and a column in one it cannot make fails the view as it opens,
-  naming the codec. `LZ4_RAW` is parquet-mr's own and needs nothing.
+  naming the codec.
 - **parquet-mr reads no page's CRC unless asked.** A page header may carry
   a CRC32 of its bytes (parquet-mr writes one on every page, Arrow none by
   default), and `parquet.page.verify-checksum.enabled` is off by default, in
@@ -3255,6 +3256,80 @@ shard count was 4 wherever it was set. What crossing them reached:
   give one. The parser now reads the file's first three bytes before it looks
   for either (`CsvByteParserTest.aByteOrderMarkAndGzipAreKnownWhateverTheBuffer`).
 
+## Lengths a parquet file gives (2026-11-13, fixed)
+
+The survey's audit read 4,800 single-site byte mutants of twelve small pyarrow
+files: 2,839 clean refusals, no hang, and one `OutOfMemoryError`, a 4.8 KB
+file whose footer said its last column chunk was 17 GB long. Reading a file
+allocated what its sizes said before checking them, in the engine's own
+decoder and in parquet-mr's, which the engine calls for every read
+([plans/testing/23](../plans/testing/23-malformed-parquet.md), finding 1).
+Every size is checked against the bytes that can hold it first now
+(architecture §3c); what each place did:
+
+- **parquet-mr allocates a row group's chunks before reading them.**
+  `ConsecutivePartList.readAll` makes buffers of the sizes the footer gives
+  its chunks, 8 MB at a time, then reads them: the audit's mutant
+  (`pyarrow/nulls_at_page_edges.parquet`, bytes 6381 to 6384 set to `ff ff
+  ff 7f`, which turn a `total_compressed_size` varint into 17,179,869,164)
+  ran a 1 GB heap out. `ParquetReader.checkChunks` refuses a chunk past the
+  file's end as the view opens.
+- **parquet-mr reads a row group's last chunk past its end.** Its
+  `WorkaroundChunk`, for files whose writer left a dictionary page's header
+  out of the chunk's length (parquet-mr 1.2.8 and before), reads a page the
+  chunk does not hold from the file, allocating what the page's header says
+  first: a page claiming 2 GB was 2 GB. Any other chunk's page past its end
+  fails without an allocation. `ParquetReader.walkPages` walks every page
+  header of the chunks a read reads, in the bytes the read reads, before
+  parquet-mr parses one, and lets the last chunk's run on to the file's end,
+  no further. parquet-testing's
+  `nation.dict-malformed.parquet` is such a file: its column `name` runs 15
+  bytes past its chunk, which pyarrow reads by padding every chunk (Arrow's
+  PARQUET-816 workaround) and parquet-mr only as the last chunk read.
+- **parquet-mr's Thrift allocates what a length says, up to 100 MB, and a
+  list of structs of any length.** libthrift checks a byte string's length
+  and a list's count against the message's 100 MB budget, not the bytes
+  there, and a list of structs not at all (a struct's least size is 0): a
+  footer whose row-group list said 50 Mi made a 200 MB list, and a page
+  header's statistics string of 90 MB was 90 MB. `CompactThrift.check` walks
+  the footer, and `CompactThrift.structAt` each page header, holding every
+  count to the bytes left first. libthrift reads a union as one member and then
+  one byte it does not look at, so a footer whose union holds a stray byte
+  after its member read; the walk, which reads a union as the struct it is,
+  refuses it.
+- **A page's size uncompressed was allocated as the header gave it.**
+  `PageCodecs` decompresses into an array of the header's size, and
+  parquet-mr's `GZIP`, `LZ4` and `LZ4_RAW` codecs did the same, Hadoop's `LZ4`
+  frame reader also allocating each chunk at the length its frame gave. A
+  `SNAPPY` block's own length, a `ZSTD` frame's content size or its blocks,
+  and the most a codec can make of a page's bytes (1,032 to 1 for deflate,
+  255 to 1 for LZ4) bound it now, and the input's `maxPageBytes` above them
+  (decision 1). Hadoop's codecs read the header's size of a page and dropped
+  the rest; a page that decompresses to more than its header gives is
+  refused, as Arrow refuses it.
+- **A dictionary's arrays were made at its header's count**, before a value
+  was read (`ChunkDictionary`): four bytes a value at least, against its
+  page's bytes, now.
+- **parquet-mr's delta readers allocate what a stream's header says.**
+  `DeltaBinaryPackingValuesReader` makes an array of the values its header
+  gives, padded to its miniblocks, and one of its miniblocks' widths, before
+  reading a value; `DeltaByteArrayReader` makes each value's array, prefix
+  and suffix, before copying the prefix out of the value before it, which
+  may be shorter. `Deltas.end` walks each delta stream first (a block a
+  multiple of 128 values up to 65,536, a miniblock a multiple of 8, its count
+  within the page's values, its widths and miniblocks within its bytes), and
+  `DeltaStrings` puts a `DELTA_BYTE_ARRAY` value together itself, its prefix
+  checked against the value before it.
+- **A read that ran out of heap went out as the JVM's error**, naming no
+  file: `libraryFailure` let a fatal error through. It is refused naming the
+  file, the column and the row group, as needing more heap.
+- **The two `ZSTD` decoders disagree on a corrupt frame.** aircompressor
+  decodes a frame zstd-jni refuses, and which one decodes a page depends on
+  whether zstd-jni's library has loaded, on a thread of its own: a corrupt
+  `ZSTD` page can read as rows in one run and be refused in the next. Both
+  are clean outcomes for a file with no CRC (decision 2); a valid frame
+  decodes to the same bytes in both.
+
 ## What the literature oracles held out (2026-11-02, held for the user)
 
 Three findings of [plans/testing/16](../plans/testing/16-literature-oracles.md)'s
@@ -3579,7 +3654,7 @@ test fails if that answer changes.
   Hadoop's framing and falls back to a bare block. The options: keep the
   refusal (recommended: the format's `LZ4` is Hadoop's, and guessing the
   framing is how pyarrow reads it); or fall back to a bare block as pyarrow
-  does, a decompressor of the reader's own around lz4-java.
+  does, which `PageCodecs.Lz4Hadoop` could do around aircompressor's LZ4.
 - **P3. A `STRING` column whose bytes are not UTF-8 reads with U+FFFD**: a
   value `C3 28` reads as `�(`, through parquet-mr's `toStringUsingUTF8`, where
   a CSV file's bytes that are no text fail the read, naming the line, and so

@@ -732,10 +732,10 @@ class ParquetRoundtripTest {
         assertArrayEquals(s"ZSTD level $level, zstd-jni $jni, ${page.length} bytes", page,
           decoded(PageCodecs.zstd(() => jni), com.github.luben.zstd.Zstd.compress(page, level), page.length))
       assertArrayEquals(s"SNAPPY, ${page.length} bytes", page,
-        decoded(PageCodecs.snappy, org.xerial.snappy.Snappy.compress(page), page.length))
+        decoded(PageCodecs.snappy(), org.xerial.snappy.Snappy.compress(page), page.length))
     }
     val e = assertThrows(classOf[java.io.IOException], () =>
-      PageCodecs.snappy.decompress(org.apache.parquet.bytes.BytesInput.from(org.xerial.snappy.Snappy.compress(text)),
+      PageCodecs.snappy().decompress(org.apache.parquet.bytes.BytesInput.from(org.xerial.snappy.Snappy.compress(text)),
         text.length + 1))
     assertTrue(e.getMessage, e.getMessage.contains("a SNAPPY page decompresses to"))
   }
