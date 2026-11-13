@@ -73,7 +73,8 @@ class ExchangeExecTest {
       assertEquals(s"$k shards", k, shards.length)
       assertPermutationOf(s"$k shards", parts, shards.flatten)
       assertKeyCollocated(s"$k shards", shards, keyExtractor = _(0))
-      assertTrue(s"$k shards: the keys spread over more than one", shards.count(_.nonEmpty) > 1)
+      // Under --config=hashzero every key is in one shard, by design.
+      if (!KeyHash.zero) assertTrue(s"$k shards: the keys spread over more than one", shards.count(_.nonEmpty) > 1)
     }
   }
 
