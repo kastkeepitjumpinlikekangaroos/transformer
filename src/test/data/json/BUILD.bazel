@@ -1,0 +1,11 @@
+# JSON texts other people wrote (README.md: JSONTestSuite's, under the MIT
+# licence), held by //src/test/scala/com/transformer/core:json_test to the
+# lines of MANIFEST.
+filegroup(
+    name = "files",
+    srcs = glob(
+        ["**"],
+        exclude = ["BUILD.bazel"],
+    ),
+    visibility = ["//visibility:public"],
+)

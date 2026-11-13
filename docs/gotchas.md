@@ -2168,7 +2168,10 @@ ship a fix or move something from "not done" to "done".
   position N` in its own words, nesting refused past 512 levels (a level is
   one stack frame of the parser and of the writer, measured on a 512 KB
   thread), a number kept as its text so a whole one reads back exact, a key
-  written twice refused, and one escape for every writer. A config file
+  written twice refused, and one escape for every writer. JSONTestSuite holds
+  it (`core:json_test`): every file a parser must read is read but the two
+  that write a key twice, which the decision refuses, each a `MANIFEST` line;
+  every file it must refuse is refused at a position. A config file
   stricter JSON refuses fails the job's load as any malformed one did; every
   example's config and every record format the writer has had (plans/testing/30's
   fixtures) reads as before. `tools/mutation`'s reader of Bazel's build

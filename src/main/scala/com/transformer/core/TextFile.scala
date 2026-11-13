@@ -16,8 +16,11 @@ object TextFile {
 
   /** `file`'s text, its byte-order mark skipped; bytes that are not UTF-8
     * throw, naming the file and where. */
-  def read(file: Path): String = {
-    val bytes = Files.readAllBytes(file)
+  def read(file: Path): String = decode(Files.readAllBytes(file), file.toString)
+
+  /** `bytes` as text by the same rule, `source` naming where they came from
+    * in a refusal. */
+  def decode(bytes: Array[Byte], source: String): String = {
     val start = if (startsWithByteOrderMark(bytes)) 3 else 0
     val in = ByteBuffer.wrap(bytes, start, bytes.length - start)
     val out = CharBuffer.allocate(bytes.length - start)
@@ -28,7 +31,7 @@ object TextFile {
     if (result.isError) {
       val at = in.position()
       throw new IllegalArgumentException(
-        s"$file is not UTF-8 text: the byte at offset $at, " +
+        s"$source is not UTF-8 text: the byte at offset $at, " +
           String.format(Locale.ROOT, "0x%02X", Int.box(bytes(at) & 0xff)) +
           ", is no part of a UTF-8 character; save the file as UTF-8")
     }

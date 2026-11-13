@@ -1,0 +1,68 @@
+# What the engine does with each JSONTestSuite file a parser may read or refuse (test_parsing/i_*), with
+# each of test_transform/, and with the y_ files it refuses by a decision, one line a file: <file> TAB read|refused TAB <the value as Json.write writes it
+# back, - where too long to pin, or the words the refusal holds> TAB <why>. core:json_test holds each line.
+
+# test_parsing/y_*: the two a parser must read that the engine refuses by a decision
+y_object_duplicated_key.json	refused	is written twice in one object	decided (plans/robustness/27): a key written twice in one object is refused, whichever value was meant; the second replaced the first unsaid
+y_object_duplicated_key_and_value.json	refused	is written twice in one object	decided (plans/robustness/27): a key written twice in one object is refused, even with one value twice
+
+# test_parsing/i_*
+i_number_double_huge_neg_exp.json	read	[123.456e-789]	a number is kept as its text, exact, so one past a DOUBLE or a BIGINT is read; a reader that wants a BIGINT refuses it there
+i_number_huge_exp.json	read	-	a number is kept as its text, exact, so one past a DOUBLE or a BIGINT is read; a reader that wants a BIGINT refuses it there
+i_number_neg_int_huge_exp.json	read	[-1e+9999]	a number is kept as its text, exact, so one past a DOUBLE or a BIGINT is read; a reader that wants a BIGINT refuses it there
+i_number_pos_double_huge_exp.json	read	[1.5e+9999]	a number is kept as its text, exact, so one past a DOUBLE or a BIGINT is read; a reader that wants a BIGINT refuses it there
+i_number_real_neg_overflow.json	read	[-123123e100000]	a number is kept as its text, exact, so one past a DOUBLE or a BIGINT is read; a reader that wants a BIGINT refuses it there
+i_number_real_pos_overflow.json	read	[123123e100000]	a number is kept as its text, exact, so one past a DOUBLE or a BIGINT is read; a reader that wants a BIGINT refuses it there
+i_number_real_underflow.json	read	[123e-10000000]	a number is kept as its text, exact, so one past a DOUBLE or a BIGINT is read; a reader that wants a BIGINT refuses it there
+i_number_too_big_neg_int.json	read	[-123123123123123123123123123123]	a number is kept as its text, exact, so one past a DOUBLE or a BIGINT is read; a reader that wants a BIGINT refuses it there
+i_number_too_big_pos_int.json	read	[100000000000000000000]	a number is kept as its text, exact, so one past a DOUBLE or a BIGINT is read; a reader that wants a BIGINT refuses it there
+i_number_very_big_negative_int.json	read	-	a number is kept as its text, exact, so one past a DOUBLE or a BIGINT is read; a reader that wants a BIGINT refuses it there
+i_object_key_lone_2nd_surrogate.json	read	-	half a surrogate pair is a string's, as the writer escapes one a name can hold, so a record holding one reads back
+i_string_1st_surrogate_but_2nd_missing.json	read	-	half a surrogate pair is a string's, as the writer escapes one a name can hold, so a record holding one reads back
+i_string_1st_valid_surrogate_2nd_invalid.json	read	-	half a surrogate pair is a string's, as the writer escapes one a name can hold, so a record holding one reads back
+i_string_incomplete_surrogate_and_escape_valid.json	read	-	half a surrogate pair is a string's, as the writer escapes one a name can hold, so a record holding one reads back
+i_string_incomplete_surrogate_pair.json	read	-	half a surrogate pair is a string's, as the writer escapes one a name can hold, so a record holding one reads back
+i_string_incomplete_surrogates_escape_valid.json	read	-	half a surrogate pair is a string's, as the writer escapes one a name can hold, so a record holding one reads back
+i_string_invalid_lonely_surrogate.json	read	-	half a surrogate pair is a string's, as the writer escapes one a name can hold, so a record holding one reads back
+i_string_invalid_surrogate.json	read	-	half a surrogate pair is a string's, as the writer escapes one a name can hold, so a record holding one reads back
+i_string_inverted_surrogates_U+1D11E.json	read	-	half a surrogate pair is a string's, as the writer escapes one a name can hold, so a record holding one reads back
+i_string_lone_second_surrogate.json	read	-	half a surrogate pair is a string's, as the writer escapes one a name can hold, so a record holding one reads back
+i_string_invalid_utf-8.json	refused	is not UTF-8 text	a text file is UTF-8, or refused at the first byte that is not (plans/testing/24, decision 2)
+i_string_iso_latin_1.json	refused	is not UTF-8 text	a text file is UTF-8, or refused at the first byte that is not (plans/testing/24, decision 2)
+i_string_lone_utf8_continuation_byte.json	refused	is not UTF-8 text	a text file is UTF-8, or refused at the first byte that is not (plans/testing/24, decision 2)
+i_string_not_in_unicode_range.json	refused	is not UTF-8 text	a text file is UTF-8, or refused at the first byte that is not (plans/testing/24, decision 2)
+i_string_overlong_sequence_2_bytes.json	refused	is not UTF-8 text	a text file is UTF-8, or refused at the first byte that is not (plans/testing/24, decision 2)
+i_string_overlong_sequence_6_bytes.json	refused	is not UTF-8 text	a text file is UTF-8, or refused at the first byte that is not (plans/testing/24, decision 2)
+i_string_overlong_sequence_6_bytes_null.json	refused	is not UTF-8 text	a text file is UTF-8, or refused at the first byte that is not (plans/testing/24, decision 2)
+i_string_truncated-utf-8.json	refused	is not UTF-8 text	a text file is UTF-8, or refused at the first byte that is not (plans/testing/24, decision 2)
+i_string_UTF-16LE_with_BOM.json	refused	is not UTF-8 text	a text file is UTF-8, or refused at the first byte that is not (plans/testing/24, decision 2)
+i_string_UTF-8_invalid_sequence.json	refused	is not UTF-8 text	a text file is UTF-8, or refused at the first byte that is not (plans/testing/24, decision 2)
+i_string_utf16BE_no_BOM.json	refused	is not UTF-8 text	a text file is UTF-8, or refused at the first byte that is not (plans/testing/24, decision 2)
+i_string_utf16LE_no_BOM.json	refused	is not UTF-8 text	a text file is UTF-8, or refused at the first byte that is not (plans/testing/24, decision 2)
+i_string_UTF8_surrogate_U+D800.json	refused	is not UTF-8 text	a text file is UTF-8, or refused at the first byte that is not (plans/testing/24, decision 2)
+i_structure_500_nested_arrays.json	read	-	within the nesting limit of 512 levels
+i_structure_UTF-8_BOM_empty_object.json	read	{}	a leading byte-order mark is skipped, as Windows editors write one (plans/testing/24, decision 2)
+
+# test_transform/*
+number_-9223372036854775808.json	read	[-9223372036854775808]	a number is kept as the text written, digit for digit; a whole one a BIGINT holds reads as that integer
+number_-9223372036854775809.json	read	[-9223372036854775809]	a number is kept as the text written, digit for digit; a whole one a BIGINT holds reads as that integer
+number_1.0.json	read	[1.0]	a number is kept as the text written, digit for digit; a whole one a BIGINT holds reads as that integer
+number_1.000000000000000005.json	read	[1.000000000000000005]	a number is kept as the text written, digit for digit; a whole one a BIGINT holds reads as that integer
+number_1000000000000000.json	read	[1000000000000000]	a number is kept as the text written, digit for digit; a whole one a BIGINT holds reads as that integer
+number_10000000000000000999.json	read	[10000000000000000999]	a number is kept as the text written, digit for digit; a whole one a BIGINT holds reads as that integer
+number_1e-999.json	read	[1E-999]	a number is kept as the text written, digit for digit; a whole one a BIGINT holds reads as that integer
+number_1e6.json	read	[1E6]	a number is kept as the text written, digit for digit; a whole one a BIGINT holds reads as that integer
+number_9223372036854775807.json	read	[9223372036854775807]	a number is kept as the text written, digit for digit; a whole one a BIGINT holds reads as that integer
+number_9223372036854775808.json	read	[9223372036854775808]	a number is kept as the text written, digit for digit; a whole one a BIGINT holds reads as that integer
+object_key_nfc_nfd.json	read	-	keys are compared as written, character for character, so two spellings of one letter are two keys
+object_key_nfd_nfc.json	read	-	keys are compared as written, character for character, so two spellings of one letter are two keys
+object_same_key_different_values.json	refused	is written twice in one object	a key written twice in one object is refused, whatever its values (plans/robustness/27)
+object_same_key_same_value.json	refused	is written twice in one object	a key written twice in one object is refused, whatever its values (plans/robustness/27)
+object_same_key_unclear_values.json	refused	is written twice in one object	a key written twice in one object is refused, whatever its values (plans/robustness/27)
+string_1_escaped_invalid_codepoint.json	read	["\ud800"]	half a surrogate pair is a string's, as the writer escapes one a name can hold, so a record holding one reads back
+string_2_escaped_invalid_codepoints.json	read	["\ud800\ud800"]	half a surrogate pair is a string's, as the writer escapes one a name can hold, so a record holding one reads back
+string_3_escaped_invalid_codepoints.json	read	["\ud800\ud800\ud800"]	half a surrogate pair is a string's, as the writer escapes one a name can hold, so a record holding one reads back
+string_1_invalid_codepoint.json	refused	is not UTF-8 text	a text file is UTF-8, or refused at the first byte that is not (plans/testing/24, decision 2)
+string_2_invalid_codepoints.json	refused	is not UTF-8 text	a text file is UTF-8, or refused at the first byte that is not (plans/testing/24, decision 2)
+string_3_invalid_codepoints.json	refused	is not UTF-8 text	a text file is UTF-8, or refused at the first byte that is not (plans/testing/24, decision 2)
+string_with_escaped_NULL.json	read	["A\u0000B"]	an escaped NUL is a character of the string, and the writer escapes it back

@@ -24,16 +24,24 @@ scala_junit_test(
     ],
 )
 
-# Json, the one JSON reader and writer (plans/testing/24, W2): RFC 8259's
+# Json, the one JSON reader and writer (plans/testing/24, W2, W3): RFC 8259's
 # grammar and nothing else, each refusal at a position in the parser's own
 # words, a nesting limit, exact numbers, a key written twice refused, and the
-# writer's every string read back equal.
+# writer's every string read back equal; JSONTestSuite's files through
+# TextFile, each as its prefix or MANIFEST says; and any text read, written
+# back equal, or refused at a position, within a time bound.
 scala_junit_test(
     name = "json_test",
-    srcs = ["JsonTest.scala"],
+    srcs = [
+        "JsonTest.scala",
+        "JsonTestSuiteTest.scala",
+    ],
+    data = ["//src/test/data/json:files"],
     suffixes = ["Test"],
     deps = [
         "//src/main/scala/com/transformer/core",
+        # Props, Rng and Shrinker, for the property beside the corpus.
+        "//src/test/scala/com/transformer/fuzz",
         "@maven//:junit_junit",
     ],
 )
