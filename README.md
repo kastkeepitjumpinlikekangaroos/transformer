@@ -1346,14 +1346,14 @@ new CsvReader(files, CsvOptions(header = false, inferSchema = false, columns = S
   index. A `FLOAT`'s or `DOUBLE`'s `NaN` is left out of every minimum and
   maximum, as the format says (parquet-mr's own writer makes `NaN` the
   maximum of every chunk that holds one), so a reader that looks for `NaN`
-  must not use them, as the format also says; a page holding `NaN` and no
-  other number has no bound, and its chunk gets no statistics and no column
-  index. A chunk whose least and greatest values take 4 KB or more together
-  gets no statistics (parquet-mr's limit).
-  parquet-mr's own reader does use them: given `notEq(x, 5.0)`, or `NOT`
-  over `x > 5.0`, it skips a row group of `5.0`s, or of `7.0`, beside a
-  `NaN`, which its own record filter keeps, as it does in a file pyarrow
-  wrote (held for the user, plans/testing/25).
+  must not use them, as the format also says. parquet-mr's own reader does
+  use them: given `notEq(x, 5.0)`, or `NOT` over `x > 5.0`, it skips a row
+  group of `5.0`s, or of `7.0`, beside a `NaN`, which its own record filter
+  keeps, as it does in a file pyarrow wrote (held for the user,
+  plans/testing/25). A page holding `NaN` and no other number has no bound,
+  and its chunk gets no statistics and no column index. A chunk whose least
+  and greatest values take 4 KB or more together gets no statistics
+  (parquet-mr's limit).
 - Written: `Int` (`INT32`), `Long` (`INT64`), `Float`, `Double`, `Boolean`,
   `String` (`BINARY (STRING)`), `Binary`, `Date` (`INT32 (DATE)`, days),
   `Timestamp` (`INT64 TIMESTAMP(MICROS, true)`) and `DECIMAL(p,s)` in the

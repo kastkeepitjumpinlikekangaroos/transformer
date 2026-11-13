@@ -1097,7 +1097,13 @@ Both directions skip the `Group`/`SimpleGroup` row-object model that
   `ourEncoderWritesWhatParquetMrsWriterWrites` holds the two to the same
   rows, statistics (a float's NaN aside), encodings and dictionary pages, and to the same rows,
   statistics and value counts at page and dictionary sizes a test's rows
-  cross (`ParquetWriter.PageSizes`, §3k). Once its pages reach the
+  cross (`ParquetWriter.PageSizes`, §3k); `fuzz/parquet_writer_fuzz_test`
+  holds every file the writer writes, down each path, under each codec and at
+  sizes from a byte, to these rules as a walk of its pages states them: a
+  dictionary page first and only where a page uses it, each page's levels and
+  values labelled with their encodings and the footer listing exactly those,
+  no page past the row limit, each chunk's statistics and column index what
+  its rows give (plans/testing/25). Once its pages reach the
   row group size, `seal` encodes the last pages and the dictionary pages (all
   the CPU work) and `appendTo` hands them to parquet-mr's
   `ParquetFileWriter`, which writes them, their column and offset indexes and
