@@ -3452,6 +3452,23 @@ two things a reader of the engine's files could meet are choices, held:
   the engine pushes no comparison with a zero. Held as a statistic beyond
   decision 2's rule.
 
+## Defects the vector representations found (2026-11-13, fixed)
+
+[plans/testing/27](../plans/testing/27-vector-representations.md) feeds
+operators the same values in other physical forms: values under NULL bits,
+garbage and stale NULL bits past a batch's rows, a literal as a column, the
+row evaluator beside the vector one. A NULL slot's value is unspecified and
+stale bits past the rows are allowed (its decisions 2 (a) and 3 (a);
+architecture §2), so a reader that reads either is a defect:
+
+- **The exchange counted NULL bits past a batch's rows as NULL keys.**
+  `HashPartitioner.shardsOf` ORed each key vector's whole bitset into the
+  rows' NULL bits and returned its cardinality, so a key vector with bits set
+  past the batch's rows inflated the exchange's `keyNullCount` (finding 8, by
+  reading; routing, which stops at the row count, was right). It counts the
+  rows' bits alone now
+  (`OperatorCountersTest.exchangeExecCountsNoNullBitPastABatchsRows`).
+
 ## What the literature oracles held out (2026-11-02, held for the user)
 
 Three findings of [plans/testing/16](../plans/testing/16-literature-oracles.md)'s

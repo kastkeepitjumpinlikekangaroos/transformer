@@ -96,6 +96,11 @@ object HashPartitioner {
       out(i) = nullShard
       i = nulls.nextSetBit(i + 1)
     }
+    // A key vector's bits past the batch's rows were ORed in with its rows'
+    // and mean nothing (docs/architecture.md §2, "What a vector holds past
+    // its rows"): only the rows' are counted.
+    val past = nulls.length
+    if (past > n) nulls.clear(n, past)
     nulls.cardinality
   }
 

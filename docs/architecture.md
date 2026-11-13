@@ -143,6 +143,23 @@ partition may move from thread to thread between reads, each finished before
 the next begins: no iterator keeps state tied to its thread, and no batch
 changes once `next()` has returned it.
 
+**What a vector holds past its rows, and under a NULL bit.** A NULL row's
+value slot holds anything at all: `setNull` writes zero there, but sixty-odd
+other sites set the bit and leave the slot as it was, and a vector copied by
+`arraycopy` keeps what its source's slot held (decision 2 (a) of
+plans/testing/27, taken while the user was away, not yet confirmed). A
+vector's arrays may run past its batch's rows, a capacity above `numRows`,
+and there its slots hold anything and its NULL bits may be set (decision 3
+(a)). So a reader reads a value only at a row that is not NULL, or where
+what the slot holds cannot change the answer (a comparison computed over
+every row and then made false at its NULL rows, §5a), and every reader of a
+vector's arrays or of its NULL bits stops at the row count: the exchange's
+`shardsOf` ORed a key's whole bitset and counted it, so stale bits past the
+rows were counted as NULL keys in its `keyNullCount` (plans/testing/27's
+finding 8, fixed). A bitset found empty means a column with no NULL in its
+rows; one that is not empty may still have none there, and a loop that skips
+the per-row test only when the bits are empty stays right either way.
+
 An operator that evaluates an `Expr` at one row calls `eval(batch, row)` on
 the batch the row is in, as a window does at a row of the chunk holding it;
 it never copies a row into a batch of its own, nor allocates a

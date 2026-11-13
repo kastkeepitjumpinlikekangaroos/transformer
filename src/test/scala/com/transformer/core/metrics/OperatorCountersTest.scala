@@ -368,6 +368,34 @@ class OperatorCountersTest {
     assertEquals(3L, snap.counter("keyNullCount"))
   }
 
+  /** NULL bits past a batch's rows mean nothing (decision 3 (a) of
+    * plans/testing/27): the exchange's counters are the same with and
+    * without them. `shardsOf` ORed a key's whole bitset and counted it, so
+    * three stale bits made `keyNullCount` six (finding 8). */
+  @Test def exchangeExecCountsNoNullBitPastABatchsRows(): Unit = {
+    val schema = Schema(Vector(Field("k", DataType.IntType)))
+    def counters(staleBits: Boolean): (Long, Seq[Long]) = {
+      val plan = new PhysicalPlan {
+        def outputSchema: Schema = schema
+        def numPartitions: Int = 1
+        def execute(p: Int): Iterator[ColumnarBatch] = {
+          val v = new IntVector(Array(1, 0, 2, 0, 0, 7, 8, 9), new java.util.BitSet(8), 8)
+          Seq(1, 3, 4).foreach(v.nulls.set)
+          if (staleBits) Seq(5, 6, 7).foreach(v.nulls.set)
+          Iterator(ColumnarBatch.fromColumns(schema, Array[ColumnVector](v), 5))
+        }
+      }
+      val names = ExchangeExec.counterNamesFor(2)
+      val node = new MetricsNode(0, "ExchangeExec", 0, names)
+      val exch = ExchangeExec(plan, Seq(ColRefExpr(0, "k", DataType.IntType)), 2, HashPartitioner.NullsToLast, node)
+      (0 until 2).foreach(s => drainPartition(exch, s))
+      val snap = node.snapshot()
+      (snap.counter("keyNullCount"), (0 until 2).map(s => snap.counter(s"rowsRoutedShard$s")))
+    }
+    assertEquals((3L, counters(staleBits = false)._2), counters(staleBits = true))
+    assertEquals(5L, counters(staleBits = true)._2.sum)
+  }
+
   // ------------------------------------------------------------------
   // Composition: metrics + result equivalence
   // ------------------------------------------------------------------
