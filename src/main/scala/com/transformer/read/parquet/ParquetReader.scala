@@ -331,6 +331,12 @@ object ParquetReader {
   private[parquet] def checkChunks(label: String, length: Long, blocks: java.util.List[BlockMetaData]): Unit = {
     var g = 0
     while (g < blocks.size) {
+      // A row group of fewer than no rows read as none, its file left open
+      // by the partition that read it, and counted below zero by COUNT(*).
+      val rows = blocks.get(g).getRowCount
+      if (rows < 0)
+        throw new Unreadable(s"Parquet file '$label' row group $g: its footer gives it $rows rows",
+          new Malformed("rows-negative", s"its footer gives it $rows rows"))
       val it = blocks.get(g).getColumns.iterator
       while (it.hasNext) {
         val c = it.next()
@@ -951,7 +957,10 @@ final class ParquetPartitionIterator(
       while (currentRowsRemaining == 0L && !closed) {
         if (!loadNextGroup()) return false
       }
-      currentRowsRemaining > 0L
+      // A partition with no more rows lets its file go, however it ends.
+      val more = currentRowsRemaining > 0L
+      if (!more) closeQuietly()
+      more
     } catch { case e: Throwable => closeQuietly(); throw e }
 
   /** The first row of the file in the batch being decoded, counted from 0,

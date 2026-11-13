@@ -61,6 +61,18 @@ class ParquetMalformedTest {
     }
   }
 
+  /** A row group whose footer gives it fewer than no rows read as none, and
+    * the partition that read it returned no more rows without closing the
+    * file, which `--config=leaks` found left open (the mutation property, at
+    * its last checks); `COUNT(*)` counted it below zero. It is refused as the
+    * view opens. */
+  @Test def aRowGroupOfNegativeRowsIsRefusedAsTheViewOpens(): Unit = {
+    val file = ints(rows = 20)
+    ExternalParquet.rewriteFooter(file)(_.getRow_groups.get(0).setNum_rows(-1L))
+    val msg = refusalWithin(file)(ParquetReader.fromPath(file.toString))
+    assertEquals(s"Parquet file '$file' row group 0: its footer gives it -1 rows", msg)
+  }
+
   /** A page whose header says it runs past its column chunk: parquet-mr
     * reads the last chunk of a row group on past its end, for files whose
     * writer left a dictionary page's header out of the chunk's length, and

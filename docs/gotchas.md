@@ -3336,6 +3336,12 @@ Every size is checked against the bytes that can hold it first now
   files whose members end without their trailer, which Hadoop's codec read
   (it never looked at a trailer): a member's trailer cut short or missing,
   once the header's bytes are out, reads again.
+- **A row group of fewer than no rows left its file open.** A footer that
+  gives a row group a negative row count read as no rows, `COUNT(*)` counted
+  it below zero, and the partition that read it said it had no more rows
+  without closing the file (`--config=leaks` found it, through the mutation
+  property). It is refused as the view opens (`checkChunks`), and a
+  partition that has no more rows closes its file however it ends.
 - **A read that ran out of heap went out as the JVM's error**, naming no
   file: `libraryFailure` let a fatal error through. It is refused naming the
   file, the column and the row group, as needing more heap.
