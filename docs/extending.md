@@ -266,6 +266,12 @@ the file. A new one:
 3. A file that lies about each new size, in
    `read/parquet:parquet_malformed_test`: refused naming the file, the column
    and the row group, with under 16 MB allocated.
+4. For an encoding, its page differential in `read/parquet:page_decoder_test`:
+   add it to `encodingsOf` with parquet-mr's writer for it (`Values.writer`),
+   so its pages, of each type it takes, optional and required, v1 and v2, are
+   read by the decoder and by parquet-mr's `ColumnReaderImpl` alike; and a
+   page made by hand for each check it adds, whose guard joins
+   `Guards.Decoder`.
 
 ## Add a pushed parquet shape
 

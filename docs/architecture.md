@@ -1029,7 +1029,10 @@ Both directions skip the `Group`/`SimpleGroup` row-object model that
     miniblocks' padding), and each `DELTA_BYTE_ARRAY` prefix against the
     value before it (`DeltaStrings`).
   Every check that finds a page malformed throws a `ParquetReader.Malformed`
-  naming its guard and what the file gives, which the refusal says. A read
+  naming its guard and what the file gives, which the refusal says.
+  `read/parquet:page_decoder_test` holds the decoder to parquet-mr's own
+  reader a page at a time, every type, encoding, index width and run shape,
+  and makes each of its checks fire on a page built by hand. A read
   that runs out of heap anyway is refused naming the file, the column and the
   row group, as needing more heap (`NeedsMoreHeap`).
 - A file the reader cannot read fails in the reader's words, never

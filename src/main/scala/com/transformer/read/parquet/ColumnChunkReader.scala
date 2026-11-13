@@ -729,7 +729,8 @@ private[parquet] object ColumnChunkReader {
       case PrimitiveTypeName.INT64 | PrimitiveTypeName.DOUBLE => 8L
       case PrimitiveTypeName.INT96 => 12L
       case PrimitiveTypeName.FIXED_LEN_BYTE_ARRAY => math.max(1L, typeLength.toLong)
-      case _ => 4L
+      case PrimitiveTypeName.INT32 | PrimitiveTypeName.FLOAT | PrimitiveTypeName.BINARY => 4L
+      case other => throw new ParquetReader.Malformed("dictionary-type", s"a dictionary of $other values")
     }
     if (size * least > page.until - page.from)
       throw new ParquetReader.Malformed("dictionary-size-past-its-bytes",
@@ -743,8 +744,7 @@ private[parquet] object ColumnChunkReader {
     val slices: Slices = physical match {
       case PrimitiveTypeName.BINARY | PrimitiveTypeName.FIXED_LEN_BYTE_ARRAY | PrimitiveTypeName.INT96 =>
         val s = new Slices(size); plain.binaries(s, size); s
-      case PrimitiveTypeName.INT32 | PrimitiveTypeName.INT64 | PrimitiveTypeName.FLOAT | PrimitiveTypeName.DOUBLE => null
-      case other => throw new ParquetReader.Malformed("dictionary-type", s"a dictionary of $other values")
+      case _ => null
     }
     // Each byte-array value as its conversion made it, null until its first use.
     val converted: Array[AnyRef] = if (slices == null) null else new Array[AnyRef](size)

@@ -3323,6 +3323,13 @@ Every size is checked against the bytes that can hold it first now
 - **A read that ran out of heap went out as the JVM's error**, naming no
   file: `libraryFailure` let a fatal error through. It is refused naming the
   file, the column and the row group, as needing more heap.
+- **parquet-mr's hybrid decoder reads a zero-length RLE run's value as every
+  value after it.** `RunLengthBitPackingHybridDecoder.readInt` reads the next
+  run when its count is 0 and then counts it down past 0 without reading
+  another, so a stream that holds an RLE run of no values returns that run's
+  value for the rest of the page. No writer writes one; the engine's decoder
+  reads it as the no values it holds (`read/parquet:page_decoder_test`
+  compares such a page with the same page without it).
 - **The two `ZSTD` decoders disagree on a corrupt frame.** aircompressor
   decodes a frame zstd-jni refuses, and which one decodes a page depends on
   whether zstd-jni's library has loaded, on a thread of its own: a corrupt

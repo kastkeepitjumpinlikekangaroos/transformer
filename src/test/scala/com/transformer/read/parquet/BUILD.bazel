@@ -139,6 +139,28 @@ scala_junit_test(
     ],
 )
 
+# The page decoder against parquet-mr's, a page at a time, in memory
+# (plans/testing/23, W2): pages parquet-mr's own value writers encode, of
+# every physical type in every encoding the decoder reads, optional and
+# required, data pages v1 and v2, their runs shaped on purpose and their
+# dictionary indices at every bit width from 0 to 32, read by
+# ColumnChunkReader at several batch sizes and by parquet-mr's
+# ColumnReaderImpl; old BIT_PACKED levels; and a page made by hand for each of
+# the decoder's checks, which must refuse in the reader's words.
+scala_junit_test(
+    name = "page_decoder_test",
+    srcs = ["PageDecoderTest.scala"],
+    suffixes = ["Test"],
+    deps = [
+        "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/read/parquet",
+        "@maven//:org_apache_parquet_parquet_column",
+        "@maven//:org_apache_parquet_parquet_common",
+        "@maven//:org_apache_parquet_parquet_encoding",
+        "@maven//:junit_junit",
+    ],
+)
+
 # Every parquet file of apache/parquet-testing vendored under
 # src/test/data/parquet-testing held to its line of that directory's
 # MANIFEST: read, its CSV text the expect file's (or its values upstream's
