@@ -96,6 +96,27 @@ scala_junit_test(
     ],
 )
 
+# The same at a pool of two threads, read once a JVM, so the equivalence
+# matrix's three and five probe partitions are more than the pool's threads
+# and a hash join's cursors wait for a later wave, which only --config=serial
+# reached (plans/testing/21).
+scala_junit_test(
+    name = "streaming_join_pool2_test",
+    srcs = ["StreamingJoinTest.scala"],
+    suffixes = ["Test"],
+    jvm_flags = [
+        "-Xmx256m",
+        "-Dtransformer.scheduler.parallelism=2",
+        "-Dstreaming_join_test.parallelism=2",
+    ],
+    deps = [
+        "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/sql/exec",
+        "//src/main/scala/com/transformer/sql/plan",
+        "@maven//:junit_junit",
+    ],
+)
+
 # EXPLAIN: a query's plan as rows, the optimized plan as a tree and as SQL,
 # VERBOSE adding the bound plan and the physical operators, nothing run.
 scala_junit_test(

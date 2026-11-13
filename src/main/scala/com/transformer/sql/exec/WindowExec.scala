@@ -38,7 +38,8 @@ import java.nio.file.Path
   *
   * Window's correctness requires full visibility within each partition. The
   * spill design exploits the same property: route every input row to
-  * `hash(partitionKey) % K` (K=16) disk parquet buckets, then process each
+  * `hash(partitionKey) % K` (`opts.spillBuckets`, 16 by default) disk parquet
+  * buckets, then process each
   * bucket independently — every row sharing a partition key collocates in
   * the same bucket, so the in-memory window computation per bucket sees a
   * complete view of every partition it contains.
@@ -109,11 +110,6 @@ final case class WindowExec(
   /** Distinct specs in declaration order. One spec → one partitioning pass. */
   private val specs: Array[WindowSpec] = windows.iterator.map(_.spec).toArray.distinct
 
-  /** Bucket count for the spill path. Fixed at 16 — same default as
-    * [[HashJoinExec]]'s grace hash. Power-of-two so `& (K-1)` works for
-    * the modulo. Recursive sub-bucketing for hot keys is v1.1. */
-  private val SpillBuckets: Int = 16
-
   /** Where the rows held keep each spec's keys: every spec's partition keys
     * and then its order keys, spec after spec, a column of the child's read
     * in place and any other computed into a column of its own. */
@@ -147,7 +143,7 @@ final case class WindowExec(
     * pipeline over each bucket independently. Bucket iterators chain so
     * peak memory is one bucket's materialized state at a time. */
   private def executeSpilled(partition: Int): Iterator[ColumnarBatch] = {
-    val K = SpillBuckets
+    val K = opts.spillBuckets
     val spillDir = Spill.openOperatorDir("window")
     val childParts: Seq[Int] =
       if (isSharded) Seq(partition) else 0 until child.numPartitions

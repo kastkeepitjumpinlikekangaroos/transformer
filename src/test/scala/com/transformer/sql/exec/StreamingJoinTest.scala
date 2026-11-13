@@ -98,7 +98,7 @@ class StreamingJoinTest {
   /** Every kind × build side × key path × residual × shape × partitioning,
     * built directly on each path, against the nested loop. */
   @Test def everyPathAnswersAsANestedLoop(): Unit = {
-    var cases = 0
+    var cases, queued = 0
     for {
       keys <- KeyPaths
       parts <- Seq(1, 3, 5)
@@ -108,6 +108,7 @@ class StreamingJoinTest {
       buildRight <- Seq(true, false)
     } {
       val c = MatrixCase(keys, parts, shape, withExtra, kind, buildRight)
+      if (parts > Scheduler.parallelism) queued += 1
       val expected = c.expected
       Paths.foreach { path =>
         val j = c.join(path)
@@ -120,7 +121,15 @@ class StreamingJoinTest {
       }
     }
     assertEquals(KeyPaths.size * 3 * Shapes.size * 2 * Kinds.size * 2 * Paths.size, cases)
+    // At a pool of two (streaming_join_pool2_test), more probe partitions
+    // than threads: cursors wait for a later wave (plans/testing/21).
+    if (PoolOfTwo) assertTrue(s"a case with more probe partitions than threads: $queued", queued > 0)
   }
+
+  /** The BUILD `jvm_flags` arrived: the pool has the threads the target
+    * names, which `streaming_join_test.parallelism` repeats. */
+  @Test def thePoolIsTheTargets(): Unit =
+    Option(System.getProperty("streaming_join_test.parallelism")).foreach(p => assertEquals(p.toInt, Scheduler.parallelism))
 
   /** The same tables as SQL, through the planner, which picks the build side
     * and the path: the nested loop's answer every time. */
@@ -369,6 +378,9 @@ class StreamingJoinTest {
 }
 
 object StreamingJoinTest {
+
+  /** Whether this JVM is streaming_join_pool2_test's, a pool of two threads. */
+  val PoolOfTwo: Boolean = System.getProperty("streaming_join_test.parallelism") == "2"
 
   private def key(i: Int): Expr = ColRefExpr(i, "k", DataType.IntType)
 

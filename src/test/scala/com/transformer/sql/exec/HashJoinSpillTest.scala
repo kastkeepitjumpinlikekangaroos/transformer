@@ -177,6 +177,30 @@ class HashJoinSpillTest {
     assertEquals(multiset(expected), multiset(actual))
   }
 
+  /** A grace join answers as the join in memory at any count of buckets
+    * (`ExecutionOptions.spillBuckets`, plans/testing/21): one, two, three,
+    * the default 16 and 64, every kind, its metrics naming the count; the
+    * count is 16 in every other test, and a count below one is refused. */
+  @Test def everyBucketCountAnswersAsTheJoinInMemory(): Unit = {
+    val rng = new Random(21L)
+    val lefts = (0 until 300).map(_ => (rng.nextInt(40), rng.nextLong() & 0xFFFFL))
+    val rights = (0 until 200).map(_ => (rng.nextInt(50), rng.nextLong() & 0xFFFFL))
+    val (l, r, lk, rk) = longKeyPlans(lefts, rights)
+    for (kind <- Seq(JoinKind.Inner, JoinKind.Left, JoinKind.Right, JoinKind.Full)) {
+      val expected = multiset(runJoin(l, r, Seq(lk), Seq(rk), kind, ExecutionOptions.Default))
+      for (k <- Seq(1, 2, 3, 16, 64)) {
+        val node = new MetricsNode(0, "HashJoinExec", 0, HashJoinExec.IdxCounterNames)
+        val j = HashJoinExec(l, r, Seq(lk), Seq(rk), None, kind, buildRight = true,
+          opts = spillyOpts().copy(spillBuckets = k), metricsNode = node)
+        val got = drainRows((0 until j.numPartitions).iterator.flatMap(j.execute), j.outputSchema)
+        assertEquals(s"$kind at $k buckets", expected, multiset(got))
+        assertEquals(s"$kind at $k buckets: the count", k.toLong, node.snapshot().counter("bucketCount"))
+      }
+    }
+    val e = assertThrows(classOf[IllegalArgumentException], () => { val _ = spillyOpts().copy(spillBuckets = 0) })
+    assertEquals("requirement failed: a spilling join or window routes its rows to 1 bucket or more, not 0", e.getMessage)
+  }
+
   // ---- NULL key handling ---------------------------------------------------
 
   @Test def nullKeysNeverMatchUnderSpill(): Unit = {

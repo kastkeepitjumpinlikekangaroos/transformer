@@ -55,9 +55,14 @@ private[exec] object KeyedRows {
   private val TagMask: Long = 0xffffffff00000000L
 
   /** The first `n` rows of `keys`, columns of `types`, grouped by key, a row
-    * with a NULL key in no group, as a join's build side. */
-  def apply(keys: Array[ColumnVector], types: Array[DataType], n: Int): KeyedRows = {
-    val g = group(Array(keys), Array(n), 31, types, nullsGroup = false, expectedGroups = n)
+    * with a NULL key in no group, as a join's build side: its table sized for
+    * a group a row. */
+  def apply(keys: Array[ColumnVector], types: Array[DataType], n: Int): KeyedRows = apply(keys, types, n, n)
+
+  /** The same, the table first sized for `expectedGroups` groups, and grown
+    * past them: a test's few, so a join's table grows. */
+  def apply(keys: Array[ColumnVector], types: Array[DataType], n: Int, expectedGroups: Int): KeyedRows = {
+    val g = group(Array(keys), Array(n), 31, types, nullsGroup = false, expectedGroups = expectedGroups)
     new KeyedRows(g.rows, g.offsets, keys, types, g.slots)
   }
 

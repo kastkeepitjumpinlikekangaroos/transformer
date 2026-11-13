@@ -135,6 +135,24 @@ class WindowExecSpillTest {
     }
   }
 
+  /** A spilling window answers as the window in memory at any count of
+    * buckets (`ExecutionOptions.spillBuckets`, plans/testing/21): one, two,
+    * three, the default 16 and 64, each key's rows numbered 1 to its count. */
+  @Test def everyBucketCountAnswersAsTheWindowInMemory(): Unit = {
+    val plan = kvPlan(N = 1000, K = 11, seed = 21L)
+    val k = ColRefExpr(0, "k", DataType.IntType)
+    val v = ColRefExpr(1, "v", DataType.LongType)
+    val spec = WindowSpec(Seq(k), Seq(SortKey(v, true)), WindowFrame.defaultFor(hasOrderBy = true))
+    val win = WindowDef(spec, WindowFnRowNumber(), "rn")
+    val schema = Schema(plan.outputSchema.fields :+ Field("rn", DataType.LongType))
+    def keyed(rows: Vector[Vector[Any]]): Vector[(Int, Long)] =
+      rows.map(row => (row(0).asInstanceOf[Integer].intValue, row(2).asInstanceOf[java.lang.Long].longValue)).sorted
+    val expected = keyed(drainRows(WindowExec(plan, Seq(win)).execute(0), schema))
+    for (buckets <- Seq(1, 2, 3, 16, 64))
+      assertEquals(s"at $buckets buckets", expected,
+        keyed(drainRows(WindowExec(plan, Seq(win), spillyOpts().copy(spillBuckets = buckets)).execute(0), schema)))
+  }
+
   // ---- SUM as whole-partition aggregate -----------------------------------
 
   /** A ROWS frame that ends at UNBOUNDED PRECEDING ends before the first row:

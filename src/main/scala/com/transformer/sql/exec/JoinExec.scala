@@ -56,7 +56,8 @@ import scala.collection.mutable
   *     row matched, which no probe row anywhere matches.
   *     `numPartitions = K`.
   *   - **Grace hash** (spill on, keys, none reading `RAND()`). On the first
-  *     pull both sides are routed to 16 parquet buckets by key; then bucket
+  *     pull both sides are routed to `opts.spillBuckets` parquet buckets (16
+  *     by default) by key; then bucket
   *     by bucket, the build bucket is loaded, the probe bucket streamed
   *     against it and the bucket's unmatched build rows emitted. One
   *     partition, K when sharded.
@@ -849,12 +850,11 @@ final case class HashJoinExec(
   // BuildSide and stream probe_k against it. Memory bound per bucket pair ≈
   // size of one bucket's build side (≈ totalBuild / K), and an output batch.
   //
-  // Bucket count K is fixed at `GraceBuckets` for v1 — recursive bucketing on
-  // skewed data is v1.1 (a bucket too big to fit in memory will OOM). NULL join
-  // keys deterministically land in bucket 0; they never match (3VL) but still
-  // surface in outer-join unmatched-build / unmatched-probe emission.
-
-  private val GraceBuckets: Int = 16
+  // Bucket count K is `opts.spillBuckets` (16 by default); recursive
+  // bucketing on skewed data is v1.1 (a bucket too big to fit in memory will
+  // OOM). NULL join keys deterministically land in bucket 0; they never match
+  // (3VL) but still surface in outer-join unmatched-build / unmatched-probe
+  // emission.
 
   /** Nothing runs until the first pull, which buckets both sides; the
     * buckets are then joined one after another as the output is pulled, and
@@ -869,7 +869,7 @@ final case class HashJoinExec(
 
   /** [[executeGraceHash]]'s work, its buckets in `spillDir`. */
   private def executeGraceHash(partition: Int, spillDir: OperatorSpillDir): Iterator[ColumnarBatch] = {
-    val K = GraceBuckets
+    val K = opts.spillBuckets
     if (metricsNode != null) metricsNode.counters(HashJoinExec.IdxBucketCount).add(K.toLong)
 
     val buildParts: Seq[Int] = if (isSharded) Seq(partition) else 0 until buildPlan.numPartitions
@@ -1036,10 +1036,9 @@ final case class HashJoinExec(
     }
   }
 
-  /** Bucket index = `fmix32(hash(joinKeys)) & (K-1)`. Mirrors the
-    * mixing strategy in [[HashPartitioner]] so small contiguous integer
-    * keys don't cluster into one bucket. K is forced to a power of two by
-    * construction (we set [[GraceBuckets]]). NULL keys deterministically
+  /** Bucket index = `fmix32(hash(joinKeys)) % K`, for any K of 1 or more.
+    * Mirrors the mixing strategy in [[HashPartitioner]] so small contiguous
+    * integer keys don't cluster into one bucket. NULL keys deterministically
     * land in bucket 0. */
   private def bucketIndex(keyVecs: Array[ColumnVector], row: Int, K: Int): Int = {
     // Any-null check: NULL join keys can never match (3VL) — bucket 0 is fine

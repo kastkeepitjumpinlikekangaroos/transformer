@@ -68,7 +68,11 @@ class KeyedRowsTest {
       }
       // Grouped: every row with a key in one group, its rows in order, and a
       // probe of every row's key, or of a key no row has, finding its own.
-      val keyed = KeyedRows(keys, keyTypes, n)
+      // Its table sized for a group a row, as a join's is, and for one, so
+      // the table grows past three quarters of its slots as groups come
+      // (plans/testing/21), which only a window's grouping did.
+      for (expected <- Seq(n, 1)) {
+      val keyed = KeyedRows(keys, keyTypes, n, expected)
       val groupOfRow = new Array[Int](n)
       java.util.Arrays.fill(groupOfRow, -1)
       for (g <- 0 until keyed.offsets.length - 1) {
@@ -97,6 +101,7 @@ class KeyedRowsTest {
       JoinKeys.hashes(absent, keyTypes, 1, absentHash, 0, new java.util.BitSet(1))
       if (!keyTypes.forall(_ == DataType.BooleanType))
         assertEquals(s"$what absent key", -1, keyed.find(absentHash(0), absent, 0))
+      }
     }
 
   /** A NULL cell's slot holding a value beside its NULL bit, as a vector

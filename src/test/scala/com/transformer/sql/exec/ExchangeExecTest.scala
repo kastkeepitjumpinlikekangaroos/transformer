@@ -62,6 +62,21 @@ class ExchangeExecTest {
     assertKeyCollocated("collocate Int", shards, keyExtractor = _(0))
   }
 
+  /** A count of shards that is no power of two, as twice six cores makes by
+    * default (plans/testing/21, W4): three, five, six and twelve shards each
+    * keep every row and collocate every key; tests used four alone. */
+  @Test def aShardCountThatIsNoPowerOfTwoCollocatesEveryKey(): Unit = {
+    val rnd = new Random(21L)
+    val parts = Vector.tabulate(3)(_ => Vector.tabulate(300)(_ => row(rnd.nextInt(40), rnd.nextInt(1000))))
+    for (k <- Seq(3, 5, 6, 12)) {
+      val shards = runExchange(parts, intSchema, Seq(intKey), numShards = k)
+      assertEquals(s"$k shards", k, shards.length)
+      assertPermutationOf(s"$k shards", parts, shards.flatten)
+      assertKeyCollocated(s"$k shards", shards, keyExtractor = _(0))
+      assertTrue(s"$k shards: the keys spread over more than one", shards.count(_.nonEmpty) > 1)
+    }
+  }
+
   @Test def emptyInputProducesEmptyShards(): Unit = {
     val parts = Vector.fill(3)(Vector.empty[Array[Any]])
     val shards = runExchange(parts, intSchema, Seq(intKey), numShards = 5)

@@ -42,6 +42,10 @@ package com.transformer.core
   *   ([[ExecutionOptions.DefaultChunkRows]]); 1 or more, a smaller count
   *   refused. Tests give a few, so a sort or a window of a test's rows spans
   *   chunks (plans/testing/21).
+  * @param spillBuckets
+  *   The buckets a spilling hash join routes both sides to, and a spilling
+  *   window its rows, by key ([[ExecutionOptions.DefaultSpillBuckets]], 16);
+  *   any count of 1 or more, a smaller one refused.
   */
 final case class ExecutionOptions(
     spillEnabled: Boolean = false,
@@ -49,8 +53,10 @@ final case class ExecutionOptions(
     spillMaxRuns: Int = ExecutionOptions.DefaultSpillMaxRuns,
     metricsEnabled: Boolean = false,
     stopped: () => Boolean = ExecutionOptions.NeverStopped,
-    chunkRows: Int = ExecutionOptions.DefaultChunkRows) {
+    chunkRows: Int = ExecutionOptions.DefaultChunkRows,
+    spillBuckets: Int = ExecutionOptions.DefaultSpillBuckets) {
   require(chunkRows >= 1, s"a chunk of a sort's or a window's rows holds 1 row or more, not $chunkRows")
+  require(spillBuckets >= 1, s"a spilling join or window routes its rows to 1 bucket or more, not $spillBuckets")
 }
 
 /** What a scan throws once its query's [[ExecutionOptions.stopped]] says to
@@ -67,6 +73,10 @@ object ExecutionOptions {
   /** The rows a chunk of a sort's or a window's rows holds: a batch's. Before
     * [[Default]], whose construction reads it. */
   val DefaultChunkRows: Int = ColumnarBatch.DefaultCapacity
+
+  /** The buckets a spilling join or window routes its rows to. Before
+    * [[Default]]. */
+  val DefaultSpillBuckets: Int = 16
 
   /** The default [[ExecutionOptions.stopped]]: one value, so options that
     * leave it alone are equal. */

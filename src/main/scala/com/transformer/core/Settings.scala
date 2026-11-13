@@ -64,7 +64,13 @@ object Settings {
   /** The threads of the pool every query and job runs on, at least one
     * (`Scheduler.parallelism`). */
   val Parallelism: Setting[Int] = new Setting[Int]("transformer.scheduler.parallelism", "twice the processors",
-    v => math.max(1, v.flatMap(_.toIntOption).getOrElse(2 * math.max(1, Runtime.getRuntime.availableProcessors))))
+    v => math.max(1, v.flatMap(_.toIntOption).getOrElse(defaultParallelism(Runtime.getRuntime.availableProcessors))))
+
+  /** The pool's threads by default on a machine of `processors` cores: twice
+    * them, two at least. The shards an exchange routes to are as many by
+    * default ([[ShardCount]]), so a count that is no power of two, 12 on six
+    * cores, is the default of many machines. */
+  def defaultParallelism(processors: Int): Int = 2 * math.max(1, processors)
 
   /** The shards an exchange routes rows to, at least one
     * (`ExchangeExec.defaultNumShards`). */

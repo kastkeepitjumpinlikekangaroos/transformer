@@ -52,6 +52,18 @@ class SettingsTest {
     assertEquals(None, Fault.parse(None))
   }
 
+  /** The pool's threads, and so an exchange's shards, by default: twice the
+    * processors, on a machine of one, six and eight cores 2, 12 and 16
+    * (plans/testing/21, W4), and two on a machine that says it has none. */
+  @Test def theDefaultPoolAndShardsAreTwiceTheProcessors(): Unit = {
+    assertEquals(2, defaultParallelism(1))
+    assertEquals(12, defaultParallelism(6))
+    assertEquals(16, defaultParallelism(8))
+    assertEquals(2, defaultParallelism(0))
+    assertEquals(defaultParallelism(Runtime.getRuntime.availableProcessors), Parallelism.parse(None))
+    assertEquals("the shards follow the pool", Scheduler.parallelism, ShardCount.parse(None))
+  }
+
   @Test def eachValueParsesAsItsReaderParsedIt(): Unit = {
     assertEquals(2, BatchCapacity.parse(Some("2")))
     assertEquals("a value that is no number is the default", 8192, BatchCapacity.parse(Some("many")))
