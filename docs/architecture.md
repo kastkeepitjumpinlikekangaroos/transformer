@@ -1033,7 +1033,9 @@ Both directions skip the `Group`/`SimpleGroup` row-object model that
   comparison, a fallback check and a dictionary lookup keyed on bytes: half
   the CPU of the polymarket job, which runs in 13 s where it ran in 18-20.
   `ourEncoderWritesWhatParquetMrsWriterWrites` holds the two to the same
-  rows, statistics, encodings and dictionary pages. Once its pages reach the
+  rows, statistics, encodings and dictionary pages, and to the same rows,
+  statistics and value counts at page and dictionary sizes a test's rows
+  cross (`ParquetWriter.PageSizes`, §3k). Once its pages reach the
   row group size, `seal` encodes the last pages and the dictionary pages (all
   the CPU work) and `appendTo` hands them to parquet-mr's
   `ParquetFileWriter`, which writes them, their column and offset indexes and
@@ -1413,6 +1415,7 @@ the public constructor takes and whose small values the tests give. Each is
 | A CSV range | `CsvOptions.DefaultPartitionBytes` | 64 MB | `CsvOptions.partitionBytes`, an input's `read_partition_size_bytes` | the cuts; `csv_fuzz_test`'s inference round trip |
 | The rows a chunk of a sort's or a window's rows holds | `ExecutionOptions.DefaultChunkRows` | a batch's, 8,192 | `ExecutionOptions.chunkRows`, which a query carries to `SortExec` and `WindowExec` (§2e) | `sort_parity`, `sort_key_order`, the window frames and window cross-check properties |
 | The rows a sort partition holds | `SortRun.maxRows` | as many as `chunk << shift \| row` names tell apart | `SortRun`'s `maxRows`, `private[exec]` | `SortExecSpillTest`, a limit of 5 |
+| A parquet page's bytes and rows, and a column's dictionary's bytes | `ParquetWriter.PageSizes.Default` | parquet-mr's: 1 MB (a page ends at nine tenths of it), 20,000 rows, 1 MB | `ParquetWriter`'s `pages`, and `writeAll`'s, `writeSliced`'s and `writePartitioned`'s | `parquet_roundtrip_test`'s comparison with parquet-mr's writer |
 | The bytes a spilling operator holds before it writes a run | `Spill.effectiveThresholdBytes` (`min(1 GiB, max(64 MiB, heap / 4 / parallelism))`) | that formula | `ExecutionOptions.spillThresholdBytes`, an output's `spill_threshold_bytes` | the mode differential, its meta twin, the aggregate decomposition and the slt spill modes; `SpillTest` pins the formula |
 
 The properties that draw them, and the guards that hold each draw to its far

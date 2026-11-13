@@ -494,15 +494,97 @@ class ParquetRoundtripTest {
     * dictionary no smaller), and long strings repeated twice, whose dictionary
     * passes its megabyte partway, after the first page has used it. */
   @Test def ourEncoderWritesWhatParquetMrsWriterWrites(): Unit = {
+    val n = 30000
+    val ourChunks = writtenAlikeByBoth(n, TParquetWriter.PageSizes.Default, encodings = true)
+    // The layouts the rows were drawn to reach.
+    def chunk(c: String) = ourChunks.find(_.getPath.toDotString == c).get
+    assertTrue(chunk("s").hasDictionaryPage)
+    assertFalse(chunk("u").hasDictionaryPage)
+    assertTrue(chunk("m").hasDictionaryPage)
+    assertTrue(chunk("m").getEncodingStats.hasNonDictionaryEncodedPages)
+    assertTrue(chunk("nn").getStatistics.isNumNullsSet && chunk("nn").getStatistics.getNumNulls == n)
+  }
+
+  /** The same, at page and dictionary sizes a test's rows cross
+    * (plans/testing/21): pages cut every 300 bytes, every seven rows, and
+    * pages of 100 rows with a dictionary of 512 bytes, which a column of
+    * numbers outgrows after its first pages used it, and all three small at
+    * once. Both writers' files read
+    * back alike by parquet-mr, and by our reader as the rows were written;
+    * each chunk's statistics, NULL count and value count are the same as
+    * parquet-mr's writer's at the same sizes. Where a page ends is not
+    * compared: parquet-mr checks a page's size between rows it estimates,
+    * and counts its levels too. The guard: each size reached its far side,
+    * every chunk of a column cut into pages by bytes or by rows, and a
+    * number's dictionary given up. At the default sizes a number column falls
+    * back past 131,073 distinct values, which no other test writes. */
+  @Test def ourEncoderWritesWhatParquetMrsWriterWritesAtSmallPageSizes(): Unit = {
+    val n = 3000
+    for (sizes <- SmallPageSizes) {
+      val chunks = writtenAlikeByBoth(n, sizes, encodings = false)
+      def chunk(c: String) = chunks.find(_.getPath.toDotString == c).get
+      def pages(c: String): Int = {
+        val es = chunk(c).getEncodingStats
+        es.getDataEncodings.asScala.iterator.map(e => es.getNumDataPagesEncodedAs(e)).sum
+      }
+      val label = s"at $sizes"
+      if (sizes.pageRows < n) assertEquals(s"$label: the BOOLEAN column cut by rows", (n + sizes.pageRows - 1) / sizes.pageRows,
+        pages("b"))
+      if (sizes.pageBytes < 1024) assertTrue(s"$label: the BIGINT column cut by bytes into ${pages("l")} pages",
+        pages("l") >= n * 8 / sizes.pageBytes)
+      if (sizes.dictionaryBytes < 1024 && sizes.pageRows >= 100) assertTrue(s"$label: k gives up its dictionary after a page used it",
+        chunk("k").hasDictionaryPage && chunk("k").getEncodingStats.hasNonDictionaryEncodedPages)
+    }
+  }
+
+  /** Sizes of a page and a dictionary that a test's rows cross. */
+  private val SmallPageSizes: Seq[TParquetWriter.PageSizes] = Seq(
+    TParquetWriter.PageSizes(pageBytes = 300, pageRows = 20000, dictionaryBytes = 1 << 20),
+    TParquetWriter.PageSizes(pageBytes = 1 << 20, pageRows = 7, dictionaryBytes = 1 << 20),
+    TParquetWriter.PageSizes(pageBytes = 1 << 20, pageRows = 100, dictionaryBytes = 512),
+    TParquetWriter.PageSizes(pageBytes = 100, pageRows = 3, dictionaryBytes = 100))
+
+  /** A size below 1 is refused as it is given (decision 3). */
+  @Test def aPageSizeBelowOneIsRefused(): Unit = {
+    def refused(make: => Any): String = assertThrows(classOf[IllegalArgumentException], () => { val _ = make }).getMessage
+    assertEquals("requirement failed: a parquet page holds 1 byte or more, not 0",
+      refused(TParquetWriter.PageSizes(0, 1, 1)))
+    assertEquals("requirement failed: a parquet page holds 1 row or more, not 0", refused(TParquetWriter.PageSizes(1, 0, 1)))
+    assertEquals("requirement failed: a parquet dictionary holds 1 byte or more, not -1",
+      refused(TParquetWriter.PageSizes(1, 1, -1)))
+  }
+
+  /** A sliced write holds one slice a core, as long as two of them, their
+    * row groups and the slice filling fit a quarter of the heap, and none
+    * where two would not (plans/testing/21, W4): a slice is four row groups,
+    * 128 MB at the default 32 MB. */
+  @Test def slicesInFlightAreACoreEachWithinAQuarterOfTheHeap(): Unit = {
+    val group = TParquetWriter.DefaultRowGroupSize
+    val GiB = 1L << 30
+    assertEquals("16 GiB on 8 cores: one a core", 8, TParquetWriter.slicesInFlight(group, 8, 16 * GiB))
+    assertEquals("16 GiB on 16 cores: (32 slices - 1) / 2", 15, TParquetWriter.slicesInFlight(group, 16, 16 * GiB))
+    assertEquals("2 GiB: four slices' room, one in flight", 1, TParquetWriter.slicesInFlight(group, 8, 2 * GiB))
+    assertEquals("1 GiB: two slices' room, none in flight", 0, TParquetWriter.slicesInFlight(group, 8, GiB))
+    assertEquals("no core is one", 1, TParquetWriter.slicesInFlight(group, 0, 16 * GiB))
+    assertEquals("row groups of 1 MB on 4 cores", 4, TParquetWriter.slicesInFlight(1L << 20, 4, 512L << 20))
+    assertEquals("a row group past what a slice can count", 0,
+      TParquetWriter.slicesInFlight(Long.MaxValue, 8, 64 * GiB))
+  }
+
+  /** Our writer and parquet-mr's write the same `n` rows at `sizes`: both
+    * read back alike by parquet-mr, ours by our reader as written, and each
+    * chunk's statistics, NULL count and value count alike, and with
+    * `encodings` its encodings and dictionary page too. Our chunks. */
+  private def writtenAlikeByBoth(n: Int, sizes: TParquetWriter.PageSizes, encodings: Boolean)
+      : Seq[org.apache.parquet.hadoop.metadata.ColumnChunkMetaData] = {
     val schema = Schema(
       Field("b", DataType.BooleanType), Field("i", DataType.IntType), Field("l", DataType.LongType),
       Field("f", DataType.FloatType), Field("d", DataType.DoubleType), Field("dt", DataType.DateType),
       Field("ts", DataType.TimestampType), Field("s", DataType.StringType), Field("u", DataType.StringType),
       Field("m", DataType.StringType), Field("bin", DataType.BinaryType), Field("d9", DataType.DecimalType(9, 2)),
       Field("d18", DataType.DecimalType(18, 4)), Field("d30", DataType.DecimalType(30, 6)),
-      Field("nn", DataType.StringType))
+      Field("nn", DataType.StringType), Field("k", DataType.LongType))
     val rng = new scala.util.Random(41)
-    val n = 30000
     val floats = Array(0.0f, -0.0f, Float.NaN, Float.PositiveInfinity, Float.NegativeInfinity, 1.5f, -2.25f)
     val words = Array("", "BUY", "SELL", "0x" + "ab" * 32, 0xFC.toChar.toString)
     def maybe(rate: Int)(v: => Any): Any = if (rng.nextInt(rate) == 0) null else v
@@ -522,13 +604,17 @@ class ParquetRoundtripTest {
         maybe(20)(java.math.BigDecimal.valueOf(rng.nextInt(9) - 4L, 2)),
         maybe(20)(java.math.BigDecimal.valueOf(r * 104729L + rng.nextInt(1000), 4)),
         maybe(20)(new java.math.BigDecimal(java.math.BigInteger.valueOf(rng.nextLong()).multiply(java.math.BigInteger.valueOf(1000003L)), 6)),
-        null)
+        null,
+        // Ten values a dictionary holds, then a value a row: a page of the
+        // first thousand rows uses the dictionary, which a small one gives up
+        // after.
+        if (r < 1000) (r % 10).toLong else r.toLong * 31)
     }
     val ours = Files.createTempFile("pq-ours-", ".parquet")
     val theirs = Files.createTempFile("pq-theirs-", ".parquet")
     Files.delete(ours)
     Files.delete(theirs)
-    TParquetWriter.writeAll(ours, schema, rows.grouped(4096).map(g => makeBatch(schema, g.map(_.toSeq))))
+    TParquetWriter.writeAll(ours, schema, rows.grouped(4096).map(g => makeBatch(schema, g.map(_.toSeq))), pages = sizes)
     // The same rows as parquet stores them, written by parquet-mr in the
     // schema our writer wrote.
     val message = ExternalParquet.footerSchema(ours)
@@ -551,26 +637,39 @@ class ParquetRoundtripTest {
       case (v, _) => v
     })
     ExternalParquet.write(theirs, message, stored.map(_.toSeq),
-      ExternalParquet.Layout(codec = org.apache.parquet.hadoop.metadata.CompressionCodecName.SNAPPY))
-    assertEquals(ExternalParquet.read(theirs), ExternalParquet.read(ours))
+      ExternalParquet.Layout(codec = org.apache.parquet.hadoop.metadata.CompressionCodecName.SNAPPY,
+        pageSize = sizes.pageBytes, pageRowLimit = sizes.pageRows, dictionaryPageSize = sizes.dictionaryBytes))
+    assertEquals(s"parquet-mr reads both files alike at $sizes", ExternalParquet.read(theirs), ExternalParquet.read(ours))
+    val back = collectRows(ParquetReader.fromPath(ours.toString))
+    assertEquals(s"our reader reads our file's rows at $sizes", n, back.size)
+    back.indices.foreach { r =>
+      schema.fieldNames.zipWithIndex.foreach { case (f, c) =>
+        val want = rows(r)(c)
+        val got = back(r)(f)
+        val same = (want, got) match {
+          case (a: Array[Byte], b: Array[Byte]) => java.util.Arrays.equals(a, b)
+          case (a: java.math.BigDecimal, b: java.math.BigDecimal) => a.compareTo(b) == 0
+          case (a: Float, b: Float) => java.lang.Float.compare(a, b) == 0
+          case (a: Double, b: Double) => java.lang.Double.compare(a, b) == 0
+          case (a, b) => a == b
+        }
+        if (!same) fail(s"at $sizes, row $r, column $f: read $got where $want was written")
+      }
+    }
     val ourChunks = ExternalParquet.chunks(ours)
     val theirChunks = ExternalParquet.chunks(theirs)
     assertEquals(theirChunks.size, ourChunks.size)
     ourChunks.zip(theirChunks).foreach { case (o, t) =>
       val column = o.getPath.toDotString
-      assertEquals(s"$column statistics", t.getStatistics, o.getStatistics)
-      assertEquals(s"$column null count", t.getStatistics.getNumNulls, o.getStatistics.getNumNulls)
-      assertEquals(s"$column values", t.getValueCount, o.getValueCount)
-      assertEquals(s"$column encodings", t.getEncodings, o.getEncodings)
-      assertEquals(s"$column dictionary page", t.hasDictionaryPage, o.hasDictionaryPage)
+      assertEquals(s"$column statistics at $sizes", t.getStatistics, o.getStatistics)
+      assertEquals(s"$column null count at $sizes", t.getStatistics.getNumNulls, o.getStatistics.getNumNulls)
+      assertEquals(s"$column values at $sizes", t.getValueCount, o.getValueCount)
+      if (encodings) {
+        assertEquals(s"$column encodings", t.getEncodings, o.getEncodings)
+        assertEquals(s"$column dictionary page", t.hasDictionaryPage, o.hasDictionaryPage)
+      }
     }
-    // The layouts the rows were drawn to reach.
-    def chunk(c: String) = ourChunks.find(_.getPath.toDotString == c).get
-    assertTrue(chunk("s").hasDictionaryPage)
-    assertFalse(chunk("u").hasDictionaryPage)
-    assertTrue(chunk("m").hasDictionaryPage)
-    assertTrue(chunk("m").getEncodingStats.hasNonDictionaryEncodedPages)
-    assertTrue(chunk("nn").getStatistics.isNumNullsSet && chunk("nn").getStatistics.getNumNulls == n)
+    ourChunks
   }
 
   /** A column that is not nullable is a REQUIRED one, written with no

@@ -39,8 +39,13 @@ import scala.collection.mutable.ArrayBuffer
   * one file on several threads: its rows are cut into slices, each slice is
   * encoded into row groups on the pool while the next fills, and the row
   * groups go to the file in order.
+  *
+  * A page ends, and a column's dictionary falls back to plain, at `pages`'
+  * sizes ([[ParquetWriter.PageSizes]]): parquet-mr's own but in tests, which
+  * give a few bytes or rows so a test's data crosses each.
   */
-final class ParquetWriter(target: Path, schema: Schema, options: Map[String, String]) {
+final class ParquetWriter(target: Path, schema: Schema, options: Map[String, String],
+    pages: ParquetWriter.PageSizes = ParquetWriter.PageSizes.Default) {
 
   private val tmp: Path = {
     val parent = target.getParent
@@ -52,7 +57,7 @@ final class ParquetWriter(target: Path, schema: Schema, options: Map[String, Str
   private val messageType: MessageType = ParquetSchema.toMessageType(schema)
 
   // Default SNAPPY — matches Spark / pyarrow / DuckDB. Dictionary encoding is
-  // on (`ParquetWriter.Properties`), and on high-cardinality string columns
+  // on (`ParquetWriter.PageSizes`), and on high-cardinality string columns
   // (the `market_id`-style 66-char hex columns common in this library's
   // workloads) the dictionary pages themselves dominate the on-disk bytes:
   // SNAPPY compresses those dictionary pages 30-50% so the write actually
@@ -72,9 +77,11 @@ final class ParquetWriter(target: Path, schema: Schema, options: Map[String, Str
   // options("parquet_row_group_size") (bytes).
   private val rowGroupSize: Long = ParquetWriter.rowGroupSizeOf(options)
 
+  private val props: ParquetProperties = pages.properties
+
   private val file: ParquetFileWriter = {
     val f = new ParquetFileWriter(new LocalOutputFile(tmp), messageType, ParquetFileWriter.Mode.CREATE, rowGroupSize,
-      org.apache.parquet.hadoop.ParquetWriter.MAX_PADDING_SIZE_DEFAULT, null, ParquetWriter.Properties)
+      org.apache.parquet.hadoop.ParquetWriter.MAX_PADDING_SIZE_DEFAULT, null, props)
     try f.start() catch { case e: Throwable => try f.close() catch { case _: Throwable => () }; throw e }
     f
   }
@@ -89,7 +96,7 @@ final class ParquetWriter(target: Path, schema: Schema, options: Map[String, Str
     * once it holds about the row group size. */
   def write(batch: ColumnarBatch): Unit = {
     if (batch.numRows == 0) return
-    if (group == null) group = new RowGroupEncoder(schema, messageType, codec)
+    if (group == null) group = new RowGroupEncoder(schema, messageType, codec, props)
     group.add(batch)
     rowsWritten += batch.numRows
     if (group.reached(rowGroupSize)) endGroup()
@@ -180,7 +187,7 @@ final class ParquetWriter(target: Path, schema: Schema, options: Map[String, Str
       var i = 0
       while (i < batches.length) {
         if (group == null) {
-          group = new RowGroupEncoder(schema, messageType, codec)
+          group = new RowGroupEncoder(schema, messageType, codec, props)
           groups += group
         }
         group.add(batches(i))
@@ -256,13 +263,32 @@ final class ParquetWriter(target: Path, schema: Schema, options: Map[String, Str
 
 object ParquetWriter {
 
-  /** The encoding every file is written with: parquet-mr's defaults (data
-    * pages v1, a CRC on each page, column and offset indexes, dictionary
-    * pages of 1 MB at most) with dictionary encoding on and pages of 1 MB. */
-  private[parquet] val Properties: ParquetProperties = ParquetProperties.builder()
-    .withPageSize(DEFAULT_PAGE_SIZE)
-    .withDictionaryEncoding(true)
-    .build()
+  /** Where a writer cuts a page and gives up a dictionary (plans/testing/21):
+    * a page ends once its values' plain size reaches nine tenths of
+    * `pageBytes` or it holds `pageRows` rows, and a column's dictionary falls
+    * back to plain once it passes `dictionaryBytes` ([[ColumnEncoder]]). Each
+    * is 1 or more, a smaller one refused. */
+  final case class PageSizes(pageBytes: Int, pageRows: Int, dictionaryBytes: Int) {
+    require(pageBytes >= 1, s"a parquet page holds 1 byte or more, not $pageBytes")
+    require(pageRows >= 1, s"a parquet page holds 1 row or more, not $pageRows")
+    require(dictionaryBytes >= 1, s"a parquet dictionary holds 1 byte or more, not $dictionaryBytes")
+
+    /** The encoding a file is written with at these sizes: parquet-mr's
+      * defaults otherwise (data pages v1, a CRC on each page, column and
+      * offset indexes), with dictionary encoding on. */
+    lazy val properties: ParquetProperties = ParquetProperties.builder()
+      .withPageSize(pageBytes)
+      .withPageRowCountLimit(pageRows)
+      .withDictionaryPageSize(dictionaryBytes)
+      .withDictionaryEncoding(true)
+      .build()
+  }
+
+  object PageSizes {
+    /** parquet-mr's: pages of 1 MB or 20,000 rows, dictionaries of 1 MB. */
+    val Default: PageSizes =
+      PageSizes(DEFAULT_PAGE_SIZE, ParquetProperties.DEFAULT_PAGE_ROW_COUNT_LIMIT, ParquetProperties.DEFAULT_DICTIONARY_PAGE_SIZE)
+  }
 
   /** The Hadoop configuration every writer starts from, which parquet-mr
     * reads its codec settings from. Built once: a writer copies it, which
@@ -343,8 +369,8 @@ object ParquetWriter {
     * calling thread: a spill file, written from an operator's partition
     * while others write theirs. Returns rows written. */
   def writeAll(target: Path, schema: Schema, batches: Iterator[ColumnarBatch],
-               options: Map[String, String] = Map.empty): Long = {
-    val w = new ParquetWriter(target, schema, options)
+               options: Map[String, String] = Map.empty, pages: PageSizes = PageSizes.Default): Long = {
+    val w = new ParquetWriter(target, schema, options, pages)
     try {
       while (batches.hasNext) w.write(batches.next())
       w.close()
@@ -361,8 +387,9 @@ object ParquetWriter {
     * [[slicesInFlight]] says; 0 encodes them on this thread): a query's
     * result written to one file. Returns rows written. */
   def writeSliced(target: Path, schema: Schema, batches: Iterator[ColumnarBatch],
-                  options: Map[String, String] = Map.empty, inFlight: Int = -1): Long = {
-    val w = new ParquetWriter(target, schema, options)
+                  options: Map[String, String] = Map.empty, inFlight: Int = -1,
+                  pages: PageSizes = PageSizes.Default): Long = {
+    val w = new ParquetWriter(target, schema, options, pages)
     try {
       w.writeSliced(batches, if (inFlight >= 0) inFlight else slicesInFlight(rowGroupSizeOf(options)))
       w.close()
@@ -391,9 +418,14 @@ object ParquetWriter {
     * JVM's heap, taking a slice's row groups to be as large as its rows; and
     * none, each batch encoded on the calling thread as it comes, when two
     * would not. */
-  private[parquet] def slicesInFlight(rowGroupSize: Long): Int = {
-    val cores = math.max(1, Runtime.getRuntime.availableProcessors)
-    val slices = Runtime.getRuntime.maxMemory / 4L / sliceBytesOf(rowGroupSize)
+  private[parquet] def slicesInFlight(rowGroupSize: Long): Int =
+    slicesInFlight(rowGroupSize, Runtime.getRuntime.availableProcessors, Runtime.getRuntime.maxMemory)
+
+  /** [[slicesInFlight]] on a machine of `processors` cores and a heap of
+    * `maxHeap` bytes. */
+  def slicesInFlight(rowGroupSize: Long, processors: Int, maxHeap: Long): Int = {
+    val cores = math.max(1, processors)
+    val slices = maxHeap / 4L / sliceBytesOf(rowGroupSize)
     math.max(0L, math.min(cores.toLong, (slices - 1L) / 2L)).toInt
   }
 
@@ -412,7 +444,8 @@ object ParquetWriter {
       targetDir: Path,
       schema: Schema,
       partitions: IndexedSeq[Iterator[ColumnarBatch]],
-      options: Map[String, String] = Map.empty
+      options: Map[String, String] = Map.empty,
+      pages: PageSizes = PageSizes.Default
   ): WrittenParts = {
     // A schema parquet cannot store fails here, before any partition runs,
     // rather than in the first partition with a row to write: an empty result
@@ -445,7 +478,7 @@ object ParquetWriter {
         // batch (or end-of-stream), so the work is the same — we just skip
         // the file IO when nothing survived.
         if (!it.hasNext) return 0L
-        val w = new ParquetWriter(targetDir.resolve(partName(i)), schema, options)
+        val w = new ParquetWriter(targetDir.resolve(partName(i)), schema, options, pages)
         writers(i) = w
         var first = true
         while (it.hasNext) {
@@ -487,7 +520,7 @@ object ParquetWriter {
         // reads back as the empty table rather than as no file. Cost: a few
         // hundred bytes of parquet header + footer once per all-empty job.
         if (writers.forall(_ == null)) {
-          val w = new ParquetWriter(targetDir.resolve(partName(0)), schema, options)
+          val w = new ParquetWriter(targetDir.resolve(partName(0)), schema, options, pages)
           writers(0) = w
           val _ = w.finish()
         }
@@ -526,8 +559,8 @@ object ParquetWriter {
   * threads. SNAPPY pages are compressed by aircompressor, written in Java
   * ([[RowGroupEncoder.SnappyPages]]), any other codec by parquet-mr's codec
   * factory. */
-private[parquet] final class RowGroupEncoder(schema: Schema, messageType: MessageType, codec: CompressionCodecName) {
-  private val props = ParquetWriter.Properties
+private[parquet] final class RowGroupEncoder(schema: Schema, messageType: MessageType, codec: CompressionCodecName,
+    props: ParquetProperties) {
   private val codecs: CodecFactory =
     if (codec == CompressionCodecName.SNAPPY) null else new CodecFactory(ParquetWriter.baseConf, props.getPageSizeThreshold)
   private val compressor: CompressionCodecFactory.BytesInputCompressor =
