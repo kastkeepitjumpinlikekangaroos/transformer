@@ -737,7 +737,9 @@ final class DateVector(val values: Array[Int], val nulls: util.BitSet, val capac
     case null => setNull(row)
     case d: java.time.LocalDate => set(row, DateVector.epochDay(d))
     case i: Int => set(row, i)
-    case s: String => set(row, DateVector.epochDay(java.time.LocalDate.parse(s)))
+    case s: String =>
+      try set(row, DateVector.epochDay(DateTimeText.date(s)))
+      catch { case DateTimeText.NotATime => throw new IllegalArgumentException(s"'$s' is no DATE") }
     case other => throw new IllegalArgumentException(s"Cannot set DateVector from ${other.getClass.getName}")
   }
   def copyTo(srcRow: Int, dst: ColumnVector, dstRow: Int): Unit = dst match {
@@ -823,7 +825,9 @@ final class TimestampVector(val values: Array[Long], val nulls: util.BitSet, val
     case null => setNull(row)
     case i: java.time.Instant => set(row, TimestampVector.epochMicros(i))
     case l: Long => set(row, l)
-    case s: String => set(row, TimestampVector.epochMicros(java.time.Instant.parse(s)))
+    case s: String =>
+      try set(row, TimestampVector.epochMicros(DateTimeText.timestamp(s, spaceSeparator = false)))
+      catch { case DateTimeText.NotATime => throw new IllegalArgumentException(s"'$s' is no TIMESTAMP") }
     case other => throw new IllegalArgumentException(s"Cannot set TimestampVector from ${other.getClass.getName}")
   }
   def copyTo(srcRow: Int, dst: ColumnVector, dstRow: Int): Unit = dst match {

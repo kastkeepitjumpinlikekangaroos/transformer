@@ -2152,6 +2152,21 @@ ship a fix or move something from "not done" to "done".
   both read through, and a number the type cannot hold is none of its values
   (plans/robustness/24); `csv_fuzz_test`'s cast property holds the two readers
   to one answer, so a third grammar fails it.
+- **A CSV column and a CAST read a timestamp by two grammars — fixed.** A CSV
+  column read the JDK's `Instant.parse`, then `LocalDateTime.parse`, which read
+  `2024-01-01T24:00:00Z` as the next day's midnight, `2024-01-01t12:00:00z` and
+  `2024-01-01t12:00:00` (both case-insensitive) as noon, the leap second
+  `2016-12-31T23:59:60Z` as `23:59:59`, and an offset with seconds
+  (`+02:00:30`), and refused a zone after a time with no seconds
+  (`2024-01-01T12:00Z`) and an offset of hours alone (`+02`); a CAST refused
+  the first four and read the last two. `core/DateTimeText` is the one grammar
+  both read through now, a CAST's own (plans/testing/24, decision 5 (a), taken
+  while the user was away, not yet confirmed): **a CSV input that held one of
+  the first four forms reads it no more**: an inferred column of them is a
+  STRING, and in a TIMESTAMP column one fails the read naming it, while the
+  last two are read. A CAST's space before the time stays its own, which a
+  CSV field may not write. `csv_fuzz_test`'s cast property reads DATE,
+  TIMESTAMP and DECIMAL text both ways, with a guard for each form.
 - **A DECIMAL's text with a long exponent hung a CAST and a CSV read —
   fixed.** `CAST('1e100000000' AS DECIMAL(10,2))` and `'1e-300000000'` were
   still running after 90 s, a literal as the query bound and a CSV cell as it

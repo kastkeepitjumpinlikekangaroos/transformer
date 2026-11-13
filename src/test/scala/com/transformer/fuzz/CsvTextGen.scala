@@ -140,8 +140,10 @@ object CsvTextGen {
     "date" -> Seq("2024-01-01", "2024-02-29", "1969-12-31", "+10000-01-01", "-0001-06-15", "0000-01-01"),
     "not a date" -> Seq("2024-02-30", "2024-1-1", "20240101", "2023-02-29"),
     "timestamp" -> Seq("2024-01-01T00:00:00", "2024-01-01T12:30:00Z", "2024-01-01T00:00:00.123456789Z",
-      "2024-01-01T00:00:00+01:00", "1969-12-31T23:59:59.9999995Z", "2024-01-01T00:00"),
-    "not a timestamp" -> Seq("2024-01-01 00:00:00", "2024-01-01T25:00:00", "12:30:00"),
+      "2024-01-01T00:00:00+01:00", "1969-12-31T23:59:59.9999995Z", "2024-01-01T00:00", "2024-01-01T12:30Z",
+      "2024-01-01T12:30:00+02"),
+    "not a timestamp" -> Seq("2024-01-01 00:00:00", "2024-01-01T25:00:00", "12:30:00", "2024-01-01T24:00:00Z",
+      "2024-01-01t12:00:00z", "2016-12-31T23:59:60Z", "2024-01-01T12:00:00+02:00:30"),
     "text" -> Seq("abc", "N/A", "-", "null", "NULL"))
 
   /** A value of `dt`, from the edges its text is easy to get wrong at. */
@@ -528,11 +530,12 @@ object CsvTextGen {
     InferenceCase(schema, writable, format, files, sampleRows, layouts, partitionBytes)
   }
 
-  // ---- 4. number text read by a CAST and by a column ------------------------------
+  // ---- 4. text read by a CAST and by a column ------------------------------------
 
-  /** Text to read as a number or a boolean, and the type to read it as. */
-  final case class NumberTextCase(text: String, dataType: DataType) {
-    override def toString: String = s"NumberTextCase(${show(text)} as $dataType)"
+  /** Text to read as a number, a boolean, a date or a timestamp, and the
+    * type to read it as. */
+  final case class CastTextCase(text: String, dataType: DataType) {
+    override def toString: String = s"CastTextCase(${show(text)} as $dataType)"
   }
 
   private val NumberCategories: Set[String] =
@@ -541,11 +544,59 @@ object CsvTextGen {
   private val NumberTypes: Seq[DataType] =
     Seq(DataType.IntType, DataType.LongType, DataType.FloatType, DataType.DoubleType, DataType.BooleanType)
 
-  def numberTextCase(rng: Rng): NumberTextCase = {
-    val text = rng.weighted[() => String](
-      (3, () => rng.oneOf(Lookalikes.filter(c => NumberCategories(c._1)).flatMap(_._2))),
-      (5, () => composedNumber(rng)))()
-    NumberTextCase(text, rng.oneOf(NumberTypes))
+  private val TemporalCategories: Set[String] = Set("date", "not a date", "timestamp", "not a timestamp")
+
+  def castTextCase(rng: Rng): CastTextCase = rng.weighted[() => CastTextCase](
+    (5, () => {
+      val text = rng.weighted[() => String](
+        (3, () => rng.oneOf(Lookalikes.filter(c => NumberCategories(c._1)).flatMap(_._2))),
+        (5, () => composedNumber(rng)))()
+      CastTextCase(text, rng.oneOf(NumberTypes))
+    }),
+    (2, () => {
+      val precision = rng.between(1, 38)
+      CastTextCase(composedNumber(rng), DataType.DecimalType(precision, rng.between(0, precision)))
+    }),
+    (3, () => {
+      val text = rng.weighted[() => String](
+        (1, () => rng.oneOf(Lookalikes.filter(c => TemporalCategories(c._1)).flatMap(_._2))),
+        (4, () => composedTimestamp(rng)))()
+      CastTextCase(text, rng.oneOf(Seq(DataType.DateType, DataType.TimestampType)))
+    }))()
+
+  /** A date or a timestamp put together from the parts ISO 8601's grammar
+    * and the JDK's lenient ones read differently: a year of four digits or
+    * signed past them, days past the month's, a `T` in either case or a
+    * space, an hour of 24, a minute or second of 60, a fraction of up to ten
+    * digits, and a zone in either case, of hours alone, hours and minutes,
+    * or hours, minutes and seconds. */
+  private def composedTimestamp(rng: Rng): String = {
+    def two(lo: Int, hi: Int): String = "%02d".formatLocal(java.util.Locale.ROOT, rng.between(lo, hi))
+    val sb = new StringBuilder
+    sb.append(rng.weighted((8, two(19, 20) + two(0, 99)), (1, "+" + rng.between(10000, 99999)), (1, "-" + "%04d".formatLocal(
+      java.util.Locale.ROOT, rng.between(0, 9999))), (1, rng.between(10000, 99999).toString)))
+    sb.append('-').append(rng.weighted((9, two(1, 12)), (1, two(0, 13)))).append('-')
+    sb.append(rng.weighted((8, two(1, 28)), (2, two(29, 31)), (1, "00")))
+    // A form only the JDK's lenient grammar reads, as a day's last instant,
+    // in lowercase or as a leap second.
+    if (rng.bool(0.25)) sb.append(rng.oneOf(Seq("T24:00:00Z", "T24:00:00", "T24:00:00+01:00", "t12:00:00Z",
+      "T12:00:00z", "t12:00:00", "T23:59:60Z", "T23:59:60.5Z", "T23:59:60")))
+    else if (rng.bool(0.75)) {
+      sb.append(rng.weighted((10, "T"), (1, "t"), (2, " ")))
+      sb.append(rng.weighted((12, two(0, 23)), (1, "24")))
+      sb.append(':').append(rng.weighted((12, two(0, 59)), (1, "60")))
+      if (rng.bool(0.7)) {
+        sb.append(':').append(rng.weighted((12, two(0, 59)), (1, "60")))
+        if (rng.bool(0.3)) sb.append('.').append((0 until rng.between(0, 10)).map(_ => ('0' + rng.between(0, 9)).toChar).mkString)
+      }
+      if (rng.bool(0.6)) sb.append(rng.weighted(
+        (5, "Z"), (1, "z"),
+        (3, rng.oneOf(Seq("+", "-")) + two(0, 18) + ":" + rng.oneOf(Seq("00", "30", "45", "59", "60"))),
+        (1, rng.oneOf(Seq("+", "-")) + two(0, 18)),
+        (1, rng.oneOf(Seq("+", "-")) + two(0, 14) + ":" + two(0, 59) + ":" + two(0, 59)),
+        (1, "+" + two(0, 18) + two(0, 59))))
+    }
+    sb.toString
   }
 
   /** A number put together from the parts Java's grammar and the engine's

@@ -3,8 +3,7 @@ package com.transformer.read.csv
 import com.transformer.core._
 
 import java.math.{BigDecimal => JBigDecimal}
-import java.time.{Instant, LocalDate, LocalDateTime, ZoneOffset}
-import java.time.format.DateTimeParseException
+import java.time.{Instant, LocalDate}
 
 /** The text of each type's values in a CSV file: what the writer prints, what
   * the reader parses, and what inference recognizes, kept in one place so a
@@ -24,10 +23,13 @@ import java.time.format.DateTimeParseException
   *     more digits than the precision.
   *   - BOOLEAN: `true` or `false`, in any case. Anything else is an error,
   *     never `false`.
-  *   - DATE: ISO `yyyy-MM-dd` (a year past 9999 or before 1 carries a sign).
-  *   - TIMESTAMP: an ISO instant (`2024-01-01T12:00:00Z`, or with an offset),
-  *     an ISO date-time with no zone (read as UTC), or a date alone (midnight
-  *     UTC, as `CAST` reads one), kept to the microsecond toward the past.
+  *   - DATE and TIMESTAMP: [[DateTimeText]]'s grammar, which a CAST reads
+  *     too: ISO `yyyy-MM-dd` (a year past 9999 or before 1 carries a sign),
+  *     and for a TIMESTAMP that date, optionally a `T` and a time, then
+  *     optionally `Z` or an offset (`2024-01-01T12:00:00Z`), with no zone UTC
+  *     and a date alone its midnight, kept to the microsecond toward the past.
+  *     Lowercase letters, `T24:00`, a leap second and a space for the `T`
+  *     are none.
   *   - BINARY: Base64.
   *   - STRING: the text itself.
   */
@@ -66,24 +68,18 @@ object CsvValues {
     else if (s.equalsIgnoreCase("false")) false
     else throw new Unreadable("boolean")
 
-  /** Days since the epoch, for a date a DATE holds ([[DateVector.epochDay]]). */
+  /** Days since the epoch, for a date a DATE holds ([[DateTimeText.date]],
+    * which a CAST reads text by too; [[DateVector.epochDay]]). */
   def date(s: String): Int =
-    try DateVector.epochDay(LocalDate.parse(s))
-    catch { case _: DateTimeParseException | _: IllegalArgumentException => throw new Unreadable("date") }
+    try DateVector.epochDay(DateTimeText.date(s))
+    catch { case DateTimeText.NotATime | _: IllegalArgumentException => throw new Unreadable("date") }
 
-  /** Microseconds since the epoch. */
+  /** Microseconds since the epoch ([[DateTimeText.timestamp]], which a CAST
+    * reads text by too, a space where ISO writes the `T` aside). */
   def timestamp(s: String): Long = {
     val instant =
-      try Instant.parse(s)
-      catch {
-        case _: DateTimeParseException =>
-          try LocalDateTime.parse(s).toInstant(ZoneOffset.UTC)
-          catch {
-            case _: DateTimeParseException =>
-              try LocalDate.parse(s).atStartOfDay(ZoneOffset.UTC).toInstant
-              catch { case _: DateTimeParseException => throw new Unreadable("timestamp") }
-          }
-      }
+      try DateTimeText.timestamp(s, spaceSeparator = false)
+      catch { case DateTimeText.NotATime => throw new Unreadable("timestamp") }
     // The nanosecond of the second is never negative, so dividing it keeps the
     // earlier microsecond, before 1970 too.
     try TimestampVector.epochMicros(instant)

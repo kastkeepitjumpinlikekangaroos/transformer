@@ -2,10 +2,8 @@ package com.transformer.sql.plan
 
 import com.transformer.core._
 
-import java.time.{Instant, LocalDate, LocalDateTime, OffsetDateTime, ZoneOffset}
-import java.time.chrono.IsoChronology
-import java.time.format.{DateTimeFormatter, DateTimeFormatterBuilder, DateTimeParseException, ResolverStyle}
-import java.time.temporal.{ChronoField, ChronoUnit}
+import java.time.{Instant, LocalDate, ZoneOffset}
+import java.time.temporal.ChronoUnit
 import java.util
 
 /** Binary operator evaluation, plus NULL-safe equality and ordering helpers. */
@@ -431,41 +429,20 @@ object Casts {
     else if (s.equalsIgnoreCase("false")) false
     else throw new IllegalArgumentException(s"Cannot cast '$s' to boolean")
 
-  /** The text a CAST to TIMESTAMP reads: an ISO date, then optionally a time
-    * and then optionally `Z` or an offset. */
-  private val TemporalText: DateTimeFormatter = new DateTimeFormatterBuilder()
-    .append(DateTimeFormatter.ISO_LOCAL_DATE)
-    .optionalStart()
-    .appendLiteral('T')
-    .append(DateTimeFormatter.ISO_LOCAL_TIME)
-    .optionalStart().appendOffset("+HH:mm", "Z").optionalEnd()
-    .optionalEnd()
-    .toFormatter()
-    .withChronology(IsoChronology.INSTANCE)
-    .withResolverStyle(ResolverStyle.STRICT)
+  /** The instant a CAST to TIMESTAMP reads text as ([[DateTimeText]], the
+    * grammar a CSV column reads, and a space where ISO writes the `T`),
+    * truncated to the microseconds a `TimestampVector` holds. */
+  private def parseInstant(s: String): Instant =
+    try DateTimeText.timestamp(s, spaceSeparator = true).truncatedTo(ChronoUnit.MICROS)
+    catch { case DateTimeText.NotATime => throw new IllegalArgumentException(s"Cannot cast '$s' to timestamp") }
 
-  /** A date alone is its midnight, and a time with no zone is UTC. The result
-    * is truncated to the microseconds a `TimestampVector` holds. */
-  private def parseInstant(s: String): Instant = {
-    // SQL writes a space between the date and the time, ISO a T.
-    val iso = if (s.length > 10 && s.charAt(10) == ' ') s.substring(0, 10) + "T" + s.substring(11) else s
-    val parsed =
-      try TemporalText.parse(iso)
-      catch { case _: DateTimeParseException => throw new IllegalArgumentException(s"Cannot cast '$s' to timestamp") }
-    val instant =
-      if (parsed.isSupported(ChronoField.OFFSET_SECONDS)) OffsetDateTime.from(parsed).toInstant
-      else if (parsed.isSupported(ChronoField.HOUR_OF_DAY)) LocalDateTime.from(parsed).toInstant(ZoneOffset.UTC)
-      else LocalDate.from(parsed).atStartOfDay(ZoneOffset.UTC).toInstant
-    instant.truncatedTo(ChronoUnit.MICROS)
-  }
-
-  /** An ISO date and nothing else. Which date a time of day falls on depends
-    * on its zone, so a timestamp's text goes through TIMESTAMP, where that is
-    * decided, rather than being cut short here. */
+  /** A date alone ([[DateTimeText]]). Which date a time of day falls on
+    * depends on its zone, so a timestamp's text goes through TIMESTAMP, where
+    * that is decided, rather than being cut short here. */
   private def parseDate(s: String): LocalDate =
-    try LocalDate.parse(s)
+    try DateTimeText.date(s)
     catch {
-      case _: DateTimeParseException =>
+      case DateTimeText.NotATime =>
         val advice =
           try { val _ = parseInstant(s); "; cast it to TIMESTAMP first, then to DATE for its date in UTC" }
           catch { case _: IllegalArgumentException => "" }

@@ -288,6 +288,53 @@ class CoreTypesTest {
     assertTrue(v.isNull(1))
   }
 
+  /** `DateTimeText` is the one grammar a CSV field and a CAST read a date and
+    * a timestamp by (plans/testing/24, W6): ISO 8601's extended format, its
+    * letters capitals, the hour 0 to 23 and the second 0 to 59, a zone `Z` or
+    * an offset of hours and minutes; a space for the `T` only where the
+    * caller says so, as a CAST's text may write one. A CSV column read the
+    * JDK's `Instant.parse`, which took `T24:00:00Z` as the next day,
+    * lowercase letters and a leap second as `:59`, and refused a zone after
+    * a time with no seconds and an offset of hours alone, which a CAST read. */
+  @Test def aDateAndATimestampAreReadByOneStrictGrammar(): Unit = {
+    def ts(s: String, space: Boolean = false): Option[String] =
+      try Some(DateTimeText.timestamp(s, space).toString) catch { case DateTimeText.NotATime => None }
+    for ((text, want) <- Seq(
+        "2024-01-01" -> Some("2024-01-01T00:00:00Z"),
+        "2024-01-01T12:00" -> Some("2024-01-01T12:00:00Z"),
+        "2024-01-01T12:00:00.123456789" -> Some("2024-01-01T12:00:00.123456789Z"),
+        "2024-01-01T12:00:00Z" -> Some("2024-01-01T12:00:00Z"),
+        "2024-01-01T12:00Z" -> Some("2024-01-01T12:00:00Z"),
+        "2024-01-01T12:00:00+02:00" -> Some("2024-01-01T10:00:00Z"),
+        "2024-01-01T12:00+02:00" -> Some("2024-01-01T10:00:00Z"),
+        "2024-01-01T12:00:00+02" -> Some("2024-01-01T10:00:00Z"),
+        "2024-01-01T12:00:00-00:00" -> Some("2024-01-01T12:00:00Z"),
+        "2024-01-01T12:00:00+18:00" -> Some("2023-12-31T18:00:00Z"),
+        "+10000-01-01T00:00:00Z" -> Some("+10000-01-01T00:00:00Z"),
+        "-0001-06-15T00:00:00Z" -> Some("-0001-06-15T00:00:00Z"),
+        "2024-01-01T24:00:00Z" -> None,
+        "2024-01-01T24:00:00" -> None,
+        "2024-01-01t12:00:00Z" -> None,
+        "2024-01-01T12:00:00z" -> None,
+        "2024-01-01t12:00:00" -> None,
+        "2016-12-31T23:59:60Z" -> None,
+        "2024-01-01T12:00:00+02:00:30" -> None,
+        "2024-01-01T12:00:00+0200" -> None,
+        "2024-01-01T12:00:00+18:01" -> None,
+        "2024-01-01T12:00:00.1234567891" -> None,
+        "2024-01-01Z" -> None,
+        "2024-01-01 12:00:00" -> None,
+        "2023-02-29T00:00:00Z" -> None,
+        "10000-01-01T00:00:00Z" -> None))
+      assertEquals(text, want, ts(text))
+    assertEquals(Some("2024-01-01T12:00:00Z"), ts("2024-01-01 12:00:00", space = true))
+    assertEquals(Some("2024-01-01T10:00:00Z"), ts("2024-01-01 12:00:00+02:00", space = true))
+    assertEquals(None, ts("2024-01-01 24:00:00", space = true))
+    assertEquals(java.time.LocalDate.of(2024, 2, 29), DateTimeText.date("2024-02-29"))
+    for (bad <- Seq("2024-02-30", "2024-1-1", "20240101", "2024-01-01T00:00", "2024-01-01Z", "+2024-01-01"))
+      assertThrows(bad, classOf[RuntimeException], () => { val _ = DateTimeText.date(bad) })
+  }
+
   @Test def timestampVectorRoundtripsMicros(): Unit = {
     val s = Schema(Field("ts", DataType.TimestampType))
     val b = new ColumnarBatch(s, 1)

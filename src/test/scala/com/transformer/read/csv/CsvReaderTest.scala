@@ -435,6 +435,31 @@ class CsvReaderTest {
     }
   }
 
+  /** A timestamp is read by the grammar a CAST reads (`DateTimeText`;
+    * plans/testing/24, decision 5): a column read `2024-01-01T24:00:00Z` as
+    * the next day's midnight, `2024-01-01t12:00:00z` as noon and the leap
+    * second `2016-12-31T23:59:60Z` as `23:59:59`, each of which a CAST
+    * refused; each is no TIMESTAMP now, text to inference and a failure
+    * naming it in a declared column. A zone after a time with no seconds and
+    * an offset of hours alone, which a CAST read, are read now; an offset
+    * with seconds, which no CAST read, is not. A space for the `T` stays
+    * text, as it was. */
+  @Test def aTimestampIsReadByTheGrammarACastReads(): Unit = {
+    def typeOf(v: String): DataType =
+      CsvReader.fromPath(tmpCsv("g.csv", s"v\n$v\n").toString, CsvOptions()).schema.fields(0).dataType
+    for (v <- Seq("2024-01-01T24:00:00Z", "2024-01-01t12:00:00z", "2024-01-01t12:00:00", "2016-12-31T23:59:60Z",
+        "2024-01-01T12:00:00+02:00:30", "2024-01-01 12:00:00")) {
+      assertEquals(v, DataType.StringType, typeOf(v))
+      val msg = failure(rows(CsvReader.fromPath(tmpCsv("t.csv", s"v\n$v\n").toString, explicit("v" -> DataType.TimestampType))))
+      assertTrue(msg, msg.contains(s"'$v'") && msg.contains("timestamp"))
+    }
+    for (v <- Seq("2024-01-01T12:30Z", "2024-01-01T12:30+02:00", "2024-01-01T12:30:00+02"))
+      assertEquals(v, DataType.TimestampType, typeOf(v))
+    assertEquals(Seq("2024-01-01T12:30:00Z", "2024-01-01T10:30:00Z", "2024-01-01T10:30:00Z").map(java.time.Instant.parse),
+      rows(CsvReader.fromPath(tmpCsv("z.csv", "v\n2024-01-01T12:30Z\n2024-01-01T12:30+02:00\n2024-01-01T12:30:00+02\n").toString,
+        CsvOptions())).map(_.head))
+  }
+
   /** A header names the columns, so each name must be one and its own,
     * compared regardless of case as a query compares them. `a,a,,B,b` loaded
     * as columns `a`, `a`, `` , `B` and `b`, and a query failed on `a`

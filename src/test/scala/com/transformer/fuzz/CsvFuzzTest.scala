@@ -1,7 +1,7 @@
 package com.transformer.fuzz
 
 import com.transformer.core.{ColumnVector, DataType, Field, Schema}
-import com.transformer.fuzz.CsvTextGen.{Blank, DataCase, InferenceCase, Malformed, NumberTextCase, Row, TextCase}
+import com.transformer.fuzz.CsvTextGen.{Blank, CastTextCase, DataCase, InferenceCase, Malformed, Row, TextCase}
 import com.transformer.fuzz.oracle.{CsvRoundTrip, InferenceRoundTrip}
 import com.transformer.read.csv.CsvValues
 import com.transformer.sql.plan.Casts
@@ -57,24 +57,43 @@ class CsvFuzzTest {
     Props.forAll[InferenceCase]("csv-inference-round-trip", CsvTextGen.inferenceCase, Shrinker.csvInferenceCase,
       count = Props.seedCountOr(DefaultCsvSeeds)) { c => InferenceRoundTrip.check(c); () }
 
-  /** A CAST reads text as a number exactly where a CSV column of that type
-    * does, as the same value. A CAST read Java's grammar, so `5d`, ` 5`,
-    * `0x1p3`, digits of other scripts and `1e400` were numbers to it and not
-    * to CSV (plans/robustness/24); both read through `NumberText` now, and a
-    * reader of its own on either side fails here. Each case reads no file,
-    * so its budget is larger. */
+  /** A CAST reads text as a number, a boolean, a date or a timestamp exactly
+    * where a CSV column of that type does, as the same value. A CAST read
+    * Java's grammar, so `5d`, ` 5`, `0x1p3`, digits of other scripts and
+    * `1e400` were numbers to it and not to CSV (plans/robustness/24); a CSV
+    * column read `Instant.parse`'s grammar, so `T24:00:00Z`, a lowercase `t`
+    * or `z` and a leap second were timestamps to it and not to a CAST
+    * (plans/testing/24, finding 4). Both read through `NumberText` and
+    * `DateTimeText` now, and a reader of its own on either side fails here.
+    * Two differences are the rule's: a CAST's text may write a space where
+    * ISO writes the `T`, which a CSV field may not, and a CAST rounds a
+    * DECIMAL's text half up to the scale, where a CSV column, which reads
+    * exactly, refuses it. Each case reads no file, so its budget is larger. */
   @Test def fuzzCastReadsTextAsCsvDoes(): Unit =
-    Props.forAll[NumberTextCase]("cast-reads-as-csv", CsvTextGen.numberTextCase, _ => Iterator.empty,
+    Props.forAll[CastTextCase]("cast-reads-as-csv", CsvTextGen.castTextCase, _ => Iterator.empty,
       count = Props.seedCountOr(DefaultCsvSeeds * 10)) { c =>
-      castAndCsv(c) match {
-        case (Right(a), Right(b)) =>
-          if (!RowOracle.identical(a, b))
-            throw new AssertionError(s"[cast-reads-as-csv] $c: CAST reads ${RowOracle.describe(a)}, CSV ${RowOracle.describe(b)}")
-        case (Left(_), Left(_)) => ()
-        case (cast, csv) =>
-          throw new AssertionError(s"[cast-reads-as-csv] $c: CAST gives $cast, CSV ${csv.fold(_ => "no value", RowOracle.describe)}")
+      def fail(why: String): Nothing = throw new AssertionError(s"[cast-reads-as-csv] $c: $why")
+      def shown(r: Either[String, Any]): String = r.fold(_ => "no value", RowOracle.describe)
+      (castAndCsv(c), c.dataType) match {
+        case ((Right(a), Right(b)), _) =>
+          if (!RowOracle.identical(a, b)) fail(s"CAST reads ${RowOracle.describe(a)}, CSV ${RowOracle.describe(b)}")
+        case ((Left(_), Left(_)), _) => ()
+        case ((Right(a), Left(_)), DataType.TimestampType) if spaced(c.text) =>
+          val iso = castAndCsv(c.copy(text = c.text.substring(0, 10) + "T" + c.text.substring(11)))._2
+          if (!iso.exists(RowOracle.identical(a, _))) fail(s"CAST reads ${RowOracle.describe(a)}, CSV its T form as ${shown(iso)}")
+        case ((Right(a), Left(_)), d: DataType.DecimalType) =>
+          // A CAST rounds where a CSV column refuses: the value's digits past
+          // the scale.
+          val exact = scala.util.Try(new java.math.BigDecimal(c.text)).toOption
+          val rounds = exact.exists(e => scala.util.Try(e.setScale(d.scale, java.math.RoundingMode.UNNECESSARY)).isFailure)
+          if (!rounds || !exact.exists(e => RowOracle.identical(a, e.setScale(d.scale, java.math.RoundingMode.HALF_UP))))
+            fail(s"CAST reads ${RowOracle.describe(a)}, CSV no value, and the text is no value CSV would round")
+        case ((cast, csv), _) => fail(s"CAST gives ${shown(cast)}, CSV ${shown(csv)}")
       }
     }
+
+  /** Whether `text` writes a space where ISO writes a timestamp's `T`. */
+  private def spaced(text: String): Boolean = text.length > 10 && text.charAt(10) == ' '
 
   /** Text of the number grammar, with an exponent of up to twelve digits, is
     * read or refused by a CAST and by a CSV column of every numeric type
@@ -111,10 +130,14 @@ class CsvFuzzTest {
     * most: microseconds, but for a machine that is busy. */
   private val BoundSeconds = 5L
 
-  /** What a CAST and a CSV column of the case's type read its text as. */
-  private def castAndCsv(c: NumberTextCase): (Either[String, Any], Either[String, Any]) = {
+  /** What a CAST and a CSV column of the case's type read its text as: for a
+    * DECIMAL, the CAST a query writes. */
+  private def castAndCsv(c: CastTextCase): (Either[String, Any], Either[String, Any]) = {
     val cast =
-      try Right(Casts.cast(c.text, DataType.StringType, c.dataType))
+      try Right(c.dataType match {
+        case d: DataType.DecimalType => Casts.toWrittenDecimal(c.text, d)
+        case t => Casts.cast(c.text, DataType.StringType, t)
+      })
       catch { case e: IllegalArgumentException => Left(e.getMessage) }
     val csv =
       try {
@@ -125,29 +148,54 @@ class CsvFuzzTest {
     (cast, csv)
   }
 
-  /** The cast property needs text both read, text both refuse, and text
-    * Java's grammar reads that the engine's does not, or it holds of a
-    * corpus that cannot tell the two grammars apart. */
+  /** The cast property needs, of every kind of type it reads (a number or a
+    * boolean, a DECIMAL, a DATE, a TIMESTAMP), text both read and text both
+    * refuse; numbers that Java's grammar reads and the engine's does not; a
+    * DECIMAL a CAST rounds; a timestamp with a space for its `T`; and each
+    * timestamp form the JDK's lenient grammar reads and the engine's does not
+    * (`T24:00`, a lowercase `t` or `z`, a leap second), or it holds of a
+    * corpus that cannot tell the grammars apart. */
   @Test def castCorpusReachesBothGrammars(): Unit = {
     val n = 3000
-    var read, refused, javaOnly = 0
+    val counts = mutable.Map.empty[String, Int].withDefaultValue(0)
     (0 until n).foreach { seed =>
-      val c = CsvTextGen.numberTextCase(new Rng(seed.toLong))
-      val engine = castAndCsv(c)._1.isRight
-      val java = scala.util.Try(c.dataType match {
-        case DataType.IntType => c.text.toInt
-        case DataType.LongType => c.text.toLong
-        case DataType.FloatType => c.text.toFloat
-        case DataType.DoubleType => c.text.toDouble
-        case _ => throw new NumberFormatException
-      }).isSuccess
-      if (engine) read += 1 else refused += 1
-      if (java && !engine) javaOnly += 1
+      val c = CsvTextGen.castTextCase(new Rng(seed.toLong))
+      val (cast, csv) = castAndCsv(c)
+      val kind = c.dataType match {
+        case _: DataType.DecimalType => "decimal"
+        case DataType.DateType => "date"
+        case DataType.TimestampType => "timestamp"
+        case _ => "number"
+      }
+      counts(s"$kind read by both") += (if (cast.isRight && csv.isRight) 1 else 0)
+      counts(s"$kind refused by both") += (if (cast.isLeft && csv.isLeft) 1 else 0)
+      if (kind == "number") {
+        val java = scala.util.Try(c.dataType match {
+          case DataType.IntType => c.text.toInt
+          case DataType.LongType => c.text.toLong
+          case DataType.FloatType => c.text.toFloat
+          case DataType.DoubleType => c.text.toDouble
+          case _ => throw new NumberFormatException
+        }).isSuccess
+        counts("number Java's grammar alone reads") += (if (java && cast.isLeft) 1 else 0)
+      }
+      counts("decimal a CAST rounds") += (if (kind == "decimal" && cast.isRight && csv.isLeft) 1 else 0)
+      if (kind == "timestamp") {
+        counts("timestamp with a space for its T, read by a CAST") += (if (spaced(c.text) && cast.isRight) 1 else 0)
+        val lenient = scala.util.Try(java.time.Instant.parse(c.text)).isSuccess
+        counts("timestamp T24:00 the JDK reads") += (if (lenient && c.text.contains("T24:")) 1 else 0)
+        counts("timestamp in lowercase the JDK reads") += (if (lenient && (c.text.contains('t') || c.text.contains('z'))) 1 else 0)
+        counts("timestamp with a leap second the JDK reads") += (if (lenient && c.text.matches(".*:60([.Zz+-].*)?")) 1 else 0)
+      }
     }
-    println(s"[csv] cast corpus over $n seeds: read=$read refused=$refused read by Java's grammar only=$javaOnly")
-    assertTrue(s"read $read", read > n / 5)
-    assertTrue(s"refused $refused", refused > n / 5)
-    assertTrue(s"Java-only $javaOnly", javaOnly > n / 20)
+    println(s"[csv] cast corpus over $n seeds:")
+    counts.toSeq.sorted.foreach { case (k, v) => println(f"  $v%6d  $k") }
+    for (kind <- Seq("number", "decimal", "date", "timestamp"); outcome <- Seq("read by both", "refused by both"))
+      assertTrue(s"$kind $outcome: ${counts(s"$kind $outcome")}", counts(s"$kind $outcome") > n / 60)
+    for (k <- Seq("number Java's grammar alone reads", "decimal a CAST rounds", "timestamp with a space for its T, read by a CAST"))
+      assertTrue(s"$k: ${counts(k)}", counts(k) > n / 300)
+    for (k <- Seq("timestamp T24:00 the JDK reads", "timestamp in lowercase the JDK reads", "timestamp with a leap second the JDK reads"))
+      assertTrue(s"$k: ${counts(k)}", counts(k) > n / 600)
   }
 
   /** The bounded-time property needs exponents of every length from one

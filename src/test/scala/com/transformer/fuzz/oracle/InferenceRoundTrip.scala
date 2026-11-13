@@ -8,7 +8,7 @@ import com.transformer.read.csv.{CsvOptions, CsvReader}
 import com.transformer.write.csv.{CsvWriteOptions, CsvWriter}
 
 import java.nio.file.{Files, Path}
-import java.time.{Instant, LocalDate, LocalDateTime, ZoneOffset}
+import java.time.{Instant, LocalDate, ZoneOffset}
 import java.time.temporal.ChronoUnit
 import scala.util.Try
 
@@ -170,6 +170,11 @@ object InferenceRoundTrip {
   private val IntegerText = "[+-]?[0-9]+".r
   private val DecimalText = "[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?".r
   private val SpecialDouble = Set("NaN", "Infinity", "-Infinity")
+  // A timestamp: a date, then optionally `T`, a time and optionally a zone,
+  // `Z` or an offset of hours and optionally minutes (plans/testing/24,
+  // decision 5: capitals only, no 24:00, no leap second, no offset seconds).
+  private val TimestampText =
+    """(.+?)(?:T([0-9]{2}):([0-9]{2})(?::([0-9]{2})(?:\.([0-9]{0,9}))?)?(Z|[+-][0-9]{2}(?::[0-9]{2})?)?)?""".r
   private val WideInteger: DataType = DataType.DecimalType(38, 0)
 
   /** The engine value `text` reads as in a column of type `t`, or Left when
@@ -201,14 +206,37 @@ object InferenceRoundTrip {
       case DataType.BooleanType =>
         if (text.equalsIgnoreCase("true")) Right(true) else if (text.equalsIgnoreCase("false")) Right(false) else Left(text)
       case DataType.DateType => Try(LocalDate.parse(text)).toOption.toRight(text)
-      case DataType.TimestampType =>
-        Try(Instant.parse(text)).orElse(Try(LocalDateTime.parse(text).toInstant(ZoneOffset.UTC)))
-          .orElse(Try(LocalDate.parse(text).atStartOfDay(ZoneOffset.UTC).toInstant))
-          .map(_.truncatedTo(ChronoUnit.MICROS)).toOption.toRight(text)
+      case DataType.TimestampType => timestamp(text).map(_.truncatedTo(ChronoUnit.MICROS)).toRight(text)
       case other => Left(s"no inferred column is $other")
     }
 
   private def integer(text: String): Option[BigInt] = if (IntegerText.matches(text)) Some(BigInt(text)) else None
+
+  /** The instant a timestamp's text says: a date alone its midnight UTC, a
+    * time with no zone UTC; the hour 0 to 23, the minute and second 0 to 59,
+    * an offset within 18 hours. */
+  private def timestamp(text: String): Option[Instant] = text match {
+    case TimestampText(date, hour, minute, second, fraction, zone) =>
+      Try(LocalDate.parse(date)).toOption.flatMap { day =>
+        if (hour == null) Some(day.atStartOfDay(ZoneOffset.UTC).toInstant)
+        else {
+          val (h, m) = (hour.toInt, minute.toInt)
+          val sec = Option(second).fold(0)(_.toInt)
+          val nanos = Option(fraction).fold(0)(f => (f + "000000000").take(9).toInt)
+          val offset: Option[Int] = zone match {
+            case null | "Z" => Some(0)
+            case z =>
+              val oh = z.substring(1, 3).toInt
+              val om = if (z.length > 3) z.substring(4).toInt else 0
+              val seconds = (if (z.charAt(0) == '-') -1 else 1) * (oh * 3600 + om * 60)
+              if (om > 59 || math.abs(seconds) > 18 * 3600) None else Some(seconds)
+          }
+          if (h > 23 || m > 59 || sec > 59) None
+          else offset.map(o => day.atTime(h, m, sec, nanos).toInstant(ZoneOffset.ofTotalSeconds(o)))
+        }
+      }
+    case _ => None
+  }
 
   /** The narrowest type `text` reads as, for inference: integer text is an
     * INT, a BIGINT or, past one, a DECIMAL(38,0); any other number a DOUBLE,

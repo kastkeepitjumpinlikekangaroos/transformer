@@ -1047,7 +1047,7 @@ chosen `job.json` without re-running anything.
   | `DECIMAL(p,s)` (declared, or `DECIMAL(38,0)` inferred) | a plain decimal that holds exactly at scale `s` in `p` digits, read at that scale (`1.5` as `1.50`, and `5.` in a `DECIMAL(38,0)` as 5); one that would round or has more digits fails, at once whatever its exponent (`1e100000000`) |
   | `BOOLEAN` | `true` or `false`, in any case; no other word reads as `false` |
   | `DATE` | ISO `yyyy-MM-dd`, a year past 9999 or before 1 with a sign, within a `DATE`'s range (about 5.8 million years either side of 1970) |
-  | `TIMESTAMP` | an ISO instant (`Z` or an offset), an ISO date-time with no zone (UTC), or a date alone (midnight UTC), kept to the microsecond toward the past, within a `TIMESTAMP`'s range (about 292,000 years either side of 1970) |
+  | `TIMESTAMP` | an ISO date-time with `Z` or an offset of hours and minutes (`2024-01-01T12:00:00Z`, `2024-01-01T12:30+02:00`), an ISO date-time with no zone (UTC), or a date alone (midnight UTC), kept to the microsecond toward the past, within a `TIMESTAMP`'s range (about 292,000 years either side of 1970): the grammar a `CAST` reads, but for its space before the time. Its letters are capitals, the hour 0 to 23 and the second 0 to 59, so `T24:00:00Z`, `t12:00:00z`, a leap second (`23:59:60Z`) and an offset with seconds (`+02:00:30`) are no `TIMESTAMP` (each read as one before) |
   | `BINARY` (declared) | Base64, which the writer writes |
   | `STRING` | the text |
 
@@ -1753,7 +1753,12 @@ text quietly becomes `false`.
 Text casts to `TIMESTAMP` from an ISO date, optionally followed by a time (after
 `T` or a space) and then `Z` or an offset such as `+02:00`. A time with no zone
 is UTC and a date alone is midnight, so `'2026-01-01 05:30:21'`,
-`'2026-01-01T05:30:21Z'` and `'2026-01-01 07:30:21+02:00'` are one instant. Text
+`'2026-01-01T05:30:21Z'` and `'2026-01-01 07:30:21+02:00'` are one instant. It is
+the grammar a CSV column reads (but for the space, which a CSV field may not
+write), read strictly: its letters are capitals, the hour is 0 to 23 and the
+second 0 to 59, and an offset is hours and minutes, so `'2024-01-01T24:00:00Z'`,
+`'2024-01-01t12:00:00z'`, the leap second `'2016-12-31T23:59:60Z'` and
+`'2024-01-01T12:00:00+02:00:30'` are errors. Text
 casts to `DATE` from an ISO date (`2026-01-01`) and nothing else: which date a
 time of day falls on depends on its zone, so `CAST(CAST(x AS TIMESTAMP) AS DATE)`
 spells that out. A `TIMESTAMP` casts to `DATE` as its date in UTC, and a `DATE`
