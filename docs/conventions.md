@@ -653,7 +653,10 @@ specific traps.
   code as a parameter whose default the public constructor takes, private to
   its module when only its tests give it another, never a private literal in
   the loop that reads it; a value below its legal range, 1 for every size so
-  far, is refused as it is given, with a test. Architecture §3k lists them.
+  far, is refused as it is given, with a test. A property that covers the code
+  past it draws it small, with a guard counting the far side reached (a
+  refill, a second chunk), by the rule that a generator's reach is asserted.
+  Architecture §3k lists them; testing.md, "Sizes drawn small", the draws.
 - **A test that depends on a JVM-wide default says so.** The whole suite also
   runs at a batch capacity of 1 and 2 rows, sharded, on one thread and in
   another time zone and locale (`--config=batch1` and the rest,

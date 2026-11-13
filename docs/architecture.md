@@ -1402,12 +1402,15 @@ code is given, not one it holds (plans/testing/21): a parameter whose default
 the public constructor takes and whose small values the tests give. Each is
 1 or more, and a smaller one is refused as it is given.
 
-| Size | Named | Default | Given as |
-|---|---|---|---|
-| A CSV parser's buffer | `CsvByteParser.BufferBytes` | 1 MB; a longer row doubles it | `CsvByteParser`'s `bufferBytes`, `private[csv]` |
-| The bytes a CSV parser reads at a time to count the lines before its range (an error's line) | `CsvByteParser.LineCountBytes` | 64 KB, or the buffer when smaller | the buffer |
-| A CSV scan's block, and its first | `CsvSplit.BlockBytes`, `CsvSplit.FirstBlockBytes` | 1 MB, 4 KB | `CsvSplit.ranges`' `blockBytes`, `private[csv]` |
-| A CSV range | `CsvOptions.DefaultPartitionBytes` | 64 MB | `CsvOptions.partitionBytes`, an input's `read_partition_size_bytes` |
+| Size | Named | Default | Given as | Drawn small by |
+|---|---|---|---|---|
+| A CSV parser's buffer | `CsvByteParser.BufferBytes` | 1 MB; a longer row doubles it | `CsvByteParser`'s `bufferBytes`, `private[csv]` | `csv_byte_parser_test`'s differentials |
+| The bytes a CSV parser reads at a time to count the lines before its range (an error's line) | `CsvByteParser.LineCountBytes` | 64 KB, or the buffer when smaller | the buffer | the same |
+| A CSV scan's block, and its first | `CsvSplit.BlockBytes`, `CsvSplit.FirstBlockBytes` | 1 MB, 4 KB | `CsvSplit.ranges`' `blockBytes`, `private[csv]` | the same, its cuts |
+| A CSV range | `CsvOptions.DefaultPartitionBytes` | 64 MB | `CsvOptions.partitionBytes`, an input's `read_partition_size_bytes` | the cuts; `csv_fuzz_test`'s inference round trip |
+
+The properties that draw them, and the guards that hold each draw to its far
+side, are in [testing.md](testing.md#sizes-drawn-small).
 
 ### 4. Run records and historical-run discovery
 

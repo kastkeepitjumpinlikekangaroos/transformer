@@ -6,6 +6,7 @@ import org.junit.Test
 import java.io.StringReader
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
+import scala.collection.mutable
 
 /** [[CsvByteParser]] against [[CsvRowParser]], and [[CsvSplit]] against
   * reading a file whole.
@@ -17,8 +18,17 @@ import java.nio.file.{Files, Path}
   * file read whole, each on its line: a cut that starts a range inside a
   * quoted field, between a carriage return and its line feed, or at a quote
   * an unquoted field holds would read rows that are not there.
+  *
+  * Each differential reads at small sizes beside the defaults
+  * (plans/testing/21, W2): the parser's buffer at 1, 2, 3, 7 and 64 bytes, so
+  * every token straddles a refill, and the scan's block at the same sizes, so
+  * a chunk is scanned a block at a time at the block's cap. Each counts what
+  * its parsers reached at each buffer (a row read again after a refill, the
+  * kept bytes moved, the buffer grown) and how many cuts were scanned in
+  * blocks at each cap, and fails when a size stops reaching its far side.
   */
 class CsvByteParserTest {
+  import CsvByteParserTest._
 
   private val Default = CsvOptions()
   private val Semicolon = CsvOptions(delimiter = ';', quote = '\'', escape = '\'')
@@ -76,17 +86,29 @@ class CsvByteParserTest {
   private def byText(text: String, options: CsvOptions, source: String): Either[String, Vector[Record]] =
     records(new CsvRowParser(new StringReader(text), options, source))
 
-  private def whole(file: Path, options: CsvOptions, buffer: Int = CsvByteParser.BufferBytes)
-      : Either[String, Vector[Record]] =
-    try records(new CsvByteParser(file, 0L, Files.size(file), atFileStart = true, options, file.toString, buffer))
+  /** The records of `[from, until)` of `file` read with a buffer of `buffer`
+    * bytes, what the parser reached noted in `reach`. */
+  private def parse(file: Path, from: Long, until: Long, first: Boolean, options: CsvOptions, buffer: Int,
+      reach: Reach): Either[String, Vector[Record]] = {
+    val parser = new CsvByteParser(file, from, until, first, options, file.toString, buffer)
+    try records(parser) finally reach.note(buffer, parser)
+  }
+
+  private def whole(file: Path, options: CsvOptions, buffer: Int = CsvByteParser.BufferBytes,
+      reach: Reach = new Reach): Either[String, Vector[Record]] =
+    try parse(file, 0L, Files.size(file), first = true, options, buffer, reach)
     catch { case e: IllegalArgumentException => Left(e.getMessage) }
 
-  /** The file's ranges at `target` bytes, each read on its own, in order. */
-  private def cut(file: Path, options: CsvOptions, target: Long): Either[String, Vector[Record]] = {
-    val ranges = CsvSplit.ranges(file, Files.size(file), options, target)
+  /** The file's ranges at `target` bytes, scanned `block` bytes at a time,
+    * each read on its own with a buffer of `buffer` bytes, in order. */
+  private def cut(file: Path, options: CsvOptions, target: Long, buffer: Int, block: Int,
+      reach: Reach): Either[String, Vector[Record]] = {
+    val size = Files.size(file)
+    val ranges = CsvSplit.ranges(file, size, options, target, block)
+    reach.noteCut(block, size, target)
     val out = Vector.newBuilder[Record]
     ranges.foreach { r =>
-      records(new CsvByteParser(file, r.from, r.until, r.first, options, file.toString)) match {
+      parse(file, r.from, r.until, r.first, options, buffer, reach) match {
         case Right(rs) => out ++= rs
         case Left(msg) => return Left(msg)
       }
@@ -94,25 +116,52 @@ class CsvByteParserTest {
     Right(out.result())
   }
 
-  @Test def theByteParserReadsWhatTheTextParserReads(): Unit =
-    for (text <- Texts; options <- Seq(Default, Semicolon, Backslash, NullWord)) {
+  /** Each text under each option set read whole at every buffer, a byte to
+    * the default: each must read as the text parser reads it. */
+  @Test def theByteParserReadsWhatTheTextParserReads(): Unit = {
+    val reach = new Reach
+    for (text <- Texts; options <- Seq(Default, Semicolon, Backslash, NullWord); buffer <- Buffers) {
       val file = write(text)
-      assertEquals(s"${show(text)} with $options", byText(text, options, file.toString), whole(file, options))
+      assertEquals(s"${show(text)} with $options and a buffer of $buffer", byText(text, options, file.toString),
+        whole(file, options, buffer, reach))
     }
+    // The texts are shorter than 64 bytes. Measured on 2026-11-12, of the 72
+    // reads at each buffer of 1, 2, 3 and 7 bytes: 60 to 64 read a row again
+    // after a refill, 45 to 60 moved kept bytes, 39 to 72 grew.
+    reach.check("the texts read whole", SmallBuffers.filter(_ < 64), refills = 50, compactions = 40, growths = 30)
+  }
 
-  @Test def everyCutOfAFileReadsItsRowsOnceOnTheirLines(): Unit =
+  /** Each text under each option set cut every 1 to its length + 1 bytes,
+    * each cut read with a buffer and scanned with a block drawn from the
+    * sizes, against the text read whole at the default sizes. */
+  @Test def everyCutOfAFileReadsItsRowsOnceOnTheirLines(): Unit = {
+    val rnd = new scala.util.Random(21L)
+    val reach = new Reach
     for (text <- Texts; options <- Seq(Default, Semicolon, Backslash, NullWord)) {
       val file = write(text)
       val want = whole(file, options)
       val size = Files.size(file).toInt
-      for (target <- 1 to size + 1)
-        assertEquals(s"${show(text)} with $options cut every $target bytes", want, cut(file, options, target.toLong))
+      for (target <- 1 to size + 1) {
+        val (buffer, block) = (Buffers(rnd.nextInt(Buffers.length)), Blocks(rnd.nextInt(Blocks.length)))
+        assertEquals(s"${show(text)} with $options cut every $target bytes, a buffer of $buffer and a block of $block",
+          want, cut(file, options, target.toLong, buffer, block, reach))
+      }
     }
+    // Measured on 2026-11-12, at each buffer of 1, 2, 3 and 7 bytes: 243 to
+    // 424 reads refilled, 89 to 179 moved kept bytes, 218 to 461 grew; at
+    // each block of 1 to 7 bytes, 128 to 206 cuts scanned in blocks at its cap.
+    reach.check("the cuts", SmallBuffers.filter(_ < 64), refills = 200, compactions = 60, growths = 150)
+    reach.checkBlocks("the cuts", SmallBlocks.filter(_ < 64), scannedInBlocks = 100)
+  }
 
   /** Texts drawn at random from the pieces the parsers turn on, read whole
     * against the text parser and cut at random sizes against the whole. */
   @Test def randomTextsReadAlikeWholeAndCut(): Unit = {
     val rnd = new scala.util.Random(20261108L)
+    // The sizes are drawn from a generator of their own, so the texts are the
+    // ones this test drew before it drew sizes.
+    val sizes = new scala.util.Random(21L)
+    val reach = new Reach
     val pieces = Seq("a", "bc", ",", ",", "\"", "\"\"", "\n", "\r\n", "\r", "\\", "x\"y", "\u00e9", "\ud83d\ude00", " ",
       "\"q,\nr\"", "\"s\"\"t\"", "NA")
     for (_ <- 0 until 400) {
@@ -121,13 +170,24 @@ class CsvByteParserTest {
       val file = write(text)
       for (options <- Seq(Default, Backslash, NullWord)) {
         val want = byText(text, options, file.toString)
-        assertEquals(s"${show(text)} with $options", want, whole(file, options))
+        val buffer = Buffers(sizes.nextInt(Buffers.length))
+        assertEquals(s"${show(text)} with $options and a buffer of $buffer", want, whole(file, options, buffer, reach))
         for (_ <- 0 until 4) {
           val target = 1 + rnd.nextInt(math.max(1, text.length))
-          assertEquals(s"${show(text)} with $options cut every $target bytes", want, cut(file, options, target.toLong))
+          val (b, block) = (Buffers(sizes.nextInt(Buffers.length)), Blocks(sizes.nextInt(Blocks.length)))
+          assertEquals(s"${show(text)} with $options cut every $target bytes, a buffer of $b and a block of $block",
+            want, cut(file, options, target.toLong, b, block, reach))
         }
       }
     }
+    // Measured on 2026-11-12: at each buffer of 1 to 7 bytes 1,848 to 2,138
+    // reads refilled, 1,070 to 1,199 moved kept bytes and 1,762 to 2,144 grew,
+    // and at 64 bytes 261, 258 and 10; at each block of 1 to 7 bytes 604 to
+    // 756 cuts scanned in blocks at its cap, and at 64 bytes 100.
+    reach.check("the random texts", SmallBuffers.filter(_ < 64), refills = 1000, compactions = 500, growths = 1000)
+    reach.check("the random texts", Seq(64), refills = 150, compactions = 150, growths = 5)
+    reach.checkBlocks("the random texts", SmallBlocks.filter(_ < 64), scannedInBlocks = 300)
+    reach.checkBlocks("the random texts", Seq(64), scannedInBlocks = 50)
   }
 
   /** Long texts cut into chunks past the scan's first block, so the scans
@@ -137,6 +197,8 @@ class CsvByteParserTest {
     * once took the first row of the scan its leader merged into later. */
   @Test def longTextsCutAcrossTheScansBlocksReadAlike(): Unit = {
     val rnd = new scala.util.Random(35L)
+    val sizes = new scala.util.Random(21L)
+    val reach = new Reach
     for (_ <- 0 until 40) {
       val rows = Iterator.fill(20 + rnd.nextInt(200)) {
         Iterator.fill(1 + rnd.nextInt(4)) {
@@ -153,9 +215,18 @@ class CsvByteParserTest {
       assertEquals(byText(rows, Default, file.toString), want)
       for (_ <- 0 until 3) {
         val target = 4097L + rnd.nextInt(60000)
-        assertEquals(s"a text of ${rows.length} characters cut every $target bytes", want, cut(file, Default, target))
+        val (buffer, block) = (LongBuffers(sizes.nextInt(LongBuffers.length)), Blocks(sizes.nextInt(Blocks.length)))
+        assertEquals(s"a text of ${rows.length} characters cut every $target bytes, a buffer of $buffer and a block " +
+          s"of $block", want, cut(file, Default, target, buffer, block, reach))
       }
     }
+    // Measured on 2026-11-12: at each buffer of 1, 64 and 4,096 bytes, 381 to
+    // 454 reads refilled, 356 to 407 moved kept bytes and 364 to 454 grew; at
+    // each block of 1 to 64 bytes, 16 to 27 cuts scanned in blocks at its cap.
+    // At the default buffer none refilled: no range is past 1 MB.
+    reach.check("the long texts", LongBuffers.filter(_ < CsvByteParser.BufferBytes), refills = 200, compactions = 200,
+      growths = 200)
+    reach.checkBlocks("the long texts", SmallBlocks, scannedInBlocks = 10)
   }
 
   /** A header is the first row that is not blank, and the blank lines before
@@ -236,4 +307,77 @@ class CsvByteParserTest {
       case '\r' => "\\r"
       case c => c.toString
     }
+}
+
+object CsvByteParserTest {
+
+  /** The buffers the differentials read with: one, two and three bytes (a
+    * token of up to three bytes then straddles every refill), seven, 64, and
+    * the default. */
+  val SmallBuffers: Seq[Int] = Seq(1, 2, 3, 7, 64)
+  val Buffers: Seq[Int] = SmallBuffers :+ CsvByteParser.BufferBytes
+
+  /** The long texts' buffers: one byte, 64, 4 KB, which their rows of
+    * thousands of characters outgrow, and the default. */
+  val LongBuffers: Seq[Int] = Seq(1, 64, 4096, CsvByteParser.BufferBytes)
+
+  /** The blocks a cut's scan reads, beside the buffers. */
+  val SmallBlocks: Seq[Int] = Seq(1, 2, 3, 7, 64)
+  val Blocks: Seq[Int] = SmallBlocks :+ CsvSplit.BlockBytes
+
+  /** What the parsers of one test reached at each buffer size, and what its
+    * cuts' scans reached at each block: the guard each differential ends
+    * with, by the repo's rule that a generator's reach is asserted. */
+  final class Reach {
+    // At each buffer: the reads, and how many of them read a row again after
+    // a refill, moved the bytes they kept, and grew the buffer.
+    private val reads = mutable.Map.empty[Int, Array[Int]]
+    // At each block: the cuts, and how many scanned a chunk of more than one
+    // block at the block's cap.
+    private val cuts = mutable.Map.empty[Int, Array[Int]]
+
+    def note(buffer: Int, p: CsvByteParser): Unit = {
+      val c = reads.getOrElseUpdate(buffer, new Array[Int](4))
+      c(0) += 1
+      if (p.refills > 0) c(1) += 1
+      if (p.compactions > 0) c(2) += 1
+      if (p.growths > 0) c(3) += 1
+    }
+
+    /** A cut of a file of `size` bytes into ranges of `target`, scanned
+      * `block` bytes at a time: a file of more than one chunk is scanned, and
+      * a chunk longer than the block takes blocks at the cap. */
+    def noteCut(block: Int, size: Long, target: Long): Unit = {
+      val c = cuts.getOrElseUpdate(block, new Array[Int](2))
+      c(0) += 1
+      if (size > target && target > block) c(1) += 1
+    }
+
+    def report: String =
+      reads.toSeq.sortBy(_._1).map { case (b, c) =>
+        s"buffer $b: ${c(0)} reads, ${c(1)} refilled, ${c(2)} moved kept bytes, ${c(3)} grew"
+      }.mkString("; ") + " | " + cuts.toSeq.sortBy(_._1).map { case (b, c) =>
+        s"block $b: ${c(0)} cuts, ${c(1)} scanned in blocks at the cap"
+      }.mkString("; ")
+
+    /** Each of `buffers` read, refilled, moved kept bytes and grew in at
+      * least as many reads as given. */
+    def check(label: String, buffers: Seq[Int], refills: Int, compactions: Int, growths: Int): Unit = {
+      println(s"[csv-byte-parser] $label: $report")
+      buffers.foreach { b =>
+        val c = reads.getOrElse(b, new Array[Int](4))
+        assertTrue(s"$label: a buffer of $b refilled in ${c(1)} reads: $report", c(1) >= refills)
+        assertTrue(s"$label: a buffer of $b moved kept bytes in ${c(2)} reads: $report", c(2) >= compactions)
+        assertTrue(s"$label: a buffer of $b grew in ${c(3)} reads: $report", c(3) >= growths)
+      }
+    }
+
+    /** Each of `blocks` scanned at least `scannedInBlocks` cuts in blocks at
+      * its cap. */
+    def checkBlocks(label: String, blocks: Seq[Int], scannedInBlocks: Int): Unit =
+      blocks.foreach { b =>
+        val c = cuts.getOrElse(b, new Array[Int](2))
+        assertTrue(s"$label: a block of $b scanned ${c(1)} cuts in blocks at its cap: $report", c(1) >= scannedInBlocks)
+      }
+  }
 }

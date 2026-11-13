@@ -76,9 +76,9 @@ private[csv] final class CsvByteParser(
   private var scratch = new Array[Byte](256)
   private var scratchLen = 0
 
-  /** How often a row the buffer ended was read again from a fuller buffer,
-    * the bytes kept were moved to the buffer's start, and the buffer grew:
-    * what the tests' guards count, to show a small buffer reaches each. */
+  /** How often a row the buffer ended inside of was read again from a fuller
+    * buffer, the bytes kept were moved to the buffer's start, and the buffer
+    * grew: what the tests' guards count, to show a small buffer reaches each. */
   private[csv] var refills, compactions, growths = 0
 
   /** The row's line in the file. */
@@ -111,7 +111,8 @@ private[csv] final class CsvByteParser(
   def readRow(): Option[Array[String]] = {
     var row = parseRow()
     while (row eq NeedMore) {
-      refills += 1
+      // A row the buffer ended inside of: its bytes are kept, to read again.
+      if (limit > pos) refills += 1
       fill()
       row = parseRow()
     }

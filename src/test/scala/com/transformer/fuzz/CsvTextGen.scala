@@ -1,6 +1,7 @@
 package com.transformer.fuzz
 
 import com.transformer.core.{DataType, Field, Schema}
+import com.transformer.read.csv.CsvOptions
 
 import java.nio.charset.{Charset, StandardCharsets}
 import java.time.{Instant, LocalDate}
@@ -471,11 +472,11 @@ object CsvTextGen {
   /** `layouts` holds one per file after the first, which writes the schema's
     * order. */
   final case class InferenceCase(schema: Schema, rows: Vector[Vector[Any]], format: Format, files: Int, sampleRows: Int,
-      layouts: Vector[Layout] = Vector.empty) {
+      layouts: Vector[Layout] = Vector.empty, partitionBytes: Long = CsvOptions.DefaultPartitionBytes) {
     override def toString: String = {
       val cols = schema.fields.map(c => s"${c.name}:${c.dataType}").mkString(", ")
       val preview = rows.take(6).map(_.map(showValue).mkString("(", ", ", ")")).mkString("; ")
-      s"InferenceCase(schema=[$cols], $format, files=$files, sampleRows=$sampleRows, " +
+      s"InferenceCase(schema=[$cols], $format, files=$files, sampleRows=$sampleRows, partitionBytes=$partitionBytes, " +
         s"layouts=${layouts.mkString("[", "; ", "]")}, rows=${rows.length}: " +
         s"[$preview${if (rows.length > 6) " ..." else ""}])"
     }
@@ -516,8 +517,14 @@ object CsvTextGen {
         else (0 until width).toVector
       Layout(order, upper = shape.bool(0.3))
     }
-    InferenceCase(schema, writable, format, files, sampleRows = shape.weighted((4, 1000), (1, 1), (2, shape.between(2, 5))),
-      layouts)
+    val sampleRows = shape.weighted((4, 1000), (1, 1), (2, shape.between(2, 5)))
+    // The bytes of a file's range (plans/testing/21, W2): the default, which
+    // reads each file whole, a byte, or a few bytes to a few rows' worth, so a
+    // file is cut into ranges and each read on its own. Drawn last, so every
+    // seed draws the case it drew before.
+    val partitionBytes = shape.weighted((2, CsvOptions.DefaultPartitionBytes), (1, 1L),
+      (2, shape.between(2, 40).toLong), (1, shape.between(41, 400).toLong))
+    InferenceCase(schema, writable, format, files, sampleRows, layouts, partitionBytes)
   }
 
   // ---- 4. number text read by a CAST and by a column ------------------------------

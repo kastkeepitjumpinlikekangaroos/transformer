@@ -38,6 +38,10 @@ import scala.util.Try
   * Normalizing is allowed (`007` is written back as `7`); changing again is
   * not. Which columns changed type or value on the first pass is reported, the
   * table the README documents.
+  *
+  * Every read but the text one, which the expectations come from, cuts a file
+  * into ranges of the case's `partitionBytes` (plans/testing/21, W2), so a
+  * file read in ranges, each range on its own, must read as the whole file.
   */
 object InferenceRoundTrip {
 
@@ -45,12 +49,17 @@ object InferenceRoundTrip {
     * any value read back differently from the one written. */
   final case class Step(from: DataType, to: DataType, changedValue: Boolean)
 
-  final case class Report(steps: Seq[Step], failedAsExpected: Boolean, fixedAfterOnePass: Boolean)
+  /** What a case showed: each column's first pass, whether a value past the
+    * sample failed the read as it should, whether the second read was the
+    * first's, and how many partitions the first read had, more than the files
+    * where a file was read in ranges. */
+  final case class Report(steps: Seq[Step], failedAsExpected: Boolean, fixedAfterOnePass: Boolean, partitions: Int)
 
   def check(c: InferenceCase): Report = {
     val dir = Files.createTempDirectory("csv-infer-fuzz-")
     try {
-      val options = CsvOptions.fromMap(c.format.options).copy(inferenceSampleRows = c.sampleRows)
+      val options = CsvOptions.fromMap(c.format.options).copy(inferenceSampleRows = c.sampleRows,
+        partitionBytes = c.partitionBytes)
       val written = dir.resolve("pass1")
       val layouts = Layout(c.schema.fields.indices.toVector, upper = false) +: c.layouts
       write(written, c.schema, slices(c.rows, c.files), c.format, layouts)
@@ -92,7 +101,7 @@ object InferenceRoundTrip {
           if (!(msg.contains(file) && msg.contains(s"'$column'") && msg.contains(s"'$excerpt'") && msg.contains(t.name) &&
               msg.contains("inferred")))
             fail(s"the read failed without naming $file, column '$column', '$text' and ${t.name}: $msg")
-          Report(Nil, failedAsExpected = true, fixedAfterOnePass = false)
+          Report(Nil, failedAsExpected = true, fixedAfterOnePass = false, first.numPartitions)
 
         case None =>
           val firstRows = CsvRoundTrip.rowsOf(first)
@@ -111,7 +120,7 @@ object InferenceRoundTrip {
           compare("the third read, against the second", second.schema, CsvRoundTrip.rowsOf(second), CsvRoundTrip.rowsOf(third))
           val fixedAfterOne = second.schema == first.schema &&
             sameRows(firstRows, CsvRoundTrip.rowsOf(second))
-          Report(steps, failedAsExpected = false, fixedAfterOne)
+          Report(steps, failedAsExpected = false, fixedAfterOne, first.numPartitions)
       }
     } finally CsvRoundTrip.deleteRecursively(dir)
   }

@@ -254,8 +254,9 @@ class CsvFuzzTest {
 
   /** Coverage guard for inference, over real reads: every category of text
     * that looks like another type, every type inferred, a value past the
-    * sample that does not fit (a failed read), and enough cases that run the
-    * whole fixed point. */
+    * sample that does not fit (a failed read), enough cases that run the
+    * whole fixed point, and files read in ranges at the bytes a case draws
+    * (plans/testing/21). */
   @Test def inferenceReachesEveryCategoryAndType(): Unit = {
     val n = Props.seedCountOr(200)
     val counts = mutable.Map.empty[String, Int].withDefaultValue(0)
@@ -269,6 +270,7 @@ class CsvFuzzTest {
       val r = InferenceRoundTrip.check(c)
       if (r.failedAsExpected) counts("a value past the sample that does not fit") += 1
       else counts("the whole fixed point") += 1
+      if (r.partitions > c.files) counts("a file read in ranges") += 1
       r.steps.foreach { s =>
         counts(s"inferred ${ExprGen.kind(s.to)}") += 1
         val key = (s.from.toString, s.to.toString)
@@ -286,7 +288,8 @@ class CsvFuzzTest {
         "inferred boolean" -> n / 50, "inferred date" -> n / 50, "inferred timestamp" -> n / 50,
         "inferred string" -> n / 5,
         "a value past the sample that does not fit" -> n / 100, "the whole fixed point" -> n / 2,
-        "a later file in another column order" -> n / 20, "a later file's header in another case" -> n / 20))
+        "a later file in another column order" -> n / 20, "a later file's header in another case" -> n / 20,
+        "a file read in ranges" -> n / 10))
   }
 
   // ---- the oracles themselves ----------------------------------------------------
