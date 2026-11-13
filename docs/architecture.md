@@ -1422,6 +1422,12 @@ the public constructor takes and whose small values the tests give. Each is
 | A parquet page's bytes and rows, and a column's dictionary's bytes | `ParquetWriter.PageSizes.Default` | parquet-mr's: 1 MB (a page ends at nine tenths of it), 20,000 rows, 1 MB | `ParquetWriter`'s `pages`, and `writeAll`'s, `writeSliced`'s and `writePartitioned`'s | `parquet_roundtrip_test`'s comparison with parquet-mr's writer |
 | The bytes a spilling operator holds before it writes a run | `Spill.effectiveThresholdBytes` (`min(1 GiB, max(64 MiB, heap / 4 / parallelism))`) | that formula | `ExecutionOptions.spillThresholdBytes`, an output's `spill_threshold_bytes` | the mode differential, its meta twin, the aggregate decomposition and the slt spill modes; `SpillTest` pins the formula |
 
+Two sizes are limits, not draws, each crossed by a test of its own (W5): the
+four exponent digits `NumberText`'s fast path reads, past which a number takes
+the JDK's path (`CoreTypesTest`), and the eight packed key columns a NULL byte
+holds the bits of (`PackedBytesCodec`, `HashKeysTest` to seventeen); a top-n
+reads at most `2^(31 - SlotShift)` partitions, 131,072, refused past it.
+
 The properties that draw them, and the guards that hold each draw to its far
 side, are in [testing.md](testing.md#sizes-drawn-small).
 

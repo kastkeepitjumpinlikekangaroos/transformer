@@ -456,6 +456,31 @@ class CoreTypesTest {
     assertEquals(0L, mvs.head.totalRows)
   }
 
+  /** `NumberText`'s fast path reads an exponent of four digits at most
+    * (`1e0022` is `1e22`), and a longer one takes the JDK's path, which reads
+    * the very same double and float; an exponent of ten digits or more is no
+    * DOUBLE or FLOAT where it reads as an infinity or as a nonzero 0, and no
+    * DECIMAL past a scale an INT holds (plans/testing/21, W5: the cap's far
+    * side). */
+  @Test def anExponentPastTheFastPathsFourDigitsReadsAsTheJdkReadsIt(): Unit = {
+    for (t <- Seq("1e0022", "1e00022", "1e+0022", "15e-0003", "15e-00003", "2.5E0010", "2.5E000000000010",
+        "1e0000000001", "-7e-0000000001", "3e00000000000000000000")) {
+      assertEquals(s"DOUBLE '$t'", java.lang.Double.doubleToRawLongBits(java.lang.Double.parseDouble(t)),
+        java.lang.Double.doubleToRawLongBits(NumberText.double(t)))
+      assertEquals(s"FLOAT '$t'", java.lang.Float.floatToRawIntBits(java.lang.Float.parseFloat(t)),
+        java.lang.Float.floatToRawIntBits(NumberText.float(t)))
+    }
+    for (t <- Seq("1e9999999999", "1e2147483648", "-1e99999999999", "1e-9999999999", "1e-2147483649")) {
+      assertThrows(s"DOUBLE '$t'", classOf[RuntimeException], () => { val _ = NumberText.double(t) })
+      assertThrows(s"FLOAT '$t'", classOf[RuntimeException], () => { val _ = NumberText.float(t) })
+    }
+    // A DECIMAL's scale is an INT: 1e2147483648 is one, of scale -2^31.
+    for (t <- Seq("1e9999999999", "1e2147483649", "1e-2147483649"))
+      assertThrows(s"DECIMAL '$t'", classOf[RuntimeException], () => { val _ = NumberText.decimal(t) })
+    assertEquals(new java.math.BigDecimal("1E+22"), NumberText.decimal("1e0022"))
+    assertEquals(new java.math.BigDecimal("1E+1"), NumberText.decimal("1e0000000001"))
+  }
+
   /** `NumberText` reads a decimal of few digits by one exact multiplication
     * or division (Clinger's fast path) and every other through the JDK: both
     * must give the very double `Double.parseDouble` gives, and the very float

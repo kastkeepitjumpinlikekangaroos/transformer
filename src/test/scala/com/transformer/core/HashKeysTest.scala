@@ -191,6 +191,35 @@ class HashKeysTest {
     assertEquals(1700000000000000L, out.column(6).asInstanceOf[TimestampVector].values(0))
   }
 
+  /** Eight packed key columns share a NULL byte, a ninth begins a second and
+    * a seventeenth a third (`PackedBytesCodec`): each column's NULL is a bit of
+    * its own, read back as NULL, and two keys that differ only in which column
+    * is NULL differ (plans/testing/21, W5; the unit tests stopped at seven). */
+  @Test def packedKeysPastEightColumnsKeepEachColumnsNull(): Unit =
+    for (width <- Seq(7, 8, 9, 12, 16, 17)) {
+      val types = Array.fill[DataType](width)(DataType.IntType)
+      val schema = Schema(types.indices.map(i => Field(s"c$i", DataType.IntType)).toVector)
+      val codec = KeyCodec.forColumns(types.indices.toArray, types)
+      assertTrue(codec.isInstanceOf[PackedBytesCodec])
+      // Row r holds a NULL in column r alone, the last row none, every other
+      // cell 0.
+      val rows = width + 1
+      val b = new ColumnarBatch(schema, rows)
+      for (r <- 0 until rows; c <- 0 until width)
+        if (c == r) b.column(c).setNull(r) else b.column(c).asInstanceOf[IntVector].set(r, 0)
+      b.setNumRows(rows)
+      val keys = (0 until rows).map(r => codec.encodeFromBatch(b, r))
+      assertEquals(s"$width columns: a key a NULL's place", rows, keys.distinct.size)
+      assertEquals(s"$width columns: a key is itself", keys(width - 1), codec.encodeFromBatch(b, width - 1))
+      val out = new ColumnarBatch(schema, rows)
+      out.setNumRows(rows)
+      keys.indices.foreach(r => codec.decode(keys(r), out, 0, r))
+      for (r <- 0 until rows; c <- 0 until width) {
+        assertEquals(s"$width columns, row $r, column $c NULL", c == r, out.column(c).isNull(r))
+        if (c != r) assertEquals(0, out.column(c).asInstanceOf[IntVector].values(r))
+      }
+    }
+
   @Test def packedNullsGroupTogether(): Unit = {
     val schema = Schema(Field("x", DataType.LongType), Field("y", DataType.IntType))
     val codec = KeyCodec.forColumns(Array(0, 1), Array[DataType](DataType.LongType, DataType.IntType))
