@@ -550,13 +550,26 @@ private[parquet] object ColumnChunkReader {
       val bytes = groups * bitWidth
       var src = buf
       var at = pos
+      // The block's values whose bits its page holds: all of them, but where
+      // the page stops short of the block.
+      var held = groups * 8
       if (pos + bytes > limit) {
-        // The last run of a page may stop short of its last group's bytes;
-        // the bits past the data read as zeros, as parquet-mr reads them.
+        // The last run of a page may stop short of its last group's bytes,
+        // the padding past its last value, which some writers leave off: the
+        // values whose bits the page holds are read, and the run ends with
+        // the page, so reading a value past them fails as data that ends
+        // before its values. Read as zeros, as parquet-mr reads them, such
+        // values were never written: a column whose page parquet-mr's reader
+        // handed over without its last bytes read rows 8 to 24 as its
+        // dictionary's first value (plans/testing/23, P1). A width of 0 needs
+        // no bytes, so a short block has a width of 1 or more.
+        val present = math.max(0, limit - pos)
         src = new Array[Byte](bytes)
-        System.arraycopy(buf, pos, src, 0, math.max(0, limit - pos))
+        System.arraycopy(buf, pos, src, 0, present)
         at = 0
         pos = limit
+        held = present * 8 / bitWidth
+        groupsLeft = groups
       } else pos += bytes
       if (bitWidth == 0) java.util.Arrays.fill(unpacked, 0, groups * 8, 0)
       else {
@@ -567,7 +580,7 @@ private[parquet] object ColumnChunkReader {
       }
       groupsLeft -= groups
       unpackedPos = 0
-      unpackedLimit = groups * 8
+      unpackedLimit = held
     }
   }
 

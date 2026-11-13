@@ -1224,9 +1224,11 @@ new CsvReader(files, CsvOptions(header = false, inferSchema = false, columns = S
   refused before anything is allocated for it, naming the size and the
   option. A read that runs out of heap is refused naming the file, the column
   and the row group (`... reading it needs more memory than the heap has;
-  give the JVM more heap with -Xmx`). A page without a CRC has no check of
-  its values: a value byte changed after it was written reads as another
-  value.
+  give the JVM more heap with -Xmx`). A run of values a page's bytes stop
+  short of is refused, where its missing values read as zeros (parquet-mr's
+  reader hands over a page that runs past its chunk without the bytes past
+  it). A page without a CRC has no check of its values: a value byte changed
+  after it was written reads as another value.
 - A page whose header carries a CRC is checked against it, and one whose
   bytes do not match fails the read, naming the file, the column and the row
   group (`... column 'c', row group 0: a page does not match its checksum`):

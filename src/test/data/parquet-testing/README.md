@@ -90,14 +90,16 @@ reader, vendored for plans/testing/23 (W4), every one held to a line of
   `corrupt` (24), `afl` (8), `oob_gzip` (8, four of them gzip files, not
   parquet) and `invalid_decimal` (6). 0.34 MB.
 
-Their lines are `reads <rows>` (19: the file reads that many rows, `COUNT(*)`
+Their lines are `reads <rows>` (18: the file reads that many rows, `COUNT(*)`
 as many; their values, a fuzzer's, are held to no other reader) or a refusal,
 `refused by-design <id>` (40) where a ledger rule refuses it, else `refused
-<text>` (163), each in the reader's words. Before plans/testing/23 one of them
+<text>` (164), each in the reader's words. Before plans/testing/23 one of them
 (`duckdb/broken/crafted_rowgroup_huge_columns.parquet`) ran the reader's heap
 out; every other file was read or refused as it is now, and the three of
 `duckdb/oob_gzip/` whose gzip members end without their trailer read as they
-did. The 222 files are 4.1 MB, within the 5 MB plans/testing/23 allowed them
+did. `duckdb/corrupt/rle_truncated_literal_run.parquet`, whose bit-packed run
+of booleans runs past its page, read with the missing values false, as DuckDB
+reads it, and is refused now (W6), as pyarrow refuses it. The 222 files are 4.1 MB, within the 5 MB plans/testing/23 allowed them
 (its decision 3, taken as recommended while the user was away (2026-11-10),
 not yet confirmed), apart from plans/testing/13's budget above.
 

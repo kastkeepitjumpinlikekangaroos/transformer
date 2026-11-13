@@ -100,6 +100,34 @@ class PageDecoderTest {
       compare(chunk, s"BIT_PACKED levels, ${column.physical} $encoding seed=$seed")
     }
 
+  /** A bit-packed run whose page ends before the values it gives: the
+    * values whose bits the page holds read, and the next one fails as data
+    * that ends before its values, where the bits past the page read as
+    * zeros, values never written. Its last group cut short of its padding
+    * alone still reads every value (`RunShape.CutShort` above). parquet-mr's
+    * reader handed over a page so cut (plans/testing/23, P1: its
+    * `WorkaroundChunk` reads the bytes a page runs past its chunk into a
+    * buffer it never flips, so the page holds none of them), and the
+    * decoder read its rows 8 to 24 as the dictionary's first value. */
+  @nowarn("cat=deprecation")
+  @Test def aBitPackedRunPastItsPageReadsOnlyTheValuesItHolds(): Unit = {
+    // 25 indices at 5 bits in a run of four groups (20 bytes), of which the
+    // page holds the first group's 5 bytes.
+    val indices = Array.tabulate(25)(i => (i * 7 + 3) % 32)
+    val e = new RunLengthBitPackingHybridEncoder(5, 64, 1 << 20, Alloc)
+    indices.foreach(e.writeInt)
+    val run = e.toBytes.toByteArray
+    assertEquals(9, run(0).toInt)
+    val dictionary = Some(dictionaryOf(Int32, (0 until 32).map(i => i * 100)))
+    def page(bytes: Array[Byte]) = Chunk.raw(Int32, optional = false, Encoding.RLE_DICTIONARY, 25,
+      Array[Byte](5) ++ bytes, dictionary = dictionary)
+    assertEquals(indices.map(i => Some(i * 100)).toVector, decode(page(run), 25, batch = 64))
+    assertEquals(indices.take(8).map(i => Some(i * 100)).toVector, decode(page(run.take(6)), 8, batch = 64))
+    val thrown = try { decode(page(run.take(6)), 25, batch = 64); null } catch { case e: ParquetReader.Malformed => e }
+    assertNotNull("the rows past the page's bytes were read", thrown)
+    assertEquals("rle-ends", thrown.guard)
+  }
+
   /** Each of the decoder's checks, made to fire by a page built by hand:
     * the reader refuses it in its own words, naming what the page gives,
     * which the refusal of the file says. A check the format cannot reach is

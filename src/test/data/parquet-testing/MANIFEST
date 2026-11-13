@@ -103,7 +103,7 @@ data/list_columns.parquet refused by-design refused-parquet-nested
 data/lz4_raw_compressed.parquet reads 4 expect/data/lz4_raw_compressed.parquet.csv
 data/map_no_value.parquet refused by-design refused-parquet-nested
 data/nan_in_stats.parquet reads 2 expect/data/nan_in_stats.parquet.csv
-data/nation.dict-malformed.parquet refused column 'name', row group 0: a page does not decode: its page of 28 bytes at byte 438 runs past its column chunk's end, at byte 451  # held: pyarrow reads its 25 rows; parquet-mr reads its column 'name' alone wrong
+data/nation.dict-malformed.parquet refused column 'name', row group 0: a page does not decode: its page of 28 bytes at byte 438 runs past its column chunk's end, at byte 451  # held: pyarrow reads its 25 rows; its column 'name' read alone is refused too, where it read rows 8 to 24 wrong (plans/testing/23, W6)
 data/nested_lists.snappy.parquet refused by-design refused-parquet-nested
 data/nested_maps.snappy.parquet refused by-design refused-parquet-nested
 data/nested_structs.rust.parquet refused by-design refused-parquet-nested
@@ -356,7 +356,7 @@ duckdb/corrupt/int96_struct_time_past_day.parquet reads 1
 duckdb/corrupt/list_short_output.parquet refused by-design refused-parquet-nested
 duckdb/corrupt/metadata_column_count_mismatch.parquet refused column 'y', row group 1: a page does not decode
 duckdb/corrupt/page_index_row_count_overflow.parquet reads 4
-duckdb/corrupt/rle_truncated_literal_run.parquet reads 139264
+duckdb/corrupt/rle_truncated_literal_run.parquet refused column 'b', row group 0: a page does not decode: RLE / bit-packed data ends before its values  # a bit-packed run of its booleans runs past its page; pyarrow refuses it too (Unexpected end of stream), DuckDB reads the missing bits as false, as this reader did (plans/testing/23, W6)
 duckdb/corrupt/v2_is_compressed_direct_copy_overflow.parquet reads 10
 duckdb/corrupt/variant_null_metadata_read.parquet refused by-design refused-parquet-type
 duckdb/invalid_decimal/dec_p0.parquet refused by-design refused-parquet-annotation

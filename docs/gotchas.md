@@ -3307,6 +3307,14 @@ Every size is checked against the bytes that can hold it first now
   (decision 1). Hadoop's codecs read the header's size of a page and dropped
   the rest; a page that decompresses to more than its header gives is
   refused, as Arrow refuses it.
+- **A bit-packed run past its page read as zeros.** The decoder, as
+  parquet-mr's, read the bits of a run its page's bytes do not hold as
+  zeros, values never written: a page may leave off its last group's
+  padding, but not its values. It reads the values the bytes hold, and a value
+  past them fails as data that ends before its values (W6, and P1 below).
+  DuckDB's `corrupt/rle_truncated_literal_run.parquet` read so (139,264 rows,
+  the missing booleans false, as DuckDB reads it) and is refused now, as
+  pyarrow refuses it.
 - **A dictionary's arrays were made at its header's count**, before a value
   was read (`ChunkDictionary`): four bytes a value at least, against its
   page's bytes, now.
@@ -3671,7 +3679,21 @@ test fails if that answer changes.
   it, and refuse a chunk whose pages run past it, naming the column
   (recommended: the wrong answer becomes a refusal, at the cost of walking a
   chunk's page headers, which parquet-mr reads anyway); read past the stated
-  length as pyarrow does; or keep it.
+  length as pyarrow does; or keep it. Measured again by
+  [plans/testing/23](../plans/testing/23-malformed-parquet.md) (W6): the
+  wrong answer was still there, and was half the engine's own. parquet-mr's
+  `WorkaroundChunk` reads the 15 bytes a page runs past its chunk into a
+  buffer it never flips, so the page it hands over holds none of them
+  (`BytesInput.from` counts each buffer's remaining bytes), and the engine's
+  decoder, as parquet-mr's, read the bit-packed indices those bytes held as
+  zeros, index 0, `ALGERIA`. The decoder reads only the values a page's bytes
+  hold now (`RleHybrid.unpackBlock`), so `SELECT name FROM t` is refused
+  (`... column 'name', row group 0: a page does not decode: RLE / bit-packed
+  data ends before its values`) as the whole file is, and no read gives a
+  wrong answer; pyarrow, which pads every chunk of a file this old writer
+  wrote (Arrow's PARQUET-816 workaround), reads its 25 rows. Which of the
+  first two options, the refusal or reading past the stated length as
+  pyarrow does, is still the user's.
 - **P2. `LZ4` written as bare blocks is refused** (`non_hadoop_lz4_compressed.parquet`):
   early parquet-cpp wrote `LZ4` pages without Hadoop's framing, which Hadoop's
   codec reads as a corrupt frame, so the page does not decode; pyarrow tries

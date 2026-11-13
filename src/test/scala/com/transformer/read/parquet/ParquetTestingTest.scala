@@ -93,6 +93,34 @@ class ParquetTestingTest {
     }
   }
 
+  /** parquet-testing's `nation.dict-malformed.parquet` gives its column
+    * `name` a chunk 15 bytes shorter than its pages, which leave out its
+    * data page's last bytes. Read alone, `name` was the last chunk read, and
+    * parquet-mr's reader reads its page on past the chunk's end into a buffer
+    * it never flips, so the page held none of those bytes, and the decoder
+    * read the bit-packed indices they held as zeros: rows 8 to 24 read as
+    * `ALGERIA`, where pyarrow reads `INDIA`, `INDONESIA` and the rest
+    * (plans/testing/13's P1, measured again by plans/testing/23, W6). The
+    * column alone is refused now, as the whole file is; pyarrow, padding
+    * every chunk for files of this writer, reads it. */
+  @Test def theMalformedDictionaryFilesColumnAloneIsRefusedNotMisread(): Unit = {
+    val file = Root.resolve("data/nation.dict-malformed.parquet")
+    val catalog = new Catalog
+    catalog.register("t", ParquetReader.fromPath(file.toString))
+    val thrown =
+      try { SqlEngine.execute("SELECT name FROM t", catalog, ExecutionOptions.Default).batches.foreach(_ => ()); null }
+      catch { case e: IllegalArgumentException => e }
+    assertNotNull("the column was read", thrown)
+    assertTrue(thrown.getMessage, thrown.getMessage.startsWith("Parquet file '") && thrown.getMessage.endsWith(
+      "nation.dict-malformed.parquet' column 'name', row group 0: a page does not decode: " +
+        "RLE / bit-packed data ends before its values"))
+    // The other columns, which their chunks hold whole, read as pyarrow reads them.
+    val keys = SqlEngine.execute("SELECT nation_key, region_key FROM t", catalog, ExecutionOptions.Default).batches
+      .flatMap(b => (0 until b.numRows).map(r => (b.column(0).getBoxed(r), b.column(1).getBoxed(r)))).toVector
+    assertEquals((0 until 25).toVector, keys.map(_._1))
+    assertEquals(Vector(0, 1, 1, 1, 4, 0, 3, 3, 2, 2, 4, 4, 2, 4, 0, 0, 0, 1, 2, 3, 4, 2, 3, 3, 1), keys.map(_._2))
+  }
+
   /** A pushed predicate answers as the unpushed one over each file that
     * reads (plans/testing/22, W3). Other programs wrote these files, so
     * their statistics are as their writers leave them: pyarrow's with NaN
