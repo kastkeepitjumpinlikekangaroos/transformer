@@ -801,7 +801,8 @@ it names.
    `part-*`, `_*` and `.*` files, all but `_run.json`.
 4. **Stage** (`write`). Each partition writes its part under a hidden temp
    name, `.<part>.<nanos>.tmp` for CSV and `.<part>.<nanos>.tmp.parquet` for
-   parquet. A writer's `finish()` flushes and closes without renaming.
+   parquet; a parquet partition with no rows, no batch or only empty ones,
+   writes none. A writer's `finish()` flushes and closes without renaming.
 5. **Commit.** Once every partition has succeeded, `writePartitioned` renames
    each staged file to its part name (`commit()`), in partition order, and
    returns the names it committed (`core.WrittenParts`). An all-empty parquet

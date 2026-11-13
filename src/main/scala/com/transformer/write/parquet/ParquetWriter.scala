@@ -539,18 +539,22 @@ object ParquetWriter {
         // 98% of row groups) leave most partitions empty after the upstream
         // operator drains; emitting them as zero-row part-files costs an
         // open/write/close round-trip here AND forces downstream readers
-        // to open + parse each empty footer. The hasNext peek runs the
-        // partition's full scan-+-filter-+-project chain to first non-zero
-        // batch (or end-of-stream), so the work is the same — we just skip
-        // the file IO when nothing survived.
-        if (!it.hasNext) return 0L
+        // to open + parse each empty footer. Reading to the first batch with
+        // rows runs the partition's full scan-+-filter-+-project chain to
+        // that batch (or end-of-stream), so the work is the same — we just
+        // skip the file IO when nothing survived. A batch of no rows is no
+        // row: a partition whose batches are all empty writes no part.
+        var first: ColumnarBatch = null
+        while (first == null && it.hasNext) {
+          val b = it.next()
+          if (b.numRows > 0) first = b
+        }
+        if (first == null) return 0L
         val w = new ParquetWriter(targetDir.resolve(partName(i)), schema, options, pages)
         writers(i) = w
-        var first = true
-        while (it.hasNext) {
-          w.write(it.next())
-          if (first) { first = false; Faults.at(Faults.FirstBatch) }
-        }
+        w.write(first)
+        Faults.at(Faults.FirstBatch)
+        while (it.hasNext) w.write(it.next())
         w.finish()
       }
     }

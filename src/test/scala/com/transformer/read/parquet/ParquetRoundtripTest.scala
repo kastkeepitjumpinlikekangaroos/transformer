@@ -602,6 +602,26 @@ class ParquetRoundtripTest {
     }
   }
 
+  /** A partition whose batches hold no rows writes no part, as one with no
+    * batch writes none (plans/testing/25, found by its property at seed 1):
+    * a part was opened at a partition's first batch, rows or none, so a
+    * partition of empty batches left a part of no row group. */
+  @Test def aPartitionWhoseBatchesHoldNoRowsWritesNoPart(): Unit = {
+    val schema = Schema(Field("v", DataType.IntType))
+    def batch(v: Int): ColumnarBatch = makeBatch(schema, Seq(Seq(v)))
+    def empty: ColumnarBatch = makeBatch(schema, Seq.empty)
+    val dir = Files.createTempDirectory("pq-empty-batches-")
+    assertEquals(WrittenParts(Vector("part-00000.parquet", "part-00002.parquet"), 2L),
+      TParquetWriter.writePartitioned(dir, schema,
+        IndexedSeq(Iterator(empty, batch(1)), Iterator(empty, empty), Iterator(batch(3), empty))))
+    assertEquals(Seq("part-00000.parquet", "part-00002.parquet"), filesIn(dir))
+    assertEquals(Seq(1, 3), collectRows(ParquetReader.fromPath(dir.toString)).map(_("v")))
+    val none = Files.createTempDirectory("pq-all-empty-batches-")
+    assertEquals(WrittenParts(Vector("part-00000.parquet"), 0L),
+      TParquetWriter.writePartitioned(none, schema, IndexedSeq(Iterator(empty), Iterator(empty, empty))))
+    assertEquals(Seq("part-00000.parquet"), filesIn(none))
+  }
+
   /** A size below 1 is refused as it is given (decision 3). */
   @Test def aPageSizeBelowOneIsRefused(): Unit = {
     def refused(make: => Any): String = assertThrows(classOf[IllegalArgumentException], () => { val _ = make }).getMessage

@@ -3398,6 +3398,14 @@ footer as written. Its first seeds found:
   of their numbers; the list keeps its entries, so the footer keeps its length
   and is written where it lies (`ParquetRoundtripTest.theSameRowsAreTheSameBytesInEveryJvm`,
   three other JVMs writing the same file).
+- **A partition of empty batches wrote a part of no row group.**
+  `ParquetWriter.writePartitioned` writes a part file a partition that has
+  rows, and opened one at a partition's first batch, rows or none, so a
+  partition whose batches were all empty left a header-only part beside the
+  others (seed 1). It now reads to a partition's first batch with rows, as it
+  read to its first batch; FilterExec drops the batches it empties, so no
+  query of the examples met it
+  (`ParquetRoundtripTest.aPartitionWhoseBatchesHoldNoRowsWritesNoPart`).
 
 ## What the literature oracles held out (2026-11-02, held for the user)
 
