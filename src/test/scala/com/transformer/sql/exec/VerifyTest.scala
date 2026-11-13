@@ -151,18 +151,21 @@ class VerifyTest {
         case other => fail(s"$sql: no case here for ${other.getClass}"); Nil
       }
       children.foldLeft(Set[Class[_]](op.getClass))((acc, c) => acc ++ operators(c, sql))
+    // Under --config=scramble the copy of an operator's output is made after
+    // its check, around it.
+    case s: ScrambledPlan => operators(s.underlying, sql)
     case other => fail(s"$sql: ${other.getClass.getSimpleName} is not verified"); Set.empty
   }
 
   /** Every class in the exec package that is a [[PhysicalPlan]] and not a
-    * wrapper: the operators the planner can build. */
+    * [[PlanWrapper]]: the operators the planner can build. */
   private def operatorClasses: Set[Class[_]] = {
     val jar = new java.util.jar.JarFile(new java.io.File(classOf[PhysicalPlan].getProtectionDomain.getCodeSource.getLocation.toURI))
     try jar.entries().asScala.map(_.getName)
       .filter(n => n.startsWith("com/transformer/sql/exec/") && n.endsWith(".class") && !n.contains("$"))
       .map(n => Class.forName(n.stripSuffix(".class").replace('/', '.')))
       .filter(c => classOf[PhysicalPlan].isAssignableFrom(c) && !c.isInterface &&
-        c != classOf[MeteredPlan] && c != classOf[VerifiedPlan])
+        !classOf[PlanWrapper].isAssignableFrom(c))
       .toSet
     finally jar.close()
   }

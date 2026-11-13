@@ -159,6 +159,13 @@ rows were counted as NULL keys in its `keyNullCount` (plans/testing/27's
 finding 8, fixed). A bitset found empty means a column with no NULL in its
 rows; one that is not empty may still have none there, and a loop that skips
 the per-row test only when the bits are empty stays right either way.
+`--config=scramble` (`core/Scramble`, docs/testing.md) holds every operator
+to this: the plan walk that `--config=verify` uses hands each operator a copy
+of every input batch (`PhysicalPlanner`'s `ScrambledPlan`, made after the
+batch's check) whose NULL slots and three slots past the rows hold values at
+their types' edges, every other batch with NULL bits set past its rows too;
+the fuzzers and `slt_test` read their tables in a scrambled layout as well.
+Its first run over the whole suite found no operator that reads either.
 
 An operator that evaluates an `Expr` at one row calls `eval(batch, row)` on
 the batch the row is in, as a window does at a row of the chunk holding it;

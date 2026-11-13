@@ -130,6 +130,24 @@ object DataGen {
     def withEmptyPartitions(numPartitions: Int, batchRows: Int): MaterializedView =
       reshape(emptyInterleavedSizes(rows.length, numPartitions), batchRows)
 
+    /** [[evenPartitions]] with each batch a scrambled copy ([[Scramble.copy]],
+      * plans/testing/27, W1): the same rows, values at their types' edges
+      * under every NULL bit and in slots past the rows, a capacity above the
+      * row count, and every other batch NULL past its rows too, so a reader
+      * that reads a NULL slot or past the rows, or stops at no row count,
+      * answers otherwise than the baseline. */
+    def scrambled(numPartitions: Int, batchRows: Int): MaterializedView = {
+      val laid = evenPartitions(numPartitions, batchRows)
+      var ordinal = 0
+      new MaterializedView(schema, (0 until laid.numPartitions).map { p =>
+        laid.readPartition(p).map { b =>
+          val copy = Scramble.copy(b, staleBits = ordinal % 2 == 1)
+          ordinal += 1
+          copy
+        }.toIndexedSeq
+      })
+    }
+
     override def toString: String = {
       val cols = schema.fields.map(f => s"${f.name}:${f.dataType}").mkString(", ")
       val preview = rows.take(6).map(renderRow).mkString("; ")

@@ -189,7 +189,7 @@ class ChecksTest {
   @Test def theConfigurationsAreTheBazelrcs(): Unit = {
     val bazelrc = Files.readString(Paths.get(".bazelrc"), StandardCharsets.UTF_8)
     assertEquals(Vector("batch1", "batch2", "sharded", "serial", "zone", "hashzero", "verify", "leaks", "chaos",
-      "metamorphic"), Catalog.configurations(bazelrc))
+      "metamorphic", "scramble"), Catalog.configurations(bazelrc))
     assertEquals(Some(1L), Catalog.configurationSeed(bazelrc, "chaos"))
     assertEquals(Some(1L), Catalog.configurationSeed(bazelrc, "metamorphic"))
     assertEquals(None, Catalog.configurationSeed(bazelrc, "batch1"))

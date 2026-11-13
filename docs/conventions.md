@@ -470,6 +470,19 @@ specific traps.
   (a GROUP BY's batch, one aggregate at a time): primitive states override;
   everything else loops the default per-row `updateAt`. See
   [architecture.md §5c](architecture.md#5c-vectorized-aggregate-state-updates-no-group-by-fast-path).
+- **A reader reads no NULL slot and nothing past a batch's rows.** A NULL
+  row's value slot holds anything, and a vector's arrays and NULL bits past
+  its batch's rows hold anything (architecture §2; decisions 2 (a) and 3 (a)
+  of plans/testing/27): read a value only at a row that is not NULL, or where
+  what the slot holds cannot change the answer (a comparison computed over
+  every row and made false at its NULL rows afterwards), and stop every loop
+  over an array and every reading of a bitset at the row count. A bitset's
+  `cardinality`, `length` and `isEmpty` count bits past the rows: a loop may
+  skip its per-row test when the bits are empty, but a count is taken of the
+  rows' bits alone (`HashPartitioner.shardsOf` counted stale bits as NULL
+  keys). `--config=scramble` and the scrambled layout of the differentials
+  and of `slt_test` hold every operator to it, with values at their types'
+  edges in those slots.
 - **Anything that ORDERS values compares through the one total order,
   wherever it lives.** Boxed: `Ops.cmp`. Primitive `double` slot:
   `Ops.floatCompare`, the same order without the boxing (`MinMaxState` keeps

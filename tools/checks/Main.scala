@@ -15,7 +15,7 @@ object Main {
 
   private val Usage =
     """usage: tools/checks/checks <command> [options]
-      |  run <check>...         default, a configuration of .bazelrc (batch1, ..., chaos, metamorphic),
+      |  run <check>...         default, a configuration of .bazelrc (batch1, ..., metamorphic, scramble),
       |                         campaign:<name>, examples, or all of them
       |      --seed N           a campaign's base seed (by default the seed of the day), or chaos's or
       |                         metamorphic's seed (by default .bazelrc's)

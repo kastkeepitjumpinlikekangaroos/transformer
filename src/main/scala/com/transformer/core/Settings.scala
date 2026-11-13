@@ -133,13 +133,19 @@ object Settings {
     _.map(s => s.toLongOption.getOrElse(throw new IllegalArgumentException(
       s"transformer.metamorphic must be a whole number, a seed, not '$s'"))))
 
+  /** Every operator's input handed to it as a copy whose NULL slots and
+    * slots past the rows hold values at their types' edges (`Scramble`,
+    * `--config=scramble`, plans/testing/27). Internal: it only slows a query
+    * that answers right. */
+  val Scramble: Setting[Boolean] = new Setting[Boolean]("transformer.scramble", "false", flag)
+
   /** Every setting a user sets, in README's order. */
   val All: Seq[Setting[_]] = Seq(BatchCapacity, Parallelism, ShardCount, ShardMinSize, BroadcastThreshold,
     MetricsEnabled, ForceSpill, SpillDir, HashZero, Verify, AuditLeaks, ChaosSeed, Fault)
 
   /** Every internal setting, which docs/testing.md lists and README's table
     * leaves out. */
-  val Internal: Seq[Setting[_]] = Seq(MetamorphicSeed)
+  val Internal: Seq[Setting[_]] = Seq(MetamorphicSeed, Scramble)
 
   /** Every setting, documented and internal. */
   val Every: Seq[Setting[_]] = All ++ Internal

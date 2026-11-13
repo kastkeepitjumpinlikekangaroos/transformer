@@ -19,7 +19,8 @@ import scala.collection.mutable
   *
   * A mode varies what the query text cannot: the tables' physical layout (one
   * row per batch, several partitions with empty ones between, parquet files
-  * read back through the reader's pushdown), the execution options (spill at a
+  * read back through the reader's pushdown, batches holding anything under
+  * their NULL bits and past their rows), the execution options (spill at a
   * threshold each query draws, metrics), and how much of the logical optimizer runs
   * (none of it, or each pass alone). The planner's JVM-wide gates (sharding,
   * the pool's parallelism, the batch capacity every operator emits) are read
@@ -46,6 +47,12 @@ object Modes {
       * position. A query that selects `*` is not run in it, since the star
       * returns the columns in their stored order ([[Mode.runs]]). */
     case object Permuted extends Layout
+    /** Two partitions of three-row batches, each a scrambled copy
+      * (`DataGen.Dataset.scrambled`, plans/testing/27): values at their
+      * types' edges under every NULL bit and in slots past the rows, and in
+      * every other batch NULL bits past the rows, so an operator that reads
+      * either answers otherwise. */
+    case object Scrambled extends Layout
   }
 
   sealed trait Optimizer
@@ -126,6 +133,7 @@ object Modes {
     Mode("metrics", Layout.Split(2, 3, gaps = false), ExecutionOptions(metricsEnabled = true), Optimizer.Full),
     Mode("parquet", Layout.Parquet(3), ExecutionOptions.Default, Optimizer.Full),
     Mode("permuted-columns", Layout.Permuted, ExecutionOptions.Default, Optimizer.Full),
+    Mode("scrambled", Layout.Scrambled, ExecutionOptions.Default, Optimizer.Full),
     Mode("optimizer-off", Layout.Single, ExecutionOptions.Default, Optimizer.Off),
     Mode("filter-pushdown-only", Layout.Split(2, 2, gaps = false), ExecutionOptions.Default, Optimizer.FilterPushdownOnly),
     Mode("projection-pushdown-only", Layout.Split(2, 2, gaps = false), ExecutionOptions.Default, Optimizer.ProjectionPushdownOnly),
@@ -272,6 +280,7 @@ object Modes {
         case Layout.Single => data.singlePartition()
         case Layout.Split(p, b, false) => data.evenPartitions(p, b)
         case Layout.Split(p, b, true) => data.withEmptyPartitions(p, b)
+        case Layout.Scrambled => data.scrambled(2, 3)
         case Layout.Permuted =>
           val n = t.schema.length
           val fields = (0 until n).reverse.flatMap { c =>

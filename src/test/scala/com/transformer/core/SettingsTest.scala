@@ -47,7 +47,7 @@ class SettingsTest {
     assertEquals(Scheduler.parallelism, ShardCount.parse(None))
     assertEquals(Long.MaxValue, ShardMinSize.parse(None))
     assertEquals(1000000L, BroadcastThreshold.parse(None))
-    Seq(MetricsEnabled, ForceSpill, HashZero, Verify, AuditLeaks).foreach(s => assertFalse(s.property, s.parse(None)))
+    Seq(MetricsEnabled, ForceSpill, HashZero, Verify, AuditLeaks, Scramble).foreach(s => assertFalse(s.property, s.parse(None)))
     assertEquals(System.getProperty("java.io.tmpdir") + "/transformer-spill", SpillDir.parse(None))
     assertEquals(None, ChaosSeed.parse(None))
     assertEquals(None, Fault.parse(None))

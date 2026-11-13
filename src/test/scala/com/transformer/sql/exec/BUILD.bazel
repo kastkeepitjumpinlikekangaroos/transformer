@@ -60,6 +60,28 @@ scala_junit_test(
     ],
 )
 
+# --config=scramble: a scrambled copy holds its batch's rows and values at
+# their types' edges under each NULL bit and past the rows (Scramble), and the
+# plan walk hands every operator the planner builds its input so copied, each
+# answering as it does unscrambled (plans/testing/27, W1). Runs scrambled, with
+# every breaker sharded so the planner builds every operator it has.
+scala_junit_test(
+    name = "scramble_test",
+    srcs = ["ScrambleTest.scala"],
+    suffixes = ["Test"],
+    jvm_flags = [
+        "-Dtransformer.scramble=true",
+        "-Dtransformer.scheduler.shard_min_size=1",
+        "-Dtransformer.scheduler.broadcast_threshold=1",
+        "-Dtransformer.scheduler.shard_count=4",
+    ],
+    deps = [
+        "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/sql/exec",
+        "@maven//:junit_junit",
+    ],
+)
+
 # Every key hash 0 and every breaker sharded four ways: each operator keyed by
 # a hash tells keys apart by their values (KeyHash; --config=hashzero runs the
 # whole suite so).

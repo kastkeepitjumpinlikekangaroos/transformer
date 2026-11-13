@@ -1,6 +1,6 @@
 package com.transformer.sql.exec
 
-import com.transformer.core.{BatchInvariants, CatalogView, Closing, ColumnarBatch, DataType, ExecutionOptions, Schema}
+import com.transformer.core.{BatchInvariants, CatalogView, Closing, ColumnarBatch, DataType, ExecutionOptions, Schema, Scramble}
 import com.transformer.core.metrics.{MeteredIterator, MetricsNode}
 import com.transformer.read.parquet.ParquetReader
 import com.transformer.sql.plan._
@@ -25,7 +25,9 @@ import scala.collection.mutable
   * untouched. Use [[planWithMetrics]] when the caller wants both the wrapped
   * tree and the root [[MetricsNode]] for snapshotting after the iterator
   * drains. Under `--config=verify` ([[BatchInvariants]]) the same walk wraps
-  * every operator in a [[VerifiedPlan]], which checks each batch it emits.
+  * every operator in a [[VerifiedPlan]], which checks each batch it emits,
+  * and under `--config=scramble` ([[Scramble]]) in a [[ScrambledPlan]], which
+  * hands each batch on as a copy holding anything where its rows leave room.
   */
 /** The nested-loop guard's refusal ([[PhysicalPlanner]]): a join with no
   * equality between its sides over inputs too large to pair. Which joins have
@@ -52,15 +54,16 @@ object PhysicalPlanner {
   def planWithMetrics(logical: LogicalPlan, opts: ExecutionOptions): (PhysicalPlan, Option[MetricsNode]) =
     decorate(planInner(logical, opts), opts.metricsEnabled)
 
-  /** `raw` as it runs: as it is when neither metrics nor
-    * [[BatchInvariants.enabled]] asks for a wrap, and otherwise rebuilt by
-    * the plan walk ([[Walk]]) with every operator metered when `metrics`
-    * and verified under `--config=verify`. The metrics tree's root comes
-    * back when `metrics`. */
+  /** `raw` as it runs: as it is when neither metrics,
+    * [[BatchInvariants.enabled]] nor [[Scramble.enabled]] asks for a wrap,
+    * and otherwise rebuilt by the plan walk ([[Walk]]) with every operator
+    * metered when `metrics`, verified under `--config=verify` and its output
+    * scrambled under `--config=scramble`. The metrics tree's root comes back
+    * when `metrics`. */
   private[exec] def decorate(raw: PhysicalPlan, metrics: Boolean): (PhysicalPlan, Option[MetricsNode]) =
-    if (!metrics && !BatchInvariants.enabled) (raw, None)
+    if (!metrics && !BatchInvariants.enabled && !Scramble.enabled) (raw, None)
     else {
-      val (wrapped, node) = new Walk(raw, metrics, BatchInvariants.enabled)(raw)
+      val (wrapped, node) = new Walk(raw, metrics, BatchInvariants.enabled, Scramble.enabled)(raw)
       (wrapped, Option(node))
     }
 
@@ -557,9 +560,9 @@ object PhysicalPlanner {
   //   3. Substitute each operator's children with their wrapped selves, so
   //      that when the parent operator pulls from `child.execute(p)` the
   //      iterator it sees is the wrapped one.
-  //   4. Wrap the operator itself, in a MeteredPlan with metrics and a
-  //      VerifiedPlan under verify, so the parent (or the SqlEngine, at the
-  //      root) reads wrapped output.
+  //   4. Wrap the operator itself, in a MeteredPlan with metrics, a
+  //      VerifiedPlan under verify and a ScrambledPlan under scramble, so the
+  //      parent (or the SqlEngine, at the root) reads wrapped output.
   //
   // Disabled-path discipline: with neither on, the only added cost is the
   // branch in [[decorate]]. No allocation, no traversal, no override calls
@@ -570,7 +573,7 @@ object PhysicalPlanner {
     * wrapped root plus its root metrics node. Pre-order ids, so they match the
     * natural read order of `_perf.json`. */
   private[exec] def wrapWithMetrics(root: PhysicalPlan): (PhysicalPlan, MetricsNode) =
-    new Walk(root, metrics = true, verify = false)(root)
+    new Walk(root, metrics = true, verify = false, scramble = false)(root)
 
   /** Per-operator counter name array used to size [[MetricsNode]] at wrap
     * time. Each operator that owns custom counters exposes an
@@ -588,15 +591,17 @@ object PhysicalPlanner {
   }
 
   /** One walk of a raw plan `root`, wrapping every operator: in a
-    * [[MeteredPlan]] when `metrics`, in a [[VerifiedPlan]] when `verify`.
-    * Applied to an operator, it gives the operator rebuilt over its wrapped
-    * children and wrapped itself, and its metrics node (null without
-    * metrics). Under verify an operator it has no branch for in
-    * [[wrapChildren]] is an error, as its children would run unchecked. */
-  private final class Walk(root: PhysicalPlan, metrics: Boolean, verify: Boolean) {
+    * [[MeteredPlan]] when `metrics`, in a [[VerifiedPlan]] when `verify`, in
+    * a [[ScrambledPlan]] when `scramble`. Applied to an operator, it gives the
+    * operator rebuilt over its wrapped children and wrapped itself, and its
+    * metrics node (null without metrics); `reader` is what reads its output,
+    * its parent's class or the query's consumer. Under verify or scramble an
+    * operator it has no branch for in [[wrapChildren]] is an error, as its
+    * children would run unchecked. */
+  private final class Walk(root: PhysicalPlan, metrics: Boolean, verify: Boolean, scramble: Boolean) {
     private var nextId = 0
 
-    def apply(plan: PhysicalPlan): (PhysicalPlan, MetricsNode) = {
+    def apply(plan: PhysicalPlan, reader: String = Scramble.Consumer): (PhysicalPlan, MetricsNode) = {
       val id = nextId
       nextId += 1
       val node =
@@ -609,7 +614,8 @@ object PhysicalPlanner {
       val (rebuilt, childNodes) = wrapChildren(plan, node)
       if (node != null) node.children = childNodes
       val verified = if (verify) new VerifiedPlan(rebuilt, plan, id, root) else rebuilt
-      (if (metrics) new MeteredPlan(verified, node) else verified, node)
+      val scrambled = if (scramble) new ScrambledPlan(verified, id, reader) else verified
+      (if (metrics) new MeteredPlan(scrambled, node) else scrambled, node)
     }
 
     /** Rebuild `plan` with its immediate children replaced by their wrapped
@@ -623,63 +629,67 @@ object PhysicalPlanner {
       * operator needs a branch here, and one in [[childrenOf]] too; under
       * verify one with none fails the walk, and `sql/exec:plan_walk_test`
       * holds that every operator the planner builds has one. */
-    private def wrapChildren(plan: PhysicalPlan, node: MetricsNode): (PhysicalPlan, Vector[MetricsNode]) = plan match {
-      case s: ScanExec =>
-        // Leaf — no children to wrap. Rebuild with the metrics node so
-        // ParquetReader-backed views can populate scan-side counters.
-        (ScanExec(s.view, node, s.stopped), Vector.empty)
-      case _: CountStarMetadataExec =>
-        (plan, Vector.empty)
-      case FilterExec(child, pred, keep) =>
-        val (wc, cn) = apply(child)
-        (FilterExec(wc, pred, keep), Vector(cn))
-      case ProjectExec(child, projs) =>
-        val (wc, cn) = apply(child)
-        (ProjectExec(wc, projs), Vector(cn))
-      case LocalLimitExec(child, n) =>
-        val (wc, cn) = apply(child)
-        (LocalLimitExec(wc, n), Vector(cn))
-      case GlobalLimitExec(child, n) =>
-        val (wc, cn) = apply(child)
-        (GlobalLimitExec(wc, n), Vector(cn))
-      case OffsetExec(child, n) =>
-        val (wc, cn) = apply(child)
-        (OffsetExec(wc, n), Vector(cn))
-      case HashAggregateExec(child, gks, aggs, opts, _) =>
-        val (wc, cn) = apply(child)
-        (HashAggregateExec(wc, gks, aggs, opts, node), Vector(cn))
-      case HashJoinExec(left, right, lk, rk, extra, kind, br, opts, _) =>
-        val (wl, ln) = apply(left)
-        val (wr, rn) = apply(right)
-        (HashJoinExec(wl, wr, lk, rk, extra, kind, br, opts, node), Vector(ln, rn))
-      case TopNExec(child, keys, n) =>
-        val (wc, cn) = apply(child)
-        (TopNExec(wc, keys, n), Vector(cn))
-      case SortExec(child, keys, opts, _) =>
-        val (wc, cn) = apply(child)
-        (SortExec(wc, keys, opts, node), Vector(cn))
-      case DistinctExec(child, opts, _) =>
-        val (wc, cn) = apply(child)
-        (DistinctExec(wc, opts, node), Vector(cn))
-      case ExchangeExec(child, keys, k, policy, _) =>
-        val (wc, cn) = apply(child)
-        (ExchangeExec(wc, keys, k, policy, node), Vector(cn))
-      case WindowExec(child, windows, opts, _) =>
-        val (wc, cn) = apply(child)
-        (WindowExec(wc, windows, opts, node), Vector(cn))
-      case UnionExec(left, right) =>
-        val (wl, ln) = apply(left)
-        val (wr, rn) = apply(right)
-        (UnionExec(wl, wr), Vector(ln, rn))
-      case other =>
-        // Under verify no operator may go unchecked. With metrics alone an
-        // operator with no branch is left as it is: its own output is still
-        // metered (by apply above), but its children are not visible to the
-        // metrics tree.
-        if (verify) throw new IllegalStateException(
-          s"The plan walk has no branch for ${other.getClass.getName}, so its children would run unchecked; " +
-            "add one to PhysicalPlanner's wrapChildren and childrenOf")
-        (other, Vector.empty)
+    private def wrapChildren(plan: PhysicalPlan, node: MetricsNode): (PhysicalPlan, Vector[MetricsNode]) = {
+      val reader = plan.getClass.getSimpleName
+      def apply(child: PhysicalPlan): (PhysicalPlan, MetricsNode) = Walk.this.apply(child, reader)
+      plan match {
+        case s: ScanExec =>
+          // Leaf — no children to wrap. Rebuild with the metrics node so
+          // ParquetReader-backed views can populate scan-side counters.
+          (ScanExec(s.view, node, s.stopped), Vector.empty)
+        case _: CountStarMetadataExec =>
+          (plan, Vector.empty)
+        case FilterExec(child, pred, keep) =>
+          val (wc, cn) = apply(child)
+          (FilterExec(wc, pred, keep), Vector(cn))
+        case ProjectExec(child, projs) =>
+          val (wc, cn) = apply(child)
+          (ProjectExec(wc, projs), Vector(cn))
+        case LocalLimitExec(child, n) =>
+          val (wc, cn) = apply(child)
+          (LocalLimitExec(wc, n), Vector(cn))
+        case GlobalLimitExec(child, n) =>
+          val (wc, cn) = apply(child)
+          (GlobalLimitExec(wc, n), Vector(cn))
+        case OffsetExec(child, n) =>
+          val (wc, cn) = apply(child)
+          (OffsetExec(wc, n), Vector(cn))
+        case HashAggregateExec(child, gks, aggs, opts, _) =>
+          val (wc, cn) = apply(child)
+          (HashAggregateExec(wc, gks, aggs, opts, node), Vector(cn))
+        case HashJoinExec(left, right, lk, rk, extra, kind, br, opts, _) =>
+          val (wl, ln) = apply(left)
+          val (wr, rn) = apply(right)
+          (HashJoinExec(wl, wr, lk, rk, extra, kind, br, opts, node), Vector(ln, rn))
+        case TopNExec(child, keys, n) =>
+          val (wc, cn) = apply(child)
+          (TopNExec(wc, keys, n), Vector(cn))
+        case SortExec(child, keys, opts, _) =>
+          val (wc, cn) = apply(child)
+          (SortExec(wc, keys, opts, node), Vector(cn))
+        case DistinctExec(child, opts, _) =>
+          val (wc, cn) = apply(child)
+          (DistinctExec(wc, opts, node), Vector(cn))
+        case ExchangeExec(child, keys, k, policy, _) =>
+          val (wc, cn) = apply(child)
+          (ExchangeExec(wc, keys, k, policy, node), Vector(cn))
+        case WindowExec(child, windows, opts, _) =>
+          val (wc, cn) = apply(child)
+          (WindowExec(wc, windows, opts, node), Vector(cn))
+        case UnionExec(left, right) =>
+          val (wl, ln) = apply(left)
+          val (wr, rn) = apply(right)
+          (UnionExec(wl, wr), Vector(ln, rn))
+        case other =>
+          // Under verify or scramble no operator may go unchecked. With metrics alone an
+          // operator with no branch is left as it is: its own output is still
+          // metered (by apply above), but its children are not visible to the
+          // metrics tree.
+          if (verify || scramble) throw new IllegalStateException(
+            s"The plan walk has no branch for ${other.getClass.getName}, so its children would run unchecked; " +
+              "add one to PhysicalPlanner's wrapChildren and childrenOf")
+          (other, Vector.empty)
+      }
     }
   }
 }
@@ -727,6 +737,32 @@ private[exec] object MeteredPlan {
     * the framework-managed iterator counters are populated. Operators with
     * custom counters supply their own `IdxCounterNames` instead. */
   val EmptyCounterNames: Array[String] = Array.empty
+}
+
+/** What `--config=scramble` puts around every operator the planner builds
+  * ([[Scramble]], plans/testing/27): the same plan, each batch it emits
+  * handed on as a copy holding the batch's rows and, under each NULL bit and
+  * in slots past the rows, values at their types' edges, so `reader`, the
+  * operator above it, answers as it does from the batch itself or is wrong.
+  * Every other batch has its NULL bits set past the rows too, chosen by the
+  * operator's place in the walk (`id`), the partition and the batch's place
+  * in it, so both kinds reach every operator and a run replays. */
+private[exec] final class ScrambledPlan(inner: PhysicalPlan, id: Int, reader: String) extends PlanWrapper {
+  def outputSchema: Schema = inner.outputSchema
+  def numPartitions: Int = inner.numPartitions
+  def execute(partition: Int): Iterator[ColumnarBatch] = {
+    val batches = inner.execute(partition)
+    var ordinal = 0
+    Closing.over(batches.map { batch =>
+      val staleBits = ((id + partition + ordinal) & 1) == 1
+      ordinal += 1
+      Scramble.handed(reader)
+      Scramble.copy(batch, staleBits)
+    }, batches)
+  }
+
+  /** The wrapped plan, as [[MeteredPlan.underlying]] gives its own. */
+  def underlying: PhysicalPlan = inner
 }
 
 /** The check `--config=verify` puts around every operator the planner builds

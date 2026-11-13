@@ -18,8 +18,11 @@ import com.transformer.sql.plan.{LogicalBuilder, Ops}
   *     and a half's worth, read in four-row batches; past the input);
   *   - '''metrics''' on (operators wrapped in metered iterators) vs off;
   *   - '''layout''' — the same logical rows replayed as a [[MaterializedView]]
-  *     with one big batch, many tiny batches, several partitions, and partitions
-  *     left empty at the head / interior / tail.
+  *     with one big batch, many tiny batches, several partitions, partitions
+  *     left empty at the head / interior / tail, and batches scrambled
+  *     (`DataGen.Dataset.scrambled`: values at their types' edges under every
+  *     NULL bit and past the rows, stale NULL bits past the rows in every
+  *     other batch, plans/testing/27).
   *
   * Sharded-vs-collapsing aggregation is NOT a mode here: the gate
   * (`LogicalPlanCardinality.MinShardableSize`) is read once at class load, so it
@@ -137,6 +140,7 @@ object ModeDifferential {
       ("layout=1part/tiny-batches", d.singlePartition(batchRows = 3), ExecutionOptions.Default),
       ("layout=4-partitions", d.evenPartitions(4, batchRows = 5), ExecutionOptions.Default),
       ("layout=empty-partitions", d.withEmptyPartitions(5, batchRows = 4), ExecutionOptions.Default),
+      ("layout=scrambled", d.scrambled(2, batchRows = 3), ExecutionOptions.Default),
       (s"spill-on at $spill", spillView, DataGen.SpillThreshold.options(spill, Seq(spillView))),
       ("metrics-on", d.singlePartition(), MetricsOn),
       (s"spill+metrics/4-partitions at $spill", spillMetricsView,

@@ -7,7 +7,8 @@ import com.transformer.fuzz.RowOracle
 /** In-JVM mode agreement for a multi-relation query: the SAME query body must
   * produce the same result multiset under every execution mode the engine
   * exposes — spill on/off, metrics on/off, and several partition/batch layouts
-  * (applied to every relation at once).
+  * (applied to every relation at once), batches scrambled among them
+  * (`DataGen.Dataset.scrambled`, plans/testing/27).
   *
   * This extends Plan 02's single-table [[ModeDifferential]] to joins, where the
   * planner's hardest transforms live (exchange insertion, build-side swap). It is
@@ -87,6 +88,7 @@ object MetaModeDifferential {
       ("layout=1part/tiny-batches", env.catalog(_.singlePartition(batchRows = 3)), ExecutionOptions.Default),
       ("layout=4-partitions", env.catalog(_.evenPartitions(4, batchRows = 5)), ExecutionOptions.Default),
       ("layout=empty-partitions", env.catalog(_.withEmptyPartitions(5, batchRows = 4)), ExecutionOptions.Default),
+      ("layout=scrambled", env.catalog(_.scrambled(2, batchRows = 3)), ExecutionOptions.Default),
       ("metrics-on", env.catalog(), MetricsOn),
       (s"spill-on at ${mc.spill}", spilling, mc.spillOptions(spilling)))
   }

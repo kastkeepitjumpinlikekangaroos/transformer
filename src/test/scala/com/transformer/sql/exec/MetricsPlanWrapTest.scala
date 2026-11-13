@@ -76,10 +76,15 @@ class MetricsPlanWrapTest {
   }
 
   /** The operator a metered wrapper meters: under `--config=verify` it sits
-    * inside the operator's [[VerifiedPlan]]. */
-  private def metered(mp: MeteredPlan): PhysicalPlan = mp.underlying match {
-    case v: VerifiedPlan => v.underlying
-    case other => other
+    * inside the operator's [[VerifiedPlan]], and under `--config=scramble`
+    * inside its [[ScrambledPlan]], the check inside the copy. */
+  private def metered(mp: MeteredPlan): PhysicalPlan = {
+    def inner(p: PhysicalPlan): PhysicalPlan = p match {
+      case s: ScrambledPlan => inner(s.underlying)
+      case v: VerifiedPlan => v.underlying
+      case other => other
+    }
+    inner(mp.underlying)
   }
 
   @Test def enabledOptionsWrapEveryOperator(): Unit = {

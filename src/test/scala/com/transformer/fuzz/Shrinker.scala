@@ -473,6 +473,9 @@ object Shrinker {
     * the clean-rejection property is about how a text fails, so one that fails
     * the same unclean way is still a counterexample, and the loop settles on
     * the fewest tokens that do. */
+  /** A dataset with fewer rows. */
+  def dataset(d: DataGen.Dataset): Iterator[DataGen.Dataset] = shrinkRows(d.rows).map(rows => DataGen.Dataset(d.schema, rows))
+
   def textCase(tc: SqlTextGen.TextCase): Iterator[SqlTextGen.TextCase] = {
     val tokens = SqlTextGen.Lexer.lex(tc.sql)
     val dropToken: Iterator[SqlTextGen.TextCase] = tokens.indices.reverseIterator

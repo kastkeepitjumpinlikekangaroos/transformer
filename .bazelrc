@@ -45,3 +45,8 @@ test:chaos --test_env=JAVA_TOOL_OPTIONS=-Dtransformer.chaos=1
 # size drawn is printed at its first use. At night, at the seed of the day:
 # tools/checks/checks run metamorphic --seed <n>.
 test:metamorphic --test_env=JAVA_TOOL_OPTIONS=-Dtransformer.metamorphic=1
+# Every operator handed its input as a copy (Scramble) whose NULL slots and
+# slots past the rows hold values at their types' edges, every other batch
+# with NULL bits past its rows too: an operator that reads a NULL slot's value
+# into its answer, or stops at no row count, answers otherwise.
+test:scramble --test_env=JAVA_TOOL_OPTIONS=-Dtransformer.scramble=true

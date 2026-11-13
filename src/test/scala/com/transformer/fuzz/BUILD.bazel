@@ -209,6 +209,23 @@ scala_junit_test(
     ],
 )
 
+# One answer for every way a vector can hold the same values (plans/testing/27):
+# DataGen's tables read by a battery of queries whose every operator reads
+# the columns bare, from the table and from its scrambled copy (values at
+# their types' edges under every NULL bit and past the rows). Default budget,
+# part of `bazel test //...`.
+scala_junit_test(
+    name = "vector_forms_fuzz_test",
+    srcs = ["VectorFormsFuzzTest.scala"],
+    suffixes = ["Test"],
+    deps = [
+        ":fuzz",
+        "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/sql/plan",
+        "@maven//:junit_junit",
+    ],
+)
+
 # Value-preserving rewrites (EET): every query QueryGen, MetaQueryGen and
 # SqlTextGen (honoured clauses, spellings) write, its bound plan with up to
 # three subexpressions wrapped in forms that cannot change their values,

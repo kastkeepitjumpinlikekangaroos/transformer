@@ -3469,6 +3469,13 @@ architecture §2), so a reader that reads either is a defect:
   rows' bits alone now
   (`OperatorCountersTest.exchangeExecCountsNoNullBitPastABatchsRows`).
 
+The first run of the whole suite under `--config=scramble` (every operator
+handed a copy of each input batch with edge values under its NULL bits and
+past its rows) found no operator that reads either: only the two tests that
+read a plan's wrappers (`verify_test`, `metrics_plan_wrap_test`) failed, and
+see through the new one now. The prototype of the survey had agreed on
+40,596 comparisons too.
+
 What the narrow door into the constant kernels kept out (finding 1, no wrong
 answer): a constant was a `LitExpr` or a CAST of one, and `-5` bound as a
 minus over the literal 5, so `x > -5` compared two columns, and the IN kernel
