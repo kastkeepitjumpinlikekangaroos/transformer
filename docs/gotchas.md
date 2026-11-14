@@ -3636,6 +3636,32 @@ it: the deletion is all there is to do, and it failed.
   goes with its own hook, and
   its task's directory holds the `Running` record a killed run leaves, which
   the next run clears. It found nothing wrong.
+- **Running out of memory was only simulated, and spill does not bound a
+  GROUP BY or a DISTINCT** (held for the user, decision 2 (a)). Every
+  `OutOfMemoryError` a test met was thrown by the test. `job:small_heap_test`
+  runs each operator that holds rows in a child JVM at a heap too small for
+  a million rows: each runs out cleanly (exit 1, the failure with what to do,
+  its `Failed` record alone, no spill directory) and reruns clean. A sort
+  then completes at 64 MB with spill and a join at 128 MB. A GROUP BY and a
+  DISTINCT fold every spilled run back into one map before they emit their
+  first row (`AggregateExec`, `DistinctExec`), so with more groups than the
+  heap holds they run out with spill as without: README offered spill as
+  the remedy. The audit's probe at HEAD, 25 million groups from a 5,000-row
+  table crossed with itself (`transformer query`, counting the groups):
+  out of memory at `-Xmx1g` (6.7 s with `--spill`, 2.2 s without) and
+  `-Xmx1400m` (7.8 s, 3.3 s); 7.5 s and 3.6 s at `-Xmx2g`, 2.2 GB resident.
+  Folding a hash partition at a time, as the grace join does, is decision
+  2 (a), held: engine work on a perf plan's scale, not done in plan 26.
+  README's Limitations say what spill bounds.
+- **A spilling join or window holds its bucket writers' pages.** Their spill
+  writes the rows to sixteen bucket files at once, each a parquet writer
+  holding its pages (a row group of up to 32 MB, with a page and a
+  dictionary of up to 1 MB a column) until its bucket closes. So the spill
+  path needs that room besides one bucket: a million-row partitioned window
+  ran out at 96 MB with spill as without and completed at 112 MB either way,
+  and a million-row join ran out at 64 MB with spill and completed at 128 MB.
+  Small row groups for spill buckets would bound it; held for the user, as
+  it trades the buckets' encoding for heap.
 
 ## What the engine-against-engine checks could not see (2026-11-14)
 

@@ -449,7 +449,14 @@ pre-materialization pass first, like the engine does (see
 `SortExec`, `HashAggregateExec`, and `DistinctExec` can spill partial
 state to local parquet files when their in-memory buffer crosses a
 byte threshold. The spill path is **disabled by default**; tasks opt in
-via `output.json`'s `options` map:
+via `output.json`'s `options` map. What it bounds (plans/testing/26, W5,
+`job:small_heap_test`): a sort holds one run's rows and merges the runs
+from disk; a grace join and a partitioned window hold one bucket's rows,
+besides their sixteen bucket writers' pages as the buckets are written; a
+GROUP BY and a DISTINCT fold every spilled run back into one map before
+they emit, so they hold every group, and spill bounds one whose input
+outgrows the heap but not one whose groups do (decision 2 (a), a fold a
+hash partition at a time, held):
 
 ```json
 {

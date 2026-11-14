@@ -68,6 +68,24 @@ scala_junit_test(
     ],
 )
 
+# A heap too small for the rows (plans/testing/26, W5): each operator that
+# holds rows in a child JVM at -Xmx64m, `transformer run`, without spill and
+# with it. Exclusive: a heap's bound is a time, and nothing else of the
+# suite runs beside it.
+scala_junit_test(
+    name = "small_heap_test",
+    srcs = ["SmallHeapTest.scala"],
+    size = "large",
+    suffixes = ["Test"],
+    tags = ["exclusive"],
+    deps = [
+        "//src/main/scala/com/transformer/cli",
+        "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/job",
+        "@maven//:junit_junit",
+    ],
+)
+
 # Under chaos, a job that reads, spills a sharded aggregate, writes and hands
 # its output on passes every chaos point and answers as it does without them.
 scala_junit_test(

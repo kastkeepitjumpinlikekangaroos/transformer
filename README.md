@@ -2539,7 +2539,20 @@ JDK 21 or newer (tested through JDK 25).
   `ORDER BY` / `GROUP BY` / `DISTINCT` / equi `JOIN` / window functions
   with a non-empty `PARTITION BY` (the five operators that currently
   support it; a join streams its result either way, and spill bounds its
-  build side) by adding to a task's `output.json`:
+  build side) by adding to a task's `output.json`. Spill bounds the memory
+  of a sort, a join's build side and a partitioned window: each completes
+  over more rows than the heap holds. It does **not** bound a `GROUP BY` or a
+  `DISTINCT` with more groups (or distinct rows) than the heap holds: their
+  spilled runs are folded back into one map before the first row is
+  emitted, so spill helps one whose input is larger than the heap but whose
+  groups fit, and not one whose groups do not (25 million groups ran out of
+  memory at `-Xmx1g` and `-Xmx1400m` with spill as without). A window with no
+  `PARTITION BY` never spills. A spilling join or partitioned window writes
+  its rows to sixteen bucket files at once, each writer holding its pages
+  until its bucket closes, so it needs that room besides: a million-row
+  window ran out at `-Xmx96m` with spill as without, and a join of a million
+  rows ran out at `-Xmx64m` with spill and completed at `-Xmx128m`. Set a
+  threshold the heap holds:
 
   ```json
   {
