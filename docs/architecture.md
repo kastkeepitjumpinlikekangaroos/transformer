@@ -1966,7 +1966,11 @@ of the box. Hot nodes override for primitive-array speed:
   binder casts to the type the list meets as, so `big IN (1, 2)` and any list
   holding a negative number take the hoisted set below, which a list of casts
   never took. A negation that would overflow (the least INT or BIGINT) and a
-  cast that fails are left to fail on the rows that read them.
+  cast that fails are left to fail on the rows that read them. A cast to a
+  DECIMAL stays a cast: the printer writes it as its operand, which binds back
+  to it, where a literal of the DECIMAL's digits may bind as a DOUBLE
+  (`9223372036854775808 IN (10.0)`), and a list of decimals is scanned, not
+  hashed, either way.
 - `UnaryOpExpr.evalVec` — `VecOps.negate` / `VecOps.not`.
 - `BinOpExpr.evalVec` — dispatches to `VecOps.{arith,compare,concat}` for
   the binary ops. A comparison with a constant (`Expr.constant`: a literal, or
@@ -2023,8 +2027,8 @@ of the box. Hot nodes override for primitive-array speed:
   every argument on the row path too, before `FuncExpr.eval` became lazy for
   them.
 - `InListExpr.evalVec` — when items are all literals (the binder folds the
-  casts it puts on an IN list's literals, and a NULL item is a NULL of the
-  list's type), pre-builds a typed
+  casts it puts on an IN list's literals but a DECIMAL list's, a NULL item
+  into a NULL of the list's type), pre-builds a typed
   HashSet keyed the way `Ops.eq` compares (`Long` for integers via
   `longValue`; `Double` via `doubleValue` for other numbers when a FLOAT or
   DOUBLE is involved; `String` for string columns; a linear `Ops.eq` scan

@@ -240,8 +240,10 @@ class PlanSqlTest {
       predicate("SELECT a FROM t WHERE a < -2.5"))
     assertEquals(InListExpr(b, Seq(LitExpr(1L, DataType.LongType), LitExpr(-2L, DataType.LongType),
       LitExpr(null, DataType.LongType)), negated = false), predicate("SELECT b FROM t WHERE b IN (1, -2, NULL)"))
+    // A cast to a DECIMAL is left: the printer writes it as its operand.
     assertEquals(InListExpr(ColRefExpr(7, "m", DataType.DecimalType(10, 2)),
-      Seq(LitExpr(dec("1.00"), DataType.DecimalType(10, 2)), LitExpr(dec("-2.50"), DataType.DecimalType(10, 2))),
+      Seq(CastExpr(LitExpr(dec("1"), DataType.DecimalType(1, 0)), DataType.DecimalType(10, 2)),
+        CastExpr(LitExpr(dec("-2.5"), DataType.DecimalType(2, 1)), DataType.DecimalType(10, 2))),
       negated = true), predicate("SELECT m FROM t WHERE m NOT IN (1, -2.5)"))
     val overflow = predicate("SELECT a FROM t WHERE a > -CAST('-2147483648' AS INT)")
     assertEquals(BinOpExpr(">", a, UnaryOpExpr("-", LitExpr(Int.MinValue, DataType.IntType), DataType.IntType),
@@ -251,7 +253,11 @@ class PlanSqlTest {
       printed("SELECT b FROM t WHERE b IN (1, -2, NULL)"))
     assertEquals("SELECT t.a AS a\nFROM t\nWHERE t.a > -5", printed("SELECT a FROM t WHERE a > -5"))
     Seq("SELECT b FROM t WHERE b IN (1, -2, NULL)", "SELECT m FROM t WHERE m NOT IN (1, -2.5)",
-      "SELECT a FROM t WHERE a > -5 AND d IN (-1, 2.5)", "SELECT -(-a) AS x, -(-5) AS y, -CAST(5 AS BIGINT) AS z FROM t"
+      "SELECT a FROM t WHERE a > -5 AND d IN (-1, 2.5)", "SELECT -(-a) AS x, -(-5) AS y, -CAST(5 AS BIGINT) AS z FROM t",
+      // A list of constants that meets as a DECIMAL, which printed its folded
+      // literals as DOUBLEs (plan_roundtrip_fuzz_campaign, seed
+      // 20261113281712).
+      "SELECT a FROM t WHERE 9223372036854775808 IN (10.0)", "SELECT a FROM t WHERE 9223372036854775808 NOT IN (10.0, -0.5)"
     ).foreach { sql =>
       PlanRoundTrip.check(sql, catalog) match {
         case PlanRoundTrip.Same(text) => assertSameAnswer(sql, text, optimize = true)

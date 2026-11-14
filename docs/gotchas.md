@@ -3482,18 +3482,18 @@ minus over the literal 5, so `x > -5` compared two columns, and the IN kernel
 hoisted its set only for a list of bare literals, which `big IN (1, 2)` (its
 items cast to BIGINT) and any list with a negative number are not. The
 binder folds both now (decision 1 (a), taken as recommended while the user
-was away, not yet confirmed; architecture §5a), and the plan round trip
-compares the folded form with nothing to normalize: `PlanRoundTrip` folded a
-chain of negations itself before. A printed plan changes only where a
+was away, not yet confirmed; architecture §5a), but for a cast to a DECIMAL
+(below), and the plan round trip compares the folded form with nothing to
+normalize: `PlanRoundTrip` folded a chain of negations itself before. A printed plan changes only where a
 literal is printed as its own type: an IN list's BIGINT item `CAST(1 AS
 BIGINT)` prints as `CAST('1' AS BIGINT)` and its NULL as `NULL`, and a
 negation of a BIGINT, FLOAT or DOUBLE written as a CAST prints as the CAST
 of the negative value; no golden plan held either
 (`PlanSqlTest.aNegatedLiteralAndAnInListsCastLiteralsBindAsLiterals`). Over
 the kernel guard's 300 seeds the fold moved `QueryGen`'s comparisons with a
-constant from 258 batches to 336 and its hoisted IN sets from 84 to 136
-(`MetaQueryGen` 6 to 12, `SqlTextGen` 12 to 34, the slt guard's scripts 102
-to 145). Run beside the general paths, with each literal a column
+constant from 258 batches to 356 and its hoisted IN sets from 84 to 99 (136
+while it folded a cast to a DECIMAL too; `MetaQueryGen` 6 to 12, `SqlTextGen`
+12 to 34, the slt guard's scripts 102 to 145). Run beside the general paths, with each literal a column
 (`literals-as-columns`, W2), no constant kernel answered otherwise; read a
 row at a time through a LAG at offset 0 (W3), no expression answered
 otherwise than a batch at a time; and the generators' new shapes (W4: the
@@ -3518,6 +3518,16 @@ each fixed:
   (`ExprBatchTest.aFormReadOnceReadsItsWhenAndBoundOnANullOperandsRowAsItsSearchedFormDoes`).
   Found by `expr_parity_fuzz_campaign` at seed 20261113272232, through W4's
   forms over operands that read no `RAND()`.
+- **The fold of an IN list's casts made the items of a list that meets as a
+  DECIMAL literals the printer could not write back.** `9223372036854775808
+  IN (10.0)` meets as a DECIMAL(20,1): an integer past BIGINT is a DECIMAL,
+  and `10.0` beside one a DECIMAL of its written digits. Folded (d8cf83d),
+  its items printed as `9223372036854775808.0 IN (10.0)`, which binds as two
+  DOUBLEs. The binder leaves a cast to a DECIMAL as it is now, which the
+  printer writes as its operand, as before the fold; a list of decimals is
+  scanned, not hashed, either way
+  (`PlanSqlTest.aNegatedLiteralAndAnInListsCastLiteralsBindAsLiterals`).
+  Found by `plan_roundtrip_fuzz_campaign` at seed 20261113281712.
 
 ## What the literature oracles held out (2026-11-02, held for the user)
 

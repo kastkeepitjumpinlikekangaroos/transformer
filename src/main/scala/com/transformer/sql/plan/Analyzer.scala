@@ -98,8 +98,14 @@ object Analyzer {
     * ([[unify]]), are literals again, so `big IN (1, 2)` takes the set the
     * IN kernel hoists for a list of literals (decision 1 (a) of
     * plans/testing/27). A NULL item stays a NULL of the list's type. A cast
-    * that fails is left as it is, to fail where it is read. */
+    * that fails is left as it is, to fail where it is read, and so is a cast
+    * to a DECIMAL: `PlanSql` writes the binder's casts to a DECIMAL as their
+    * operands, which bind back to the cast, where a literal of the cast's
+    * digits may not (`9223372036854775808 IN (10.0)`, the list a
+    * DECIMAL(20,1), printed `9223372036854775808.0 IN (10.0)` bound as two
+    * DOUBLEs: `plan_roundtrip_fuzz_campaign`, seed 20261113281712). */
   def foldedCast(e: Expr): Expr = e match {
+    case CastExpr(_, _: DataType.DecimalType) => e
     case CastExpr(LitExpr(null, _), t) => LitExpr(null, t)
     case c @ CastExpr(LitExpr(_, _), t) => c.folded.fold(e)(v => LitExpr(v, t))
     case _ => e

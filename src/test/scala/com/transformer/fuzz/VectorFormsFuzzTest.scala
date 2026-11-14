@@ -528,8 +528,8 @@ object VectorFormsFuzzTest {
     def floors(counts: Long*): Map[Kernels.Family, Long] =
       Kernels.Family.All.zip(counts).map { case (f, n) => f -> math.max(1L, n / 3) }.toMap
     Map(
-      "QueryGen" -> floors(336, 79, 229, 48, 519, 136, 570),
-      "MetaQueryGen" -> floors(77, 16, 20, 1, 45, 12, 60),
+      "QueryGen" -> floors(356, 79, 229, 47, 598, 99, 558),
+      "MetaQueryGen" -> floors(77, 16, 20, 2, 45, 12, 62),
       "SqlTextGen" -> floors(258, 8, 96, 16, 33, 34, 48))
   }
 
