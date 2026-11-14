@@ -1,10 +1,13 @@
 package com.transformer.core
 
-import java.io.{IOException, InputStream, OutputStream, UncheckedIOException}
+import java.io.{IOException, InputStream, InterruptedIOException, OutputStream, UncheckedIOException}
 import java.nio.CharBuffer
-import java.nio.channels.{Channels, FileChannel}
-import java.nio.charset.{CodingErrorAction, StandardCharsets}
-import java.nio.file.{AtomicMoveNotSupportedException, Files, LinkOption, Path, StandardCopyOption, StandardOpenOption}
+import java.nio.channels.{Channels, ClosedChannelException, FileChannel}
+import java.nio.charset.{CharacterCodingException, CodingErrorAction, StandardCharsets}
+import java.nio.file.{AccessDeniedException, AtomicMoveNotSupportedException, DirectoryNotEmptyException,
+  FileAlreadyExistsException, FileSystemException, FileSystemLoopException, Files, LinkOption, NoSuchFileException,
+  NotDirectoryException, Path, StandardCopyOption, StandardOpenOption}
+import java.util.Locale
 import java.util.concurrent.atomic.LongAdder
 import scala.jdk.CollectionConverters._
 
@@ -13,7 +16,12 @@ import scala.jdk.CollectionConverters._
   * written, a spill run, a record, a job's own files, a SQL script. It routes
   * the operation, not the bytes: it opens a channel and hands it back, and the
   * reads and writes on it are the caller's, so no read or write gains a call.
-  * Each operation is counted by its kind ([[count]]).
+  * Each operation is counted by its kind ([[count]]). One that fails throws
+  * a [[FileFailure]], saying what was being done, to which file, and why: the
+  * JDK's own exceptions name the path alone, so a read-only output directory
+  * failed a task with `relout/t/_run.json.tmp` and nothing else
+  * (plans/testing/26, W3). A read or a write on a channel the door opened
+  * is the caller's, which says its failure the same way ([[failed]]).
   *
   * Bytecode rule R13 (`bytecode/BytecodeRules.scala`) holds that no other
   * class of the product calls `Files`, `FileChannel.open` or a `java.io` file
@@ -22,34 +30,80 @@ import scala.jdk.CollectionConverters._
   */
 object IoDoor {
 
-  /** What an operation does to a file. */
-  sealed abstract class Op(val name: String)
+  /** What an operation does to a file, `verb` as its failure says it. */
+  sealed abstract class Op(val name: String, val verb: String)
   object Op {
     /** A file opened for reading. */
-    case object Open extends Op("open")
+    case object Open extends Op("open", "read")
     /** A file opened for writing: made, or emptied, or written in place. */
-    case object Create extends Op("create")
+    case object Create extends Op("create", "write")
     /** A directory's entries read. */
-    case object List extends Op("list")
+    case object List extends Op("list", "list")
     /** A directory made, with any parent it lacks. */
-    case object MakeDirectory extends Op("mkdir")
+    case object MakeDirectory extends Op("mkdir", "create the directory")
     /** A file renamed, replacing what had the new name. */
-    case object Rename extends Op("rename")
+    case object Rename extends Op("rename", "rename")
     /** A file or an empty directory deleted. */
-    case object Delete extends Op("delete")
+    case object Delete extends Op("delete", "delete")
+    /** Bytes read from a channel the door opened: the caller's call. */
+    case object Read extends Op("read", "read")
+    /** Bytes written to a channel the door opened: the caller's call. */
+    case object Write extends Op("write", "write")
 
+    /** The operations the door makes, each counted. */
     val All: Vector[Op] = Vector(Open, Create, List, MakeDirectory, Rename, Delete)
   }
+
+  /** A file operation that failed: `op` on `path` (renamed to `to`), and
+    * why, the JDK's exception its cause. */
+  final class FileFailure private[IoDoor] (val op: Op, val path: Path, val to: Option[Path], val reason: String,
+      cause: Throwable)
+      extends IOException(s"cannot ${op.verb} $path${to.fold("")(t => s" to $t")}: $reason", cause)
+
+  /** `e`, which `op` on `path` threw, as a [[FileFailure]] saying so. One
+    * already is one, and an interruption, a channel another thread closed or
+    * text the charset cannot hold is no failure of the file, and stays as it
+    * is. */
+  def failed(op: Op, path: Path, e: Throwable): Throwable = failed(op, path, None, e)
+
+  private def failed(op: Op, path: Path, to: Option[Path], e: Throwable): Throwable = e match {
+    case u: UncheckedIOException if u.getCause != null => failed(op, path, to, u.getCause)
+    case _: FileFailure | _: ClosedChannelException | _: InterruptedIOException | _: CharacterCodingException => e
+    case io: IOException => new FileFailure(op, path, to, reasonOf(io), io)
+    case _ => e
+  }
+
+  /** Why the JDK's `e` says an operation failed, in words. */
+  def reasonOf(e: IOException): String = e match {
+    case _: NoSuchFileException => "no such file or directory"
+    case _: AccessDeniedException => "permission denied"
+    case _: FileAlreadyExistsException => "a file of that name is there already"
+    case _: DirectoryNotEmptyException => "the directory is not empty"
+    case _: NotDirectoryException => "not a directory"
+    case _: FileSystemLoopException => "its links form a cycle"
+    case f: FileSystemException if f.getReason != null && f.getReason.nonEmpty => lowerFirst(f.getReason)
+    case _ if e.getMessage != null && e.getMessage.nonEmpty => lowerFirst(e.getMessage)
+    case _ => e.getClass.getSimpleName
+  }
+
+  /** `s` with its first letter lower case, unless the second is upper case
+    * too (an abbreviation). */
+  private def lowerFirst(s: String): String =
+    if (s.length > 1 && Character.isUpperCase(s.charAt(0)) && !Character.isUpperCase(s.charAt(1)))
+      s.substring(0, 1).toLowerCase(Locale.ROOT) + s.substring(1)
+    else s
 
   private val counts: Map[Op, LongAdder] = Op.All.iterator.map(_ -> new LongAdder).toMap
 
   /** How many operations of kind `op` this JVM has made through the door. */
   def count(op: Op): Long = counts(op).sum()
 
-  /** `body`, the operation `op` on `path`, counted. */
-  private def run[A](op: Op, path: Path)(body: => A): A = {
+  /** `body`, the operation `op` on `path` (renamed to `to`), counted; a
+    * failure throws as a [[FileFailure]]. */
+  private def run[A](op: Op, path: Path, to: Path = null)(body: => A): A = {
     counts(op).increment()
-    body
+    try body
+    catch { case e @ (_: IOException | _: UncheckedIOException) => throw failed(op, path, Option(to), e) }
   }
 
   // ---------------------------------------------------------------------------
@@ -100,8 +154,10 @@ object IoDoor {
       .onUnmappableCharacter(CodingErrorAction.REPORT)
       .encode(CharBuffer.wrap(text))
     val channel = create(tmp, replace = true)
-    try while (bytes.hasRemaining) { val _ = channel.write(bytes) }
-    finally channel.close()
+    try {
+      try while (bytes.hasRemaining) { val _ = channel.write(bytes) }
+      catch { case e: IOException => throw failed(Op.Write, tmp, e) }
+    } finally channel.close()
     renameReplacing(tmp, target)
   }
 
@@ -123,9 +179,7 @@ object IoDoor {
     * not followed. */
   def walk(start: Path): Vector[Path] = run(Op.List, start) {
     val s = Files.walk(start)
-    try s.iterator().asScala.toVector
-    catch { case e: UncheckedIOException => throw e.getCause }
-    finally s.close()
+    try s.iterator().asScala.toVector finally s.close()
   }
 
   // ---------------------------------------------------------------------------
@@ -134,13 +188,13 @@ object IoDoor {
 
   /** `from` renamed to `to` in one step, replacing what `to` was: a staged
     * part's commit. */
-  def rename(from: Path, to: Path): Unit = run(Op.Rename, from) {
+  def rename(from: Path, to: Path): Unit = run(Op.Rename, from, to) {
     val _ = Files.move(from, to, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
   }
 
   /** `from` renamed to `to`, replacing it, atomically where the file system
     * can and as a plain replacing move where it cannot. */
-  def renameReplacing(from: Path, to: Path): Unit = run(Op.Rename, from) {
+  def renameReplacing(from: Path, to: Path): Unit = run(Op.Rename, from, to) {
     try { val _ = Files.move(from, to, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING) }
     catch {
       case _: AtomicMoveNotSupportedException =>

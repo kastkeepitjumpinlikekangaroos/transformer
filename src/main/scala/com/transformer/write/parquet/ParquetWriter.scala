@@ -13,7 +13,7 @@ import org.apache.parquet.hadoop.metadata.CompressionCodecName
 import org.apache.parquet.io.{OutputFile, PositionOutputStream}
 import org.apache.parquet.schema.MessageType
 
-import java.io.{BufferedOutputStream, ByteArrayInputStream, ByteArrayOutputStream}
+import java.io.{BufferedOutputStream, ByteArrayInputStream, ByteArrayOutputStream, IOException}
 import java.nio.{ByteBuffer, ByteOrder}
 import java.nio.channels.{Channels, FileChannel}
 import java.nio.file.Path
@@ -323,23 +323,34 @@ object ParquetWriter {
     * 4 KiB buffer over the file's channel counting the bytes written, so the
     * bytes and the calls that write them are its. */
   private[parquet] final class StagedFile(path: Path) extends OutputFile {
-    def create(blockSizeHint: Long): PositionOutputStream = new StagedStream(IoDoor.create(path, replace = false))
+    def create(blockSizeHint: Long): PositionOutputStream = new StagedStream(IoDoor.create(path, replace = false), path)
     def createOrOverwrite(blockSizeHint: Long): PositionOutputStream =
-      new StagedStream(IoDoor.create(path, replace = true))
+      new StagedStream(IoDoor.create(path, replace = true), path)
     def supportsBlockSize(): Boolean = false
     def defaultBlockSize(): Long = -1L
     override def getPath: String = path.toString
   }
 
-  private final class StagedStream(channel: FileChannel) extends PositionOutputStream {
+  private final class StagedStream(channel: FileChannel, path: Path) extends PositionOutputStream {
     private val out = new BufferedOutputStream(Channels.newOutputStream(channel), 4096)
     private var pos = 0L
     def getPos: Long = pos
-    def write(b: Int): Unit = { pos += 1; out.write(b) }
-    override def write(b: Array[Byte]): Unit = { pos += b.length; out.write(b) }
-    override def write(b: Array[Byte], off: Int, len: Int): Unit = { pos += len; out.write(b, off, len) }
-    override def flush(): Unit = out.flush()
-    override def close(): Unit = try out.flush() finally out.close()
+    def write(b: Int): Unit = {
+      pos += 1
+      try out.write(b) catch { case e: IOException => throw IoDoor.failed(IoDoor.Op.Write, path, e) }
+    }
+    override def write(b: Array[Byte]): Unit = {
+      pos += b.length
+      try out.write(b) catch { case e: IOException => throw IoDoor.failed(IoDoor.Op.Write, path, e) }
+    }
+    override def write(b: Array[Byte], off: Int, len: Int): Unit = {
+      pos += len
+      try out.write(b, off, len) catch { case e: IOException => throw IoDoor.failed(IoDoor.Op.Write, path, e) }
+    }
+    override def flush(): Unit = try out.flush() catch { case e: IOException => throw IoDoor.failed(IoDoor.Op.Write, path, e) }
+    override def close(): Unit =
+      try { try out.flush() finally out.close() }
+      catch { case e: IOException => throw IoDoor.failed(IoDoor.Op.Write, path, e) }
   }
 
   /** List each column chunk's encodings in the footer of the file at `path`
@@ -354,10 +365,10 @@ object ParquetWriter {
     val channel = IoDoor.openForUpdate(path)
     try {
       val size = channel.size
-      val tail = readFully(channel, size - 8, 8)
+      val tail = readFully(channel, path, size - 8, 8)
       val length = ByteBuffer.wrap(tail).order(ByteOrder.LITTLE_ENDIAN).getInt
       val start = size - 8 - length
-      val meta = Util.readFileMetaData(new ByteArrayInputStream(readFully(channel, start, length)))
+      val meta = Util.readFileMetaData(new ByteArrayInputStream(readFully(channel, path, start, length)))
       var changed = false
       meta.getRow_groups.forEach { group =>
         group.getColumns.forEach { chunk =>
@@ -378,17 +389,19 @@ object ParquetWriter {
           s"the footer of '$path' with its encodings in order is ${out.size} bytes, not its ${length}")
         val bytes = ByteBuffer.wrap(out.toByteArray)
         var at = start
-        while (bytes.hasRemaining) at += channel.write(bytes, at)
+        try while (bytes.hasRemaining) at += channel.write(bytes, at)
+        catch { case e: IOException => throw IoDoor.failed(IoDoor.Op.Write, path, e) }
       }
     } finally channel.close()
   }
 
-  /** `n` bytes of `channel` from `at`. */
-  private def readFully(channel: FileChannel, at: Long, n: Int): Array[Byte] = {
+  /** `n` bytes of `channel`, `path`'s, from `at`. */
+  private def readFully(channel: FileChannel, path: Path, at: Long, n: Int): Array[Byte] = {
     if (at < 0 || n < 0) throw new IllegalStateException(s"no footer of $n bytes at $at")
     val buf = ByteBuffer.allocate(n)
     while (buf.hasRemaining) {
-      if (channel.read(buf, at + buf.position) < 0) throw new IllegalStateException(s"the file ends before byte ${at + n}")
+      val read = try channel.read(buf, at + buf.position) catch { case e: IOException => throw IoDoor.failed(IoDoor.Op.Read, path, e) }
+      if (read < 0) throw new IllegalStateException(s"the file ends before byte ${at + n}")
     }
     buf.array
   }

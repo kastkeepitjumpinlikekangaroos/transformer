@@ -383,9 +383,10 @@ object ParquetReader {
       recorded >= bytes
     }
 
-    /** Walk the chunks' pages in the bytes read, `channel` reading any past
-      * them (a group's last chunk read on past its end). */
-    def run(channel: FileChannel): Unit = walkPages(this, new CompactThrift.SegmentBytes(segments.toSeq, channel, length))
+    /** Walk the chunks' pages in the bytes read, `channel`, `file`'s, reading
+      * any past them (a group's last chunk read on past its end). */
+    def run(channel: FileChannel, file: Path): Unit =
+      walkPages(this, new CompactThrift.SegmentBytes(segments.toSeq, channel, file, length))
   }
 
   /** The check of the pages a read of `requested` reads of `block`. */
@@ -1106,7 +1107,7 @@ private[parquet] final class LocalParquetFile(val path: Path) extends InputFile 
   /** Walk `check`'s pages in the file itself. */
   private[parquet] def walk(check: ParquetReader.PageCheck): Unit = {
     val channel = IoDoor.openRead(path)
-    try check.run(channel) finally channel.close()
+    try check.run(channel, path) finally channel.close()
   }
 
   override def toString: String = path.toString
@@ -1121,9 +1122,13 @@ private[parquet] object LocalParquetFile {
 
     def seek(newPos: Long): Unit = pos = newPos
 
+    /** `channel.read(buf, at)`, a failure said as the door says one. */
+    private def readAt(buf: ByteBuffer, at: Long): Int =
+      try channel.read(buf, at) catch { case e: java.io.IOException => throw IoDoor.failed(IoDoor.Op.Read, path, e) }
+
     override def read(): Int = {
       val one = ByteBuffer.allocate(1)
-      if (channel.read(one, pos) <= 0) -1
+      if (readAt(one, pos) <= 0) -1
       else {
         pos += 1
         one.get(0) & 0xff
@@ -1134,7 +1139,7 @@ private[parquet] object LocalParquetFile {
       if (len == 0) 0 else read(ByteBuffer.wrap(b, off, len))
 
     def read(buf: ByteBuffer): Int = {
-      val n = channel.read(buf, pos)
+      val n = readAt(buf, pos)
       if (n > 0) pos += n
       n
     }
@@ -1147,7 +1152,7 @@ private[parquet] object LocalParquetFile {
       val at = pos
       val from = buf.position
       while (buf.hasRemaining) {
-        val n = channel.read(buf, pos)
+        val n = readAt(buf, pos)
         if (n < 0) throw new EOFException(s"$path ends at byte $pos, ${buf.remaining} bytes before what was asked of it")
         pos += n
       }
@@ -1160,7 +1165,7 @@ private[parquet] object LocalParquetFile {
         read.limit(buf.position)
         if (check.record(at, read)) {
           file.pending = null
-          check.run(channel)
+          check.run(channel, path)
         }
       }
     }

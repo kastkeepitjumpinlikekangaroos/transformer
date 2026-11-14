@@ -2,6 +2,7 @@ package com.transformer.read.csv
 
 import com.transformer.core.{IoDoor, Metamorphic, Scheduler}
 
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.file.{Files, Path}
@@ -128,7 +129,7 @@ private[csv] object CsvSplit {
       while (at < until) {
         val len = math.min(block.toLong, until - at).toInt
         block = math.min(blockBytes.toLong, block * 2L).toInt
-        val _ = readFully(channel, buf, at, len)
+        val _ = readFully(channel, file, buf, at, len)
         var s = 0
         while (s < States) {
           if (leader(s) == s) state(s) = m.advance(buf, len, state(s), at, firstRow, s)
@@ -242,13 +243,13 @@ private[csv] object CsvSplit {
       }
   }
 
-  /** Read `len` bytes of `channel` at `at` into `buf`; fewer only at the end
-    * of the file. */
-  private def readFully(channel: FileChannel, buf: Array[Byte], at: Long, len: Int): Int = {
+  /** Read `len` bytes of `channel`, `file`'s, at `at` into `buf`; fewer only
+    * at the end of the file. */
+  private def readFully(channel: FileChannel, file: Path, buf: Array[Byte], at: Long, len: Int): Int = {
     val bb = ByteBuffer.wrap(buf, 0, len)
     var pos = at
     while (bb.hasRemaining) {
-      val n = channel.read(bb, pos)
+      val n = try channel.read(bb, pos) catch { case e: IOException => throw IoDoor.failed(IoDoor.Op.Read, file, e) }
       if (n < 0) return bb.position()
       pos += n
     }
@@ -273,7 +274,7 @@ private[csv] object CsvSplit {
     val channel = IoDoor.openRead(file)
     try {
       val bytes = new Array[Byte](n)
-      java.util.Arrays.copyOf(bytes, readFully(channel, bytes, 0L, n))
+      java.util.Arrays.copyOf(bytes, readFully(channel, file, bytes, 0L, n))
     } finally channel.close()
   }
 }

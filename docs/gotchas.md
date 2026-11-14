@@ -3548,6 +3548,16 @@ the engine where the machine fails it: a file operation, the heap, a signal.
   `WindowExecSpillTest.aSpilledWindowThatFailsDeletesItsDirectoryAsTheFailureGoesBy`;
   `ClosingTest` holds a window over every row whose input fails or is
   stopped, which no test read before.
+- **A file operation that failed said only its path.** The JDK's file system
+  exceptions put the path in the message and the reason elsewhere, or
+  nowhere: a read-only task directory failed its task with
+  `relout/t/_run.json.tmp`, an unreadable input warned `failed to load input
+  'src': /.../a.csv`, and an unreadable `main.sql` failed the job naming its
+  path and no more. The file door says each as `cannot <do> <path>:
+  <reason>` (`cannot write .../t/_run.json.tmp: permission denied`), and the
+  reads and writes on its channels say theirs the same way (W3).
+  `job:file_failure_test`, each case the real condition (a permission, a file
+  where a directory goes).
 
 ## What the engine-against-engine checks could not see (2026-11-14)
 

@@ -3,7 +3,7 @@ package com.transformer.write.csv
 import com.transformer.core._
 import com.transformer.read.csv.{CsvOptions, CsvValues}
 
-import java.io.{BufferedWriter, OutputStreamWriter, Writer}
+import java.io.{BufferedWriter, IOException, OutputStreamWriter, Writer}
 import java.nio.charset.{Charset, CharsetEncoder, CodingErrorAction, StandardCharsets}
 import java.nio.file.{Path, Paths}
 import java.util.Locale
@@ -89,13 +89,16 @@ final class CsvWriter(target: Path, schema: Schema, options: CsvWriteOptions = C
 
   private var committed = false
 
-  def write(batch: ColumnarBatch): Unit = rows.write(batch)
+  def write(batch: ColumnarBatch): Unit =
+    try rows.write(batch) catch { case e: IOException => throw IoDoor.failed(IoDoor.Op.Write, tmp, e) }
 
   /** Flush and close the staged file, still under its temp name. Returns the
     * rows written. */
   def finish(): Long = {
-    out.flush()
-    out.close()
+    try {
+      out.flush()
+      out.close()
+    } catch { case e: IOException => throw IoDoor.failed(IoDoor.Op.Write, tmp, e) }
     LeakAudit.closed(this)
     rows.rowsWritten
   }

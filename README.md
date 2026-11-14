@@ -1004,6 +1004,15 @@ A warning never fails a run on its own: `succeeded` is true iff every task
 succeeded, so a run whose only problem is an unread input that failed to load
 is green, with a warning.
 
+A file the run could not read, write, list, rename, delete or make a
+directory for is said as the operation, the file and the reason, in a task's
+`errorMessage`, an input's warning or the job's own error: `cannot write
+/out/t/_run.json.tmp: permission denied`, `failed to load input 'src': cannot
+read /data/a.csv: permission denied`, `cannot create the directory /out/t: a
+file of that name is there already`, `cannot write /out/t/.part-00000.csv.123.tmp:
+no space left on device`. The operating system's own message was the path
+alone.
+
 Reruns at the same `outputDir` overwrite the manifest in place. To keep
 run-by-run history, template `outputDir` itself
 (e.g. `/data/runs/{{ today }}`): each execution time writes to a fresh

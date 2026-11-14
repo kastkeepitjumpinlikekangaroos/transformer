@@ -115,10 +115,7 @@ object TaskDag {
         rendered -> viewsRead(rendered)
       } catch {
         case NonFatal(e) =>
-          val message = e match {
-            case missing: java.nio.file.NoSuchFileException => s"no file is at ${missing.getFile}"
-            case _ => oneLine(Option(e.getMessage).getOrElse(e.toString))
-          }
+          val message = oneLine(Option(e.getMessage).getOrElse(e.toString))
           val where = file.filterNot(message.contains).fold(what)(f => s"$what, $f")
           unreadable += i -> s"task '${nameOf(tasks, i)}' ($where): $message"
           ("", Set.empty)

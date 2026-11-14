@@ -2,7 +2,7 @@ package com.transformer.read.csv
 
 import com.transformer.core._
 
-import java.io.{BufferedInputStream, BufferedReader, InputStreamReader, Reader}
+import java.io.{BufferedInputStream, BufferedReader, IOException, InputStreamReader, Reader}
 import java.nio.charset.CodingErrorAction
 import java.nio.file.Path
 
@@ -240,7 +240,7 @@ object CsvReader {
       var afterCr = false
       var eof = false
       while (true) {
-        if (!eof) eof = channel.read(bytes) < 0
+        if (!eof) eof = (try channel.read(bytes) catch { case e: IOException => throw IoDoor.failed(IoDoor.Op.Read, file, e) }) < 0
         bytes.flip()
         val result = decoder.decode(bytes, chars, eof)
         chars.flip()

@@ -2,6 +2,7 @@ package com.transformer.read.csv
 
 import com.transformer.core.{IoDoor, Metamorphic}
 
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.charset.{CharacterCodingException, CodingErrorAction, StandardCharsets}
 import java.nio.file.Path
@@ -396,7 +397,7 @@ private[csv] final class CsvByteParser(
     val bb = ByteBuffer.wrap(buf, limit, want)
     var at = nextRead
     while (bb.hasRemaining) {
-      val n = channel.read(bb, at)
+      val n = try channel.read(bb, at) catch { case e: IOException => throw IoDoor.failed(IoDoor.Op.Read, file, e) }
       if (n < 0) throw new IllegalStateException(s"CSV file '$source' ends before byte $until")
       at += n
     }
@@ -438,7 +439,7 @@ private[csv] object CsvByteParser {
       var lastCr = false
       while (pos < at) {
         val bb = ByteBuffer.wrap(buf, 0, math.min(buf.length.toLong, at - pos).toInt)
-        val read = channel.read(bb, pos)
+        val read = try channel.read(bb, pos) catch { case e: IOException => throw IoDoor.failed(IoDoor.Op.Read, file, e) }
         if (read <= 0) return n + (if (lastCr) 1 else 0)
         var i = 0
         while (i < read) {
@@ -454,7 +455,8 @@ private[csv] object CsvByteParser {
       // is the byte at `at`.
       if (lastCr) {
         val one = ByteBuffer.allocate(1)
-        if (channel.read(one, at) <= 0 || one.get(0) != '\n') n += 1
+        val read = try channel.read(one, at) catch { case e: IOException => throw IoDoor.failed(IoDoor.Op.Read, file, e) }
+        if (read <= 0 || one.get(0) != '\n') n += 1
       }
       n
     } finally channel.close()

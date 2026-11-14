@@ -379,6 +379,15 @@ specific traps.
   stream, `File.delete` or `mkdirs`, no `FileSystemProvider` operation and no
   Hadoop file system or parquet-mr local or Hadoop file but in the door
   (plans/testing/26, W1).
+- **A file failure says its operation, its file and why.** The door throws
+  `IoDoor.FileFailure`, `cannot <read|write|list|rename|delete|create the
+  directory> <path>: <reason>`, the JDK's exception its cause, whose own
+  message is often the path alone. A read or a write on a channel the door
+  opened is the caller's call, which says its failure the same way: `try
+  channel.read(buf, at) catch { case e: IOException => throw
+  IoDoor.failed(IoDoor.Op.Read, path, e) }`, a handler and no call on the
+  path that succeeds. An interruption, a channel another thread closed and
+  text a charset cannot hold stay as they are (plans/testing/26, W3).
 - **A change of a run record's format adds a fixture generation.** Every
   writer the project has had left records a reader of today may meet, so
   `src/test/data/records/` keeps one output tree per generation of the

@@ -1603,6 +1603,16 @@ one step. Asking about a file (whether it exists, is a directory, its size)
 is no operation and is not routed. Bytecode rule R13 holds that no other
 class makes any of these calls, with no exception.
 
+A failed operation throws `IoDoor.FileFailure`: `cannot <verb> <path>:
+<reason>`, the JDK's exception its cause, whose own message is the path
+alone for most of the file system's exceptions (`AccessDeniedException`,
+`NoSuchFileException`): a read-only task directory failed its task with
+`.../t/_run.json.tmp` and nothing else (plans/testing/26, W3). The reads and
+writes on a channel the door opened are their callers', each said the same
+way (`IoDoor.failed`): the CSV parser's buffer fill, a parquet stream's
+reads and its footer's, the page walk's bytes, a CSV batch or a parquet
+page written, the footer rewritten in place.
+
 ### 4. Run records and historical-run discovery
 
 The runner persists a per-task `_run.json` for **every termination status**

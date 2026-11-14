@@ -19,6 +19,21 @@ scala_junit_test(
     ],
 )
 
+# A failed file operation says what was being done, to which file, and why
+# (plans/testing/26, W3): a read-only task directory, an output path that is
+# a file, an unreadable input, an unreadable main.sql and one that is a
+# directory, each the real condition.
+scala_junit_test(
+    name = "file_failure_test",
+    srcs = ["FileFailureTest.scala"],
+    suffixes = ["Test"],
+    deps = [
+        "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/job",
+        "@maven//:junit_junit",
+    ],
+)
+
 # Under chaos, a job that reads, spills a sharded aggregate, writes and hands
 # its output on passes every chaos point and answers as it does without them.
 scala_junit_test(

@@ -6,7 +6,7 @@ import org.apache.parquet.crypto.ParquetCryptoRuntimeException
 import org.apache.parquet.format.{CompressionCodec, Encoding, FileMetaData, LogicalType, RowGroup, SchemaElement, Type, Util}
 import org.apache.parquet.format.converter.ParquetMetadataConverter
 
-import java.io.ByteArrayInputStream
+import java.io.{ByteArrayInputStream, IOException}
 import java.nio.{ByteBuffer, ByteOrder}
 import java.nio.channels.FileChannel
 import java.nio.charset.StandardCharsets
@@ -90,23 +90,27 @@ private[parquet] object ParquetFooter {
 
   private def readTail(file: Path): Tail = {
     val channel = IoDoor.openRead(file)
-    try {
-      val size = channel.size
-      if (size < 8) return Tail(size, "", None)
-      val end = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
-      channel.read(end, size - 8)
-      val length = end.getInt(0).toLong
-      val magic = new String(end.array, 4, 4, StandardCharsets.ISO_8859_1)
-      if (length <= 0 || length > size - 12) return Tail(size, magic, None)
-      val footer = ByteBuffer.allocate(length.toInt)
-      var at = size - 8 - length
-      while (footer.hasRemaining) {
-        val n = channel.read(footer, at)
-        if (n < 0) return Tail(size, magic, None)
-        at += n
-      }
-      Tail(size, magic, Some(footer.array))
-    } finally channel.close()
+    try readTail(channel)
+    catch { case e: IOException => throw IoDoor.failed(IoDoor.Op.Read, file, e) }
+    finally channel.close()
+  }
+
+  private def readTail(channel: FileChannel): Tail = {
+    val size = channel.size
+    if (size < 8) return Tail(size, "", None)
+    val end = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+    channel.read(end, size - 8)
+    val length = end.getInt(0).toLong
+    val magic = new String(end.array, 4, 4, StandardCharsets.ISO_8859_1)
+    if (length <= 0 || length > size - 12) return Tail(size, magic, None)
+    val footer = ByteBuffer.allocate(length.toInt)
+    var at = size - 8 - length
+    while (footer.hasRemaining) {
+      val n = channel.read(footer, at)
+      if (n < 0) return Tail(size, magic, None)
+      at += n
+    }
+    Tail(size, magic, Some(footer.array))
   }
 
   /** What in a footer walked as `fmd` the library does not know: a logical
@@ -289,10 +293,11 @@ private[parquet] object CompactThrift {
 
   /** Bytes of a file a read has read already, each segment where it lies in
     * the file, and the rest of the file up to `until` read through
-    * `channel`. */
-  final class SegmentBytes(segments: Seq[(Long, ByteBuffer)], channel: FileChannel, until: Long) extends Bytes(until) {
+    * `channel`, `file`'s. */
+  final class SegmentBytes(segments: Seq[(Long, ByteBuffer)], channel: FileChannel, file: Path, until: Long)
+      extends Bytes(until) {
     private val sorted = segments.sortBy(_._1).toArray
-    private lazy val rest = new FileBytes(channel, until)
+    private lazy val rest = new FileBytes(channel, file, until)
     private var last = 0
 
     private def holds(i: Int, pos: Long): Boolean = {
@@ -312,8 +317,8 @@ private[parquet] object CompactThrift {
     }
   }
 
-  /** A file's bytes up to `until`, read 4 KiB at a time. */
-  final class FileBytes(channel: FileChannel, until: Long) extends Bytes(until) {
+  /** `file`'s bytes up to `until`, read through `channel` 4 KiB at a time. */
+  final class FileBytes(channel: FileChannel, file: Path, until: Long) extends Bytes(until) {
     private val block = ByteBuffer.allocate(4096)
     private var blockAt = 0L
     private var blockLength = 0
@@ -323,7 +328,11 @@ private[parquet] object CompactThrift {
         block.clear()
         block.limit(math.min(block.capacity.toLong, until - pos).toInt)
         var at = pos
-        while (block.hasRemaining && { val n = channel.read(block, at); if (n > 0) at += n; n > 0 }) ()
+        while (block.hasRemaining && {
+          val n = try channel.read(block, at) catch { case e: IOException => throw IoDoor.failed(IoDoor.Op.Read, file, e) }
+          if (n > 0) at += n
+          n > 0
+        }) ()
         blockAt = pos
         blockLength = block.position
         if (blockLength == 0) throw new Malformed("bytes-end", "the bytes end inside a value")

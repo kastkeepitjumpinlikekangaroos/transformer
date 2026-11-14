@@ -63,7 +63,9 @@ class IoDoorTest {
   @Test def createIsNewOrEmptiedFirst(): Unit = {
     val f = dir.resolve("c.bin")
     Files.write(f, Array[Byte](1, 2, 3))
-    assertThrows(classOf[java.nio.file.FileAlreadyExistsException], () => IoDoor.create(f, replace = false).close())
+    val there = assertThrows(classOf[IoDoor.FileFailure], () => IoDoor.create(f, replace = false).close())
+    assertEquals(s"cannot write $f: a file of that name is there already", there.getMessage)
+    assertTrue(there.getCause.isInstanceOf[java.nio.file.FileAlreadyExistsException])
     val ch = IoDoor.create(f, replace = true)
     try { val _ = ch.write(ByteBuffer.wrap(Array[Byte](9))) } finally ch.close()
     assertArrayEquals(Array[Byte](9), Files.readAllBytes(f))
@@ -101,10 +103,28 @@ class IoDoorTest {
     IoDoor.deleteTree(dir.resolve("nothing-here"))
   }
 
-  /** A walk that cannot read a directory throws the file system's exception,
-    * not an unchecked one. */
-  @Test def aWalkThatCannotReadADirectoryThrowsItsException(): Unit = {
-    assertThrows(classOf[java.nio.file.NoSuchFileException], () => { val _ = IoDoor.walk(dir.resolve("absent")) })
-    assertThrows(classOf[java.nio.file.NoSuchFileException], () => { val _ = IoDoor.list(dir.resolve("absent")) })
+  /** A failed operation says what was being done, to which file, and why
+    * (plans/testing/26, W3): the JDK's own exception, its cause, names the
+    * path alone. A walk's unchecked failure is said the same way. */
+  @Test def aFailureSaysTheOperationTheFileAndWhy(): Unit = {
+    val absent = dir.resolve("absent")
+    def failure(body: => Any): IoDoor.FileFailure = assertThrows(classOf[IoDoor.FileFailure], () => { val _ = body })
+    val walked = failure(IoDoor.walk(absent))
+    assertEquals(s"cannot list $absent: no such file or directory", walked.getMessage)
+    assertTrue(walked.getCause.isInstanceOf[java.nio.file.NoSuchFileException])
+    assertEquals(s"cannot list $absent: no such file or directory", failure(IoDoor.list(absent)).getMessage)
+    assertEquals(s"cannot read $absent: no such file or directory", failure(IoDoor.openRead(absent)).getMessage)
+    assertEquals(s"cannot rename $absent to ${dir.resolve("b")}: no such file or directory",
+      failure(IoDoor.rename(absent, dir.resolve("b"))).getMessage)
+    val file = dir.resolve("plain")
+    Files.writeString(file, "x")
+    assertEquals(s"cannot create the directory ${file.resolve("d")}: not a directory",
+      failure(IoDoor.createDirectories(file.resolve("d"))).getMessage)
+    // A directory where a file is read: the JDK says "Is a directory".
+    assertEquals(s"cannot read $dir: is a directory", failure(TextFile.read(dir)).getMessage)
+    val full = new java.nio.file.FileSystemException(file.toString, null, "No space left on device")
+    assertEquals(s"cannot write $file: no space left on device", IoDoor.failed(IoDoor.Op.Write, file, full).getMessage)
+    val interrupted = new java.nio.channels.ClosedByInterruptException
+    assertSame("an interruption stays as it is", interrupted, IoDoor.failed(IoDoor.Op.Read, file, interrupted))
   }
 }
