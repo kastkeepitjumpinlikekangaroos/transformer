@@ -215,8 +215,15 @@ class MetamorphicFuzzTest {
     assertTrue(s"few joins are checked: $report", joins >= PivotJoinGuardSeeds / 3)
     assertTrue(s"few pairs are hashed on their keys: $report", keyed >= PivotJoinFloor)
     (Seq("CROSS JOIN") ++ Pivot.Kinds).foreach(k => assertTrue(s"$k rarely holds a pair: $report", labels(k) >= PivotJoinFloor))
-    Seq("INNER broadcast", "LEFT broadcast", "RIGHT broadcast", "FULL in waves", "INNER pairing", "FULL pairing",
-      "INNER grace hash", "FULL grace hash").foreach(p => assertTrue(s"a join $p is rare: $report", paths(p) >= PivotJoinFloor))
+    // A join on a key is broadcast, or runs in waves where it keeps its build
+    // side's unmatched rows; with the sharding gates open (`--config=sharded`)
+    // it runs a shard each.
+    val keyed =
+      if (LogicalPlanCardinality.BroadcastBuildThreshold > 1000L)
+        Seq("INNER broadcast", "LEFT broadcast", "RIGHT broadcast", "FULL in waves")
+      else Seq("INNER per-shard", "LEFT per-shard", "RIGHT per-shard", "FULL per-shard")
+    (keyed ++ Seq("INNER pairing", "FULL pairing", "INNER grace hash", "FULL grace hash"))
+      .foreach(p => assertTrue(s"a join $p is rare: $report", paths(p) >= PivotJoinFloor))
   }
 
   // ---- three small relations (plans/testing/16, W4) ------------------------
