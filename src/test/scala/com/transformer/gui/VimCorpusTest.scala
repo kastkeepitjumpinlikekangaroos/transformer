@@ -118,6 +118,12 @@ class VimCorpusTest {
 
   @Test def neovimsAnswersToGeneratedKeys(): Unit = holdsTo("neovim.txt")
 
+  /** The inputs of VSCodeVim's tests (plans/testing/31, decision 2 (a)),
+    * written by people for the keys people use, held to Neovim's answers to
+    * them as the generated cases are; VSCodeVim's own answer rides along in
+    * each case for a person comparing the three. */
+  @Test def neovimsAnswersToVscodevimsTests(): Unit = holdsTo("vscodevim.txt")
+
   /** The generated corpus is the generator's: each `g<seed>` case's text,
     * cursor and keys are what [[VimKeyGen]] draws for its seed now, so the
     * guard below describes the corpus. A change to the generator records the

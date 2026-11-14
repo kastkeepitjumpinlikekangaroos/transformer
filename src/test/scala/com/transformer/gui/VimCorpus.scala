@@ -70,7 +70,7 @@ object VimCorpus {
           }
         val out = root.resolve(Dir).resolve("vscodevim.txt")
         val header = Vector(
-          "# Neovim's answers to the inputs of VSCodeVim's tests (vscodevim/README.md), each with the answer",
+          "# Neovim's answers to the inputs of VSCodeVim's tests (vscodevim/cases.txt), each with the answer",
           "# VSCodeVim's test gives (vscodevim=, vscodevim-mode=). src/test/data/vim/README.md says how they are",
           s"# recorded and read. Recorded with $nvimVersion, a fresh",
           "# `nvim --clean --headless -u NONE -n -i NONE` a case, shiftwidth=2 expandtab, its default mappings on.",

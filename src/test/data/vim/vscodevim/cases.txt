@@ -1,0 +1,944 @@
+# VSCodeVim's tests (github.com/VSCodeVim/Vim, MIT, LICENSE beside this file) at commit 28f027545526363b1c0c577b71a3e175c3285123,
+# converted once by convert.py: the inputs of the newTest calls of the test files it lists, whose fields are
+# only title, start, keysPressed, end and endMode, with ASCII text, one cursor and keys the engine reads.
+# Fields: id (vscodevim:<file>:<n>, the n-th newTest of the file), start with | at the cursor, keys in vim's
+# notation, VSCodeVim's end with | at the cursor, its end mode. The corpus holds the engine to Neovim's answers
+# to these inputs (../vscodevim.txt), VSCodeVim's own kept beside them.
+vscodevim:mode/modeNormal.test.ts:1	one |two three	dw	one |three	n
+vscodevim:mode/modeNormal.test.ts:2	one | 	dw	one| 	n
+vscodevim:mode/modeNormal.test.ts:3	one |two	dw	one| 	n
+vscodevim:mode/modeNormal.test.ts:4	one |two\n  three	dw	one| \n  three	n
+vscodevim:mode/modeNormal.test.ts:5	one |two\n\nthree	dw	one| \n\nthree	n
+vscodevim:mode/modeNormal.test.ts:6	one\n|two	dd	|one	n
+vscodevim:mode/modeNormal.test.ts:7	|one	dd	|	n
+vscodevim:mode/modeNormal.test.ts:8	|one\ntwo	dd	|two	n
+vscodevim:mode/modeNormal.test.ts:10	one\ntwo\nthree\n|four\nfive	3dd	one\ntwo\n|three	n
+vscodevim:mode/modeNormal.test.ts:11	one\ntwo\n|three\nfour\nfive	d2d	one\ntwo\n|five	n
+vscodevim:mode/modeNormal.test.ts:12	one\n|\ntwo	dd	one\n|two	n
+vscodevim:mode/modeNormal.test.ts:14	text tex|t	^de	| text	n
+vscodevim:mode/modeNormal.test.ts:15	text tex|t	^dede	|	n
+vscodevim:mode/modeNormal.test.ts:16	One tw|o	$db	One |o	n
+vscodevim:mode/modeNormal.test.ts:17	One tw|o	$dbdb	|o	n
+vscodevim:mode/modeNormal.test.ts:18	bla|h	$dldldl	|b	n
+vscodevim:mode/modeNormal.test.ts:19	abcdefg|h	dFd	abc|h	n
+vscodevim:mode/modeNormal.test.ts:20	abcdefg|h	dTd	abcd|h	n
+vscodevim:mode/modeNormal.test.ts:21	|1\n2\n3\n4\n5\n6	d3<CR>	|5\n6	n
+vscodevim:mode/modeNormal.test.ts:22	|11\n22\n\t33\n44\n55\n66	dj	\t|33\n44\n55\n66	n
+vscodevim:mode/modeNormal.test.ts:23	11\n22\n33\n44\n55\n|66	dk	11\n22\n33\n|44	n
+vscodevim:mode/modeNormal.test.ts:24	(hello, |world)	d])	(hello, |)	n
+vscodevim:mode/modeNormal.test.ts:25	{hello, |world}	d]}	{hello, |}	n
+vscodevim:mode/modeNormal.test.ts:26	one |two three four	d/four<CR>	one |four	n
+vscodevim:mode/modeNormal.test.ts:27	one |two two two two	3d/two<CR>	one |two	n
+vscodevim:mode/modeNormal.test.ts:28	one |two two two two	d3/two<CR>	one |two	n
+vscodevim:mode/modeNormal.test.ts:29	text text tex|t	^lllllllcw	text te| text	i
+vscodevim:mode/modeNormal.test.ts:30	|const a = 1;	cw	| a = 1;	i
+vscodevim:mode/modeNormal.test.ts:31	|  const a = 1;	0cw	|const a = 1;	i
+vscodevim:mode/modeNormal.test.ts:32	first secon|d third fourth	cW	first secon| third fourth	i
+vscodevim:mode/modeNormal.test.ts:33	|const a = 1;	c2w	| = 1;	i
+vscodevim:mode/modeNormal.test.ts:34	|text;\ntext	llllcw	text|\ntext	i
+vscodevim:mode/modeNormal.test.ts:35	one\nt|wo\nthree	v$c	one\nt|three	i
+vscodevim:mode/modeNormal.test.ts:36	(hello, |world)	c])	(hello, |)	i
+vscodevim:mode/modeNormal.test.ts:37	{hello, |world}	c]}	{hello, |}	i
+vscodevim:mode/modeNormal.test.ts:38	12|345	s	12|45	i
+vscodevim:mode/modeNormal.test.ts:39	12|345678	5s	12|8	i
+vscodevim:mode/modeNormal.test.ts:40	12345|678\nnextline	5s	12345|\nnextline	i
+vscodevim:mode/modeNormal.test.ts:41	123\n|\n456	s	123\n|\n456	i
+vscodevim:mode/modeNormal.test.ts:42	123\n|\n456	8s	123\n|\n456	i
+vscodevim:mode/modeNormal.test.ts:43	tes|t	yiwp	ttes|test	n
+vscodevim:mode/modeNormal.test.ts:44	text text tex|t	^lllllllciw	text | text	i
+vscodevim:mode/modeNormal.test.ts:45	text   text tex|t	^lllllciw	text|text text	i
+vscodevim:mode/modeNormal.test.ts:46	text text tex|t	^llllllcaw	text |text	i
+vscodevim:mode/modeNormal.test.ts:47	text text tex|t	^lllllcaw	text |text	i
+vscodevim:mode/modeNormal.test.ts:48	text   tex|t	^lllllcaw	text|	i
+vscodevim:mode/modeNormal.test.ts:49	text |   text text	caw	text| text	i
+vscodevim:mode/modeNormal.test.ts:50	Two roads diverged in a |wood, and I\nI took the one less traveled by	cae	|	i
+vscodevim:mode/modeNormal.test.ts:51	|Two roads diverged in a wood, and I\nI took the one less traveled by	cae	|	i
+vscodevim:mode/modeNormal.test.ts:52	Two roads diverged in a wood, and I\nI took the one less traveled by|	cae	|	i
+vscodevim:mode/modeNormal.test.ts:53	|	cie	|	i
+vscodevim:mode/modeNormal.test.ts:54	     \n    \n|Two roads diverged in a wood, and I\nI took the one less traveled by	cie	     \n    \n|	i
+vscodevim:mode/modeNormal.test.ts:55	Two roads |diverged in a wood, and I\nI took the one less traveled by\n    \n   	cie	|\n    \n   	i
+vscodevim:mode/modeNormal.test.ts:56	  \n \nTwo roads diverged in a |wood, and I\nI took the one less traveled by\n    \n   	cie	  \n \n|\n    \n   	i
+vscodevim:mode/modeNormal.test.ts:57	|	cie	|	i
+vscodevim:mode/modeNormal.test.ts:58	print(|"hello")	ci(	print(|)	i
+vscodevim:mode/modeNormal.test.ts:59	call|(() => 5)	ci(	call(|)	i
+vscodevim:mode/modeNormal.test.ts:60	one ((|)) two	ci(	one ((|)) two	i
+vscodevim:mode/modeNormal.test.ts:61	call(() => |5)	ci(	call(|)	i
+vscodevim:mode/modeNormal.test.ts:62	print(|"hello")	cib	print(|)	i
+vscodevim:mode/modeNormal.test.ts:63	one (two) th|ree (four) five	cib	one (two) three (|) five	i
+vscodevim:mode/modeNormal.test.ts:64	(|a\nb)	ci)	(|)	i
+vscodevim:mode/modeNormal.test.ts:65	 b(l(baz(f|oo)baz)a)h 	c3i)	 b(|)h 	i
+vscodevim:mode/modeNormal.test.ts:66	 b(l(baz(f|oo)baz)a)h 	c3a)	 b|h 	i
+vscodevim:mode/modeNormal.test.ts:67	call(\n  |arg1)	ca(	call|	i
+vscodevim:mode/modeNormal.test.ts:68	call(\n  |arg1)	cab	call|	i
+vscodevim:mode/modeNormal.test.ts:69	one {\n|\n}	ci{	one {\n|\n}	i
+vscodevim:mode/modeNormal.test.ts:70	one {  \n|\n}	ci{	one {|\n}	i
+vscodevim:mode/modeNormal.test.ts:71	one {\n|\n  }	ci{	one {\n|\n  }	i
+vscodevim:mode/modeNormal.test.ts:72	(one|)	ci(	(|)	i
+vscodevim:mode/modeNormal.test.ts:73	one {\n|\n}	ciB	one {\n|\n}	i
+vscodevim:mode/modeNormal.test.ts:74	|blaaah	ca(	|blaaah	n
+vscodevim:mode/modeNormal.test.ts:75	|blaaah	ca{	|blaaah	n
+vscodevim:mode/modeNormal.test.ts:76	|blaaah	caB	|blaaah	n
+vscodevim:mode/modeNormal.test.ts:77	one [\n|\n]	ci[	one [\n|\n]	i
+vscodevim:mode/modeNormal.test.ts:78	one[|"two"]	ci]	one[|]	i
+vscodevim:mode/modeNormal.test.ts:79	one[|"two"]	ca[	one|	i
+vscodevim:mode/modeNormal.test.ts:80	one[|"two"]	ca]	one|	i
+vscodevim:mode/modeNormal.test.ts:81	one |'two' three	vi'c	one '|' three	i
+vscodevim:mode/modeNormal.test.ts:82	one 't|wo' three	vi'c	one '|' three	i
+vscodevim:mode/modeNormal.test.ts:83	one 'two|' three	vi'c	one '|' three	i
+vscodevim:mode/modeNormal.test.ts:84	on|e 'two' three	vi'c	one '|' three	i
+vscodevim:mode/modeNormal.test.ts:85	|'one'	ci'	'|'	i
+vscodevim:mode/modeNormal.test.ts:86	'o|ne'	ci'	'|'	i
+vscodevim:mode/modeNormal.test.ts:87	'one|'	ci'	'|'	i
+vscodevim:mode/modeNormal.test.ts:88	on|e 'two'	ci'	one '|'	i
+vscodevim:mode/modeNormal.test.ts:89	|"one"	ci"	"|"	i
+vscodevim:mode/modeNormal.test.ts:90	|one "two"	ci"	one "|"	i
+vscodevim:mode/modeNormal.test.ts:91	one "two|" three "four"	ci"	one "|" three "four"	i
+vscodevim:mode/modeNormal.test.ts:92	one "two" three "four" five|" six	ci"	one "two" three "four" five|" six	n
+vscodevim:mode/modeNormal.test.ts:93	|one "two"	ca"	one|	i
+vscodevim:mode/modeNormal.test.ts:94	one |"two"	ca"	one|	i
+vscodevim:mode/modeNormal.test.ts:95	one "t|wo"            three	ca"	one |three	i
+vscodevim:mode/modeNormal.test.ts:96	one "t|wo"   \nthree	ca"	one |\nthree	i
+vscodevim:mode/modeNormal.test.ts:97	one      "t|wo"three	ca"	one|three	i
+vscodevim:mode/modeNormal.test.ts:98	one "t|wo"   \nthree	c2i"	one |   \nthree	i
+vscodevim:mode/modeNormal.test.ts:99	one "t|wo"   \nthree	c2i"	one |   \nthree	i
+vscodevim:mode/modeNormal.test.ts:100	one      "t|wo"three	c2i"	one      |three	i
+vscodevim:mode/modeNormal.test.ts:101	"one \\"tw|o\\""	ci"	"|"	i
+vscodevim:mode/modeNormal.test.ts:102	|"one \\" two"	ci"	"|"	i
+vscodevim:mode/modeNormal.test.ts:103	one "two \\" |three"	ci"	one "|"	i
+vscodevim:mode/modeNormal.test.ts:104	one "tw|o \\\\three"	ci"	one "|"	i
+vscodevim:mode/modeNormal.test.ts:105	"\\\\|"	ci"	"|"	i
+vscodevim:mode/modeNormal.test.ts:106	one "two|"	ca"	one|	i
+vscodevim:mode/modeNormal.test.ts:107	"two|\\\\\\""	ci"	"|"	i
+vscodevim:mode/modeNormal.test.ts:108	"one" |"two"	ci"	"one" "|"	i
+vscodevim:mode/modeNormal.test.ts:109	"one" |two	ca"	"one" |two	n
+vscodevim:mode/modeNormal.test.ts:110	one `t|wo`	ca`	one|	i
+vscodevim:mode/modeNormal.test.ts:111	|abc\ndef\nghi	cjasdf<Esc>	asd|f\nghi	n
+vscodevim:mode/modeNormal.test.ts:112	abc\n|def\nghi	ckasdf<Esc>	asd|f\nghi	n
+vscodevim:mode/modeNormal.test.ts:113	|abc\nfoo\nbar\nghi	c2jasdf<Esc>	asd|f\nghi	n
+vscodevim:mode/modeNormal.test.ts:114	abc\nfoo\nba|r\nghi	c2kasdf<Esc>	asd|f\nghi	n
+vscodevim:mode/modeNormal.test.ts:115	abc\nfoo\nbar\ngh|i	cjasdf<Esc>	abc\nfoo\nbar\nasd|f	n
+vscodevim:mode/modeNormal.test.ts:116	|abc\nfoo\nbar\nghi	ckasdf<Esc>	asd|f\nfoo\nbar\nghi	n
+vscodevim:mode/modeNormal.test.ts:117	abc\nfoo\nbar\ngh|i	c2jasdf<Esc>	abc\nfoo\nbar\nasd|f	n
+vscodevim:mode/modeNormal.test.ts:118	a|bc\nfoo\nbar\nghi	c2kasdf<Esc>	asd|f\nfoo\nbar\nghi	n
+vscodevim:mode/modeNormal.test.ts:119	one   two |  three,   four  	daw	one   two|,   four  	n
+vscodevim:mode/modeNormal.test.ts:120	one   tw|o   three,   four  	daw	one   |three,   four  	n
+vscodevim:mode/modeNormal.test.ts:121	one   two   th|ree,   four  	daw	one   two|,   four  	n
+vscodevim:mode/modeNormal.test.ts:122	on|e   two   three,   four  	d3aw	|,   four  	n
+vscodevim:mode/modeNormal.test.ts:123	one   two   three,   fo|ur  \nfive  six	d2aw	one   two   three,   |six	n
+vscodevim:mode/modeNormal.test.ts:124	one two fo|ur\nfive  six	d2aw	one two |six	n
+vscodevim:mode/modeNormal.test.ts:125	one   two   three,   fo|ur  \nfive.  six	d2aw	one   two   three,   |.  six	n
+vscodevim:mode/modeNormal.test.ts:126	one   two   three\n|\nfour five	d2aw	one   two   three\n|	n
+vscodevim:mode/modeNormal.test.ts:127	one   two   three   fou|r	daw	one   two   thre|e	n
+vscodevim:mode/modeNormal.test.ts:128	if (something){\n  |this.method();	daw	if (something){\n  |.method();	n
+vscodevim:mode/modeNormal.test.ts:129	one two | \nfour	daw	one tw|o	n
+vscodevim:mode/modeNormal.test.ts:130	o|ne	daw	|	n
+vscodevim:mode/modeNormal.test.ts:131	one two\nth|ree	daw	one two\n|	n
+vscodevim:mode/modeNormal.test.ts:132	one tw|o  \nthree four	daw	one| \nthree four	n
+vscodevim:mode/modeNormal.test.ts:133	one t|wo\n three	daw	on|e\n three	n
+vscodevim:mode/modeNormal.test.ts:134	one   two   three\n|\nfour five	daw	one   two   three\n| five	n
+vscodevim:mode/modeNormal.test.ts:135	one   two |  three,   four  	daW	one   two|   four  	n
+vscodevim:mode/modeNormal.test.ts:136	<div  | class="btn"> foo	daW	<div| foo	n
+vscodevim:mode/modeNormal.test.ts:137	one   tw|o   three,   four  	daW	one   |three,   four  	n
+vscodevim:mode/modeNormal.test.ts:138	one   two   th|ree,   four  	daW	one   two   |four  	n
+vscodevim:mode/modeNormal.test.ts:139	on|e   two   three,   four  	d3aW	|four  	n
+vscodevim:mode/modeNormal.test.ts:140	one   two   three,   fo|ur  \nfive.  six	d2aW	one   two   three,   |six	n
+vscodevim:mode/modeNormal.test.ts:141	one   two   three\n|\nfour five	d2aW	one   two   three\n|	n
+vscodevim:mode/modeNormal.test.ts:142	one |two three	daW	one |three	n
+vscodevim:mode/modeNormal.test.ts:143	one |two	daW	on|e	n
+vscodevim:mode/modeNormal.test.ts:144	one   two   three\n|\nfour five	daW	one   two   three\n| five	n
+vscodevim:mode/modeNormal.test.ts:145	one t|wo\n three	daW	on|e\n three	n
+vscodevim:mode/modeNormal.test.ts:146	one tw|o\n three	daW	on|e\n three	n
+vscodevim:mode/modeNormal.test.ts:147	<div class="btn"|>\nfoo	daW	<di|v\nfoo	n
+vscodevim:mode/modeNormal.test.ts:148	<div class="btn"|>	daW	<di|v	n
+vscodevim:mode/modeNormal.test.ts:149	<div c|lass="btn">\nfoo	daW	<di|v\nfoo	n
+vscodevim:mode/modeNormal.test.ts:150	<div c|lass="btn">	daW	<di|v	n
+vscodevim:mode/modeNormal.test.ts:151	one   two |  three,   four  	diw	one   two|three,   four  	n
+vscodevim:mode/modeNormal.test.ts:152	one   tw|o   three,   four  	diw	one   |   three,   four  	n
+vscodevim:mode/modeNormal.test.ts:153	on|e   two   three,   four  	d3iw	|   three,   four  	n
+vscodevim:mode/modeNormal.test.ts:154	one   two   three  | \nfive  six	diw	one   two   thre|e\nfive  six	n
+vscodevim:mode/modeNormal.test.ts:155	one   two   three\n|\nfour five	diw	one   two   three\n|\nfour five	n
+vscodevim:mode/modeNormal.test.ts:156	one   two   three,   fo|ur  \nfive  six	d3iw	one   two   three,   |  six	n
+vscodevim:mode/modeNormal.test.ts:157	one   two   three,   fo|ur  \nfive.  six	d3iw	one   two   three,   |.  six	n
+vscodevim:mode/modeNormal.test.ts:158	one   two   three\n|\nfour five	d3iw	one   two   three\n|five	n
+vscodevim:mode/modeNormal.test.ts:159	one   two |  three,   four  	diW	one   two|three,   four  	n
+vscodevim:mode/modeNormal.test.ts:160	one   tw|o,   three,   four  	diW	one   |   three,   four  	n
+vscodevim:mode/modeNormal.test.ts:161	one   two   th|ree,   four  	diW	one   two   |   four  	n
+vscodevim:mode/modeNormal.test.ts:162	one   two   three\n|\nfour five	diW	one   two   three\n|\nfour five	n
+vscodevim:mode/modeNormal.test.ts:163	on|e   two   three,   four  	d3iW	|   three,   four  	n
+vscodevim:mode/modeNormal.test.ts:164	one   two   three,   fo|ur  \nfive.  six	d3iW	one   two   three,   |  six	n
+vscodevim:mode/modeNormal.test.ts:165	one   two   three\n|\nfour five	d3iw	one   two   three\n|five	n
+vscodevim:mode/modeNormal.test.ts:166	one |two three	diW	one | three	n
+vscodevim:mode/modeNormal.test.ts:167	Two roads diverged in a |wood, and I\nI took the one less traveled by	dae	|	n
+vscodevim:mode/modeNormal.test.ts:168	|Two roads diverged in a wood, and I\nI took the one less traveled by	dae	|	n
+vscodevim:mode/modeNormal.test.ts:169	Two roads diverged in a wood, and I\nI took the one less traveled by|	dae	|	n
+vscodevim:mode/modeNormal.test.ts:170	|	die	|	n
+vscodevim:mode/modeNormal.test.ts:171	     \n    \n|Two roads diverged in a wood, and I\nI took the one less traveled by	die	     \n    \n|	n
+vscodevim:mode/modeNormal.test.ts:172	Two roads |diverged in a wood, and I\nI took the one less traveled by\n    \n   	die	|\n    \n   	n
+vscodevim:mode/modeNormal.test.ts:173	  \n \nTwo roads diverged in a |wood, and I\nI took the one less traveled by\n    \n   	die	  \n \n|\n    \n   	n
+vscodevim:mode/modeNormal.test.ts:174	|	die	|	n
+vscodevim:mode/modeNormal.test.ts:175	|foo\nbar\n\nfun	d}	|\nfun	n
+vscodevim:mode/modeNormal.test.ts:176	|foo\nbar\n\nfun	y}p	foo\n|foo\nbar\nbar\n\nfun	n
+vscodevim:mode/modeNormal.test.ts:177	f|oo\nbar\n\nfun	d}	|f\n\nfun	n
+vscodevim:mode/modeNormal.test.ts:178	|foo\n\nbar\n\nfun	d2}	|\nfun	n
+vscodevim:mode/modeNormal.test.ts:179	f|oo\n\nbar\n\nfun	d2}	|f\n\nfun	n
+vscodevim:mode/modeNormal.test.ts:180	foo\n\nbar baz\nbar |baz\n\nfun	dip	foo\n\n|\nfun	n
+vscodevim:mode/modeNormal.test.ts:181	foo\n\n|\n\nfun	dip	foo\n|fun	n
+vscodevim:mode/modeNormal.test.ts:182	foo\n\nbar baz\nbar |baz\n\nfun	dap	foo\n\n|fun	n
+vscodevim:mode/modeNormal.test.ts:183	foo\n\nbar baz\nbar |baz\n\n\nfun	dap	foo\n\n|fun	n
+vscodevim:mode/modeNormal.test.ts:184	foo\n\nbar |baz\n\n\nfun	dap	foo\n\n|fun	n
+vscodevim:mode/modeNormal.test.ts:185	That's my sec|ret, Captain. I'm always angry.	das	|I'm always angry.	n
+vscodevim:mode/modeNormal.test.ts:186	That's my secret, Captain. I'm a|lways angry.	das	That's my secret, Captain|.	n
+vscodevim:mode/modeNormal.test.ts:187	That's my sec|ret, Captain. I'm always angry.	dis	| I'm always angry.	n
+vscodevim:mode/modeNormal.test.ts:188	That's my secret, Captain. I'm a|lways angry.	dis	That's my secret, Captain.| 	n
+vscodevim:mode/modeNormal.test.ts:189	That's my secret, Captain.  |  I'm always angry.	visd	That's my secret, Captain.|I'm always angry.	n
+vscodevim:mode/modeNormal.test.ts:190	aext tex|t	^dft	| text	n
+vscodevim:mode/modeNormal.test.ts:191	aext tex|t	^dtt	|t text	n
+vscodevim:mode/modeNormal.test.ts:195	|text text	A<BS><Esc>	text te|x	n
+vscodevim:mode/modeNormal.test.ts:196	|longer line\nshort	A<Esc>jk	longer lin|e\nshort	n
+vscodevim:mode/modeNormal.test.ts:197	     hell|o\na	I<Esc>jk	    | hello\na	n
+vscodevim:mode/modeNormal.test.ts:198	a long line of text\nshor|t	amore<Esc>kj	a long line of text\nshortmor|e	n
+vscodevim:mode/modeNormal.test.ts:199	a long line of text\nshor|t	imore<Esc>kj	a long line of text\nshormor|et	n
+vscodevim:mode/modeNormal.test.ts:200	one\ntw|o	yy	one\ntw|o	n
+vscodevim:mode/modeNormal.test.ts:201	  on|e	I	  |one	i
+vscodevim:mode/modeNormal.test.ts:202	  on|e	2Itest<Esc>	  testtes|tone	n
+vscodevim:mode/modeNormal.test.ts:203	    o|ne	gItest	test|    one	i
+vscodevim:mode/modeNormal.test.ts:204	    o|ne	3gIab<Esc>	ababa|b    one	n
+vscodevim:mode/modeNormal.test.ts:205	|	ione<Esc>otwo<Esc>0gi	one\ntwo|	i
+vscodevim:mode/modeNormal.test.ts:206	|	ione<Esc>otwo<Esc>03giab<Esc>	one\ntwoababa|b	n
+vscodevim:mode/modeNormal.test.ts:207	one\ntwo\nthr|ee	gi	|one\ntwo\nthree	i
+vscodevim:mode/modeNormal.test.ts:208	one |two three	cwab<Esc>0gi	one ab| three	i
+vscodevim:mode/modeNormal.test.ts:210	one\ntw|o\nthree	iXYZ<Esc>Gg;	one\ntwXY|Zo\nthree	n
+vscodevim:mode/modeNormal.test.ts:211	one\ntwo\nth|ree	xggg;	one\ntwo\nth|ee	n
+vscodevim:mode/modeNormal.test.ts:212	one\ntwo\nth|ree	clXYZ<Esc>ggg;	one\ntwo\nthXY|Zee	n
+vscodevim:mode/modeNormal.test.ts:214	|	ione<Esc>atwo<Esc>g;g;g,	onetw|o	n
+vscodevim:mode/modeNormal.test.ts:215	te|sttest	g_	testtes|t	n
+vscodevim:mode/modeNormal.test.ts:216	tes|ttest\ntesttest\ntesttest	3g_	testtest\ntesttest\ntesttes|t	n
+vscodevim:mode/modeNormal.test.ts:217	//    We choose to write a vim extension, not because it is easy, but because it is hard|.	Vgq	//    We choose to write a vim extension, not because it is easy, but because it\n|//    is hard.	n
+vscodevim:mode/modeNormal.test.ts:218	    // We choose to write a vim extension, not because it is easy, but because it is hard|.	Vgq	    // We choose to write a vim extension, not because it is easy, but because\n|    // it is hard.	n
+vscodevim:mode/modeNormal.test.ts:219	\t\t// We choose to write a vim extension, not because it is easy, but because it is hard|.	Vgq	\t\t// We choose to write a vim extension, not because it is easy, but\n|\t\t// because it is hard.	n
+vscodevim:mode/modeNormal.test.ts:220	|abc\n\n\n\ndef	gqG	|abc\n\n\n\ndef	n
+vscodevim:mode/modeNormal.test.ts:221	|/* abc def */	gqG	|/* abc def */	n
+vscodevim:mode/modeNormal.test.ts:222	|/* abc\n *\n *\n * def */	gqG	|/* abc\n *\n *\n * def */	n
+vscodevim:mode/modeNormal.test.ts:223	|1 3 5 7 911 3 5 7 921 3 5 7 931 3 5 7 941 3 5 7 951 3 5 7 961 3 5 7 971 3 5 7 9x split	gqG	|1 3 5 7 911 3 5 7 921 3 5 7 931 3 5 7 941 3 5 7 951 3 5 7 961 3 5 7 971 3 5 7 9x\nsplit	n
+vscodevim:mode/modeNormal.test.ts:224	|1 3 5 7 911 3 5 7 921 3 5 7 931 3 5 7 941 3 5 7 951 3 5 7 961 3 5 7 971 3 5 7 9xs split	gqG	|1 3 5 7 911 3 5 7 921 3 5 7 931 3 5 7 941 3 5 7 951 3 5 7 961 3 5 7 971 3 5 7\n9xs split	n
+vscodevim:mode/modeNormal.test.ts:225	| // 5 7 911 3 5 7 921 3 5 7 931 3 5 7 941 3 5 7 951 3 5 7 961 3 5 7 971 3 5 7 9 5 7 911 3 5 7 921 3 5 7 931 3 5 7 941 3 5 7 951 3 5 7 961 3 5 7 971 3 5 7 9 5 7 911 3 5 7 921 3 5 7 931 3 5 7 941 3 5 7 951 3 5 7 961 3 5 7 971 3 5 7 9xs split	gqG	| // 5 7 911 3 5 7 921 3 5 7 931 3 5 7 941 3 5 7 951 3 5 7 961 3 5 7 971 3 5 7 9\n // 5 7 911 3 5 7 921 3 5 7 931 3 5 7 941 3 5 7 951 3 5 7 961 3 5 7 971 3 5 7 9\n // 5 7 911 3 5 7 921 3 5 7 931 3 5 7 941 3 5 7 951 3 5 7 961 3 5 7 971 3 5 7\n // 9xs split	n
+vscodevim:mode/modeNormal.test.ts:226	|this is a suuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuper long looooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooong                    word	gqG	|this is a\nsuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuper\nlong looooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooong\nword	n
+vscodevim:mode/modeNormal.test.ts:227	|abc\ndef	 	a|bc\ndef	n
+vscodevim:mode/modeNormal.test.ts:230	|ABC DEF	vwu	|abc dEF	n
+vscodevim:mode/modeNormal.test.ts:231	|ABC DEF	guw	|abc DEF	n
+vscodevim:mode/modeNormal.test.ts:232	|ABC\nDEF\nGHI	guae	|abc\ndef\nghi	n
+vscodevim:mode/modeNormal.test.ts:233	 \n \n|ABC\nDEF\nGHI	guie	 \n \n|abc\ndef\nghi	n
+vscodevim:mode/modeNormal.test.ts:234	|abc def	gUw	|ABC def	n
+vscodevim:mode/modeNormal.test.ts:235	|Abc\ndef\nGhI	gUae	|ABC\nDEF\nGHI	n
+vscodevim:mode/modeNormal.test.ts:236	 \n \n|abc\ndef\nghi	gUie	 \n \n|ABC\nDEF\nGHI	n
+vscodevim:mode/modeNormal.test.ts:237	|ABC\nDEF	vG$u	|abc\ndef	n
+vscodevim:mode/modeNormal.test.ts:238	|abc def ghi	vwshi <Esc>	hi| ef ghi	n
+vscodevim:mode/modeNormal.test.ts:239	|11223344	A<BS><BS><Esc>0.	112|2	n
+vscodevim:mode/modeNormal.test.ts:240	one |two three four	dw.	one |four	n
+vscodevim:mode/modeNormal.test.ts:241	one |two three four five	dw2.	one |five	n
+vscodevim:mode/modeNormal.test.ts:242	first secon|d third fourth	dW	first secon|third fourth	n
+vscodevim:mode/modeNormal.test.ts:243	on|e\ntwo\nthree	d2G	|three	n
+vscodevim:mode/modeNormal.test.ts:244	on|e\ntwo\nthree	d2gg	|three	n
+vscodevim:mode/modeNormal.test.ts:245	one\ntwo\nthr|ee\nfour	d2gg	one\n|four	n
+vscodevim:mode/modeNormal.test.ts:246	one\ntwo\nthree\nfo|ur\nfive\nsix\nseven	d2+	one\ntwo\nthree\n|seven	n
+vscodevim:mode/modeNormal.test.ts:247	one\ntwo\nthree\nfour\nfive\ns|ix\nseven	d3-	one\ntwo\n|seven	n
+vscodevim:mode/modeNormal.test.ts:248	|one two three four five six seven eight nine ten\none two three four five six seven eight nine ten\none two three four five six seven eight nine ten	2d12w	|five six seven eight nine ten	n
+vscodevim:mode/modeNormal.test.ts:249	|one two three	dE	| two three	n
+vscodevim:mode/modeNormal.test.ts:250	|one((( two three	dE	| two three	n
+vscodevim:mode/modeNormal.test.ts:251	one two |three	dE	one two| 	n
+vscodevim:mode/modeNormal.test.ts:252	|blah blah	Yp	blah blah\n|blah blah	n
+vscodevim:mode/modeNormal.test.ts:253	|one\ntwo\nthree	2Yp	one\n|one\ntwo\ntwo\nthree	n
+vscodevim:mode/modeNormal.test.ts:254	|one\ntwo\nthree	100Yp	one\n|one\ntwo\nthree\ntwo\nthree	n
+vscodevim:mode/modeNormal.test.ts:255	    one\n    tw|o\n    three	2S	    one\n    |	n
+vscodevim:mode/modeNormal.test.ts:256	export const options = {\n|\n};	C	export const options = {\n|\n};	i
+vscodevim:mode/modeNormal.test.ts:257	<blink>he|llo</blink>	cit	<blink>|</blink>	i
+vscodevim:mode/modeNormal.test.ts:258	<blink>he|llo</unblink>	cit	<blink>he|llo</unblink>	n
+vscodevim:mode/modeNormal.test.ts:259	<blink>he|llo<hello></blink>	cit	<blink>|</blink>	i
+vscodevim:mode/modeNormal.test.ts:260	<blink |level="extreme">hello</blink>	cit	<blink level="extreme">|</blink>	i
+vscodevim:mode/modeNormal.test.ts:261	one <blink>he|llo</blink> two	cat	one | two	i
+vscodevim:mode/modeNormal.test.ts:262	 <blink>\nhe|llo\ntext</blink>	cit	 <blink>|</blink>	i
+vscodevim:mode/modeNormal.test.ts:263	 <blink>\n<h1>hello</h1>\nh<br>e|llo\nte</h1>xt</blink>	cit	 <blink>|</blink>	i
+vscodevim:mode/modeNormal.test.ts:264	<blink>hello<br>wo|rld</blink>	cit	<blink>|</blink>	i
+vscodevim:mode/modeNormal.test.ts:265	<blink>hel|lo</h1>world</blink>	cit	<blink>|</blink>	i
+vscodevim:mode/modeNormal.test.ts:266	<bli|nk></blink>	dit	<blink>|</blink>	n
+vscodevim:mode/modeNormal.test.ts:267	<bli|nk></blink>	cit	<blink>|</blink>	i
+vscodevim:mode/modeNormal.test.ts:268	<div><div a=1/>{{c|ursor here}}</div>	cit	<div>|</div>	i
+vscodevim:mode/modeNormal.test.ts:269	one\nt|wo\nthree	yk	o|ne\ntwo\nthree	n
+vscodevim:mode/modeNormal.test.ts:270	one\ntwo\nthr|ee	yh	one\ntwo\nth|ree	n
+vscodevim:mode/modeNormal.test.ts:271	<foo>\n  <b|ar>asd</bar>\n</foo>	yat$p	<foo>\n  <bar>asd</bar><bar>asd</bar|>\n</foo>	n
+vscodevim:mode/modeNormal.test.ts:272	<foo>\n  |<bar>asd</bar>\n</foo>	yat$p	<foo>\n  <bar>asd</bar><bar>asd</bar|>\n</foo>	n
+vscodevim:mode/modeNormal.test.ts:273	<foo>\n | <bar>asd</bar>\n</foo>	yat$p	<foo>\n  <bar>asd</bar><bar>asd</bar|>\n</foo>	n
+vscodevim:mode/modeNormal.test.ts:274	<foo>\na | <bar>asd</bar>\n</foo>	dat	|	n
+vscodevim:mode/modeNormal.test.ts:275	<foo>\n  <bar>asd</bar> |\n</foo>	dat	|	n
+vscodevim:mode/modeNormal.test.ts:276	{\n  int| a;	cc	{\n  |	i
+vscodevim:mode/modeNormal.test.ts:277	{\n | int a;	cc	{\n  |	i
+vscodevim:mode/modeNormal.test.ts:278	foo\n|\nbar	cc	foo\n|\nbar	i
+vscodevim:mode/modeNormal.test.ts:279	foo\n|fun\nbar	cc<Esc>jp	foo\n\nbar\n|fun	n
+vscodevim:mode/modeNormal.test.ts:280	one\n  t|wo\n      three\nfour	Vjc	one\n  |\nfour	i
+vscodevim:mode/modeNormal.test.ts:281	one\n  t|wo\n      three\nfour	cj	one\n  |\nfour	i
+vscodevim:mode/modeNormal.test.ts:282	|one\ntwo	>>	\t|one\ntwo	n
+vscodevim:mode/modeNormal.test.ts:283	te|st	<Esc>	te|st	n
+vscodevim:mode/modeNormal.test.ts:284	test test test test |test	#	test test test |test test	n
+vscodevim:mode/modeNormal.test.ts:285	test aaa test aaa test aaa test aaa |test	#	test aaa test aaa test aaa |test aaa test	n
+vscodevim:mode/modeNormal.test.ts:286	test aaa test aaa test aaa test |aaa test	D	test aaa test aaa test aaa test| 	n
+vscodevim:mode/modeNormal.test.ts:288	|     	cc	     |	n
+vscodevim:mode/modeNormal.test.ts:289	if foo > 3:\n    log("foo is big")|\n    foo = 3\ndo_something_else()	cai	|\ndo_something_else()	i
+vscodevim:mode/modeNormal.test.ts:290	if foo > 3:\n\tlog("foo is big")\n\tfoo = 3\n|\ndo_something_else()	cii	if foo > 3:\n\t|\ndo_something_else()	i
+vscodevim:mode/modeNormal.test.ts:291	if foo > 3:\n    log("foo is big")|\n    foo = 3\ndo_something_else()	caI	|	i
+vscodevim:mode/modeNormal.test.ts:292	if foo > 3:\n    log("foo is big")|\n    foo = 3\ndo_something_else()	dai	|do_something_else()	n
+vscodevim:mode/modeNormal.test.ts:293	if foo > 3:\n    log("foo is big")\n    foo = 3\n|\ndo_something_else()	dii	if foo > 3:\n|do_something_else()	n
+vscodevim:mode/modeNormal.test.ts:294	if foo > 3:\n    log("foo is big")|\n    foo = 3\ndo_something_else()	daI	|	n
+vscodevim:mode/modeNormal.test.ts:295	f|oo	cia	f|oo	n
+vscodevim:mode/modeNormal.test.ts:296	)f|oo(	cia	)f|oo(	n
+vscodevim:mode/modeNormal.test.ts:297	alpha,\nb|eta,\ngamma	cia	alpha,\nb|eta,\ngamma	n
+vscodevim:mode/modeNormal.test.ts:298	(f|oo)	cia	(|)	i
+vscodevim:mode/modeNormal.test.ts:299	|()	cia	(|)	i
+vscodevim:mode/modeNormal.test.ts:300	(|)	cia	(|)	i
+vscodevim:mode/modeNormal.test.ts:301	|(,)	cia	(|,)	i
+vscodevim:mode/modeNormal.test.ts:302	(|,)	cia	(,|)	i
+vscodevim:mode/modeNormal.test.ts:303	(,|)	cia	(,|)	i
+vscodevim:mode/modeNormal.test.ts:304	(|,,,)	cia	(,|,,)	i
+vscodevim:mode/modeNormal.test.ts:305	(,,|,)	cia	(,,,|)	i
+vscodevim:mode/modeNormal.test.ts:306	(,,,|)	cia	(,,,|)	i
+vscodevim:mode/modeNormal.test.ts:307	(foo, (void*) ba|r(Foo<T>), baz)	cia	(foo, |, baz)	i
+vscodevim:mode/modeNormal.test.ts:308	(f|oo, bar, baz)	cia	(|, bar, baz)	i
+vscodevim:mode/modeNormal.test.ts:309	|(foo, bar, baz)	cia	(|, bar, baz)	i
+vscodevim:mode/modeNormal.test.ts:310	(foo, ba|r, baz)	cia	(foo, |, baz)	i
+vscodevim:mode/modeNormal.test.ts:311	(foo|, bar, baz)	cia	(foo, |, baz)	i
+vscodevim:mode/modeNormal.test.ts:312	(foo, bar, b|az)	cia	(foo, bar, |)	i
+vscodevim:mode/modeNormal.test.ts:313	(foo, bar, baz|)	cia	(foo, bar, |)	i
+vscodevim:mode/modeNormal.test.ts:314	(foo, | , baz)	cia	(foo,|, baz)	i
+vscodevim:mode/modeNormal.test.ts:315	(foo,\n  \n | \n  \n , baz)	cia	(foo,|, baz)	i
+vscodevim:mode/modeNormal.test.ts:316	(\n   foo, \n   b|ar,\n   baz\n)	cia	(\n   foo, \n   |,\n   baz\n)	i
+vscodevim:mode/modeNormal.test.ts:317	(\n   foo, \n    \n   b|ar,\n   baz\n)	cia	(\n   foo, \n    \n   |,\n   baz\n)	i
+vscodevim:mode/modeNormal.test.ts:318	(\n   f|oo,\n   bar,\n   baz\n)	cia	(\n   |,\n   bar,\n   baz\n)	i
+vscodevim:mode/modeNormal.test.ts:319	(\n   foo,\n   b|ar,\n   baz\n)	cia	(\n   foo,\n   |,\n   baz\n)	i
+vscodevim:mode/modeNormal.test.ts:320	(\n   foo,\n   bar,\n   |baz\n)	cia	(\n   foo,\n   bar,\n   |\n)	i
+vscodevim:mode/modeNormal.test.ts:321	   functionCall(\n      fo|o\n   )	cia	   functionCall(\n      |\n   )	i
+vscodevim:mode/modeNormal.test.ts:322	(f|oo)	daa	(|)	n
+vscodevim:mode/modeNormal.test.ts:323	(|)	daa	(|)	n
+vscodevim:mode/modeNormal.test.ts:324	(f|oo, bar, baz)	daa	(|bar, baz)	n
+vscodevim:mode/modeNormal.test.ts:325	(foo, b|ar, baz)	daa	(foo|, baz)	n
+vscodevim:mode/modeNormal.test.ts:326	(foo, bar, |baz)	daa	(foo, bar|)	n
+vscodevim:mode/modeNormal.test.ts:327	(\n   |foo,\n   bar,\n   baz\n)	daa	|(\n   bar,\n   baz\n)	n
+vscodevim:mode/modeNormal.test.ts:328	(\n   foo,\n   b|ar,\n   baz\n)	daa	(\n   foo|,\n   baz\n)	n
+vscodevim:mode/modeNormal.test.ts:329	(\n   foo,\n   bar,\n   ba|z\n)	daa	(\n   foo,\n   ba|r\n)	n
+vscodevim:mode/modeNormal.test.ts:330	\t hello world\nhello\nhi hello\n|foo	<C-u>	\t |hello world\nhello\nhi hello\nfoo	n
+vscodevim:mode/modeNormal.test.ts:331	\t hello world\nhello\nhi hello\nvery long line at the bottom|	<C-u>	\t |hello world\nhello\nhi hello\nvery long line at the bottom	n
+vscodevim:mode/modeNormal.test.ts:332	\t hello world\nhello\nhi hello\nvery long line |at the bottom	<C-u>	\t |hello world\nhello\nhi hello\nvery long line at the bottom	n
+vscodevim:mode/modeNormal.test.ts:333	abc\ndef\nghi\njkl\nmno\npqr\nst|u	2<C-u><C-u>	abc\ndef\n|ghi\njkl\nmno\npqr\nstu	n
+vscodevim:mode/modeNormal.test.ts:334	ab|c\ndef\nghi\njkl\nmno\npqr\nstu	2<C-d><C-d>	abc\ndef\nghi\njkl\n|mno\npqr\nstu	n
+vscodevim:mode/modeInsert.test.ts:1	text|text	i!	text!|text	i
+vscodevim:mode/modeInsert.test.ts:2	text|text	I!	!|texttext	i
+vscodevim:mode/modeInsert.test.ts:3	text|text	a!	textt!|ext	i
+vscodevim:mode/modeInsert.test.ts:4	t|ext	A!	text!|	i
+vscodevim:mode/modeInsert.test.ts:5	text text| text	i<C-w>	text | text	i
+vscodevim:mode/modeInsert.test.ts:6	one two     | three	i<C-w>	one | three	i
+vscodevim:mode/modeInsert.test.ts:7	foo\n  |bar	i<C-w>	foo\n|bar	i
+vscodevim:mode/modeInsert.test.ts:8	foo\n|bar	i<C-w>	foo|bar	i
+vscodevim:mode/modeInsert.test.ts:9	|foo\nbar	i<C-w>	|foo\nbar	i
+vscodevim:mode/modeInsert.test.ts:10	text |text	i<C-u>	|text	i
+vscodevim:mode/modeInsert.test.ts:11	{\n  foo: |true\n}	i<C-u>	{\n  |true\n}	i
+vscodevim:mode/modeInsert.test.ts:12	{\n  |true\n}	i<C-u>	{\n|true\n}	i
+vscodevim:mode/modeInsert.test.ts:13	one\n|two\nthree	i<C-u>	one|two\nthree	i
+vscodevim:mode/modeInsert.test.ts:14	abcd\n     | 	a<BS><Esc>	abcd\n   | 	n
+vscodevim:mode/modeInsert.test.ts:15	|bcd	i<BS>a<Esc>	|abcd	n
+vscodevim:mode/modeInsert.test.ts:18	leather ma|an	i<Del><Esc>	leather m|an	n
+vscodevim:mode/modeInsert.test.ts:19	boy next| \ndoor	a<Del><Esc>	boy next| door	n
+vscodevim:mode/modeInsert.test.ts:20	yes si|r	a<Del><Esc>	yes si|r	n
+vscodevim:mode/modeInsert.test.ts:21	This is| not good	a<Del><Del><Del><Del><Esc>.aawesome!<Esc>	This is awesome|!	n
+vscodevim:mode/modeInsert.test.ts:22	give me an a|:	aa<Esc>4.	give me an a:aaaa|a	n
+vscodevim:mode/modeInsert.test.ts:23	|testtest	A<Esc>	testtes|t	n
+vscodevim:mode/modeInsert.test.ts:24	test|test	i<Esc>	tes|ttest	n
+vscodevim:mode/modeInsert.test.ts:32	tes|t	2i_<Esc>	tes_|_t	n
+vscodevim:mode/modeInsert.test.ts:33	tes|t	3a=<Esc>	test==|=	n
+vscodevim:mode/modeInsert.test.ts:34	tes|t	2I_<Esc>	_|_test	n
+vscodevim:mode/modeInsert.test.ts:35	t|est	3A=<Esc>	test==|=	n
+vscodevim:mode/modeInsert.test.ts:36	tes|ttest	3s=====<Esc>	tes====|=st	n
+vscodevim:mode/modeInsert.test.ts:37	|	3i*<C-[>	**|*	n
+vscodevim:mode/modeInsert.test.ts:38	|foobar	5ofun<Esc>	foobar\nfu|n\nfun\nfun\nfun\nfun	n
+vscodevim:mode/modeInsert.test.ts:39	|foobar	5Ofun<Esc>	fun\nfun\nfun\nfun\nfu|n\nfoobar	n
+vscodevim:mode/modeInsert.test.ts:40	abc\n|     	i<BS><Esc>	ab|c     	n
+vscodevim:mode/modeInsert.test.ts:42	tes|t	ahello<Esc>a<C-a>	testhellohello|	i
+vscodevim:mode/modeInsert.test.ts:43	tes|t	i<BS><Esc>a<C-a>	t|t	i
+vscodevim:mode/modeInsert.test.ts:44	tes|t	i<BS>1<Esc>i<C-a>	t1|1t	i
+vscodevim:mode/modeInsert.test.ts:45	one |two three	iX<Left>Y<Left>Z<Esc>Wi<C-a>	one ZYXtwo Z|three	i
+vscodevim:mode/modeInsert.test.ts:46	o|ne two three	AX<Left>Y<Left>Z<Esc>0Wi<C-a>	one Z|two threeZYX	i
+vscodevim:mode/modeInsert.test.ts:54	foo |bar	yei<C-r>"	foo bar|bar	i
+vscodevim:mode/modeReplace.test.ts:2	123|456	R	123|456	R
+vscodevim:mode/modeReplace.test.ts:3	123|456	Rab	123ab|6	R
+vscodevim:mode/modeReplace.test.ts:4	123|456	Rabcd	123abcd|	R
+vscodevim:mode/modeReplace.test.ts:5	|123456	Rabc<Esc>	ab|c456	n
+vscodevim:mode/modeReplace.test.ts:6	123|456\n789	Rabcd<CR>efg	123abcd\nefg|\n789	R
+vscodevim:mode/modeReplace.test.ts:7	123|456\n789	Rabcd<CR>efg<Esc>	123abcd\nef|g\n789	n
+vscodevim:mode/modeReplace.test.ts:8	123|456\n789	3Rabc<Esc>	123abcabcab|c\n789	n
+vscodevim:mode/modeReplace.test.ts:9	123|456\n789	3Rabc<CR>def<Esc>	123abc\ndefabc\ndefabc\nde|f\n789	n
+vscodevim:mode/modeReplace.test.ts:10	123|456	Rabc<BS><BS><BS>	123|456	R
+vscodevim:mode/modeReplace.test.ts:11	123|456	R<Tab>	123 |56	R
+vscodevim:mode/modeReplace.test.ts:12	123|456	Rabcd<BS><BS><BS><BS><BS>	12|3456	R
+vscodevim:mode/modeReplace.test.ts:13	123|456	R<BS>abc<BS><BS><BS>	12|3456	R
+vscodevim:mode/modeReplace.test.ts:14	123|456	Rabcd<CR>ef<BS><BS><BS><BS><BS>	123ab|6	R
+vscodevim:mode/modeReplace.test.ts:15	123\n|456	R<BS><BS><BS>X	1X|3\n456	R
+vscodevim:mode/modeReplace.test.ts:16	123\n|456	R<BS><BS><BS>X<BS>	1|23\n456	R
+vscodevim:mode/modeReplace.test.ts:17	123|456	Rabc<Left><BS><BS>	123|abc	R
+vscodevim:mode/modeReplace.test.ts:18	123|456\n123456	Rabc<Esc>j0.	123abc\nab|c456	n
+vscodevim:mode/modeReplace.test.ts:19	123|456\n123456	Rabc<CR>def<Esc>j0.	123abc\ndef\nabc\nde|f	n
+vscodevim:mode/modeReplace.test.ts:20	|123456	Rabc<Del><Esc>	ab|c56	n
+vscodevim:mode/modeVisual.test.ts:1	a|bcde	3vd	a|e	n
+vscodevim:mode/modeVisual.test.ts:2	a|bcde\n12345	100vd	a|12345	n
+vscodevim:mode/modeVisual.test.ts:3	1\n2\n|3\n4\n5	vH	|1\n2\n3\n4\n5	n
+vscodevim:mode/modeVisual.test.ts:4	blah\nduh\nd|ur\nhur	v<BS>x	blah\nduh\n|r\nhur	n
+vscodevim:mode/modeVisual.test.ts:5	|from to	dewvep0P	t|o from	n
+vscodevim:mode/modeVisual.test.ts:6	foo\nbar\n|fun	viwykVkpp	fun\n|foo\nbar\nfun	n
+vscodevim:mode/modeVisual.test.ts:7	blah\nduh\n|dur\nhur	v<Up>x	blah\n|ur\nhur	n
+vscodevim:mode/modeVisual.test.ts:8	blah\nduh\n|dur\nhur	v<Down>x	blah\nduh\n|ur	n
+vscodevim:mode/modeVisual.test.ts:9	blah\nduh\nd|ur\nhur	v<Left>x	blah\nduh\n|r\nhur	n
+vscodevim:mode/modeVisual.test.ts:10	blah\nduh\n|dur\nhur	v<Right>x	blah\nduh\n|r\nhur	n
+vscodevim:mode/modeVisual.test.ts:11	blah\nduh\n|dur\nhur	vgkx	blah\n|ur\nhur	n
+vscodevim:mode/modeVisual.test.ts:12	blah\nduh\n|dur\nhur	vgjx	blah\nduh\n|ur	n
+vscodevim:mode/modeVisual.test.ts:13	one   two |  three,   four  	vawd	one   two|,   four  	n
+vscodevim:mode/modeVisual.test.ts:14	one   tw|o   three,   four  	vawd	one   |three,   four  	n
+vscodevim:mode/modeVisual.test.ts:15	one   two   th|ree,   four  	vawd	one   two|,   four  	n
+vscodevim:mode/modeVisual.test.ts:16	on|e   two   three,   four  	v3awd	|,   four  	n
+vscodevim:mode/modeVisual.test.ts:17	one   two   three,   fo|ur  \nfive  six	v2awd	one   two   three,   |six	n
+vscodevim:mode/modeVisual.test.ts:18	one   two   three,   fo|ur  \nfive.  six	v2awd	one   two   three,   |.  six	n
+vscodevim:mode/modeVisual.test.ts:19	one   two |  three,   four  	vaWd	one   two|   four  	n
+vscodevim:mode/modeVisual.test.ts:20	one   tw|o   three,   four  	vaWd	one   |three,   four  	n
+vscodevim:mode/modeVisual.test.ts:21	one   two   th|ree,   four  	vaWd	one   two   |four  	n
+vscodevim:mode/modeVisual.test.ts:22	on|e   two   three,   four  	v3aWd	|four  	n
+vscodevim:mode/modeVisual.test.ts:23	one   two   three,   fo|ur  \nfive.  six	v2aWd	one   two   three,   |six	n
+vscodevim:mode/modeVisual.test.ts:24	one   two |  three,   four  	vaWd	one   two|   four  	n
+vscodevim:mode/modeVisual.test.ts:25	one   tw|o   three,   four  	vaWd	one   |three,   four  	n
+vscodevim:mode/modeVisual.test.ts:26	one   two   th|ree,   four  	vaWd	one   two   |four  	n
+vscodevim:mode/modeVisual.test.ts:27	on|e   two   three,   four  	v3aWd	|four  	n
+vscodevim:mode/modeVisual.test.ts:28	one   two   three,   fo|ur  \nfive.  six	v2aWd	one   two   three,   |six	n
+vscodevim:mode/modeVisual.test.ts:29	one   two |  three,   four  	vawd	one   two|,   four  	n
+vscodevim:mode/modeVisual.test.ts:30	one   tw|o   three,   four  	vawd	one   |three,   four  	n
+vscodevim:mode/modeVisual.test.ts:31	one   two   th|ree,   four  	vawd	one   two|,   four  	n
+vscodevim:mode/modeVisual.test.ts:32	on|e   two   three,   four  	v3awd	|,   four  	n
+vscodevim:mode/modeVisual.test.ts:33	one   two   three,   fo|ur  \nfive  six	v2awd	one   two   three,   |six	n
+vscodevim:mode/modeVisual.test.ts:34	one   two   three,   fo|ur  \nfive.  six	v2awd	one   two   three,   |.  six	n
+vscodevim:mode/modeVisual.test.ts:35	one   two |  three,   four  	vaWd	one   two|   four  	n
+vscodevim:mode/modeVisual.test.ts:36	one   tw|o   three,   four  	vaWd	one   |three,   four  	n
+vscodevim:mode/modeVisual.test.ts:37	one   two   th|ree,   four  	vaWd	one   two   |four  	n
+vscodevim:mode/modeVisual.test.ts:38	on|e   two   three,   four  	v3aWd	|four  	n
+vscodevim:mode/modeVisual.test.ts:39	one   two   three,   fo|ur  \nfive.  six	v2aWd	one   two   three,   |six	n
+vscodevim:mode/modeVisual.test.ts:40	one\n|two	vwYP	one\n|two\ntwo	n
+vscodevim:mode/modeVisual.test.ts:41	That's my sec|ret, Captain. I'm always angry.	vlasd	That's my sec|I'm always angry.	n
+vscodevim:mode/modeVisual.test.ts:42	That's my secret, Captain. I'm a|lways angry.	vhasd	That's my secret, Captain.|ways angry.	n
+vscodevim:mode/modeVisual.test.ts:43	That's my secret, Captain. I|'m always angry.	vhhasd	|m always angry.	n
+vscodevim:mode/modeVisual.test.ts:44	That's my sec|ret, Captain. I'm always angry.	vlisd	That's my sec| I'm always angry.	n
+vscodevim:mode/modeVisual.test.ts:45	That's my secret, Captain. I'm a|lways angry.	vhisd	That's my secret, Captain. |ways angry.	n
+vscodevim:mode/modeVisual.test.ts:46	That's my secret, Captain.  |  I'm always angry.	vhisd	That's my secret, Captain.| I'm always angry.	n
+vscodevim:mode/modeVisual.test.ts:52	one <blink>he|llo</blink> two	vitd	one <blink>|</blink> two	n
+vscodevim:mode/modeVisual.test.ts:53	|one <blink>hello</blink> two	vitd	|ne <blink>hello</blink> two	n
+vscodevim:mode/modeVisual.test.ts:54	<div> one <p> t|wo </p> three </div>	v3itd	<div>|</div>	n
+vscodevim:mode/modeVisual.test.ts:55	one <blink>he|llo</blink> two	vatd	one | two	n
+vscodevim:mode/modeVisual.test.ts:56	|one <blink>hello</blink> two	vatd	|ne <blink>hello</blink> two	n
+vscodevim:mode/modeVisual.test.ts:57	one <blank>two <blink>he|llo</blink> three</blank> four	vatatd	one | four	n
+vscodevim:mode/modeVisual.test.ts:58	one <blank>two <blink>he|llo</blink> three</blank> four	vatatatatd	one | four	n
+vscodevim:mode/modeVisual.test.ts:59	one <blank>two <blink>he|llo</blink> three</blank> four	v4atd	one | four	n
+vscodevim:mode/modeVisual.test.ts:60	<p>\n\t<p>\n\t|test\n\t</p>\n</p>\n\ndo not delete	v8atd	|\n\ndo not delete	n
+vscodevim:mode/modeVisual.test.ts:61	one | two	v4atd	one |two	n
+vscodevim:mode/modeVisual.test.ts:62	test(te|st)	vi)d	test(|)	n
+vscodevim:mode/modeVisual.test.ts:63	|test(test)	vi)d	test(|)	n
+vscodevim:mode/modeVisual.test.ts:64	|test(test)\ntest(test)	vi)d	test(|)\ntest(test)	n
+vscodevim:mode/modeVisual.test.ts:65	test(te(te|st)st)	vi)i)d	test(|)	n
+vscodevim:mode/modeVisual.test.ts:66	test(te|st);	va)d	test|;	n
+vscodevim:mode/modeVisual.test.ts:67	|test(test);	va)d	test|;	n
+vscodevim:mode/modeVisual.test.ts:68	test(te(te|st)st);	va)a)d	test|;	n
+vscodevim:mode/modeVisual.test.ts:69	one | two	v4a)d	one |two	n
+vscodevim:mode/modeVisual.test.ts:70	(\n\t(\n\t|\n\t)\n)\n\ndo not delete	v8a)d	|\n\ndo not delete	n
+vscodevim:mode/modeVisual.test.ts:71	1|{\ntest\n}1	va}d	1|1	n
+vscodevim:mode/modeVisual.test.ts:72	test{te{te|st}st};	va}a}d	test|;	n
+vscodevim:mode/modeVisual.test.ts:73	test(()=>{\n|\n});	vi(d	test(|);	n
+vscodevim:mode/modeVisual.test.ts:74	{\n  te|st\n  {\n    test\n  }\n}	vi{d	{\n|}	n
+vscodevim:mode/modeVisual.test.ts:75	{\n  t|est\n }	vi{d	{\n| }	n
+vscodevim:mode/modeVisual.test.ts:76	test[te[te|st]st];	va]a]d	test|;	n
+vscodevim:mode/modeVisual.test.ts:77	test <div><p>[[{{((|))}}]]</p></div> test;	v8afd	test | test;	n
+vscodevim:mode/modeVisual.test.ts:78	<p>\n\t(\n\t|\n\t)\n</p>\n\ndo not delete	v8afd	|\n\ndo not delete	n
+vscodevim:mode/modeVisual.test.ts:79	test (f|oo) "hi" test;	vafd	test | "hi" test;	n
+vscodevim:mode/modeVisual.test.ts:80	one |two three four five	vwwer1	one |11111111111111 five	n
+vscodevim:mode/modeVisual.test.ts:81	one |two three four five\none two three four five	vjer1	one |1111111111111111111\n1111111 three four five	n
+vscodevim:mode/modeVisual.test.ts:82	|foobar	v>.	    |foobar	n
+vscodevim:mode/modeVisual.test.ts:83	\ntest te|st test\n	v_x	\n|t test\n	n
+vscodevim:mode/modeVisual.test.ts:84	\ntest te|st test\n	vg_x	\ntest t|e\n	n
+vscodevim:mode/modeVisual.test.ts:85	te|st\ntest\ntest\ntest	v3g_x	t|e\ntest	n
+vscodevim:mode/modeVisual.test.ts:86	\ntest te|st test\n	v$x	\ntest t|e	n
+vscodevim:mode/modeVisual.test.ts:87	one t|wo three	v<Esc>0gvd	one t|o three	n
+vscodevim:mode/modeVisual.test.ts:88	one |two three	ve<Esc>0gvd	one | three	n
+vscodevim:mode/modeVisual.test.ts:89	one tw|o three	vb<Esc>0gvd	one | three	n
+vscodevim:mode/modeVisual.test.ts:90	one\nt|wo\nthree	v$<Esc>gggvd	one\nt|three	n
+vscodevim:mode/modeVisual.test.ts:91	one\n|two\nthree	V<Esc>gggvd	one\n|three	n
+vscodevim:mode/modeVisual.test.ts:92	one\n|two\nthree\nfour\nfive	Vjj<Esc>gggvd	one\n|five	n
+vscodevim:mode/modeVisual.test.ts:93	one\ntwo\nthree\n|four\nfive	Vkk<Esc>gggvd	one\n|five	n
+vscodevim:mode/modeVisual.test.ts:97	first line\ntest| line1\ntest line2\nsecond line	vjD	first line\n|second line	n
+vscodevim:mode/modeVisual.test.ts:98	first line\ntest| line1\nsecond line	vlllD	first line\n|second line	n
+vscodevim:mode/modeVisual.test.ts:99	if foo > 3:\n    log("foo is big")|\n    foo = 3\ndo_something_else()	vaid	|do_something_else()	n
+vscodevim:mode/modeVisual.test.ts:100	if foo > 3:\n    bar|\n    if baz:\n        foo = 3\ndo_something_else()	viid	if foo > 3:\n|do_something_else()	n
+vscodevim:mode/modeVisual.test.ts:101	if foo > 3:\n    bar|\nif foo > 3:\n    bar	viid	if foo > 3:\n|if foo > 3:\n    bar	n
+vscodevim:mode/modeVisual.test.ts:102	if foo > 3:\n    log("foo is big")\n|\n    foo = 3\ndo_something_else()	viid	if foo > 3:\n|do_something_else()	n
+vscodevim:mode/modeVisual.test.ts:103	if foo > 3:\n    log("foo is big")|\n    foo = 3\ndo_something_else()	vaId	|	n
+vscodevim:mode/modeVisual.test.ts:104	|public modes = [ModeName.Visual\npublic modes = [ModeName.VisualBlock\npublic modes = [ModeName.VisualLine	2vfl*n	public modes = [ModeName.Visual\npublic modes = [ModeName.VisualBlock\n|public modes = [ModeName.VisualLine	n
+vscodevim:mode/modeVisual.test.ts:105	one |two//three four\none two//three four	vE*	one two//three four\none |two//three four	n
+vscodevim:mode/modeVisual.test.ts:106	public modes = [ModeName.Visual\npublic modes = [ModeName.VisualBlock\n|public modes = [ModeName.VisualLine	2vfl#n	|public modes = [ModeName.Visual\npublic modes = [ModeName.VisualBlock\npublic modes = [ModeName.VisualLine	n
+vscodevim:mode/modeVisual.test.ts:107	f|oo\nbar\nfun\nbaz	v/baz<CR>x	f|az	n
+vscodevim:mode/modeVisual.test.ts:108	foo\nbar\nfun\nb|az	v?foo<CR>x	|z	n
+vscodevim:mode/modeVisual.test.ts:109	this is\nthe| best\ntest i have seen in\nthe world	vjX	this is\n|the world	n
+vscodevim:mode/modeVisual.test.ts:110	this is\nthe| best\ntest i have seen in\nthe world	vj$X	this is\n|the world	n
+vscodevim:mode/modeVisual.test.ts:111	one\ntwo\nt|hree\nfour	vkX	one\n|four	n
+vscodevim:mode/modeVisual.test.ts:112	this is\nthe| best\ntest i have seen in\nthe world	vjC	this is\n|\nthe world	n
+vscodevim:mode/modeVisual.test.ts:113	this is\nthe| best\ntest i have seen in\nthe world	vj$C	this is\n\n|the world	n
+vscodevim:mode/modeVisual.test.ts:114	this is\nthe| best\ntest i have seen in\nthe world	vjR	this is\n|\nthe world	n
+vscodevim:mode/modeVisual.test.ts:115	this is\nthe| best\ntest i have seen in\nthe world	vj$R	this is\n\n|the world	n
+vscodevim:mode/modeVisual.test.ts:116	i ya|nked\nthis line\n\n1.line\na123456\nb123456\n2.line	vjY4j3lvjllp	i yanked\nthis line\n\n1.line\na12\n|i yanked\nthis line\n6\n2.line	n
+vscodevim:mode/modeVisual.test.ts:117	i yanked\nthis| line\n\n1.line\na123456\nb123456\n2.line	vkY4j3lvjllp	i yanked\nthis line\n\n1.line\na12\n|i yanked\nthis line\n6\n2.line	n
+vscodevim:mode/modeVisual.test.ts:118	111\n2|22\n333\n444\n555	Vjj>	111\n  |222\n  333\n  444\n555	n
+vscodevim:mode/modeVisual.test.ts:119	111\n222\n333\n4|44\n555	Vkk>	111\n  |222\n  333\n  444\n555	n
+vscodevim:mode/modeVisual.test.ts:120	111\n2|22\n333\n444\n555	Vjj>.	111\n    |222\n    333\n    444\n555	n
+vscodevim:mode/modeVisual.test.ts:121	111\n222\n333\n4|44\n555	Vkk>.	111\n    |222\n    333\n    444\n555	n
+vscodevim:mode/modeVisual.test.ts:122	    111\n    2|22\n    333\n   444\n    555	Vjj<lt>	    111\n  |222\n  333\n  444\n    555	n
+vscodevim:mode/modeVisual.test.ts:123	    111\n    222\n    333\n   4|44\n    555	Vkk<lt>	    111\n  |222\n  333\n  444\n    555	n
+vscodevim:mode/modeVisual.test.ts:124	    111\n    2|22\n    333\n   444\n    555	Vjj<lt>.	    111\n|222\n333\n444\n    555	n
+vscodevim:mode/modeVisual.test.ts:125	    111\n    222\n    333\n   4|44\n    555	Vkk<lt>.	    111\n|222\n333\n444\n    555	n
+vscodevim:mode/modeVisual.test.ts:126	    func() {\n    |    hi;\n        alw;\n    }	vi{yG0P	    func() {\n        hi;\n        alw;\n|        hi;\n        alw;\n    }	n
+vscodevim:mode/modeVisual.test.ts:133	|one two three	vUwwvgU	One two |Three	n
+vscodevim:mode/modeVisual.test.ts:134	|one two three	vllllUwwvlgU	ONE Two |THree	n
+vscodevim:mode/modeVisual.test.ts:135	|one two three	wvhhUwwvhhgU	onE Tw|O Three	n
+vscodevim:mode/modeVisual.test.ts:136	|ONE TWO THREE	vuwwvgu	oNE TWO |tHREE	n
+vscodevim:mode/modeVisual.test.ts:137	|ONE TWO THREE	vlllluwwvlgu	one tWO |thREE	n
+vscodevim:mode/modeVisual.test.ts:138	|ONE TWO THREE	wvhhuwwvhhgu	ONe tW|o tHREE	n
+vscodevim:mode/modeVisual.test.ts:139	|one TWO three FOUR	v~wvg~wv~wvg~	One tWO Three |fOUR	n
+vscodevim:mode/modeVisual.test.ts:140	|OnE TwO tHrEe	vllll~wwvlg~	oNe twO |ThrEe	n
+vscodevim:mode/modeVisual.test.ts:141	o|ne\ntwo\nthree\nfour	vjjJ	one two| three\nfour	n
+vscodevim:mode/modeVisual.test.ts:142	one\n|two\nthree\nfour	vlgJ	one\ntwo|three\nfour	n
+vscodevim:mode/modeVisual.test.ts:143	o|ne\ntwo\nthree\nfour	vjjgJ	onetwo|three\nfour	n
+vscodevim:mode/modeVisual.test.ts:144	o|ne  \ntwo\n  three\nfour	vjjgJ	one  two|  three\nfour	n
+vscodevim:mode/modeVisual.test.ts:145	one\ntwo\nt|hree\nfour	vkkgJ	onetwo|three\nfour	n
+vscodevim:mode/modeVisual.test.ts:146	|one\n\ntwo\nthree	vjj<Esc>	one\n\n|two\nthree	n
+vscodevim:mode/modeVisual.test.ts:147	|one\ntwo\nthree	vlj<Esc>	one\nt|wo\nthree	n
+vscodevim:mode/modeVisual.test.ts:148	ab\nab|c\nabcd	vkd	a|b\nabcd	n
+vscodevim:mode/modeVisual.test.ts:149	ab\nab|c\nabcd	vkood	a|b\nabcd	n
+vscodevim:mode/modeVisualLine.test.ts:1	blah\nduh\n|dur\nhur	V<Up>x	blah\n|hur	n
+vscodevim:mode/modeVisualLine.test.ts:2	blah\nduh\n|dur\nhur	V<Down>x	blah\n|duh	n
+vscodevim:mode/modeVisualLine.test.ts:3	blah\nduh\n|dur\nhur	Vgkx	blah\n|hur	n
+vscodevim:mode/modeVisualLine.test.ts:4	blah\nduh\n|dur\nhur	Vgjx	blah\n|duh	n
+vscodevim:mode/modeVisualLine.test.ts:5	|{\n  a = 1;\n}	VGdp	\n|{\n  a = 1;\n}	n
+vscodevim:mode/modeVisualLine.test.ts:6	|{\n  a = 1;\n}	VGdP	|{\n  a = 1;\n}\n	n
+vscodevim:mode/modeVisualLine.test.ts:7	1\n2\n|{\n  a = 1;\n}	VGdp	1\n2\n|{\n  a = 1;\n}	n
+vscodevim:mode/modeVisualLine.test.ts:8	1\n2\n|{\n  a = 1;\n}	VGdP	1\n|{\n  a = 1;\n}\n2	n
+vscodevim:mode/modeVisualLine.test.ts:9	foo\nb|ar\nfun	Vc	foo\n|\nfun	i
+vscodevim:mode/modeVisualLine.test.ts:10	one |two three four five\none two three four five	Vr1	|11111111111111111111111\none two three four five	n
+vscodevim:mode/modeVisualLine.test.ts:11	one |two three four five\none two three four five	Vjr1	|11111111111111111111111\n11111111111111111111111	n
+vscodevim:mode/modeVisualLine.test.ts:12	test\ntest\ntest\n|test\ntest	Vkkr1	test\n|1111\n1111\n1111\ntest	n
+vscodevim:mode/modeVisualLine.test.ts:13	f|oo\nbar\nfun\nbaz	V/fun<CR>x	|baz	n
+vscodevim:mode/modeVisualLine.test.ts:14	foo\nbar\nfun\nb|az	V?bar<CR>x	|foo	n
+vscodevim:mode/modeVisualLine.test.ts:15	|hello\nworld	ddVpP	|world\nhello	n
+vscodevim:mode/modeVisualLine.test.ts:16	|abc\ndef\nghi	V"ayjVj"ap"app	abc\nabc\nabc\n|def\nghi	n
+vscodevim:mode/modeVisualLine.test.ts:17	|begin\nmiddle\nend	yyVp	|begin\nmiddle\nend	n
+vscodevim:mode/modeVisualLine.test.ts:18	begin\n|middle\nend	yyVp	begin\n|middle\nend	n
+vscodevim:mode/modeVisualLine.test.ts:19	begin\nmiddle\n|end	yyVp	begin\nmiddle\n|end	n
+vscodevim:mode/modeVisualLine.test.ts:20	begin\n|    middle\nend	yyjVp	begin\n    middle\n    |middle	n
+vscodevim:mode/modeVisualLine.test.ts:21	fo|o\nbar\nfun\nbaz	yyVp	|foo\nbar\nfun\nbaz	n
+vscodevim:mode/modeVisualLine.test.ts:22	foo\nbar\nfun\n|baz	yyVp	foo\nbar\nfun\n|baz	n
+vscodevim:mode/modeVisualLine.test.ts:29	|111111\n222\n333	VjjA<Esc>jk	11111|1\n222\n333	n
+vscodevim:mode/modeVisualLine.test.ts:30	rocinante\nnau|voo\nanubis\ncanterbury	Vj<Esc>	rocinante\nnauvoo\nanu|bis\ncanterbury	n
+vscodevim:mode/modeVisualLine.test.ts:31	rocinante\nnau|voo\nanubis\ncanterbury	VjV	rocinante\nnauvoo\nanu|bis\ncanterbury	n
+vscodevim:mode/modeVisualLine.test.ts:32	|OnE\ntWo\nThReE\nfOuR	jV~jjVg~	OnE\nTwO\nThReE\n|FoUr	n
+vscodevim:mode/modeVisualLine.test.ts:33	|OnE\ntWo\nThReE\nfOuR	Vj~jjVjg~	oNe\nTwO\n|tHrEe\nFoUr	n
+vscodevim:mode/modeVisualLine.test.ts:34	o|ne\ntwo\nthree\nfour	VjjJ	one two| three\nfour	n
+vscodevim:mode/modeVisualLine.test.ts:35	one\n|two\nthree\nfour	VlgJ	one\ntwo|three\nfour	n
+vscodevim:mode/modeVisualLine.test.ts:36	o|ne\ntwo\nthree\nfour	VjjgJ	onetwo|three\nfour	n
+vscodevim:mode/modeVisualLine.test.ts:37	o|ne  \ntwo\n  three\nfour	VjjgJ	one  two|  three\nfour	n
+vscodevim:mode/modeVisualLine.test.ts:38	one\ntwo\nt|hree\nfour	VkkgJ	onetwo|three\nfour	n
+vscodevim:mode/normalModeTests/commands.test.ts:1	te|xt	x	te|t	n
+vscodevim:mode/normalModeTests/commands.test.ts:2	te|xt	2x	t|e	n
+vscodevim:mode/normalModeTests/commands.test.ts:3	t|ext	2xo<Esc>p	tt\ne|x	n
+vscodevim:mode/normalModeTests/commands.test.ts:4	one tw|o	^llxxxxxxxxx	|	n
+vscodevim:mode/normalModeTests/commands.test.ts:5	one t|wo\nthree four	1000x	one |t\nthree four	n
+vscodevim:mode/normalModeTests/commands.test.ts:6	|text	3s	|t	i
+vscodevim:mode/normalModeTests/commands.test.ts:7	te|xt	3s	te|	i
+vscodevim:mode/normalModeTests/commands.test.ts:8	te|xt	<Del>	te|t	n
+vscodevim:mode/normalModeTests/commands.test.ts:9	|text	10<Del>x	|ext	n
+vscodevim:mode/normalModeTests/commands.test.ts:10	one tw|o	^ll<Del><Del><Del><Del><Del><Del><Del><Del><Del>	|	n
+vscodevim:mode/normalModeTests/commands.test.ts:11	one\n|one two\nthree	cca<Esc>	one\n|a\nthree	n
+vscodevim:mode/normalModeTests/commands.test.ts:12	one\n|one two\nthree four\nfive	2cca<Esc>	one\n|a\nfive	n
+vscodevim:mode/normalModeTests/commands.test.ts:13	|one	yyO<Esc>p	\n|one\none	n
+vscodevim:mode/normalModeTests/commands.test.ts:14	tex|t	^llD	t|e	n
+vscodevim:mode/normalModeTests/commands.test.ts:15	text\n|\ntext	D	text\n|\ntext	n
+vscodevim:mode/normalModeTests/commands.test.ts:16	o|ne\ntwo\nthree	1D	|o\ntwo\nthree	n
+vscodevim:mode/normalModeTests/commands.test.ts:17	o|ne\ntwo\nthree\nfour	3D	|o\nfour	n
+vscodevim:mode/normalModeTests/commands.test.ts:18	o|ne\ntwo\nthree\nfour	100D	|o	n
+vscodevim:mode/normalModeTests/commands.test.ts:19	o|ne\n\nthree	2D	|o\nthree	n
+vscodevim:mode/normalModeTests/commands.test.ts:20	tex|t	^llDD	|t	n
+vscodevim:mode/normalModeTests/commands.test.ts:21	tex|t	^llC	te|	i
+vscodevim:mode/normalModeTests/commands.test.ts:22	tex|t\none\ntwo	^ll2C	te|\ntwo	i
+vscodevim:mode/normalModeTests/commands.test.ts:23	tex|t\none\ntwo	"a2C<C-r>a	text\none|\ntwo	i
+vscodevim:mode/normalModeTests/commands.test.ts:24	tex|t	hrs	te|st	n
+vscodevim:mode/normalModeTests/commands.test.ts:25	123|456\n789	2ra	123a|a6\n789	n
+vscodevim:mode/normalModeTests/commands.test.ts:26	123|456\n789	4ra	123|456\n789	n
+vscodevim:mode/normalModeTests/commands.test.ts:27	one\ntwo\nthre|e	kddrT	one\n|Three	n
+vscodevim:mode/normalModeTests/commands.test.ts:28	abc|defg\n12345	r<CR>	abc\n|efg\n12345	n
+vscodevim:mode/normalModeTests/commands.test.ts:29	abc|defg\n12345	3r<CR>	abc\n|g\n12345	n
+vscodevim:mode/normalModeTests/commands.test.ts:30	one\ntw|o	kJ	one| two	n
+vscodevim:mode/normalModeTests/commands.test.ts:31	one\ntwo\nthre|e	kkJJ	one two| three	n
+vscodevim:mode/normalModeTests/commands.test.ts:32	one\ntwo\n|	kJ	one\ntw|o	n
+vscodevim:mode/normalModeTests/commands.test.ts:33	one\ntwo\n\n\n\n|	kkkkkJJJJJ	one tw|o	n
+vscodevim:mode/normalModeTests/commands.test.ts:34	on|e\n two	kJ	one| two	n
+vscodevim:mode/normalModeTests/commands.test.ts:35	on|e\n    	J	on|e	n
+vscodevim:mode/normalModeTests/commands.test.ts:36	   on|e\n    two	kJ	   one| two	n
+vscodevim:mode/normalModeTests/commands.test.ts:37	one(\n)tw|o	kJ	one(|)two	n
+vscodevim:mode/normalModeTests/commands.test.ts:38	one.\ntw|o	kJ	one.|  two	n
+vscodevim:mode/normalModeTests/commands.test.ts:39	one?\ntw|o	kJ	one?|  two	n
+vscodevim:mode/normalModeTests/commands.test.ts:40	one!\ntw|o	kJ	one!|  two	n
+vscodevim:mode/normalModeTests/commands.test.ts:41	one.\t\ntw|o	kJ	one.\t|two	n
+vscodevim:mode/normalModeTests/commands.test.ts:42	on|e\ntwo	Jx	one|two	n
+vscodevim:mode/normalModeTests/commands.test.ts:43	|one\ntwo\nthree\nfour	3J	one two| three\nfour	n
+vscodevim:mode/normalModeTests/commands.test.ts:44	|one\ntwo\nthree\nfour	100J	one two three| four	n
+vscodevim:mode/normalModeTests/commands.test.ts:45	on|e\ntwo	VJ	one| two	n
+vscodevim:mode/normalModeTests/commands.test.ts:46	|one\ntwo	kgJ	one|two	n
+vscodevim:mode/normalModeTests/commands.test.ts:47	|one\n  two	kgJ	one|  two	n
+vscodevim:mode/normalModeTests/commands.test.ts:48	|one\ntwo\nthree\nfour	3gJ	onetwo|three\nfour	n
+vscodevim:mode/normalModeTests/commands.test.ts:49	|one\n  two  \nthree\nfour	3gJ	one  two  |three\nfour	n
+vscodevim:mode/normalModeTests/commands.test.ts:50	|one\ntwo\n\nthree\nfour	3gJ	onetw|o\nthree\nfour	n
+vscodevim:mode/normalModeTests/commands.test.ts:51	|one\ntwo\nthree\nfour	100gJ	onetwothree|four	n
+vscodevim:mode/normalModeTests/commands.test.ts:52	|text	~	T|ext	n
+vscodevim:mode/normalModeTests/commands.test.ts:55	|one two	g~w	|ONE two	n
+vscodevim:mode/normalModeTests/commands.test.ts:56	oNe\nTw|O\ntHrEe	g~~	oNe\n|tWo\ntHrEe	n
+vscodevim:mode/normalModeTests/commands.test.ts:57	one\n|	i<BS><Esc>	on|e	n
+vscodevim:mode/normalModeTests/commands.test.ts:58	one\n|two\nthree	ddkPjddu	two\n|one\nthree	n
+vscodevim:mode/normalModeTests/commands.test.ts:59	one two\nthree\nfour fiv|e	gege	one two\nthre|e\nfour five	n
+vscodevim:mode/normalModeTests/commands.test.ts:60	one two\nthree\nfour fiv|e	gegegegege	|one two\nthree\nfour five	n
+vscodevim:mode/normalModeTests/dot.test.ts:1	|teXt	4~	TEx|T	n
+vscodevim:mode/normalModeTests/dot.test.ts:2	|teXt	~...	TEx|T	n
+vscodevim:mode/normalModeTests/dot.test.ts:3	|text	x.	|xt	n
+vscodevim:mode/normalModeTests/dot.test.ts:4	|one\ntwo\nthree	J.	one two| three	n
+vscodevim:mode/normalModeTests/dot.test.ts:5	|one\ntwo\nthree	A!<Esc>j.j.	one!\ntwo!\nthree|!	n
+vscodevim:mode/normalModeTests/dot.test.ts:6	on|e\ntwo\nthree	I!<Esc>j.j.	!one\n!two\n|!three	n
+vscodevim:mode/normalModeTests/dot.test.ts:7	on|e\ntwo\nthree	I<Tab><Esc>j.j.	\tone\n\ttwo\n|\tthree	n
+vscodevim:mode/normalModeTests/dot.test.ts:8	on|e\ntwo	Vj>.	\t\t|one\n\t\ttwo	n
+vscodevim:mode/normalModeTests/dot.test.ts:9	abcd|e\nABCDE	i<BS><Esc>j$.	abce\nAB|CE	n
+vscodevim:mode/normalModeTests/dot.test.ts:10	abcd|e\nABCDE	i<BS><BS><Esc>j$.	abe\nA|BE	n
+vscodevim:mode/normalModeTests/dot.test.ts:11	abcd|e\nABCDE	ixy<BS>z<Esc>j$.	abcdxze\nABCDx|zE	n
+vscodevim:mode/normalModeTests/dot.test.ts:12	|abcde\nABCDE	a<Del><Esc>j0.	acde\n|ACDE	n
+vscodevim:mode/normalModeTests/dot.test.ts:13	|abcde\nABCDE	a<Del><Del><Esc>j0.	ade\n|ADE	n
+vscodevim:mode/normalModeTests/dot.test.ts:14	|abcde\nABCDE	axy<Del>z<Esc>j0.	axyzcde\nAxy|zCDE	n
+vscodevim:mode/normalModeTests/dot.test.ts:15	abc|def\nABCDEF	i<BS><Del>0<Esc>j0fD.	ab0ef\nAB|0EF	n
+vscodevim:mode/normalModeTests/dot.test.ts:16	ab|cde\nABCDE	i1<CR>2<Esc>j0ll.	ab1\n2cde\nAB1\n|2CDE	n
+vscodevim:mode/normalModeTests/dot.test.ts:17	|\n	ifoo(bar<Esc>j.	foo(bar)\nfoo(ba|r)	n
+vscodevim:mode/normalModeTests/dot.test.ts:18	geometry.append(|width);\ngeometry.append(height);	cestd::to_string(<C-r>"<Esc>j0fh.	geometry.append(std::to_string(width));\ngeometry.append(std::to_string(heigh|t));	n
+vscodevim:mode/normalModeTests/dot.test.ts:19	|\n	i[(<Del>xyz<Esc>j.	[(xyz]\n[(xy|z]	n
+vscodevim:mode/normalModeTests/dot.test.ts:22	on|e\ntwo	a<C-t><Esc>j.	\tone\n\ttw|o	n
+vscodevim:mode/normalModeTests/dot.test.ts:23	|one	5i<Tab><Esc>	\t\t\t\t|\tone	n
+vscodevim:mode/normalModeTests/dot.test.ts:24	on|e\ntwo	a<C-t>b<Esc>j.	\toneb\n\ttwo|b	n
+vscodevim:mode/normalModeTests/dot.test.ts:25	on|e\ntwo	a<C-t>b<Esc>ja<C-a><Esc>	\toneb\n\ttwo|b	n
+vscodevim:mode/normalModeTests/dot.test.ts:26	one |two three	iX<Left>Y<Left>Z<Esc>W.	one ZYXtwo |Zthree	n
+vscodevim:mode/normalModeTests/dot.test.ts:27	o|ne two three	AX<Left>Y<Left>Z<Esc>0W.	one |Ztwo threeZYX	n
+vscodevim:mode/normalModeTests/dot.test.ts:28	on|e\ntwo	a<C-t>b<Left>c<Esc>j.	\tonecb\ntw|co	n
+vscodevim:mode/normalModeTests/dot.test.ts:29	aaa bbb ccc dd|d	ciwxxx<Esc>bb.bbv<Esc>.bb:<Esc>.	xx|x xxx xxx xxx	n
+vscodevim:mode/normalModeTests/dot.test.ts:31	|1 2 3	"1daw.."1p..	1 2 |3	n
+vscodevim:mode/normalModeTests/dot.test.ts:32	|lorem\nipsum	ddyy"0p.	ipsum\nipsum\n|ipsum	n
+vscodevim:mode/normalModeTests/dot.test.ts:33	|one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine	dddddddddddddddddd"1p.........	\nnine\neight\nseven\nsix\nfive\nfour\nthree\ntwo\none\n|one	n
+vscodevim:mode/normalModeTests/dot.test.ts:34	on|e\ntwo	ciwfoojjkj.	foo\nfo|o	n
+vscodevim:mode/normalModeTests/dot.test.ts:35	|one two three	 w.	|three	n
+vscodevim:mode/normalModeTests/dot.test.ts:36	|\n	ivar<Esc>j4.	var\nvarvarvarva|r	n
+vscodevim:mode/normalModeTests/dot.test.ts:37	|aaaaa\naaaaa	r.j4.	.aaaa\n...|.a	n
+vscodevim:mode/normalModeTests/matchingBracket.test.ts:1	|one (two)	%	one (two|)	n
+vscodevim:mode/normalModeTests/matchingBracket.test.ts:2	(|one { two })	%	(one { two |})	n
+vscodevim:mode/normalModeTests/matchingBracket.test.ts:3	|((( )))	%	((( ))|)	n
+vscodevim:mode/normalModeTests/matchingBracket.test.ts:4	((( ))|)	%	|((( )))	n
+vscodevim:mode/normalModeTests/matchingBracket.test.ts:5	|[(( ))]	%	[(( ))|]	n
+vscodevim:mode/normalModeTests/matchingBracket.test.ts:6	|[(( }}} ))]	%	[(( }}} ))|]	n
+vscodevim:mode/normalModeTests/matchingBracket.test.ts:7	[(( }}} ))|]	%	|[(( }}} ))]	n
+vscodevim:mode/normalModeTests/matchingBracket.test.ts:8	|foo->bar(baz);	%	foo->bar(baz|);	n
+vscodevim:mode/normalModeTests/matchingBracket.test.ts:9	|test "in quotes" [(in brackets)]	%	test "in quotes" [(in brackets)|]	n
+vscodevim:mode/normalModeTests/motionMatchpairs.test.ts:1	bla |< blubb >	%	bla |< blubb >	n
+vscodevim:mode/normalModeTests/motionMatchpairs.test.ts:2	for |< bar > baz	%	for < bar |> baz	n
+vscodevim:mode/normalModeTests/motionMatchpairs.test.ts:3	|for < bar > baz	%	for < bar |> baz	n
+vscodevim:mode/normalModeTests/motionMatchpairs.test.ts:4	for < bar |> baz	%	for |< bar > baz	n
+vscodevim:mode/normalModeTests/motionMatchpairs.test.ts:5	for |< < bar > <boo> > baz	%	for < < bar > <boo> |> baz	n
+vscodevim:mode/normalModeTests/motions.test.ts:1	one |two three four	w	one two |three four	n
+vscodevim:mode/normalModeTests/motions.test.ts:2	one |two \t  \t three four	w	one two \t  \t |three four	n
+vscodevim:mode/normalModeTests/motions.test.ts:3	one |two,.;/three four	w	one two|,.;/three four	n
+vscodevim:mode/normalModeTests/motions.test.ts:4	one two|,.;/three four	w	one two,.;/|three four	n
+vscodevim:mode/normalModeTests/motions.test.ts:5	o|ne  \n  two three	w	one  \n  |two three	n
+vscodevim:mode/normalModeTests/motions.test.ts:6	|one two three four	2w	one two |three four	n
+vscodevim:mode/normalModeTests/motions.test.ts:7	({|})	[(	|({})	n
+vscodevim:mode/normalModeTests/motions.test.ts:8	(({|})	[(	(|({})	n
+vscodevim:mode/normalModeTests/motions.test.ts:9	(({|})	2[(	|(({})	n
+vscodevim:mode/normalModeTests/motions.test.ts:10	(|({})	[(	|(({})	n
+vscodevim:mode/normalModeTests/motions.test.ts:11	({|})	])	({}|)	n
+vscodevim:mode/normalModeTests/motions.test.ts:12	(({|}))	])	(({}|))	n
+vscodevim:mode/normalModeTests/motions.test.ts:13	(({|}))	2])	(({})|)	n
+vscodevim:mode/normalModeTests/motions.test.ts:14	(({}|))	])	(({})|)	n
+vscodevim:mode/normalModeTests/motions.test.ts:15	{(|)}	[{	|{()}	n
+vscodevim:mode/normalModeTests/motions.test.ts:16	{{(|)}	[{	{|{()}	n
+vscodevim:mode/normalModeTests/motions.test.ts:17	{{(|)}	2[{	|{{()}	n
+vscodevim:mode/normalModeTests/motions.test.ts:18	{|{()}	[{	|{{()}	n
+vscodevim:mode/normalModeTests/motions.test.ts:19	{{{|()}}}	99[{	|{{{()}}}	n
+vscodevim:mode/normalModeTests/motions.test.ts:20	{(|)}	]}	{()|}	n
+vscodevim:mode/normalModeTests/motions.test.ts:21	{{(|)}}	]}	{{()|}}	n
+vscodevim:mode/normalModeTests/motions.test.ts:22	{{(|)}}	2]}	{{()}|}	n
+vscodevim:mode/normalModeTests/motions.test.ts:23	{{()|}}	]}	{{()}|}	n
+vscodevim:mode/normalModeTests/motions.test.ts:24	{{{|()}}}	99]}	{{{()}}|}	n
+vscodevim:mode/normalModeTests/motions.test.ts:25	text tex|t	$ge	tex|t text	n
+vscodevim:mode/normalModeTests/motions.test.ts:38	text text\ntext\ntext tex|t	kk	text tex|t\ntext\ntext text	n
+vscodevim:mode/normalModeTests/motions.test.ts:39	text te|xt\ntext	<CR>	text text\n|text	n
+vscodevim:mode/normalModeTests/motions.test.ts:40	text text\ntext\ntext tex|t	gg$jj	text text\ntext\ntext tex|t	n
+vscodevim:mode/normalModeTests/motions.test.ts:41	te|xt text\ntext\ntext text text	3$	text text\ntext\ntext text tex|t	n
+vscodevim:mode/normalModeTests/motions.test.ts:42	te|xt text text	3$	text text tex|t	n
+vscodevim:mode/normalModeTests/motions.test.ts:43	te|xt text\ntext\ntext text text	3<End>	text text\ntext\ntext text tex|t	n
+vscodevim:mode/normalModeTests/motions.test.ts:45	text tex|t	^ft	tex|t text	n
+vscodevim:mode/normalModeTests/motions.test.ts:46	text tex|t	^ftft	text |text	n
+vscodevim:mode/normalModeTests/motions.test.ts:47	|text\tttext	f<Tab>	text|\tttext	n
+vscodevim:mode/normalModeTests/motions.test.ts:48	text tex|t	fe,	text t|ext	n
+vscodevim:mode/normalModeTests/motions.test.ts:49	text tex|t	$Ft	text |text	n
+vscodevim:mode/normalModeTests/motions.test.ts:50	text tex|t	$FtFt	tex|t text	n
+vscodevim:mode/normalModeTests/motions.test.ts:51	|text text	Fx,	te|xt text	n
+vscodevim:mode/normalModeTests/motions.test.ts:52	|a a a a a	fa;;;,,,	a |a a a a	n
+vscodevim:mode/normalModeTests/motions.test.ts:53	text tex|t	^tt	te|xt text	n
+vscodevim:mode/normalModeTests/motions.test.ts:54	text tex|t	^tttt	te|xt text	n
+vscodevim:mode/normalModeTests/motions.test.ts:55	text tex|t	te,	text te|xt	n
+vscodevim:mode/normalModeTests/motions.test.ts:56	text tex|t	$Tt	text t|ext	n
+vscodevim:mode/normalModeTests/motions.test.ts:57	text tex|t	$TtTt	text t|ext	n
+vscodevim:mode/normalModeTests/motions.test.ts:58	|text text	Tx,	t|ext text	n
+vscodevim:mode/normalModeTests/motions.test.ts:59	|one two three	/thr<CR>	one two |three	n
+vscodevim:mode/normalModeTests/motions.test.ts:60	|one two two two	/two<CR>n	one two |two two	n
+vscodevim:mode/normalModeTests/motions.test.ts:61	|one two one two	/two/e<CR>N	one two one tw|o	n
+vscodevim:mode/normalModeTests/motions.test.ts:62	|one two two two	1/tw<CR>	one |two two two	n
+vscodevim:mode/normalModeTests/motions.test.ts:63	|one two two two	3/tw<CR>	one two two |two	n
+vscodevim:mode/normalModeTests/motions.test.ts:64	|one two two two	5/tw<CR>	one two |two two	n
+vscodevim:mode/normalModeTests/motions.test.ts:66	one two thre|e	?two<CR>	one |two three	n
+vscodevim:mode/normalModeTests/motions.test.ts:67	one two two thre|e	?two<CR>n	one |two two three	n
+vscodevim:mode/normalModeTests/motions.test.ts:68	one one one |two	1?on<CR>	one one |one two	n
+vscodevim:mode/normalModeTests/motions.test.ts:69	one one one |two	3?on<CR>	|one one one two	n
+vscodevim:mode/normalModeTests/motions.test.ts:70	one one one |two	5?on<CR>	one |one one two	n
+vscodevim:mode/normalModeTests/motions.test.ts:71	|one\ntwo two\nthree three three	/two<CR>/three<Esc>n	one\ntwo |two\nthree three three	n
+vscodevim:mode/normalModeTests/motions.test.ts:72	|one two three	/tw<BS><BS><BS>	|one two three	n
+vscodevim:mode/normalModeTests/motions.test.ts:73	|hayneedlehay	/needle/b<CR>	hay|needlehay	n
+vscodevim:mode/normalModeTests/motions.test.ts:74	|hayneedlehay	/needle/b2<CR>	hayne|edlehay	n
+vscodevim:mode/normalModeTests/motions.test.ts:75	|hayneedlehay	/needle/b+3<CR>	haynee|dlehay	n
+vscodevim:mode/normalModeTests/motions.test.ts:76	|hayneedlehay	/needle/e<CR>	hayneedl|ehay	n
+vscodevim:mode/normalModeTests/motions.test.ts:77	|hayneedlehay\n123	/needle/e+5<CR>	hayneedlehay\n1|23	n
+vscodevim:mode/normalModeTests/motions.test.ts:78	|hayneedlehay\nabc\ndef	/needle/2<CR>	hayneedlehay\nabc\n|def	n
+vscodevim:mode/normalModeTests/motions.test.ts:79	abc\n|def\nhayneedlehay\nabc\ndef	/needle/-2<CR>	|abc\ndef\nhayneedlehay\nabc\ndef	n
+vscodevim:mode/normalModeTests/motions.test.ts:80	|one one one\ntwo\nthree	lllljj	one one one\ntwo\nthre|e	n
+vscodevim:mode/normalModeTests/motions.test.ts:81	|one one one\ntwo\nthree	$jj	one one one\ntwo\nthre|e	n
+vscodevim:mode/normalModeTests/motions.test.ts:83	blah blah bla|h	0	|blah blah blah	n
+vscodevim:mode/normalModeTests/motions.test.ts:84	|blah blah blah	10l	blah blah |blah	n
+vscodevim:mode/normalModeTests/motions.test.ts:103	blah duh blah duh |blah	|	|blah duh blah duh blah	n
+vscodevim:mode/normalModeTests/motions.test.ts:104	blah duh blah duh |blah	3|	bl|ah duh blah duh blah	n
+vscodevim:mode/normalModeTests/motions.test.ts:105	|blah\nduh	+	blah\n|duh	n
+vscodevim:mode/normalModeTests/motions.test.ts:106	|blah\n   duh	+	blah\n   |duh	n
+vscodevim:mode/normalModeTests/motions.test.ts:107	|blah\nduh\ndur\nhur	2+	blah\nduh\n|dur\nhur	n
+vscodevim:mode/normalModeTests/motions.test.ts:108	blah\n|duh	-	|blah\nduh	n
+vscodevim:mode/normalModeTests/motions.test.ts:109	   blah\n|duh	-	   |blah\nduh	n
+vscodevim:mode/normalModeTests/motions.test.ts:110	blah\nduh\n|dur\nhur	2-	|blah\nduh\ndur\nhur	n
+vscodevim:mode/normalModeTests/motions.test.ts:111	blah\n|duh	_	blah\n|duh	n
+vscodevim:mode/normalModeTests/motions.test.ts:112	blah\nduh\n|dur\nhur	2_	blah\nduh\ndur\n|hur	n
+vscodevim:mode/normalModeTests/motions.test.ts:113	blah\n|duh	g_	blah\ndu|h	n
+vscodevim:mode/normalModeTests/motions.test.ts:114	blah\nduh\n|dur\nhur	2g_	blah\nduh\ndur\nhu|r	n
+vscodevim:mode/normalModeTests/motions.test.ts:115	abc\nde|f\nghi	go	|abc\ndef\nghi	n
+vscodevim:mode/normalModeTests/motions.test.ts:116	abc\nde|f\nghi	3go	ab|c\ndef\nghi	n
+vscodevim:mode/normalModeTests/motions.test.ts:117	blah\nduh\n|dur\nhur	<Up>	blah\n|duh\ndur\nhur	n
+vscodevim:mode/normalModeTests/motions.test.ts:118	blah\nduh\n|dur\nhur	<Down>	blah\nduh\ndur\n|hur	n
+vscodevim:mode/normalModeTests/motions.test.ts:119	blah\nduh\nd|ur\nhur	<Left>	blah\nduh\n|dur\nhur	n
+vscodevim:mode/normalModeTests/motions.test.ts:120	blah\nduh\n|dur\nhur	<Right>	blah\nduh\nd|ur\nhur	n
+vscodevim:mode/normalModeTests/motions.test.ts:121	blah\nduh\n|dur\nhur	gk	blah\n|duh\ndur\nhur	n
+vscodevim:mode/normalModeTests/motions.test.ts:122	blah\nduh\n|dur\nhur	gj	blah\nduh\ndur\n|hur	n
+vscodevim:mode/normalModeTests/motions.test.ts:123	{\n|    {  {  }   }   \n}	di{	{\n    {|}   \n}	n
+vscodevim:mode/normalModeTests/motions.test.ts:124	{\na  |  {  {  }   }   \n}	di{	{\n|}	n
+vscodevim:mode/normalModeTests/motions.test.ts:125	very long line of text....|.\nshort line	jzzk	very long line of text....|.\nshort line	n
+vscodevim:mode/normalModeTests/motions.test.ts:126	very long line of text....|.\nshort line	jztk	very long line of text....|.\nshort line	n
+vscodevim:mode/normalModeTests/motions.test.ts:127	very long line of text....|.\nshort line	jzbk	very long line of text....|.\nshort line	n
+vscodevim:mode/normalModeTests/motions.test.ts:130	short line\nvery long line of text....|.	kd<Esc>j	short line\nvery long line of text....|.	n
+vscodevim:mode/normalModeTests/motions.test.ts:131	one |Xx two three	v2ev`<lt>	one |Xx two three	n
+vscodevim:mode/normalModeTests/motions.test.ts:132	|one two Xx three	v2wv1G`>	one two |Xx three	n
+vscodevim:mode/normalModeTests/motions.test.ts:133	one\nXx|x\ntwo\n  three	vjjv'<lt>	one\n|Xxx\ntwo\n  three	n
+vscodevim:mode/normalModeTests/motions.test.ts:134	|one\n  Xxx\ntwo\n  three	vjv1G'>	one\n  |Xxx\ntwo\n  three	n
+vscodevim:mode/normalModeTests/motions.test.ts:135	one\nt|wo\nthree\nfour	Vj<Esc>gg`<lt>	one\n|two\nthree\nfour	n
+vscodevim:mode/normalModeTests/motions.test.ts:136	one\nt|wo\nthree\nfour	Vj<Esc>gg`>	one\ntwo\nthre|e\nfour	n
+vscodevim:mode/normalModeTests/motions.test.ts:137	hello|	a world<Esc>`]	hello worl|d	n
+vscodevim:mode/normalModeTests/motions.test.ts:138	hello|	a world<Esc>']	|hello world	n
+vscodevim:mode/normalModeTests/motions.test.ts:139	hello|	a world<Esc>`[	hello| world	n
+vscodevim:mode/normalModeTests/motions.test.ts:140	hello|	a world<Esc>'[	|hello world	n
+vscodevim:mode/normalModeTests/motions.test.ts:141	on|e	atwo<Esc>`.	one|two	n
+vscodevim:mode/normalModeTests/motions.test.ts:142	on|e	atwo<Esc>'.	|onetwo	n
+vscodevim:mode/normalModeTests/undo.test.ts:1	|	iabc<Esc>adef<Esc>uu	|	n
+vscodevim:mode/normalModeTests/undo.test.ts:2	|	iabc<Esc>adef<Esc>u	ab|c	n
+vscodevim:mode/normalModeTests/undo.test.ts:3	|	Iabc<Esc>Idef<Esc>Ighi<Esc>uuu	|	n
+vscodevim:mode/normalModeTests/undo.test.ts:4	|	Iabc<Esc>Idef<Esc>Ighi<Esc>uu	|abc	n
+vscodevim:mode/normalModeTests/undo.test.ts:5	|	Iabc<Esc>Idef<Esc>Ighi<Esc>u	|defabc	n
+vscodevim:mode/normalModeTests/undo.test.ts:6	|	iabc<Esc>adef<Esc>hlhlu	ab|c	n
+vscodevim:mode/normalModeTests/undo.test.ts:7	Xa|bcX	:s/abc/def/<CR>u	Xa|bcX	n
+vscodevim:mode/normalModeTests/undo.test.ts:8	Xa|bcX\nYabcY\nZabcZ	:s/abc/def/<CR>j:s/abc/def/<CR>u	XdefX\n|YabcY\nZabcZ	n
+vscodevim:mode/normalModeTests/undo.test.ts:9	one |two three four five	dwdwu	one |three four five	n
+vscodevim:mode/normalModeTests/undo.test.ts:10	one |two three four five	dwdwuu	one |two three four five	n
+vscodevim:mode/normalModeTests/undo.test.ts:11	one |two three four five	dwdw2u	one |two three four five	n
+vscodevim:mode/normalModeTests/undo.test.ts:12	one |two three four five	vwwdu	one |two three four five	n
+vscodevim:mode/normalModeTests/undo.test.ts:14	ap|ple\nbanana\ncarrot	qqJxq@qu	apple|banana\ncarrot	n
+vscodevim:mode/normalModeTests/undo.test.ts:16	|\n\n	ione<Down>two<Down>three<Esc>u	one\ntwo\n|	n
+vscodevim:mode/normalModeTests/undo.test.ts:18	|one_two_three	RONE<Left>TWO<Esc>u	ON|E_two_three	n
+vscodevim:mode/normalModeTests/undo.test.ts:19	|one\ntwo\nthree	RONE<Down>TWO<Esc>u	ONE\ntw|o\nthree	n
+vscodevim:mode/normalModeTests/undo.test.ts:21	|	iabc<Esc>U	|	n
+vscodevim:mode/normalModeTests/undo.test.ts:22	|	idef<Esc>aghi<Esc>U	|	n
+vscodevim:mode/normalModeTests/undo.test.ts:23	|	iabc<Esc>odef<Esc>U	abc\n|	n
+vscodevim:mode/normalModeTests/undo.test.ts:24	|	iabc<Esc>odef<Esc>kAghi<Esc>U	ab|c\ndef	n
+vscodevim:mode/normalModeTests/undo.test.ts:25	|	iabc<Esc>Uu	|abc	n
+vscodevim:mode/normalModeTests/undo.test.ts:26	|	iabc<Esc>UU	|abc	n
+vscodevim:mode/normalModeTests/undo.test.ts:27	one |two three four five	dwdw2u<C-r>	one |three four five	n
+vscodevim:mode/normalModeTests/undo.test.ts:28	|	iabc<Esc>adef<Esc>uu<C-r>	|abc	n
+vscodevim:mode/normalModeTests/undo.test.ts:29	|	iabc<Esc>adef<Esc>uu<C-r><C-r>	abc|def	n
+vscodevim:mode/normalModeTests/undo.test.ts:30	|	iabc<Esc>adef<Esc>uuhlhl<C-r><C-r>	abc|def	n
+vscodevim:operator/put.test.ts:2	|XYZone two three	d3lw2p	one tXYZXY|Zwo three	n
+vscodevim:operator/put.test.ts:3	|XYZ\nABCone two three	vj2ldw2p	one t|XYZ\nABCXYZ\nABCwo three	n
+vscodevim:operator/put.test.ts:4	|abc\none\ntwo\nthree	ddj2p	one\ntwo\n|abc\nabc\nthree	n
+vscodevim:operator/put.test.ts:5	|abc\ndef\none\ntwo\nthree	d2dj2p	one\ntwo\n|abc\ndef\nabc\ndef\nthree	n
+vscodevim:operator/put.test.ts:6	|abc\none\ntwo\nthree	ddG2p	one\ntwo\nthree\n|abc\nabc	n
+vscodevim:operator/put.test.ts:10	|one\ntwo\nthree	qxccblah<Esc>q"xp	blahccblah<Esc|>\ntwo\nthree	n
+vscodevim:operator/put.test.ts:14	one\n|two\nthree	yeV3p	one\n|two\ntwo\ntwo\nthree	n
+vscodevim:operator/put.test.ts:15	one\n|two\nthree	yyV3p	one\n|two\ntwo\ntwo\nthree	n
+vscodevim:operator/put.test.ts:21	|XYZone two three	d3lw2P	one XYZXY|Ztwo three	n
+vscodevim:operator/put.test.ts:22	|XYZ\nABCone two three	vj2ldw2P	one |XYZ\nABCXYZ\nABCtwo three	n
+vscodevim:operator/put.test.ts:23	|abc\none\ntwo\nthree	ddj2P	one\n|abc\nabc\ntwo\nthree	n
+vscodevim:operator/put.test.ts:24	|abc\none\ntwo\nthree	dd2P	|abc\nabc\none\ntwo\nthree	n
+vscodevim:operator/put.test.ts:31	one\n|two\nthree	yeV3P	one\n|two\ntwo\ntwo\nthree	n
+vscodevim:operator/put.test.ts:32	one\n|two\nthree	yyV3P	one\n|two\ntwo\ntwo\nthree	n
+vscodevim:operator/put.test.ts:38	|XYZone two three	d3lw2gp	one tXYZXYZ|wo three	n
+vscodevim:operator/put.test.ts:39	|XYZ\nABCone two three	vj2ldw3gp	one tXYZ\nABC|XYZ\nABCXYZ\nABCwo three	n
+vscodevim:operator/put.test.ts:40	|abc\none\ntwo\nthree	ddj2gp	one\ntwo\nabc\nabc\n|three	n
+vscodevim:operator/put.test.ts:41	|abc\none\ntwo\nthree	ddG2gp	one\ntwo\nthree\nabc\n|abc	n
+vscodevim:operator/put.test.ts:46	|XYZ\nABCone two three	vj2ldwlv3gp	one tXYZ\nABC|XYZ\nABCXYZ\nABCo three	n
+vscodevim:operator/put.test.ts:49	one\n|two\nthree	yeV3gp	one\ntwo\ntwo\ntwo\n|three	n
+vscodevim:operator/put.test.ts:50	one\n|two\nthree	yyV3gp	one\ntwo\ntwo\ntwo\n|three	n
+vscodevim:operator/put.test.ts:56	|XYZone two three	d3lw2gP	one XYZXYZ|two three	n
+vscodevim:operator/put.test.ts:57	|XYZ\nABCone two three	vj2ldw3gP	one XYZ\nABC|XYZ\nABCXYZ\nABCtwo three	n
+vscodevim:operator/put.test.ts:58	|abc\none\ntwo\nthree	ddj2gP	one\nabc\nabc\n|two\nthree	n
+vscodevim:operator/put.test.ts:59	|abc\none\ntwo\nthree	dd2gP	abc\nabc\n|one\ntwo\nthree	n
+vscodevim:operator/put.test.ts:64	|XYZ\nABCone two three	vj2ldwlv3gP	one tXYZ\nABC|XYZ\nABCXYZ\nABCo three	n
+vscodevim:operator/put.test.ts:67	one\n|two\nthree	yeV3gP	one\ntwo\ntwo\ntwo\n|three	n
+vscodevim:operator/put.test.ts:68	one\n|two\nthree	yyV3gP	one\ntwo\ntwo\ntwo\n|three	n
+vscodevim:operator/put.test.ts:74	|XYZone two three	d3lw2]p	one tXYZXY|Zwo three	n
+vscodevim:operator/put.test.ts:75	|XYZ\nABCone two three	vj2ldw2]p	one t|XYZ\nABCXYZ\nABCwo three	n
+vscodevim:operator/put.test.ts:76	|abc\none\n  two\nthree	ddj2]p	one\n  two\n  |abc\n  abc\nthree	n
+vscodevim:operator/put.test.ts:77	|XYZ\n one\n  two\n   three	ddjV2]p	 one\n   |XYZ\n   XYZ\n   three	n
+vscodevim:operator/put.test.ts:78	|XYZ\n one\n  two\n   three	ddGV2]p	 one\n  two\n  |XYZ\n  XYZ	n
+vscodevim:operator/put.test.ts:79	|XYZ\n one\n  two\n   three	ddVG2]p	|XYZ\nXYZ	n
+vscodevim:operator/put.test.ts:80	|XYZone two three	d3lw2[p	one XYZXY|Ztwo three	n
+vscodevim:operator/put.test.ts:81	|XYZ\nABCone two three	vj2ldw2[p	one |XYZ\nABCXYZ\nABCtwo three	n
+vscodevim:operator/put.test.ts:82	|abc\none\n  two\nthree	ddj2[p	one\n  |abc\n  abc\n  two\nthree	n
+vscodevim:operator/put.test.ts:83	|XYZ\n one\n  two\n   three	ddjV2[p	 one\n   |XYZ\n   XYZ\n   three	n
+vscodevim:operator/put.test.ts:84	|XYZ\n one\n  two\n   three	ddGV2[p	 one\n  two\n  |XYZ\n  XYZ	n
+vscodevim:operator/put.test.ts:85	|XYZ\n one\n  two\n   three	ddVG2[p	|XYZ\nXYZ	n
+vscodevim:operator/shift.test.ts:1	  |zxcv\n  zxcv\n  zxcv	<lt><lt>	|zxcv\n  zxcv\n  zxcv	n
+vscodevim:operator/shift.test.ts:2	  |zxcv\n  zxcv\n  zxcv	<lt>G	|zxcv\nzxcv\nzxcv	n
+vscodevim:operator/shift.test.ts:3	  |zxcv\n  zxcv\n  zxcv	<lt>2G	|zxcv\nzxcv\n  zxcv	n
+vscodevim:operator/shift.test.ts:4	|zxcv\nzxcv\nzxcv	>G	  |zxcv\n  zxcv\n  zxcv	n
+vscodevim:operator/shift.test.ts:5	|zxcv\nzxcv\nzxcv	>2G	  |zxcv\n  zxcv\nzxcv	n
+vscodevim:register/register.test.ts:1	|one	"*P	1234|5one	n
+vscodevim:register/register.test.ts:2	|one	"+P	1234|5one	n
+vscodevim:register/register.test.ts:3	|one\ntwo	"add"ap	two\n|one	n
+vscodevim:register/register.test.ts:4	|one\ntwo	"ayyj"byy"ap"bp	one\ntwo\none\n|two	n
+vscodevim:register/register.test.ts:5	|asdf\nqwer	yyj"_ddkp	asdf\n|asdf	n
+vscodevim:register/register.test.ts:6	|test1\ntest2\ntest3	yyjyyggdd"0P	|test2\ntest2\ntest3	n
+vscodevim:register/register.test.ts:7	|test1\ntest2\ntest3	2yydd"0P	|test1\ntest2\ntest2\ntest3	n
+vscodevim:register/register.test.ts:8	|test1\ntest2\ntest3	2Ydd"0P	|test1\ntest2\ntest2\ntest3	n
+vscodevim:register/register.test.ts:9	|test1\ntest2\ntest3\n	dddddd"1p"2p"3p	\ntest3\ntest2\n|test1	n
+vscodevim:register/register.test.ts:10	|test1\ntest2\ntest3	vll"ayjV"Ayj"ap	test1\ntest2\ntest3\n|tes\ntest2	n
+vscodevim:register/register.test.ts:11	|test1\ntest2\n	ve"ayjve"Ayj"ap	test1\ntest2\ntest1test|2	n
+vscodevim:register/register.test.ts:12	|test1\ntest2\ntest3	2xj"-p	st1\ntt|eest2\ntest3	n
+vscodevim:register/register.test.ts:13	|test1\ntest2\ntest3	<Del>j"-p	est1\nt|test2\ntest3	n
+vscodevim:register/register.test.ts:14	te|st1\ntest2\ntest3	2Xj"-p	st1\ntt|eest2\ntest3	n
+vscodevim:register/repeatableMovement.test.ts:1	|abc abc abc	fa;	abc abc |abc	n
+vscodevim:register/repeatableMovement.test.ts:2	|abc abc abc	fa$,	abc abc |abc	n
+vscodevim:register/repeatableMovement.test.ts:3	|abc abc abc	tc;	abc a|bc abc	n
+vscodevim:register/repeatableMovement.test.ts:4	|abc abc abc abc	tc$3,	abc| abc abc abc	n
+vscodevim:search/search.test.ts:1	|one\ntwooo\nthurr	ma/two<CR>'a	|one\ntwooo\nthurr	n
+vscodevim:search/search.test.ts:2	|\none two2o	/o\do<CR>	\none tw|o2o	n
+vscodevim:search/search.test.ts:3	|asdf\n__asdf\nasdf	/\nasdf<CR>	asdf\n__asd|f\nasdf	n
+vscodevim:search/search.test.ts:4	|asdf\n__asdf\nasdf\nabc\n   abc	/asdf\nasdf\nabc<CR>	asdf\n__|asdf\nasdf\nabc\n   abc	n
+vscodevim:search/search.test.ts:6	\nasdf\n|asdf\nasdf\nasdf	vjj<Esc>gg/\%Vasdf<CR>	\nasdf\n|asdf\nasdf\nasdf	n
+vscodevim:search/search.test.ts:7	\nasdf\n|asdf\n\nasdf\nasdf	vjjj<Esc>kk/\%Vasdf<CR>n	\nasdf\n|asdf\n\nasdf\nasdf	n
+vscodevim:search/search.test.ts:8	|  asdf\nasasdf\nasdf\nasdf	/^asdf<CR>	  asdf\nasasdf\n|asdf\nasdf	n
+vscodevim:search/search.test.ts:9	|asdfjkl\nasdf  \nasdf\nasdf	/asdf$<CR>	asdfjkl\nasdf  \n|asdf\nasdf	n
+vscodevim:search/search.test.ts:10	|start\n\n\nend	/$<CR>nnn	start\n\n\nen|d	n
+vscodevim:search/search.test.ts:11	x end\nx\nx\n|start	?x<CR>nn	|x end\nx\nx\nstart	n
+vscodevim:search/search.test.ts:12	|one (two) three	/(<CR>	one |(two) three	n
+vscodevim:search/search.test.ts:13	|One/two/three/four	/\/<CR>n	One/two|/three/four	n
+vscodevim:search/search.test.ts:14	|One?two?three?four	?\?<CR>n	One?two|?three?four	n
+vscodevim:search/search.test.ts:15	|__ASDF\nasdf	/\casdf<CR>	__|ASDF\nasdf	n
+vscodevim:search/search.test.ts:16	|__ASDF\nasdf	/\Casdf<CR>	__ASDF\n|asdf	n
+vscodevim:search/search.test.ts:17	|__\\c__	/\\c<CR>	__|\\c__	n
+vscodevim:search/search.test.ts:18	|__\\ASDF\nasdf	/\\\c<CR>	__|\\ASDF\nasdf	n
+vscodevim:search/search.test.ts:20	foo |junk junk bar	d/bar<CR>	foo |bar	n
+vscodevim:search/search.test.ts:21	foo junk garbage trash |bar	d?junk<CR>	foo |bar	n
+vscodevim:number/incrementDecrement.test.ts:1	|one 9	<C-a>	one 1|0	n
+vscodevim:number/incrementDecrement.test.ts:2	1 |one 2	<C-a>	1 one |3	n
+vscodevim:number/incrementDecrement.test.ts:3	one -|11	<C-a>	one -1|0	n
+vscodevim:number/incrementDecrement.test.ts:4	|0xf	<C-a>	0x1|0	n
+vscodevim:number/incrementDecrement.test.ts:5	1|1.123	<C-a>	1|2.123	n
+vscodevim:number/incrementDecrement.test.ts:6	|-10	15<C-a>	|5	n
+vscodevim:number/incrementDecrement.test.ts:7	-10.|1	10<C-a>	-10.1|1	n
+vscodevim:number/incrementDecrement.test.ts:8	0|7	<C-a>	01|0	n
+vscodevim:number/incrementDecrement.test.ts:9	10|1	<C-a>	10|2	n
+vscodevim:number/incrementDecrement.test.ts:10	|test0xf	<C-a>	test0x1|0	n
+vscodevim:number/incrementDecrement.test.ts:11	|00xf	<C-a>	0|1xf	n
+vscodevim:number/incrementDecrement.test.ts:12	|0xDEAD	<C-a>	0xDEA|E	n
+vscodevim:number/incrementDecrement.test.ts:13	|0xDEAd	<C-a>	0xdea|e	n
+vscodevim:number/incrementDecrement.test.ts:14	|0xdeaD	<C-a>	0xDEA|E	n
+vscodevim:number/incrementDecrement.test.ts:15	|0xDeaD1	<C-a>	0xDEAD|2	n
+vscodevim:number/incrementDecrement.test.ts:16	|000007	<C-a>	00001|0	n
+vscodevim:number/incrementDecrement.test.ts:17	|000009	<C-a>	1|0	n
+vscodevim:number/incrementDecrement.test.ts:18	|-0x0	<C-a>	-0x|1	n
+vscodevim:number/incrementDecrement.test.ts:19	|0	10<C-a>	1|0	n
+vscodevim:number/incrementDecrement.test.ts:20	|test-0116	<C-a>	test-011|7	n
+vscodevim:number/incrementDecrement.test.ts:21	|test+0116	<C-a>	test+011|7	n
+vscodevim:number/incrementDecrement.test.ts:22	|test-0xf	<C-a>	test-0x1|0	n
+vscodevim:number/incrementDecrement.test.ts:23	|test+0xf	<C-a>	test+0x1|0	n
+vscodevim:number/incrementDecrement.test.ts:24	|one 10	<C-x>	one |9	n
+vscodevim:number/incrementDecrement.test.ts:25	|test3	<C-a>	test|4	n
+vscodevim:number/incrementDecrement.test.ts:26	|test3abc	<C-a>	test|4abc	n
+vscodevim:number/incrementDecrement.test.ts:27	|test-2abc	<C-x><C-x><C-x>	test-|5abc	n
+vscodevim:number/incrementDecrement.test.ts:28	id: 1|,\nsomeOtherId: 1	<C-a>	id: 1|,\nsomeOtherId: 1	n
+vscodevim:number/incrementDecrement.test.ts:29	f|oo1bar2	<C-a>	foo|2bar2	n
+vscodevim:number/incrementDecrement.test.ts:30	foo1|bar2	<C-a>	foo1bar|3	n
+vscodevim:number/incrementDecrement.test.ts:31	-fo|o2	<C-a>	-foo|3	n
+vscodevim:number/incrementDecrement.test.ts:32	9 9 9\n9| 9 9\n9 9 9\n9 9 9\n9 9 9	vjj3<C-a>	9 9 9\n9| 12 9\n12 9 9\n12 9 9\n9 9 9	n
+vscodevim:number/incrementDecrement.test.ts:33	9 9 9\n9| 9 9\n9 9 9\n9 9 9\n9 9 9	Vjj3<C-a>	9 9 9\n|12 9 9\n12 9 9\n12 9 9\n9 9 9	n
+vscodevim:number/incrementDecrement.test.ts:36	9 9 9\n9| 9 9\n9 9 9\n9 9 9\n9 9 9	vjj3g<C-a>	9 9 9\n9| 12 9\n15 9 9\n18 9 9\n9 9 9	n
+vscodevim:number/incrementDecrement.test.ts:37	9 9 9\n9| 9 9\n9 9 9\n9 9 9\n9 9 9	Vjj3g<C-a>	9 9 9\n|12 9 9\n15 9 9\n18 9 9\n9 9 9	n
+vscodevim:macro.test.ts:1	|foo = 1\nbar = 'a'\nfoobar = foo + bar	qaA;<Esc>Ivar <Esc>qj@a	var foo = 1;\nvar| bar = 'a';\nfoobar = foo + bar	n
+vscodevim:macro.test.ts:2	|foo = 1\nbar = 'a'\nfoobar = foo + bar	qaA;<Esc>Ivar <Esc>qj@aj@@	var foo = 1;\nvar bar = 'a';\nvar| foobar = foo + bar;	n
+vscodevim:macro.test.ts:3	|"("+a+","+b+","+c+","+d+","+e+")"	f+s + <Esc>qq;.q8@q	"(" + a + "," + b + "," + c + "," + d + "," + e +| ")"	n
+vscodevim:macro.test.ts:4	|"("+a+","+b+","+c+","+d+","+e+")"	f+s + <Esc>qq;.q22@q	"(" + a + "," + b + "," + c + "," + d + "," + e +| ")"	n
+vscodevim:macro.test.ts:5	1. |one\n2. two\n3. three\n4. four	qa0f.r)w~jq3@a	1) One\n2) Two\n3) Three\n4) F|our	n
+vscodevim:macro.test.ts:6	o|ne two three\nfour five six	qkA tpyo<Left><BS><Left>y<Esc>qj0@k	one two three typo\nfour five six t|ypo	n
+vscodevim:macro.test.ts:7	1. |one\n2. two\n3. three\n4. four	qa0f.r)qqAw~jq3@a	1) One\n2) Two\n3) Three\n4) F|our	n
+vscodevim:macro.test.ts:8	1. |one\n2. two\n3. three\n4. four	qB0f.r)w~jq3@b	1) One\n2) Two\n3) Three\n4) F|our	n
+vscodevim:macro.test.ts:9	1. |one\n2. two\n3. three\n4. four	qa0f.r)w~jq3@A	1) One\n2) Two\n3) Three\n4) F|our	n
+vscodevim:macro.test.ts:10	1. |one\n2. two\n3. three\n4. four	@x	1. |one\n2. two\n3. three\n4. four	n
+vscodevim:macro.test.ts:11	1. |one\n2. two\n3. three\n4. four	@Z	1. |one\n2. two\n3. three\n4. four	n
+vscodevim:macro.test.ts:12	1|.	qayyp<C-a>q4@a	1.\n2.\n3.\n4.\n5.\n|6.	n
+vscodevim:macro.test.ts:13	|test\ntest\ntest\ntest\ntest\ntest\ntest	qadd.q@a@a	|test	n
+vscodevim:macro.test.ts:14	|old\nold\nold	:s/old/new<CR>j@:j@@	new\nnew\n|new	n
+vscodevim:macro.test.ts:15	one\nt|wo\nthree\nfour\nfive	:d/<CR>@:@@	one\n|five	n
+vscodevim:macro.test.ts:16	|one\ntwo	:.co$<CR>@:	one\ntwo\n|one\none	n
+vscodevim:macro.test.ts:18	|Countdown:\n1\nLAUNCH!!!	qajyyP<C-a>kq8@a	C|ountdown:\n10\n9\n8\n7\n6\n5\n4\n3\n2\n1\nLAUNCH!!!	n
+vscodevim:macro.test.ts:20	|	qbione two <Esc>qo<Esc>@bo<Esc>qBithree four<Esc>qo<Esc>@b	one two \none two \nthree four\none twothree fou|r 	n
+vscodevim:macro.test.ts:21	|	qBione two<Esc>qo<Esc>@b	one two\none tw|o	n
+vscodevim:cmd_line/substitute.test.ts:39	|b//f	:s/\/\/f/z/g<CR>	|bz	n
+vscodevim:cmd_line/substitute.test.ts:44	foo\nbar\nfoo\nbar|	/bar<CR>:s/ar/ite<CR>nrr	foo\nbite\nfoo\nb|rr	n
+vscodevim:cmd_line/delete.test.ts:1	line 1\nli|ne 2\nline 3	:d<CR>	line 1\n|line 3	n
+vscodevim:cmd_line/delete.test.ts:2	line 1\nli|ne 2\nline 3	:2,3d<CR>	|line 1	n
+vscodevim:cmd_line/delete.test.ts:3	line 1\nli|ne 2\nline 3	:d 2<CR>	|line 1	n
+vscodevim:cmd_line/yank.test.ts:1	|one\ntwo\nthree	<Esc>:yank<CR>p	one\n|one\ntwo\nthree	n
+vscodevim:cmd_line/yank.test.ts:2	|one\ntwo\nthree\nfour\nfive	<Esc>:y3<CR>p	one\n|one\ntwo\nthree\ntwo\nthree\nfour\nfive	n
+vscodevim:cmd_line/yank.test.ts:3	|one\ntwo\nthree\nfour\nfive	<Esc>:ya3<CR>p	one\n|one\ntwo\nthree\ntwo\nthree\nfour\nfive	n
+vscodevim:cmd_line/yank.test.ts:4	|one\ntwo\nthree\nfour\nfive	<Esc>:yan3<CR>p	one\n|one\ntwo\nthree\ntwo\nthree\nfour\nfive	n
+vscodevim:cmd_line/yank.test.ts:5	|one\ntwo\nthree\nfour\nfive	vjj:yan3<CR>Gp	one\ntwo\nthree\nfour\nfive\n|three\nfour\nfive	n
+vscodevim:cmd_line/yank.test.ts:6	|one\ntwo\nthree\nfour\nfive	<Esc>:.+3yan2<CR>p	one\n|four\nfive\ntwo\nthree\nfour\nfive	n
+vscodevim:cmd_line/yank.test.ts:7	|one\ntwo\nthree\nfour\nfive	<Esc>:.+3yan<CR>p	one\n|four\ntwo\nthree\nfour\nfive	n
+vscodevim:cmd_line/change.test.ts:1	first line\nsec|ond line\nthird line	:c<CR>	first line\n|\nthird line	i
+vscodevim:cmd_line/change.test.ts:2	first line\nsec|ond line\nthird line\nfourth line	:c2<CR>	first line\n|\nfourth line	i
+vscodevim:cmd_line/change.test.ts:3	first line\nsec|ond line\nthird line\nfourth line	:2, 3c<CR>	first line\n|\nfourth line	i
+vscodevim:cmd_line/change.test.ts:4	first line\nsec|ond line\nthird line\nfourth line	V:c<CR>	first line\n|\nthird line\nfourth line	i

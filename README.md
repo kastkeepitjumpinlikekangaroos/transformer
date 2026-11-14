@@ -568,11 +568,15 @@ mode a tab in a line's indent is two spaces and after text reaches the next
 multiple of eight, `<BS>` in the indent goes back two, and a command Neovim
 fails (a count past the last line, too few words for `3daw`, `:j` on the last
 line) fails here too, rings the bell and stops a macro. The engine is held to
-Neovim's recorded answers to 2,000 generated key sequences
+Neovim's recorded answers to 2,000 generated key sequences and to the inputs
+of 938 of VSCodeVim's tests
 ([docs/testing.md](docs/testing.md#the-vim-corpus)); the cases it still
-answers otherwise are listed in docs/gotchas.md's vim ledger. Not covered: visual block
-mode, marks, folds, the jump list, `<C-e>` / `<C-y>` scrolling, `:set`, and
-plugins.
+answers otherwise are listed in docs/gotchas.md's vim ledger. Not covered:
+visual block mode, marks, folds, the jump list, `<C-e>` / `<C-y>` scrolling,
+`:set`, plugins, and any key not listed above (among those VSCodeVim's tests
+use: the sentence and tag objects, `[(` and `])`, `]p`, `gq`, `gj` / `gk`,
+`g;`, `U`, search offsets such as `/pat/e`, `:c`, `:co` and insert mode's
+`<C-a>`).
 
 The platform's shortcuts still work: ⌘Z and ⇧⌘Z undo and redo (through vim's
 undo), ⌘C and ⌘X copy and cut a visual selection, ⌘V pastes, ⌘A selects
