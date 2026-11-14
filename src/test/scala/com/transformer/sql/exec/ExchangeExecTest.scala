@@ -60,6 +60,29 @@ class ExchangeExecTest {
     val shards = runExchange(parts, intSchema, Seq(intKey), numShards = 8)
     assertPermutationOf("collocate Int", parts, shards.flatten)
     assertKeyCollocated("collocate Int", shards, keyExtractor = _(0))
+
+    // Floats `=` calls equal reach one shard whatever their bits: a zero of
+    // each sign, and NaN under three payloads (plans/testing/29, W5). At each
+    // count of shards, two keys a partitioner hashed by their bits would part
+    // in all but one shard in that many.
+    val doubles = Vector[Any](0.0, -0.0, Double.NaN, java.lang.Double.longBitsToDouble(0x7ff8000000000001L),
+      java.lang.Double.longBitsToDouble(0xfff8000000000000L), 1.0, Double.PositiveInfinity)
+    val floats = Vector[Any](0.0f, -0.0f, Float.NaN, java.lang.Float.intBitsToFloat(0x7fc00001),
+      java.lang.Float.intBitsToFloat(0xffc00000), 2.5f)
+    for ((t, values) <- Seq(DataType.DoubleType -> doubles, DataType.FloatType -> floats); k <- Seq(3, 5, 8, 12)) {
+      val schema = Schema(Vector(Field("k", t), Field("v", DataType.IntType)))
+      val floatParts = Vector.tabulate(3)(p => Vector.tabulate(values.length * 2)(i => row(values((i + p) % values.length), i)))
+      val floatShards = runExchange(floatParts, schema, Seq(ColRefExpr(0, "k", t)), numShards = k)
+      assertEquals(s"$t over $k shards: rows", floatParts.map(_.length).sum, floatShards.map(_.length).sum)
+      assertKeyCollocated(s"$t over $k shards", floatShards, keyExtractor = r => equalityClass(r(0)))
+    }
+  }
+
+  /** The class `=` puts a float in: every NaN one, both zeros one. */
+  private def equalityClass(v: Any): Any = v match {
+    case d: java.lang.Double => if (d.isNaN) "NaN" else if (d == 0.0) 0.0 else d
+    case f: java.lang.Float => if (f.isNaN) "NaN" else if (f == 0.0f) 0.0f else f
+    case other => other
   }
 
   /** A count of shards that is no power of two, as twice six cores makes by

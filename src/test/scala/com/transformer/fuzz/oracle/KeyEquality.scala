@@ -32,8 +32,32 @@ import scala.util.control.NonFatal
   *     size and no two groups' keys `=`;
   *   - PARTITION BY gives each row its class's size, and RANK a row 1 plus the
   *     rows `Ops.cmp` orders before it.
+  *
+  * In a JVM whose sharding gates are open (`sharded_mode_fuzz_test`) the
+  * join shuffles both sides and the GROUP BY, DISTINCT, UNION and PARTITION
+  * BY run a shard each, so the rows of one class must reach one shard:
+  * `HashPartitioner` hashes a float by its key bits, both zeros as one and
+  * every NaN as one (plans/testing/29, W5).
   */
 object KeyEquality {
+
+  /** Smaller cases: a row of either table dropped. */
+  def shrink(c: KeyCase): Iterator[KeyCase] =
+    c.l.rows.indices.reverseIterator.map(i => c.copy(l = c.l.copy(rows = c.l.rows.patch(i, Nil, 1)))) ++
+      c.r.rows.indices.reverseIterator.map(i => c.copy(r = c.r.copy(rows = c.r.rows.patch(i, Nil, 1))))
+
+  /** Whether `c`'s keys hold two values `=` calls equal whose bits differ: a
+    * zero of each sign, or NaN under two payloads, which a partitioner that
+    * hashed the bits would send to two shards. */
+  def holdsEqualKeysOfOtherBits(c: KeyCase): Boolean = {
+    val keys = (c.l.rows ++ c.r.rows).map(_(1)).filter(_ != null)
+    def bits(v: Any): Option[Long] = v match {
+      case d: java.lang.Double => Some(java.lang.Double.doubleToRawLongBits(d))
+      case f: java.lang.Float => Some(java.lang.Float.floatToRawIntBits(f).toLong)
+      case _ => None
+    }
+    keys.exists(a => keys.exists(b => Ops.eq(a, b) && bits(a).exists(x => bits(b).exists(_ != x))))
+  }
 
   private def keysOf(d: DataGen.Dataset): Seq[(Int, Any)] = d.rows.map(r => (r(0).asInstanceOf[Int], r(1)))
 

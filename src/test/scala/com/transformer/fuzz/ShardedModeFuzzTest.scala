@@ -2,7 +2,9 @@ package com.transformer.fuzz
 
 import com.transformer.core._
 import com.transformer.fuzz.MetaQueryGen._
-import com.transformer.fuzz.oracle.{AggDecomposition, JoinCommutativity, MetaModeDifferential, NoRec, RelEngine, Tlp}
+import com.transformer.fuzz.ShardedModeFuzzTest._
+import com.transformer.fuzz.oracle.{AggDecomposition, JoinCommutativity, KeyEquality, MetaModeDifferential, NoRec, RelEngine,
+  Tlp}
 import com.transformer.sql.exec.PhysicalPlanner
 import com.transformer.sql.plan.{LogicalBuilder, LogicalOptimizer, LogicalPlanCardinality}
 import org.junit.Assert._
@@ -181,4 +183,48 @@ class ShardedModeFuzzTest {
       shrink = Shrinker.metaCase,
       count = Props.seedCountOr(DefaultShardedSeeds / 4)
     ) { mc => AggDecomposition.check(mc); () }
+
+  // ---- keys that move between shards (plans/testing/29, W5) -----------------
+
+  /** Every operator that matches, groups or ranks keys agrees with `=` where
+    * rows move between shards ([[KeyEquality]]): under these gates the join
+    * shuffles both sides and the GROUP BY, DISTINCT, UNION and PARTITION BY
+    * run a shard each, so a zero of each sign and NaN under any payload must
+    * reach one shard. In the unsharded JVM (`mode_differential_fuzz_test`)
+    * no row moves, and a partitioner that hashed a float's bits failed
+    * nothing. */
+  @Test def fuzzKeyEquality(): Unit =
+    Props.forAll[DataGen.KeyCase](
+      name = "sharded-key-equality",
+      gen = DataGen.generateKeyCase,
+      shrink = KeyEquality.shrink,
+      // Eleven queries in each of seven layouts per case, as in the unsharded JVM.
+      count = Props.seedCountOr(40)
+    ) { c => KeyEquality.check(c) }
+
+  /** The key cases reach what the sharded property is about: a share of them
+    * hold two keys `=` calls equal whose bits differ, and their join and
+    * GROUP BY run a shard each. Generation, and planning of one case. */
+  @Test def keyEqualityMovesEqualKeysOfOtherBits(): Unit = {
+    val n = KeyGuardSeeds
+    val held = (0 until n).count(seed => KeyEquality.holdsEqualKeysOfOtherBits(DataGen.generateKeyCase(new Rng(seed.toLong))))
+    println(s"[sharded-key-equality] over $n seeds: $held cases hold two keys `=` calls equal of other bits")
+    assertTrue(s"few cases hold equal keys of other bits: $held of $n", held >= KeyGuardFloor)
+    val c = DataGen.generateKeyCase(new Rng(0L))
+    val cat = new Catalog
+    cat.register("l", c.l.evenPartitions(2, 3))
+    cat.register("r", c.r.evenPartitions(2, 3))
+    Seq("SELECT l.id AS a, r.id AS b FROM l JOIN r ON l.k = r.k", "SELECT k, COUNT(*) AS n FROM l GROUP BY k").foreach { sql =>
+      val logical = LogicalOptimizer.optimize(LogicalBuilder.build(sql, cat).main)
+      assertEquals(s"the planner shards $sql", 4, PhysicalPlanner.plan(logical, ExecutionOptions.Default).numPartitions)
+    }
+  }
+}
+
+object ShardedModeFuzzTest {
+
+  /** The key guard's block and floor, a third of the 592 cases measured over
+    * it on 2026-11-14. */
+  val KeyGuardSeeds: Int = 2000
+  val KeyGuardFloor: Int = 190
 }

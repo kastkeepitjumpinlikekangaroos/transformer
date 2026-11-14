@@ -3529,6 +3529,24 @@ each fixed:
   (`PlanSqlTest.aNegatedLiteralAndAnInListsCastLiteralsBindAsLiterals`).
   Found by `plan_roundtrip_fuzz_campaign` at seed 20261113281712.
 
+## What the engine-against-engine checks could not see (2026-11-14)
+
+Most oracles compare the engine with itself: one mode with another, the row
+path with the vector path, a query with its rewrite. Such a check is blind to
+anything both sides share. [plans/testing/29](../plans/testing/29-independent-references.md)
+holds the places where both sides shared nearly everything to a reference
+the engine is not:
+
+- **Key equality where rows move.** `fuzzKeyEquality` ran only in the
+  unsharded JVM, where no row moves between shards, and
+  `exchange_exec_test`'s float check compared two functions that both hash
+  through `KeyCodec.floatKeyBits`. A `HashPartitioner` that hashed a float's
+  raw bits would have sent `0.0` and `-0.0`, or two NaNs, to two shards, two
+  groups of one key, and failed nothing. The property runs in
+  `sharded_mode_fuzz_test` now, and `collocatesEqualKeysInOneShard` holds
+  float keys of both zeros and three NaN payloads; that partitioner fails
+  both (W5).
+
 ## What the plan round trip held out (2026-11-13, held for the user)
 
 The first `plan_roundtrip_fuzz_campaign` at a fresh seed after

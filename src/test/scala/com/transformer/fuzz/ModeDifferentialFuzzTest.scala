@@ -148,8 +148,7 @@ class ModeDifferentialFuzzTest {
     Props.forAll[DataGen.KeyCase](
       name = "key-equality",
       gen = DataGen.generateKeyCase,
-      shrink = c => c.l.rows.indices.reverseIterator.map(i => c.copy(l = c.l.copy(rows = c.l.rows.patch(i, Nil, 1)))) ++
-        c.r.rows.indices.reverseIterator.map(i => c.copy(r = c.r.copy(rows = c.r.rows.patch(i, Nil, 1)))),
+      shrink = KeyEquality.shrink,
       // Eleven queries in each of seven layouts per case, so a smaller default
       // budget than the other properties here; a campaign raises it.
       count = Props.seedCountOr(40)
