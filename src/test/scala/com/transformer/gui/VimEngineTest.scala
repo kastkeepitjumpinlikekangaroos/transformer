@@ -501,6 +501,16 @@ class VimEngineTest {
     check("|foo", "yiw\"_x\"0P", "fo|ooo")
   }
 
+  /** A count may come before a register, after it, or both, as in Neovim:
+    * the counts multiply, and of two registers the last is used. */
+  @Test def aCountAroundARegister(): Unit = {
+    check("|foo bar", "\"ayiww2\"ap", "foo bfoofo|oar")
+    check("|x", "\"ayl2\"a3p", "xxxxxx|x")
+    check("|a b c d e f g h i j k l m n", "2\"a3d2w", "|m n")
+    check("|a\nb\nc\nd\ne", "2\"addG\"ap", "c\nd\ne\n|a\nb")
+    check("|a\nb\nc\nd\ne", "\"a2\"b2yyG\"bp\"ap", "a\nb\nc\nd\ne\n|a\nb\nc\nd")
+  }
+
   @Test def clipboardRegister(): Unit = {
     val (e, b) = setup("|foo\nbar")
     type_(e, "\"+yy")

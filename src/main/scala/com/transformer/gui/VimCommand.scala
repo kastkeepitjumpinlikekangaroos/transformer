@@ -3,7 +3,7 @@ package com.transformer.gui
 import com.transformer.gui.VimKey._
 
 /** A normal- or visual-mode command as [[VimParser]] reads it from the keys:
-  * `["x][count]` and an [[VimCommand.Action]]. */
+  * `[count]["x][count]` and an [[VimCommand.Action]]. */
 private[gui] object VimCommand {
 
   /** How an operator reads the text between the cursor and where a motion
@@ -173,17 +173,21 @@ private[gui] object VimParser {
     private def times(a: Option[Int], b: Option[Int]): Option[Int] =
       if (a.isEmpty && b.isEmpty) None else Some(math.min(a.getOrElse(1) * b.getOrElse(1), 99999))
 
+    /** A register and a count may come in either order, and a count both
+      * before and after the register (`2"a3p`): the counts multiply, as in
+      * vim, and the last register named wins. */
     def command(): Result = {
       var register: Option[Char] = None
-      if (peek.contains(Typed('"'))) {
+      var c1 = count()
+      while (peek.contains(Typed('"'))) {
         i += 1
         next() match {
           case None => return Incomplete
           case Some(Typed(r)) if RegisterNames.indexOf(r) >= 0 => register = Some(r)
           case _ => return Invalid
         }
+        c1 = times(c1, count())
       }
-      val c1 = count()
       val start = i
       def done(a: Action): Result = Complete(Cmd(register, c1, a))
       if (peek.isEmpty) return Incomplete

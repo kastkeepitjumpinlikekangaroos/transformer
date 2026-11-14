@@ -3763,6 +3763,13 @@ that was a defect, not a difference of behaviour:
   stays in visual mode (`VimEngineTest.anObjectAtTheEndOfTheTextFindsNothing`,
   every bracket and quote object). The quote objects look at the cursor's
   line alone and never threw.
+- **A count before a register was typed into the text.** The command parser
+  read `["x][count]` only, so in `2"ap` the `"` after the count was no
+  command, `a` began an append and `p` was typed: `"ayiw`, `w`, `2"ap` on
+  `foo bar` left `foo bpar` where Neovim leaves `foo bfoofooar`. It reads a
+  count before the register, after it, or both now, the counts multiplied
+  (`2"a3p` puts six), and of two registers the last (`"a2"b2yy` yanks four
+  lines into `b`), as Neovim does (`VimEngineTest.aCountAroundARegister`).
 
 ## What the plan round trip held out (2026-11-13, held for the user)
 
