@@ -7,6 +7,13 @@ package com.transformer.fuzz
   * map one character to one and `ILIKE` folds a character at a time, and
   * none of that shows over ASCII, which was all the SQL corpora drew.
   *
+  * [[Values]] ends with strings of one `hashCode` (`ab` and `bC`, and
+  * `abab`, `bCbC` and `abbC`), so a hash table keyed by strings meets two
+  * keys whose hashes and tags are equal and whose values are not
+  * (plans/testing/27, finding 6). (`Aa` and `BB` are the textbook pair,
+  * but `AaAa` reads as a class name to the frontend fuzzer's check of what
+  * a message may show.)
+  *
   * Each [[TextClass]] sits in [[Values]] beside the ASCII neighbours it is
   * easy to confuse with (`e`, and `e` with a combining acute accent, beside
   * the precomposed e acute; `SS` beside a sharp s; `I` and `i` beside a
@@ -73,14 +80,16 @@ object TextPool {
     "i", text(0x130), "I", text(0x131),
     " a", text(0x61, 0xa0), text(0x09, 0x61), text(0x61, 0x2003), "a ",
     text(0xe000), text(0xfffd), text(Smile), text(0x61, Smile), text(Clef),
-    "A", text(0xff21), text(0xff41), "a")
+    "A", text(0xff21), text(0xff41), "a",
+    "ab", "bC", "abab", "bCbC", "abbC")
 
   /** LIKE patterns over the pool: `_` and `__` against one code point and
     * two, letters whose case the pool varies, and its characters beside a
     * wildcard. */
   val Patterns: IndexedSeq[String] = IndexedSeq(
     "_", "__", "SS", "ss", "S%", "%i%", "I", text(0x130), text(0xdf), text(0xe9, 0x25), "e_", "%" + text(0xfffd),
-    "_" + text(Smile), text(0xff21, 0x25), "%" + text(0x301), "a_")
+    "_" + text(Smile), text(0xff21, 0x25), "%" + text(0x301), "a_",
+    "%a%" + text(Smile) + "%", "s%s%s", text(0xe9) + "%" + text(0xe9))
 
   /** `n` neighbouring values of the pool, from 2 to `widest`. */
   def slice(rng: Rng, widest: Int): IndexedSeq[String] = {

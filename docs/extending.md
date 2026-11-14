@@ -846,7 +846,11 @@ several passes walk every kind of it, so a new node (as `SwitchCaseExpr` and
    `ColumnProjectionPushdownTest`'s index check, and `oracle/PlanRoundTrip`'s
    `erase` and `PlanRoundTripFuzzTest`'s `kinds` and `children`, with the
    node's name added to `RequiredKinds` if the generators write it (else a
-   case in `PlanSqlTest`'s queries).
+   case in `PlanSqlTest`'s queries). A node the binder makes only for some
+   operands, as these two are made only for one that reads RAND(), is drawn
+   by `ExprGen` over the rest too (`genBinderForm`), made of a generated
+   plan's expressions by `oracle/BinderForms`, and read by
+   `PlanRoundTrip.normalize` as the form its text binds to.
 
 ## Add an expression kernel
 

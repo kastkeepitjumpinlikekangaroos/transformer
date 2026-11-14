@@ -30,8 +30,9 @@ import com.transformer.core._
   * DATE, TIMESTAMP and BINARY columns draw slices of `ExprGen`'s pools, so the
   * pairs those pools put side by side (two byte arrays of one content, two one
   * high bit apart, instants under a millisecond apart) collide here as keys.
-  * Every BINARY cell is its own array, as in any vector the engine reads, so
-  * equal content never shares an object. A DECIMAL column draws from
+  * A STRING, DECIMAL or BINARY cell is the pool's own instance on an even
+  * row and one of its own on an odd one ([[fresh]]), so equal values meet as
+  * one instance and as two. A DECIMAL column draws from
   * [[DecimalPools]], whose values a DOUBLE cannot add: see there.
   */
 object DataGen {
@@ -180,10 +181,11 @@ object DataGen {
     override def toString: String = s"KeyCase(\n  l = $l\n  r = $r)"
   }
 
-  /** Two key types that meet in `=`, a join and a UNION: one float type, a
-    * float beside an integer, two decimals of different scales, a decimal
-    * beside an integer, two integers. */
+  /** Two key types that meet in `=`, a join and a UNION: two strings of one
+    * hash, one float type, a float beside an integer, two decimals of
+    * different scales, a decimal beside an integer, two integers. */
   private val KeyTypePairs: Seq[(DataType, DataType)] = Seq(
+    DataType.StringType -> DataType.StringType,
     DataType.DoubleType -> DataType.DoubleType,
     DataType.FloatType -> DataType.FloatType,
     DataType.DoubleType -> DataType.IntType,
@@ -203,6 +205,9 @@ object DataGen {
       Seq("0", "1", "1.0", "-1", "2.5", "0.25").map(v => new java.math.BigDecimal(v).setScale(math.min(scale, 2)): Any)
     case DataType.IntType => Seq[Any](0, 1, -1, 2)
     case DataType.LongType => Seq[Any](0L, 1L, -1L, 2L, 5000000000L)
+    // Strings of one hashCode: equal hashes, so equal tags in a join's or a
+    // GROUP BY's table, and unequal values.
+    case DataType.StringType => Seq[Any]("ab", "bC", "abab", "bCbC", "abbC", "bCab", "a")
     case other => throw new IllegalArgumentException(s"no key domain for $other")
   }
 
@@ -238,10 +243,10 @@ object DataGen {
       val spec = genColumnSpec(structRng, f.dataType)
       spec.copy(domain = edges.widen(f.dataType, spec.domain))
     }
-    val rows = IndexedSeq.tabulate(numRows) { _ =>
+    val rows = IndexedSeq.tabulate(numRows) { r =>
       Array.tabulate[Any](schema.length) { c =>
         val spec = specs(c)
-        if (dataRng.bool(spec.nullProb)) null else fresh(dataRng.oneOf(spec.domain))
+        if (dataRng.bool(spec.nullProb)) null else fresh(dataRng.oneOf(spec.domain), r)
       }
     }
     Dataset(schema, rows)
@@ -254,12 +259,31 @@ object DataGen {
 
   /** A cell's own copy of a drawn value: a byte array is cloned, so two cells
     * of one content are two objects and a comparison by identity cannot pass
-    * for one by content. Every other value is immutable and shared. Shared with
-    * `MetaQueryGen`, which builds its relations from its own pools. */
+    * for one by content. Every other value is immutable and shared. For the
+    * generators whose cells need no more ([[AgreedGen]], [[SqlTextGen]],
+    * [[ParquetWriterGen]]). */
   private[fuzz] def fresh(v: Any): Any = v match {
     case a: Array[Byte] => a.clone()
     case other => other
   }
+
+  /** The value of a cell of row `row`: on an even row the drawn instance
+    * itself, which every cell that drew it shares, and on an odd row an
+    * instance of its own, equal to it and not it (a string made again, a
+    * decimal made again of its unscaled value and scale, a byte array
+    * cloned). So two adjacent cells of one value are two instances, which an
+    * identity cache must not take for two values, and cells far apart share
+    * one, which it may answer at once (plans/testing/27, finding 5: every
+    * string and decimal was the pool's one instance, every byte array its
+    * own). [[generate]] and `MetaQueryGen`'s relations draw so. */
+  private[fuzz] def fresh(v: Any, row: Int): Any =
+    if (row % 2 == 0) v
+    else v match {
+      case a: Array[Byte] => a.clone()
+      case s: String => new String(s.toCharArray)
+      case d: java.math.BigDecimal => new java.math.BigDecimal(d.unscaledValue, d.scale)
+      case other => other
+    }
 
   /** Row count, weighted small for a fast default run, but covering the 0-row and
     * 1-row boundaries and enough rows to fill several tiny batches per partition. */
@@ -296,10 +320,12 @@ object DataGen {
   private val DoublePool: IndexedSeq[Double] =
     IndexedSeq(0.0, 0.25, 0.5, 1.0, 2.0, -1.0, -2.5, 3.5, 10.0, 100.0)
   /** Narrow, so keys collide; `a` beside itself with a space at either end
-    * and a lone space, which `TRIM` strips and `=` does not. A share of
-    * string columns ([[TextProb]]) draws from [[TextPool]] instead. */
+    * and a lone space, which `TRIM` strips and `=` does not; and strings of
+    * one `hashCode` (`ab` and `bC`, `abab` and `bCbC`), which a hash table
+    * meets with equal hashes and unequal values. A share of string columns
+    * ([[TextProb]]) draws from [[TextPool]] instead. */
   private val StringPool: IndexedSeq[String] =
-    IndexedSeq("", " ", "a", " a", "a ", "b", "c", "d", "ab", "abc", "x", "y", "z")
+    IndexedSeq("", " ", "a", " a", "a ", "b", "c", "d", "ab", "abc", "x", "y", "z", "bC", "abab", "bCbC")
 
   /** IEEE values a Float/Double column's domain can carry on top of
     * [[DoublePool]]. Ordered by how much of the engine they exercise, because

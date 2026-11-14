@@ -1,6 +1,6 @@
 package com.transformer.fuzz.oracle
 
-import com.transformer.core.{Catalog, CatalogView, ColumnarBatch, Field, Schema}
+import com.transformer.core.{Catalog, CatalogView, ColumnarBatch, DataType, Field, Schema}
 import com.transformer.sql.exec.CteResolver
 import com.transformer.sql.parse.NestingLimitException
 import com.transformer.sql.plan._
@@ -102,7 +102,13 @@ object PlanRoundTrip {
     *   - a projection that passes every column of its input on in order,
     *     which a CTE's `SELECT` list adds over a query that ends in none;
     *   - a projection of some of a scan's columns, which is a scan of those
-    *     columns, as the optimizer prunes one.
+    *     columns, as the optimizer prunes one;
+    *   - a `SwitchCaseExpr` or a `BetweenExpr` over an operand that reads no
+    *     RAND(), which no query binds (the binder makes either only for an
+    *     operand that does) and which print as the `CASE operand WHEN` and
+    *     the `BETWEEN` the binder reads back as the searched CASE of their
+    *     comparisons and the two comparisons (plans/testing/27, W4: the
+    *     `binder forms` property makes them).
     *
     * A negative number needs nothing: the printer writes `-5` for the literal
     * -5, and `-(-9223372036854775807)` for the negation of the BIGINT
@@ -164,9 +170,16 @@ object PlanRoundTrip {
     case FuncExpr(n, args, t) => FuncExpr(n, args.map(erase), t)
     case CaseExpr(branches, elseExpr, t) =>
       CaseExpr(branches.map { case (w, v) => (erase(w), erase(v)) }, elseExpr.map(erase), t)
+    case SwitchCaseExpr(operand, branches, elseExpr, t) if !Expr.readsRandom(operand) =>
+      erase(CaseExpr(branches.map(b =>
+        (BinOpExpr("=", Analyzer.implicitCast(operand, b.compareAs), b.when, DataType.BooleanType), b.value)),
+        elseExpr, t))
     case SwitchCaseExpr(operand, branches, elseExpr, t) =>
       SwitchCaseExpr(erase(operand), branches.map(b => b.copy(when = erase(b.when), value = erase(b.value))),
         elseExpr.map(erase), t)
+    case BetweenExpr(c, low, high) if !Expr.readsRandom(c) =>
+      erase(BinOpExpr("AND", BinOpExpr(">=", c, low, DataType.BooleanType), BinOpExpr("<=", c, high, DataType.BooleanType),
+        DataType.BooleanType))
     case BetweenExpr(c, low, high) => BetweenExpr(erase(c), erase(low), erase(high))
     case IsNullExpr(c, negated) => IsNullExpr(erase(c), negated)
     case InListExpr(c, items, negated) => InListExpr(erase(c), items.map(erase), negated)

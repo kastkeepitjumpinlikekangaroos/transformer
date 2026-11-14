@@ -32,7 +32,9 @@ class KeyedRowsTest {
       case DataType.BooleanType => rnd.nextBoolean()
       case DataType.DateType => java.time.LocalDate.ofEpochDay(rnd.nextInt(3).toLong)
       case DataType.TimestampType => java.time.Instant.ofEpochSecond(rnd.nextInt(3).toLong)
-      case DataType.StringType => new String(Seq("a", "bb", "")(rnd.nextInt(3)).toCharArray)
+      // `ab` and `bC` have one hashCode, so one hash and one tag: the table
+      // must tell them apart by their values (plans/testing/27, finding 6).
+      case DataType.StringType => new String(Seq("a", "bb", "", "ab", "bC")(rnd.nextInt(5)).toCharArray)
       case DataType.BinaryType => Array[Byte](rnd.nextInt(2).toByte, 9)
       case _ => Seq(new java.math.BigDecimal("1.5"), new java.math.BigDecimal("1.500"), new java.math.BigDecimal("1.50000"),
         new java.math.BigDecimal("2"), new java.math.BigDecimal("2.0001"))(rnd.nextInt(5))

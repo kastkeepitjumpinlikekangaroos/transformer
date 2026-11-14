@@ -150,9 +150,14 @@ object ExprGen {
   private val StringPool = Seq(
     "", "a", "ab", "abc", "foo", "bar", "Foo", "BAR", "baz", "  pad  ",
     "hello", "world", "x", "y", "a_c", "123", "45", "start-1-end", "FooBar")
+  /** Patterns of one segment and of several: `a%b%c` and `%a%b%` hold runs
+    * in order, `ab%ab`, `%aa%a` and `a%a%a` runs that overlap in a text
+    * holding fewer of them (`LikeExpr.Segments` must find each after the one
+    * before, and the last before the suffix). */
   private val LikePatternPool = Seq(
     "%", "_", "a%", "%a", "%a%", "foo%", "%bar", "a_c", "%o%", "ab%",
-    "", "Foo%", "%BAR", "h_llo", "%pad%", "ba_", "a!_c", "!%a%", "ab!")
+    "", "Foo%", "%BAR", "h_llo", "%pad%", "ba_", "a!_c", "!%a%", "ab!",
+    "a%b", "a%b%c", "%a%b%", "ab%ab", "%aa%a", "a%a%a", "%o%o%", "f%o%r")
 
   /** Build one case from a single seed. Splits into independent sub-streams so a
     * change to expression generation does not perturb the batch bytes (and vice
@@ -164,6 +169,9 @@ object ExprGen {
     // Split after the other three, so a seed whose batch has no guard pair
     // draws the tree it drew before guarded shapes existed.
     val guardRng = rng.split()
+    // And the binder's forms after those, so a seed's tree is the one it drew
+    // before they existed, inside a form on a share of seeds.
+    val formRng = rng.split()
     val (schema, batch) = genBatch(structRng, dataRng)
     val (target, expr) =
       if (schema.indexOf(GuardText) >= 0 && guardRng.bool(GuardedRootProb)) {
@@ -171,12 +179,99 @@ object ExprGen {
         (t, genGuarded(guardRng, schema, t, guardRng.between(1, 3)))
       } else {
         val t = pick(exprRng, GenTypes)
-        (t, genTyped(exprRng, schema, t, exprRng.between(1, 4)))
+        val tree = genTyped(exprRng, schema, t, exprRng.between(1, 4))
+        (t, if (formRng.bool(BinderFormProb)) genBinderForm(formRng, schema, t, tree) else tree)
       }
     require(
       expr.dataType == target,
       s"ExprGen type invariant violated: produced ${expr.dataType} for target $target -> $expr")
     new ExprCase(batch, expr, generated = true)
+  }
+
+  // ---- the binder's forms for an operand read once ------------------------
+
+  /** How often a tree is drawn inside one of the two forms the binder makes
+    * only for an operand that reads RAND() ([[genBinderForm]]). */
+  private val BinderFormProb = 0.15
+
+  /** The types a [[SwitchCaseExpr]] compares its operand as and a
+    * [[BetweenExpr]] orders: every type but BINARY. */
+  private val FormTypes: Seq[DataType] = GenTypes.filterNot(_ == DataType.BinaryType)
+
+  /** `tree` inside a [[SwitchCaseExpr]] or a [[BetweenExpr]] over
+    * deterministic operands (plans/testing/27, W4): the binder makes either
+    * only for an operand that reads RAND(), so `ExprParity` met neither. The
+    * switch's operand is read as its own type or, for an INT, as a BIGINT or
+    * a DOUBLE beside WHENs of that type, as the binder's comparison would
+    * read it; `tree` is one of its values. A BETWEEN of three operands of
+    * one type guards `tree` in a CASE, or for a BOOLEAN joins it by AND or
+    * OR. The type stays `target`. */
+  private def genBinderForm(r: Rng, schema: Schema, target: DataType, tree: Expr): Expr = {
+    def sub(t: DataType, depth: Int): Expr =
+      if (r.bool(0.4)) LitExpr(if (r.bool(NullLitProb)) null else genValue(r, t), t) else genTyped(r, schema, t, depth)
+    if (r.bool()) {
+      val operandType = pick(r, FormTypes)
+      val compareAs =
+        if (operandType == DataType.IntType && r.bool(0.3)) r.oneOf(Seq(DataType.LongType, DataType.DoubleType))
+        else operandType
+      val n = r.between(1, 3)
+      val at = r.between(0, n)
+      val branches = (0 until n).map(i => SwitchBranch(compareAs, sub(compareAs, 1), if (i == at) tree else sub(target, 1)))
+      val elseExpr = if (at == n) Some(tree) else if (r.bool(0.6)) Some(sub(target, 1)) else None
+      SwitchCaseExpr(genTyped(r, schema, operandType, 2), branches, elseExpr, target)
+    } else {
+      val t = pick(r, FormTypes)
+      val between = BetweenExpr(genTyped(r, schema, t, 2), sub(t, 1), sub(t, 1))
+      if (target == DataType.BooleanType) BinOpExpr(r.oneOf(Seq("AND", "OR")), between, tree, DataType.BooleanType)
+      else CaseExpr(Seq((between, tree)), if (r.bool(0.6)) Some(sub(target, 1)) else None, target)
+    }
+  }
+
+  /** How a case's tree reaches the binder's two forms: a [[SwitchCaseExpr]],
+    * one whose operand is NULL on a row, one whose operand is read as
+    * another type; a [[BetweenExpr]], one with a NULL bound on a row. */
+  final case class BinderFormCoverage(switches: Boolean, switchNullOperand: Boolean, switchWidened: Boolean,
+      betweens: Boolean, betweenNullBound: Boolean)
+
+  def binderFormCoverage(c: ExprCase): BinderFormCoverage = {
+    var sw, swNull, swWide, bt, btNull = false
+    def nullOnARow(e: Expr): Boolean = {
+      val v = try e.evalVec(c.batch) catch { case _: Exception => return false }
+      (0 until c.batch.numRows).exists(v.isNull)
+    }
+    def walk(e: Expr): Unit = {
+      e match {
+        case s: SwitchCaseExpr =>
+          sw = true
+          if (nullOnARow(s.operand)) swNull = true
+          if (s.branches.exists(_.compareAs != s.operand.dataType)) swWide = true
+        case b: BetweenExpr =>
+          bt = true
+          if (nullOnARow(b.low) || nullOnARow(b.high)) btNull = true
+        case _ => ()
+      }
+      Shrinker.childrenOf(e).foreach(walk)
+    }
+    walk(c.expr)
+    BinderFormCoverage(sw, swNull, swWide, bt, btNull)
+  }
+
+  /** Whether `c`'s tree holds a FLOAT `%` whose divisor is zero, either
+    * sign, on a row of its batch: what a float modulo answers NULL for, as a
+    * division by zero (plans/testing/27, finding 7). */
+  def floatModuloByZero(c: ExprCase): Boolean = {
+    def zeroOnARow(e: Expr): Boolean = {
+      val v = try e.evalVec(c.batch) catch { case _: Exception => return false }
+      (0 until c.batch.numRows).exists(i => !v.isNull(i) && (v.getBoxed(i) match {
+        case n: java.lang.Number => n.doubleValue == 0.0
+        case _ => false
+      }))
+    }
+    def walk(e: Expr): Boolean = (e match {
+      case BinOpExpr("%", _, r, DataType.FloatType) => zeroOnARow(r)
+      case _ => false
+    }) || Shrinker.childrenOf(e).exists(walk)
+    walk(c.expr)
   }
 
   // ---- exact integer arithmetic ------------------------------------------

@@ -3494,7 +3494,14 @@ the kernel guard's 300 seeds the fold moved `QueryGen`'s comparisons with a
 constant from 258 batches to 336 and its hoisted IN sets from 84 to 136
 (`MetaQueryGen` 6 to 12, `SqlTextGen` 12 to 34, the slt guard's scripts 102
 to 145). Run beside the general paths, with each literal a column
-(`literals-as-columns`, W2), no constant kernel answered otherwise.
+(`literals-as-columns`, W2), no constant kernel answered otherwise; read a
+row at a time through a LAG at offset 0 (W3), no expression answered
+otherwise than a batch at a time; and the generators' new shapes (W4: the
+binder's two forms over deterministic operands, LIKE patterns of several
+runs, strings and decimals met as one instance and as two, strings of one
+`hashCode`, keys of nine to twelve columns and of type NULL, a FLOAT `%` by
+zero) found no defect either. Each check was proved by a defect written in
+for it (docs/testing.md, `vector_forms_fuzz_test`).
 
 ## What the literature oracles held out (2026-11-02, held for the user)
 

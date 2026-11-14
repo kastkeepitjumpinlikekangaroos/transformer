@@ -75,6 +75,7 @@ object Catalog {
     campaign("mode_differential", "ModeDifferentialFuzzTest", nightly = 12000),
     campaign("plan_roundtrip", "PlanRoundTripFuzzTest", nightly = 30000),
     campaign("eet", "EetFuzzTest", nightly = 15000),
+    campaign("vector_forms", "VectorFormsFuzzTest", nightly = 15000),
     campaign("forced_plan", "ForcedPlanFuzzTest", nightly = 40000),
     campaign("join_truth", "JoinTruthFuzzTest", nightly = 360000),
     campaign("metamorphic", "MetamorphicFuzzTest", nightly = 25000),

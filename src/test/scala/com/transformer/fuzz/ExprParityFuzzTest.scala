@@ -109,6 +109,36 @@ class ExprParityFuzzTest {
 
   /** Same seed reproduces the exact tree and batch — the repro contract the
     * failure messages rely on. */
+  /** The binder's two forms for an operand read once (plans/testing/27, W4,
+    * finding 3): `ExprGen` draws a tree inside a `SwitchCaseExpr` or a
+    * `BetweenExpr` over deterministic operands on a share of seeds, which no
+    * query binds, so `ExprParity` meets both, an operand NULL on a row, an
+    * operand read as another type, and a NULL bound. Measured over 6,000
+    * seeds (2026-11-13): switches 362, a NULL operand 92, widened 15;
+    * betweens 332, a NULL bound 122; bounds about a third. And a FLOAT `%`
+    * meets a zero divisor on a row (finding 7): 9 seeds. */
+  @Test def binderFormsAndAFloatModuloByZeroReachExprParity(): Unit = {
+    val n = 6000
+    var sw, swNull, swWide, bt, btNull, floatModZero = 0
+    (0 until n).foreach { seed =>
+      val c = ExprGen.generate(new Rng(seed.toLong))
+      val cov = ExprGen.binderFormCoverage(c)
+      if (cov.switches) sw += 1
+      if (cov.switchNullOperand) swNull += 1
+      if (cov.switchWidened) swWide += 1
+      if (cov.betweens) bt += 1
+      if (cov.betweenNullBound) btNull += 1
+      if (ExprGen.floatModuloByZero(c)) floatModZero += 1
+    }
+    val floors = Seq(120, 30, 5, 110, 40, 3)
+    val report = s"over $n seeds: switches $sw (a NULL operand $swNull, widened $swWide), betweens $bt " +
+      s"(a NULL bound $btNull), a FLOAT % by zero $floatModZero"
+    println(s"[expr-parity] binder forms $report")
+    assertTrue(report, sw >= floors(0) && swNull >= floors(1) && swWide >= floors(2))
+    assertTrue(report, bt >= floors(3) && btNull >= floors(4))
+    assertTrue(report, floatModZero >= floors(5))
+  }
+
   @Test def sameSeedReproduces(): Unit = {
     val seed = 123456789L
     val a = ExprGen.generate(new Rng(seed))

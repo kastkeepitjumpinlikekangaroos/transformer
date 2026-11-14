@@ -633,10 +633,10 @@ object MetaQueryGen {
       case 2 => if (small) rng.between(2, 6) else rng.between(2, 10)
       case _ => if (small) rng.between(7, 10) else rng.between(11, 24)
     }
-    val rows = IndexedSeq.tabulate(numRows) { _ =>
+    val rows = IndexedSeq.tabulate(numRows) { r =>
       Array.tabulate[Any](schema.length) { c =>
         val (nullProb, domain) = specs(c)
-        if (rng.bool(nullProb)) null else DataGen.fresh(rng.oneOf(domain))
+        if (rng.bool(nullProb)) null else DataGen.fresh(rng.oneOf(domain), r)
       }
     }
     Relation(name, DataGen.Dataset(schema, rows), keyCols)

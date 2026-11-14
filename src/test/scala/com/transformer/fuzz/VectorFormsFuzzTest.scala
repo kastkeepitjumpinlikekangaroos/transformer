@@ -3,8 +3,8 @@ package com.transformer.fuzz
 import com.transformer.core._
 import com.transformer.fuzz.MetaQueryGen.MetaCase
 import com.transformer.fuzz.QueryGen.QueryCase
-import com.transformer.fuzz.oracle.{LiteralsAsColumns, RelEngine, RowPath}
-import com.transformer.sql.plan.{BinOpExpr, Expr, Kernels, PlanSql}
+import com.transformer.fuzz.oracle.{BinderForms, LiteralsAsColumns, RelEngine, RowPath}
+import com.transformer.sql.plan.{BinOpExpr, ColRefExpr, Expr, Kernels, LikeExpr, LikeSyntax, LitExpr, LogicalBuilder, PlanSql}
 import org.junit.Assert._
 import org.junit.Test
 
@@ -34,6 +34,13 @@ import scala.collection.mutable
   * '''The row evaluator against the vector one''' (W3): `ExprGen`'s trees
   * printed as SQL, read a batch at a time in a SELECT list and a row at a
   * time through `LAG(e, 0)` ([[RowPath]]).
+  *
+  * '''The generators' new shapes''' (W4): the binder's two forms for an operand
+  * read once over the generators' plans ([[BinderForms]]); LIKE's
+  * `Segments` against the regex over patterns of several runs; strings,
+  * decimals and byte arrays met as one instance and as two equal ones
+  * (`DataGen.fresh`); key lists of nine to twelve columns and a key of type
+  * NULL, against a pass over the rows.
   */
 class VectorFormsFuzzTest {
 
@@ -155,9 +162,296 @@ class VectorFormsFuzzTest {
     assertTrue(s"too few trees are checked: $report", held >= (RowPathGuardSeeds - unprintable) * 19 / 20)
     assertTrue(s"too few trees return rows: $report", withRows >= held / 2)
   }
+
+  /** The binder's two forms for an operand read once, over deterministic
+    * operands in the generators' plans ([[BinderForms]]): each answers as the
+    * query, through the optimizer's walks and the planner, and prints as SQL
+    * that binds back to its plan. */
+  @Test def fuzzBinderFormsOfSingleTableQueries(): Unit =
+    Props.forAll[(QueryCase, Long)](
+      name = "binder-forms-query",
+      gen = rng => (QueryGen.generate(rng.split()), rng.nextLong()),
+      shrink = c => Shrinker.queryCase(c._1).map(q => (q, c._2)),
+      count = Props.seedCountOr(FormSeeds)
+    ) { case (qc, seed) => BinderForms.check(qc.sql, queryCatalog(qc), new Rng(seed)); () }
+
+  @Test def fuzzBinderFormsOfMultiRelationQueries(): Unit =
+    Props.forAll[(MetaCase, Long)](
+      name = "binder-forms-meta",
+      gen = rng => (MetaQueryGen.generate(rng.split()), rng.nextLong()),
+      shrink = c => Shrinker.metaCase(c._1).map(m => (m, c._2)),
+      count = Props.seedCountOr(FormSeeds)
+    ) { case (mc, seed) => BinderForms.check(mc.bodySql, mc.env.catalog(), new Rng(seed)); () }
+
+  /** The forms stand in a filter, a join condition and a projection, where
+    * the optimizer's walks read them, and most plans so made are checked. */
+  @Test def binderFormsReachTheOptimizersWalks(): Unit = {
+    val at = mutable.Map.empty[String, Int].withDefaultValue(0)
+    var checked, switches, betweens = 0
+    (0 until FormGuardSeeds).foreach { i =>
+      val rng = new Rng(FormGuardBase + i)
+      val qc = QueryGen.generate(rng.split())
+      val mc = MetaQueryGen.generate(rng.split())
+      Seq((qc.sql, queryCatalog(qc)), (mc.bodySql, mc.env.catalog())).foreach { case (sql, catalog) =>
+        val seed = rng.nextLong()
+        try {
+          val (_, s, b, positions) = BinderForms.rewrite(LogicalBuilder.build(sql, catalog), new Rng(seed))
+          positions.foreach(p => at(p) += 1)
+          switches += s
+          betweens += b
+        } catch { case _: IllegalArgumentException => () }
+        BinderForms.check(sql, catalog, new Rng(seed)) match {
+          case BinderForms.Checked(_, _) => checked += 1
+          case _ => ()
+        }
+      }
+    }
+    val report = s"over $FormGuardSeeds seeds of each generator: $checked plans checked, $switches switches, " +
+      s"$betweens betweens; at ${at.toSeq.sortBy(_._1).map { case (p, n) => s"$p $n" }.mkString(", ")}"
+    println(s"[binder-forms] $report")
+    assertTrue(report, checked >= FormGuardSeeds / 2)
+    assertTrue(report, switches >= FormFloor && betweens >= FormFloor)
+    Seq("filter", "join condition", "projection").foreach(p => assertTrue(s"no form in a $p: $report", at(p) >= FormFloor))
+  }
+
+  // ---- W4: the generators' new shapes ------------------------------------
+
+  /** A constant LIKE pattern matched as literal text between `%`s
+    * (`LikeExpr.Segments`) matches what its regex matches, over patterns of
+    * one to four runs from a two-letter alphabet, so runs repeat and overlap,
+    * and texts of up to ten letters. */
+  @Test def fuzzLikeSegmentsAgainstTheRegex(): Unit =
+    Props.forAll[(String, Vector[String])](
+      name = "like-segments",
+      gen = genSegmentsCase,
+      shrink = c => Shrinker.string(c._1).map(p => (p, c._2)),
+      count = Props.seedCountOr(SegmentSeeds)
+    ) { case (pattern, texts) =>
+      LikeExpr.segments(pattern, LikeSyntax.Default).foreach { seg =>
+        val re = LikeExpr.toRegex(pattern)
+        texts.foreach { t =>
+          if (seg.matches(t) != re.matcher(t).matches()) throw new AssertionError(
+            s"[like-segments] '$t' LIKE '$pattern': Segments says ${seg.matches(t)}, the regex ${re.matcher(t).matches()}")
+        }
+      }
+    }
+
+  /** The patterns hold several middle runs, runs that repeat, and texts
+    * that hold fewer copies of a run than the pattern asks for. */
+  @Test def likeSegmentsReachOverlappingRuns(): Unit = {
+    var several, repeated, matched, missed = 0
+    (0 until SegmentGuardSeeds).foreach { i =>
+      val (p, texts) = genSegmentsCase(new Rng(SegmentGuardBase + i))
+      val runs = p.split("%", -1).toSeq.filter(_.nonEmpty)
+      if (p.count(_ == '%') >= 2 && runs.size >= 2) several += 1
+      if (runs.size > runs.distinct.size) repeated += 1
+      LikeExpr.segments(p, LikeSyntax.Default).foreach { seg =>
+        texts.foreach(t => if (seg.matches(t)) matched += 1 else missed += 1)
+      }
+    }
+    val report = s"over $SegmentGuardSeeds patterns: several runs $several, a run repeated $repeated; texts matched $matched, missed $missed"
+    println(s"[like-segments] $report")
+    assertTrue(report, several >= SegmentGuardSeeds / 4)
+    assertTrue(report, repeated >= SegmentGuardSeeds / 10)
+    assertTrue(report, matched >= SegmentGuardSeeds && missed >= SegmentGuardSeeds)
+  }
+
+  /** `ExprGen`'s LIKE patterns of several segments reach `ExprParity` and
+    * the row path, as constant patterns of a LIKE in its trees. */
+  @Test def exprGenLikePatternsHoldSeveralSegments(): Unit = {
+    var several = 0
+    (0 until SegmentGuardSeeds).foreach { i =>
+      val c = ExprGen.generate(new Rng(SegmentGuardBase + i))
+      def walk(e: Expr): Unit = {
+        e match {
+          case LikeExpr(_, LitExpr(p: String, _), _, syntax) if !syntax.caseInsensitive &&
+              p.count(_ == '%') >= 2 && p.split("%", -1).count(_.nonEmpty) >= 2 => several += 1
+          case _ => ()
+        }
+        Shrinker.childrenOf(e).foreach(walk)
+      }
+      walk(c.expr)
+    }
+    println(s"[like-segments] ExprGen LIKE patterns of several runs over $SegmentGuardSeeds seeds: $several")
+    assertTrue(s"ExprGen draws a LIKE of several runs on $several of $SegmentGuardSeeds seeds", several >= SegmentFloor)
+  }
+
+  /** A string, a decimal and a byte array are the pool's own instance in one
+    * cell and an equal instance of their own in the next
+    * (`DataGen.fresh`): adjacent cells equal and not one instance, and cells
+    * sharing one, reach a GROUP BY key and a DISTINCT aggregate's argument
+    * (`QueryGen`) and a join's key (`MetaQueryGen`). */
+  @Test def freshInstancesReachAGroupByADistinctAggregateAndAJoin(): Unit = {
+    val counts = mutable.Map.empty[String, Int].withDefaultValue(0)
+    def tally(site: String, cells: Seq[Any]): Unit = {
+      val values = cells.filter(c => c != null && (c.isInstanceOf[String] || c.isInstanceOf[java.math.BigDecimal] ||
+        c.isInstanceOf[Array[Byte]]))
+      def same(a: Any, b: Any): Boolean = (a, b) match {
+        case (x: Array[Byte], y: Array[Byte]) => java.util.Arrays.equals(x, y)
+        case _ => a == b
+      }
+      if (cells.sliding(2).exists {
+        case Seq(a, b) => a != null && b != null && values.contains(a) && same(a, b) && !(a.asInstanceOf[AnyRef] eq b.asInstanceOf[AnyRef])
+        case _ => false
+      }) counts(s"$site: adjacent, equal, two instances") += 1
+      if (values.indices.exists(i => (i + 1 until values.size).exists(j =>
+        values(i).asInstanceOf[AnyRef] eq values(j).asInstanceOf[AnyRef]))) counts(s"$site: one instance shared") += 1
+    }
+    (0 until FreshGuardSeeds).foreach { i =>
+      val qc = QueryGen.generate(new Rng(FreshGuardBase + i))
+      def column(c: Int): Seq[Any] = qc.dataset.rows.map(_(c))
+      qc.query match {
+        case a: QueryGen.AggregateQuery =>
+          a.groupKeys.foreach(k => tally("GROUP BY", column(k.index)))
+          a.aggregates.foreach {
+            case (QueryGen.Count(ColRefExpr(c, _, _), true), _) => tally("DISTINCT aggregate", column(c))
+            case (QueryGen.Sum(ColRefExpr(c, _, _), true), _) => tally("DISTINCT aggregate", column(c))
+            case (QueryGen.Avg(ColRefExpr(c, _, _), true), _) => tally("DISTINCT aggregate", column(c))
+            case _ => ()
+          }
+        case _ => ()
+      }
+      val mc = MetaQueryGen.generate(new Rng(FreshGuardBase + i))
+      if (mc.bodySql.contains(" JOIN ")) mc.env.relations.foreach { r =>
+        r.keyCols.foreach(k => tally("join", r.dataset.rows.map(_(k))))
+      }
+    }
+    val sites = for (site <- Seq("GROUP BY", "DISTINCT aggregate", "join"); kind <- Seq("adjacent, equal, two instances",
+      "one instance shared")) yield s"$site: $kind"
+    val report = sites.map(s => s"$s ${counts(s)}").mkString("; ")
+    println(s"[fresh-instances] over $FreshGuardSeeds seeds: $report")
+    sites.foreach(s => assertTrue(s"rarely $s: $report", counts(s) >= FreshFloor))
+  }
+
+  // ---- W4: key lists of nine to twelve columns, and a NULL-typed key ------
+
+  /** GROUP BY, DISTINCT and a self-join over nine to twelve key columns (the
+    * packed key codec's second byte of NULL bits, `HashKeys`) and over a key
+    * of type NULL, each answering as a pass over the rows does: one group a
+    * class of rows `=` and NULL make alike, and a join pairing exactly the
+    * rows whose keys are all `=` (a NULL key pairs with none). */
+  @Test def fuzzWideAndNullTypedKeys(): Unit =
+    Props.forAll[WideKeys](
+      name = "wide-keys",
+      gen = genWideKeys,
+      shrink = w => Shrinker.dataset(w.data).map(d => w.copy(data = d)),
+      count = Props.seedCountOr(WideKeySeeds)
+    ) { w => checkWideKeys(w); () }
+
+  /** The keys reach the second byte of NULL bits with a NULL there, and the
+    * NULL-typed key a GROUP BY and a join. */
+  @Test def wideKeysReachTheSecondNullByte(): Unit = {
+    var wide, nullPast8, nullTyped = 0
+    (0 until WideKeyGuardSeeds).foreach { i =>
+      val w = genWideKeys(new Rng(WideKeyGuardBase + i))
+      if (w.data.schema.length >= 9) wide += 1
+      if (w.data.rows.exists(r => (8 until w.data.schema.length).exists(c => r(c) == null))) nullPast8 += 1
+      if (w.nullTyped) nullTyped += 1
+    }
+    val report = s"over $WideKeyGuardSeeds seeds: nine keys or more $wide, a NULL past the eighth $nullPast8, " +
+      s"a NULL-typed key $nullTyped"
+    println(s"[wide-keys] $report")
+    assertTrue(report, wide == WideKeyGuardSeeds)
+    assertTrue(report, nullPast8 >= WideKeyGuardSeeds / 3)
+    assertTrue(report, nullTyped >= WideKeyGuardSeeds / 4)
+  }
+
 }
 
 object VectorFormsFuzzTest {
+
+  val FormSeeds: Int = 150
+  val FormGuardSeeds: Int = 400
+  val FormGuardBase: Long = 2760000L
+  val FormFloor: Int = 20
+
+  val SegmentSeeds: Int = 2000
+  val SegmentGuardSeeds: Int = 4000
+  val SegmentGuardBase: Long = 2740000L
+  /** `ExprGen` draws a LIKE of several runs on 13 of 4,000 seeds (2026-11-13). */
+  val SegmentFloor: Int = 4
+  val FreshGuardSeeds: Int = 3000
+  val FreshGuardBase: Long = 2750000L
+  val FreshFloor: Int = 30
+
+  /** A LIKE pattern of one to four runs of `a` and `b` between `%`s, maybe
+    * open at either end, and texts of up to ten letters: half drawn alone,
+    * half the pattern with each `%` filled in, so some match. */
+  def genSegmentsCase(rng: Rng): (String, Vector[String]) = {
+    def letters(n: Int): String = (0 until n).map(_ => if (rng.bool()) 'a' else 'b').mkString
+    val runs = (0 until rng.between(1, 4)).map(_ => letters(rng.between(0, 3)))
+    val pattern = (if (rng.bool()) "%" else "") + runs.mkString("%") + (if (rng.bool()) "%" else "")
+    val texts = (0 until 12).map { i =>
+      if (i % 2 == 0) letters(rng.between(0, 10))
+      else pattern.flatMap(ch => if (ch == '%') letters(rng.between(0, 3)) else ch.toString)
+    }.toVector
+    (pattern, texts)
+  }
+
+  val WideKeySeeds: Int = 200
+  val WideKeyGuardSeeds: Int = 1000
+  val WideKeyGuardBase: Long = 2730000L
+
+  /** A table of nine to twelve key columns, and whether its queries read a
+    * NULL-typed key beside them. */
+  final case class WideKeys(data: DataGen.Dataset, nullTyped: Boolean)
+
+  /** The packed codec's fixed-width types, each with two values `=` tells
+    * apart and, for a DOUBLE, two it does not (both zeros). */
+  private val WideKeyValues: Seq[(DataType, IndexedSeq[Any])] = Seq(
+    DataType.IntType -> IndexedSeq[Any](0, 7),
+    DataType.LongType -> IndexedSeq[Any](0L, 5000000000L),
+    DataType.DoubleType -> IndexedSeq[Any](0.0, -0.0, 2.5, Double.NaN),
+    DataType.BooleanType -> IndexedSeq[Any](false, true),
+    DataType.DateType -> IndexedSeq[Any](java.time.LocalDate.ofEpochDay(0), java.time.LocalDate.ofEpochDay(19000)))
+
+  /** Nine to twelve key columns, rows drawn from a few templates so groups
+    * form, each cell NULL on a share of templates. */
+  def genWideKeys(rng: Rng): WideKeys = {
+    val n = rng.between(9, 12)
+    val columns = (0 until n).map(_ => rng.oneOf(WideKeyValues))
+    val fields = columns.indices.map(i => Field(s"k$i", columns(i)._1)).toVector
+    val templates = (0 until rng.between(1, 6)).map { _ =>
+      Array.tabulate[Any](n)(c => if (rng.bool(0.2)) null else rng.oneOf(columns(c)._2))
+    }
+    val rows = (0 until rng.between(0, 30)).map(_ => rng.oneOf(templates).clone())
+    WideKeys(DataGen.Dataset(Schema(fields), rows), rng.bool(0.5))
+  }
+
+  /** A key as `=` and GROUP BY make two alike: a DOUBLE by its bits, both
+    * zeros one and every NaN one; NULL its own value. */
+  private def keyOf(row: Array[Any]): Vector[Any] = row.toVector.map {
+    case d: Double => java.lang.Double.doubleToLongBits(if (d == 0.0) 0.0 else d).toString + "d"
+    case other => other
+  }
+
+  def checkWideKeys(w: WideKeys): Unit = {
+    val d = w.data
+    val catalog = new Catalog
+    catalog.register("t", d.evenPartitions(2, 3))
+    val keys = d.schema.fields.map(f => f.name)
+    val source = if (w.nullTyped) s"(SELECT ${keys.mkString(", ")}, NULL AS z FROM t)" else "(SELECT * FROM t)"
+    val all = if (w.nullTyped) keys :+ "z" else keys
+    val groups = d.rows.groupBy(keyOf).map { case (k, rs) => (k, rs.size) }
+    def run(sql: String): Vector[Array[Any]] =
+      try RelEngine.runRows(catalog, sql, ExecutionOptions.Default)
+      catch { case e: Exception => throw new AssertionError(s"[wide-keys] fails: $e\n  sql = $sql", e) }
+    val counted = run(s"WITH s AS $source SELECT ${all.mkString(", ")}, COUNT(*) AS n FROM s GROUP BY ${all.mkString(", ")}")
+    val got = counted.map(r => (keyOf(r.take(keys.size)), r.last.asInstanceOf[Number].longValue)).groupBy(_._1)
+      .map { case (k, xs) => (k, xs.map(_._2).toList) }
+    val want = groups.map { case (k, c) => (k, List(c.toLong)) }
+    if (got != want) throw new AssertionError(s"[wide-keys] GROUP BY over ${all.size} keys gives $got, not $want")
+    val distinct = run(s"WITH s AS $source SELECT DISTINCT ${all.mkString(", ")} FROM s")
+    if (distinct.map(r => keyOf(r.take(keys.size))).sortBy(_.toString) != groups.keys.toVector.sortBy(_.toString))
+      throw new AssertionError(s"[wide-keys] DISTINCT over ${all.size} keys gives ${distinct.size} rows, not ${groups.size}")
+    val on = all.map(k => s"a.$k = b.$k").mkString(" AND ")
+    val pairs = run(s"WITH s AS $source SELECT COUNT(*) AS n FROM s a JOIN s b ON $on").head(0).asInstanceOf[Number].longValue
+    val wantPairs =
+      if (w.nullTyped) 0L
+      else groups.iterator.collect { case (k, c) if !k.contains(null) => c.toLong * c }.sum
+    if (pairs != wantPairs) throw new AssertionError(s"[wide-keys] a join on ${all.size} keys pairs $pairs rows, not $wantPairs")
+  }
+
 
   val RowPathSeeds: Int = 300
   val RowPathGuardSeeds: Int = 600

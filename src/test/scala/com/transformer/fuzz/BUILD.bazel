@@ -212,8 +212,12 @@ scala_junit_test(
 # One answer for every way a vector can hold the same values (plans/testing/27):
 # DataGen's tables read by a battery of queries whose every operator reads
 # the columns bare, from the table and from its scrambled copy (values at
-# their types' edges under every NULL bit and past the rows). Default budget,
-# part of `bazel test //...`.
+# their types' edges under every NULL bit and past the rows); the generators'
+# queries with each literal a column of its value; ExprGen's trees a row at a
+# time through LAG(e, 0) against a batch at a time; the binder's two forms for
+# an operand read once over deterministic operands; LIKE's Segments against
+# its regex; keys of nine to twelve columns and of type NULL. Default budget,
+# part of `bazel test //...`; vector_forms_fuzz_campaign is its campaign.
 scala_junit_test(
     name = "vector_forms_fuzz_test",
     srcs = ["VectorFormsFuzzTest.scala"],
@@ -562,6 +566,19 @@ scala_junit_test(
         ":fuzz",
         "//src/main/scala/com/transformer/core",
         "//src/main/scala/com/transformer/sql/exec",
+        "//src/main/scala/com/transformer/sql/plan",
+        "@maven//:junit_junit",
+    ],
+)
+
+scala_junit_test(
+    name = "vector_forms_fuzz_campaign",
+    srcs = ["VectorFormsFuzzTest.scala"],
+    suffixes = ["Test"],
+    tags = ["fuzz"],
+    deps = [
+        ":fuzz",
+        "//src/main/scala/com/transformer/core",
         "//src/main/scala/com/transformer/sql/plan",
         "@maven//:junit_junit",
     ],
