@@ -888,7 +888,11 @@ each commit rename (`commit`); `DataJob` before the samples, `_perf.json` and
 point to throw, to throw as a full disk does, or to halt the JVM
 (`-Dtransformer.fault=<point>:<n>:<action>` in a child), and checks that the
 directories say what they hold and that the next run is clean
-(`job/data_job_test`, docs/testing.md "Fault points").
+(`job/data_job_test`, docs/testing.md "Fault points"). One more point, `io`,
+counts every operation of the file door (§3l) and, while armed, every read
+and write on its channels: `io:<n>:<action>` fails the `n`th as it fails
+(`throw`), as a full disk (`enospc`), halts there, or makes a read or a write
+come back short (`short`), plans/testing/26's Nth-operation loop.
 
 Readers: a task's downstream tasks read its output by its record's file names
 (`TaskRunRecord.outputView`), only after the final record. The GUI and the
@@ -1601,7 +1605,10 @@ involved anywhere. A file written whole, a run record or a job's own file, is
 `IoDoor.replace`: written to a temp file beside it, then renamed over it in
 one step. Asking about a file (whether it exists, is a directory, its size)
 is no operation and is not routed. Bytecode rule R13 holds that no other
-class makes any of these calls, with no exception.
+class makes any of these calls, with no exception. While
+`transformer.fault=io` is armed (a test's), the door hands back channels that
+count each read and write as an operation too (`CountedChannel`), so the
+`n`th can fail or come back short; unarmed it hands back the JDK's own.
 
 A failed operation throws `IoDoor.FileFailure`: `cannot <verb> <path>:
 <reason>`, the JDK's exception its cause, whose own message is the path

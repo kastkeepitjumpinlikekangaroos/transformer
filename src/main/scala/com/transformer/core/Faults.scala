@@ -1,6 +1,7 @@
 package com.transformer.core
 
 import java.io.IOException
+import java.nio.file.{FileSystemException, Path}
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -16,6 +17,15 @@ import java.util.concurrent.atomic.AtomicInteger
   * [[Action.Enospc]] throw the `IOException` a failed write would, and
   * [[Action.Halt]] stops the JVM where it stands, so no `finally` block runs,
   * as a kill or a power cut would.
+  *
+  * One more point, [[Io]], is no place but a count: every operation the file
+  * door makes ([[IoDoor]]: an open, a create, a listing, a directory made, a
+  * rename, a delete, and while it is armed each read and write on a channel
+  * the door opened), so `io:<n>:<action>` fails the nth operation of the JVM,
+  * whatever it is, with what that operation raises (plans/testing/26, W2), as
+  * SQLite's I/O-error loop fails the nth call. Unarmed, the door's operations
+  * pass it with one volatile read, and the door hands back the JDK's channels
+  * as they are.
   *
   * Armed two ways: in this JVM through [[arm]] (tests), or in a child JVM
   * through `-Dtransformer.fault=<point>:<n>:<action>` ([[Settings.Fault]]),
@@ -50,6 +60,10 @@ object Faults {
   val Points: Vector[String] = Vector(RunningRecord, ClearDelete, FirstBatch, Commit, ValidationSample, PerfRecord,
     FinalRecord, FailedRecord, SkippedRecord, JobRecord)
 
+  /** Every operation of the file door, counted while it is armed: no point
+    * of [[Points]], which a run reaches by name. */
+  val Io: String = "io"
+
   /** What an armed point does. Serializable, as an [[Arming]] is, so a test
     * can hand one to a child JVM. */
   sealed abstract class Action(val name: String) extends Serializable
@@ -61,8 +75,12 @@ object Faults {
     case object Enospc extends Action("enospc")
     /** `Runtime.halt`: the JVM stops at once, no `finally` block runs. */
     case object Halt extends Action("halt")
+    /** At [[Io]]: a read or a write comes back short, with fewer bytes than
+      * it was given room for, as a channel's read and write may; any other
+      * operation goes on. */
+    case object Short extends Action("short")
 
-    val All: Vector[Action] = Vector(Throw, Enospc, Halt)
+    val All: Vector[Action] = Vector(Throw, Enospc, Halt, Short)
   }
 
   /** The exit status of a JVM a [[Action.Halt]] stopped. */
@@ -70,8 +88,11 @@ object Faults {
 
   /** `action` the `nth` time `point` is reached, counting from 1. */
   final case class Arming(point: String, nth: Int, action: Action) {
-    require(Points.contains(point), s"${Settings.Fault.property}: no fault point is named '$point'; the points are ${Points.mkString(", ")}")
+    require(Points.contains(point) || point == Io,
+      s"${Settings.Fault.property}: no fault point is named '$point'; the points are ${(Points :+ Io).mkString(", ")}")
     require(nth >= 1, s"${Settings.Fault.property}: a point is reached for the first time at 1, not $nth")
+    require(action != Action.Short || point == Io,
+      s"${Settings.Fault.property}: a read or a write comes back short at $Io, not at '$point'")
 
     override def toString: String = s"$point:$nth:${action.name}"
   }
@@ -89,10 +110,18 @@ object Faults {
     }
   }
 
-  /** An arming and how often its point has been reached. */
+  /** The operation [[Io]] acted at: `op` on `path`. */
+  final case class IoHit(op: IoDoor.Op, path: Path) {
+    override def toString: String = s"${op.name} $path"
+  }
+
+  /** An arming and how often its point has been reached; at [[Io]], each
+    * kind of operation counted too, and the one it acted at. */
   private final class Armed(val arming: Arming) {
     val reached = new AtomicInteger()
     @volatile var fired: Boolean = false
+    val kinds: Array[AtomicInteger] = Array.fill(IoDoor.Op.Counted.length)(new AtomicInteger())
+    @volatile var hit: IoHit = null
   }
 
   @volatile private var armed: Armed =
@@ -109,11 +138,56 @@ object Faults {
     a.arming.action match {
       case Action.Throw => throw new IOException(s"Injected fault at ${a.arming}")
       case Action.Enospc => throw new IOException("No space left on device")
-      case Action.Halt =>
-        System.err.println(s"Injected fault at ${a.arming}: halting")
-        System.err.flush()
-        Runtime.getRuntime.halt(HaltStatus)
+      case Action.Halt => halt(a.arming.toString)
+      case Action.Short => ()
     }
+  }
+
+  private def halt(where: String): Unit = {
+    System.err.println(s"Injected fault at $where: halting")
+    System.err.flush()
+    Runtime.getRuntime.halt(HaltStatus)
+  }
+
+  /** Whether [[Io]] is armed: the door hands back channels that count their
+    * reads and writes then. */
+  def ioArmed: Boolean = { val a = armed; a != null && a.arming.point == Io }
+
+  /** The door is about to make `op` on `path`. Armed at [[Io]], the nth call
+    * acts: [[Action.Throw]] throws what the operation itself raises
+    * ([[IoDoor.injected]]: an open finds no file, a create, a directory made
+    * or a write finds the disk full, a listing, a rename or a delete is
+    * denied, a read meets an I/O error), [[Action.Enospc]] a full disk
+    * whatever the operation, [[Action.Halt]] halts, and [[Action.Short]]
+    * returns true, for a read or a write to come back short. */
+  def io(op: IoDoor.Op, path: Path): Boolean = {
+    val a = armed
+    if (a == null || a.arming.point != Io) false
+    else {
+      a.kinds(IoDoor.Op.Counted.indexOf(op)).incrementAndGet()
+      if (a.reached.incrementAndGet() != a.arming.nth) false
+      else {
+        a.fired = true
+        a.hit = IoHit(op, path)
+        a.arming.action match {
+          case Action.Throw => throw IoDoor.injected(op, path)
+          case Action.Enospc => throw new FileSystemException(path.toString, null, "No space left on device")
+          case Action.Halt => halt(s"${a.arming} (${a.hit})"); false
+          case Action.Short => op == IoDoor.Op.Read || op == IoDoor.Op.Write
+        }
+      }
+    }
+  }
+
+  /** The operation [[Io]] acted at, once it has. */
+  def ioHit: Option[IoHit] = { val a = armed; if (a == null) None else Option(a.hit) }
+
+  /** How many operations of each kind the door has made since [[Io]] was
+    * armed. */
+  def ioKinds: Map[IoDoor.Op, Int] = {
+    val a = armed
+    if (a == null || a.arming.point != Io) Map.empty
+    else IoDoor.Op.Counted.indices.map(i => IoDoor.Op.Counted(i) -> a.kinds(i).get).filter(_._2 > 0).toMap
   }
 
   /** Arm `arming` in this JVM, replacing what was armed. */

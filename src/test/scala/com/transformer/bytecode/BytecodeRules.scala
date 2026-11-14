@@ -245,9 +245,9 @@ object BytecodeRules {
       "(plans/robustness/08: a warning never fails a run). It never ends the JVM, and never sleeps to wait. The CLI " +
       "and the examples print and exit.",
     allowed = Seq(
-      Allow("com.transformer.core.Faults$", "fire",
-        "plans/testing/06's fault hook: an armed halt says where it halts and ends the JVM, the crash it injects, " +
-          "only where a test armed it"),
+      Allow("com.transformer.core.Faults$", "halt",
+        "plans/testing/06's fault hook, a named point's or plans/testing/26's io point's: an armed halt says where " +
+          "it halts and ends the JVM, the crash it injects, only where a test armed it"),
       Allow("com.transformer.core.Metamorphic$", "report",
         "decided (plans/testing/21, W3): under -Dtransformer.metamorphic a size drawn is printed at its first use, " +
           "so a failing test's log says what was drawn; off unless the setting is set")),

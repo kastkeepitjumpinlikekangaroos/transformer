@@ -127,4 +127,53 @@ class IoDoorTest {
     val interrupted = new java.nio.channels.ClosedByInterruptException
     assertSame("an interruption stays as it is", interrupted, IoDoor.failed(IoDoor.Op.Read, file, interrupted))
   }
+
+  /** `transformer.fault=io:<n>:<action>` (plans/testing/26, W2): armed, every
+    * operation of the door is counted, and so is each read and write on a
+    * channel it opened; the nth fails as that operation fails, through the
+    * door's words, or a read or a write comes back short. Unarmed, the
+    * door hands back the JDK's own channel. */
+  @Test def theNthOperationFailsAsThatOperationDoes(): Unit = {
+    val f = dir.resolve("counted.bin")
+    Files.write(f, Array.tabulate[Byte](64)(_.toByte))
+    assertEquals("unarmed, the JDK's channel", "sun.nio.ch.FileChannelImpl", { val c = IoDoor.openRead(f); try c.getClass.getName finally c.close() })
+    def run(): Unit = {
+      val c = IoDoor.openRead(f)
+      try { val _ = c.read(ByteBuffer.allocate(16), 0L) } finally c.close()
+      val w = IoDoor.create(dir.resolve("out.bin"), replace = true)
+      try { val _ = w.write(ByteBuffer.wrap(Array[Byte](1, 2, 3, 4))) } finally w.close()
+      val _ = IoDoor.list(dir)
+    }
+    Faults.arm(Faults.Arming(Faults.Io, Int.MaxValue, Faults.Action.Throw))
+    try {
+      run()
+      import IoDoor.Op._
+      assertEquals(Map(Open -> 1, Read -> 1, Create -> 1, Write -> 1, List -> 1), Faults.ioKinds)
+      assertEquals(5, Faults.reached)
+    } finally Faults.disarm()
+    def thrownAt(n: Int): Throwable = {
+      Faults.arm(Faults.Arming(Faults.Io, n, Faults.Action.Throw))
+      try assertThrows(classOf[java.io.IOException], () => run()) finally Faults.disarm()
+    }
+    assertEquals(s"cannot read $f: no such file or directory", thrownAt(1).getMessage)
+    // A read on a channel the door opened is the caller's, which says it.
+    assertEquals("Input/output error", thrownAt(2).getMessage)
+    assertEquals(s"cannot write ${dir.resolve("out.bin")}: no space left on device", thrownAt(3).getMessage)
+    assertEquals("No space left on device", thrownAt(4).getMessage)
+    assertEquals(s"cannot list $dir: permission denied", thrownAt(5).getMessage)
+    // Short: the read gives half what it had room for, and so does the write.
+    Faults.arm(Faults.Arming(Faults.Io, 2, Faults.Action.Short))
+    try {
+      val c = IoDoor.openRead(f)
+      try assertEquals(8, c.read(ByteBuffer.allocate(16), 0L)) finally c.close()
+    } finally Faults.disarm()
+    Faults.arm(Faults.Arming(Faults.Io, 2, Faults.Action.Short))
+    try {
+      val w = IoDoor.create(dir.resolve("short.bin"), replace = true)
+      try assertEquals(2, w.write(ByteBuffer.wrap(Array[Byte](1, 2, 3, 4)))) finally w.close()
+      assertEquals(Some(Faults.IoHit(IoDoor.Op.Write, dir.resolve("short.bin"))), Faults.ioHit)
+    } finally Faults.disarm()
+    assertEquals(Faults.Arming(Faults.Io, 7, Faults.Action.Short), Faults.Arming.parse("io:7:short"))
+    assertThrows(classOf[IllegalArgumentException], () => Faults.Arming(Faults.FirstBatch, 1, Faults.Action.Short))
+  }
 }

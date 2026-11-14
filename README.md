@@ -2707,7 +2707,7 @@ under each of the first four of them, as it does at a batch capacity of 1 and
 | `transformer.verify` | `TRANSFORMER_VERIFY` | false | every batch every operator emits checked against the schema it declares, and a parquet row group whose statistics cannot judge a pushed filter failing the read (`--config=verify`) |
 | `transformer.audit_leaks` | `TRANSFORMER_AUDIT_LEAKS` | false | what a JVM leaves open at its exit reported, ending it with status 117 (`--config=leaks`) |
 | `transformer.chaos` | `TRANSFORMER_CHAOS` | off | a seed, a whole number: each handoff between threads does nothing, yields or sleeps up to 2 ms (`--config=chaos`) |
-| `transformer.fault` | `TRANSFORMER_FAULT` | none | `<point>:<n>:<action>`, a fault where a run changes the disk ([docs/testing.md](docs/testing.md#fault-points-transformerfault)) |
+| `transformer.fault` | `TRANSFORMER_FAULT` | none | `<point>:<n>:<action>`, a fault where a run changes the disk, or `io:<n>:<action>` at the `n`th file operation ([docs/testing.md](docs/testing.md#fault-points-transformerfault)) |
 
 `core/Settings.scala` reads every one, and no other class of the engine reads
 a system property or an environment variable: rule R8 of

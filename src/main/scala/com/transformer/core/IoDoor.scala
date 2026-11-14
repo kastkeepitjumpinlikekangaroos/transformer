@@ -1,8 +1,8 @@
 package com.transformer.core
 
 import java.io.{IOException, InputStream, InterruptedIOException, OutputStream, UncheckedIOException}
-import java.nio.CharBuffer
-import java.nio.channels.{Channels, ClosedChannelException, FileChannel}
+import java.nio.{ByteBuffer, CharBuffer, MappedByteBuffer}
+import java.nio.channels.{Channels, ClosedChannelException, FileChannel, FileLock, ReadableByteChannel, WritableByteChannel}
 import java.nio.charset.{CharacterCodingException, CodingErrorAction, StandardCharsets}
 import java.nio.file.{AccessDeniedException, AtomicMoveNotSupportedException, DirectoryNotEmptyException,
   FileAlreadyExistsException, FileSystemException, FileSystemLoopException, Files, LinkOption, NoSuchFileException,
@@ -52,6 +52,22 @@ object IoDoor {
 
     /** The operations the door makes, each counted. */
     val All: Vector[Op] = Vector(Open, Create, List, MakeDirectory, Rename, Delete)
+
+    /** What `transformer.fault=io` counts: the door's operations, and the
+      * reads and writes on its channels while it is armed. */
+    val Counted: Vector[Op] = All ++ Vector(Read, Write)
+  }
+
+  /** What `op` on `path` raises when it fails as it most often does, for
+    * `transformer.fault=io:<n>:throw` ([[Faults.io]]): an open finds no file,
+    * a create, a directory made or a write finds the disk full, a listing, a
+    * rename or a delete is denied, and a read meets an I/O error. */
+  private[core] def injected(op: Op, path: Path): IOException = op match {
+    case Op.Open => new NoSuchFileException(path.toString)
+    case Op.Create | Op.MakeDirectory => new FileSystemException(path.toString, null, "No space left on device")
+    case Op.List | Op.Rename | Op.Delete => new AccessDeniedException(path.toString)
+    case Op.Read => new IOException("Input/output error")
+    case Op.Write => new IOException("No space left on device")
   }
 
   /** A file operation that failed: `op` on `path` (renamed to `to`), and
@@ -102,22 +118,46 @@ object IoDoor {
     * failure throws as a [[FileFailure]]. */
   private def run[A](op: Op, path: Path, to: Path = null)(body: => A): A = {
     counts(op).increment()
-    try body
-    catch { case e @ (_: IOException | _: UncheckedIOException) => throw failed(op, path, Option(to), e) }
+    try {
+      val _ = Faults.io(op, path)
+      body
+    } catch { case e @ (_: IOException | _: UncheckedIOException) => throw failed(op, path, Option(to), e) }
   }
+
+  /** `channel`, `path`'s, as the caller gets it: itself, or while
+    * `transformer.fault=io` is armed, one whose reads and writes are counted
+    * operations that can fail or come back short. */
+  private def handed(channel: FileChannel, path: Path): FileChannel =
+    if (Faults.ioArmed) new CountedChannel(channel, path) else channel
 
   // ---------------------------------------------------------------------------
   // Reading
   // ---------------------------------------------------------------------------
 
   /** `path` opened for reading. */
-  def openRead(path: Path): FileChannel = run(Op.Open, path)(FileChannel.open(path, StandardOpenOption.READ))
+  def openRead(path: Path): FileChannel =
+    run(Op.Open, path)(handed(FileChannel.open(path, StandardOpenOption.READ), path))
 
   /** `path` opened for reading, as a stream: `Files.newInputStream`'s. */
   def inputStream(path: Path): InputStream = Channels.newInputStream(openRead(path))
 
-  /** Every byte of `path`. */
-  def readAllBytes(path: Path): Array[Byte] = run(Op.Open, path)(Files.readAllBytes(path))
+  /** Every byte of `path`. While `transformer.fault=io` is armed it is read
+    * through a counted channel, so its reads are counted operations too. */
+  def readAllBytes(path: Path): Array[Byte] =
+    if (!Faults.ioArmed) run(Op.Open, path)(Files.readAllBytes(path))
+    else {
+      val channel = openRead(path)
+      try {
+        val out = new java.io.ByteArrayOutputStream()
+        val buf = java.nio.ByteBuffer.allocate(8192)
+        var n = 0
+        while ({ n = try channel.read(buf) catch { case e: IOException => throw failed(Op.Read, path, e) }; n >= 0 }) {
+          out.write(buf.array, 0, buf.position)
+          buf.clear()
+        }
+        out.toByteArray
+      } finally channel.close()
+    }
 
   // ---------------------------------------------------------------------------
   // Writing
@@ -125,10 +165,10 @@ object IoDoor {
 
   /** `path` opened for writing from its start: a new file, or with `replace`
     * the file there emptied first. */
-  def create(path: Path, replace: Boolean): FileChannel = run(Op.Create, path)(
+  def create(path: Path, replace: Boolean): FileChannel = run(Op.Create, path)(handed(
     if (replace) FileChannel.open(path, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING,
       StandardOpenOption.WRITE)
-    else FileChannel.open(path, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE))
+    else FileChannel.open(path, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE), path))
 
   /** `path` opened for writing as a stream, the file there emptied first:
     * `Files.newOutputStream`'s. */
@@ -136,7 +176,7 @@ object IoDoor {
 
   /** `path`, an existing file, opened to be read and written in place. */
   def openForUpdate(path: Path): FileChannel =
-    run(Op.Create, path)(FileChannel.open(path, StandardOpenOption.READ, StandardOpenOption.WRITE))
+    run(Op.Create, path)(handed(FileChannel.open(path, StandardOpenOption.READ, StandardOpenOption.WRITE), path))
 
   /** `text` as `target`'s whole content, in UTF-8, in one rename: written to
     * `<target>.tmp` beside it, then renamed over `target`, atomically where
@@ -215,4 +255,45 @@ object IoDoor {
     if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) list(path).foreach(deleteTree)
     try { val _ = deleteIfExists(path) } catch { case _: IOException => () }
   }
+}
+
+/** A channel the door opened while `transformer.fault=io` is armed: each read
+  * and write is a counted operation ([[Faults.io]]), which can fail as the
+  * JDK's would, or come back short, half what it was given room for, as a
+  * read or a write may. Everything else is `inner`'s. */
+private final class CountedChannel(inner: FileChannel, path: Path) extends FileChannel {
+  import IoDoor.Op
+
+  private def counted(op: Op, buf: ByteBuffer)(io: ByteBuffer => Int): Int =
+    if (Faults.io(op, path) && buf.remaining > 1) {
+      val view = buf.slice()
+      view.limit(buf.remaining / 2)
+      val n = io(view)
+      if (n > 0) buf.position(buf.position + n)
+      n
+    } else io(buf)
+
+  def read(dst: ByteBuffer): Int = counted(Op.Read, dst)(b => inner.read(b))
+  def read(dst: ByteBuffer, position: Long): Int = counted(Op.Read, dst)(b => inner.read(b, position))
+  def read(dsts: Array[ByteBuffer], offset: Int, length: Int): Long = {
+    val _ = Faults.io(Op.Read, path)
+    inner.read(dsts, offset, length)
+  }
+  def write(src: ByteBuffer): Int = counted(Op.Write, src)(b => inner.write(b))
+  def write(src: ByteBuffer, position: Long): Int = counted(Op.Write, src)(b => inner.write(b, position))
+  def write(srcs: Array[ByteBuffer], offset: Int, length: Int): Long = {
+    val _ = Faults.io(Op.Write, path)
+    inner.write(srcs, offset, length)
+  }
+  def position(): Long = inner.position()
+  def position(newPosition: Long): FileChannel = { val _ = inner.position(newPosition); this }
+  def size(): Long = inner.size()
+  def truncate(size: Long): FileChannel = { val _ = inner.truncate(size); this }
+  def force(metaData: Boolean): Unit = inner.force(metaData)
+  def transferTo(position: Long, count: Long, target: WritableByteChannel): Long = inner.transferTo(position, count, target)
+  def transferFrom(src: ReadableByteChannel, position: Long, count: Long): Long = inner.transferFrom(src, position, count)
+  def map(mode: FileChannel.MapMode, position: Long, size: Long): MappedByteBuffer = inner.map(mode, position, size)
+  def lock(position: Long, size: Long, shared: Boolean): FileLock = inner.lock(position, size, shared)
+  def tryLock(position: Long, size: Long, shared: Boolean): FileLock = inner.tryLock(position, size, shared)
+  protected def implCloseChannel(): Unit = inner.close()
 }
