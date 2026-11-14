@@ -89,9 +89,10 @@ kind `Clock` whose `clock` builds the literal, the way `CURRENT_DATE` and
 
 1. New `AggExpr*` case class in `sql/plan/Expr.scala`. Set `resultType`.
 2. New `AggState` subclass in `sql/exec/AggregateExec.scala` implementing
-   `updateAt`/`merge`/`finish`: `updateAt(argVecs, row)` reads the row's
-   arguments off vectors its caller evaluated (a batch's, or a window's one
-   row's).
+   `updateAt`/`merge`/`finish`/`holdsNone`: `updateAt(argVecs, row)` reads the
+   row's arguments off vectors its caller evaluated (a batch's, or a window's
+   one row's); `holdsNone` says it has taken no value, which `AggMerges`
+   counts a merge into apart (architecture §5c).
 3. **For primitive aggregates, override `AggState.updateBatchAt`** (and
    `updateRows`) to walk the argument's vector with the column-type pattern
    match hoisted outside the row loop. The default loops `updateAt` a row at
@@ -129,7 +130,12 @@ kind `Clock` whose `clock` builds the literal, the way `CURRENT_DATE` and
    (`DistinctState` replays the distinct values into the aggregate's own
    state); until its entry says `DistinctUse.Honoured`, `AGG(DISTINCT x)` is
    rejected by `UnsupportedClauses`, never bound as plain `AGG(x)`.
-6. Test it.
+6. Test it. If its answer is exact, give it its pair in
+   `fuzz/oracle/AggDecomposition` (one re-aggregated through its groups, or
+   one checked a group at a time against one partition of one batch) and its
+   state's class to `MetamorphicFuzzTest.AggMergedStates`, whose guard
+   requires a merge into a state that took none and of two that took values
+   (plans/testing/29, W4).
 7. Add each of its names to [`README.md`'s **Aggregates:** list](../README.md#sql-features),
    and to the **Window functions:** list if it runs as one (`function_catalog_test`
    holds both lists to the catalog), and (if the change affects window

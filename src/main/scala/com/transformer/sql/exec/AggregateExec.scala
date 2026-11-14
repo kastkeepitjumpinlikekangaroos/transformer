@@ -259,7 +259,7 @@ final case class HashAggregateExec(
       val existing = if (isNull) a.getNull else a.get(k)
       if (existing != null) {
         var i = 0
-        while (i < existing.length) { existing(i).merge(bs(i)); i += 1 }
+        while (i < existing.length) { AggMerges.merge(existing(i), bs(i)); i += 1 }
       } else {
         val _ = if (isNull) a.putNull(bs) else a.put(k, bs)
       }
@@ -529,7 +529,7 @@ final case class HashAggregateExec(
       val existing = a.get(k)
       if (existing != null) {
         var i = 0
-        while (i < existing.length) { existing(i).merge(bs(i)); i += 1 }
+        while (i < existing.length) { AggMerges.merge(existing(i), bs(i)); i += 1 }
       } else {
         a.put(k, bs)
       }
@@ -765,6 +765,11 @@ sealed trait AggState {
   def merge(other: AggState): Unit
   def finish(): Any
 
+  /** Whether this state has taken no value: no row for a `COUNT(*)`, no
+    * TRUE for a `COUNT_IF`, no non-NULL value for any other. A merge into
+    * such a state is one [[AggMerges]] counts apart. */
+  def holdsNone: Boolean
+
   /** Write this state's internal accumulator fields to `out`. Used by
     * [[AggStateSerde]] when an operator spills a partial map to disk. The
     * default throws — only states the plan promises to support
@@ -784,6 +789,39 @@ sealed trait AggState {
     * (typically via `AggState.init(agg)`) before invoking `readSelf`. */
   private[exec] def readSelf(in: DataInput): Unit =
     throw new UnsupportedOperationException(s"${getClass.getSimpleName} cannot be spilled in v1")
+}
+
+/** How many merges of each aggregate state's class this JVM made: into a
+  * state that held no value ([[AggState.holdsNone]]) of one that did, and of
+  * two that did. Read only by tests, whose guard holds that a corpus merges
+  * every aggregate both ways (plans/testing/29, W4), so that a check of
+  * states that merge compares merged states: the one into an empty state is
+  * the branch a merge most often gets wrong (a COVAR's and a CORR's took the
+  * other's mean and count whole). Every merge [[HashAggregateExec]] makes, of
+  * the partitions' partial maps and of the runs a spill folds back, is one of
+  * these; a `LongAdder` increment a merge, as `Kernels` counts a batch. */
+object AggMerges {
+
+  private val byName = new java.util.concurrent.ConcurrentHashMap[String, Array[java.util.concurrent.atomic.LongAdder]]()
+
+  private val byClass = new ClassValue[Array[java.util.concurrent.atomic.LongAdder]] {
+    override protected def computeValue(c: Class[_]): Array[java.util.concurrent.atomic.LongAdder] =
+      byName.computeIfAbsent(c.getSimpleName, _ => Array.fill(2)(new java.util.concurrent.atomic.LongAdder))
+  }
+
+  /** `from` merged into `into`, counted. */
+  def merge(into: AggState, from: AggState): Unit = {
+    if (!from.holdsNone) byClass.get(into.getClass)(if (into.holdsNone) 0 else 1).increment()
+    into.merge(from)
+  }
+
+  /** The merges each state's class made in this JVM so far, by the class's
+    * simple name: into a state that held none, and of two that held values. */
+  def snapshot(): Map[String, (Long, Long)] = {
+    val out = Map.newBuilder[String, (Long, Long)]
+    byName.forEach((name, counts) => out += name -> ((counts(0).sum, counts(1).sum)))
+    out.result()
+  }
 }
 
 object AggState {
@@ -828,6 +866,7 @@ final class CountStarState extends AggState {
     var r = 0
     while (r < n) { rows(r)(a).asInstanceOf[CountStarState].c += 1; r += 1 }
   }
+  def holdsNone: Boolean = c == 0L
   def merge(o: AggState): Unit = c += o.asInstanceOf[CountStarState].c
   def finish(): Any = c
 
@@ -854,6 +893,7 @@ final class CountState extends AggState {
     if (ColumnVector.noNullBits(vec)) while (r < n) { rows(r)(a).asInstanceOf[CountState].c += 1; r += 1 }
     else while (r < n) { if (!vec.isNull(r)) rows(r)(a).asInstanceOf[CountState].c += 1; r += 1 }
   }
+  def holdsNone: Boolean = c == 0L
   def merge(o: AggState): Unit = c += o.asInstanceOf[CountState].c
   def finish(): Any = c
 
@@ -926,6 +966,7 @@ final class CountDistinctState(t: DataType) extends AggState {
       seen.addAll(v.values, n, set)
     case _ => super.updateBatchAt(argVecs, n)
   }
+  def holdsNone: Boolean = set.isEmpty
   def merge(o: AggState): Unit = set.addAll(o.asInstanceOf[CountDistinctState].set)
   def finish(): Any = set.size.toLong
 }
@@ -951,6 +992,7 @@ final class DistinctState(inner: AggExpr) extends AggState {
       seen.addAll(v.values, n, set)
     case _ => super.updateBatchAt(argVecs, n)
   }
+  def holdsNone: Boolean = set.isEmpty
   def merge(o: AggState): Unit = set.addAll(o.asInstanceOf[DistinctState].set)
   def finish(): Any = {
     val values: Array[AnyRef] = set.toArray.map(e => DistinctElement.value(e).asInstanceOf[AnyRef])
@@ -999,6 +1041,7 @@ final class CountIfState extends AggState {
         else while (r < n) { if (vals(r) && (none || !bv.nulls.get(r))) rows(r)(a).asInstanceOf[CountIfState].c += 1; r += 1 }
       case _ => super.updateRows(rows, a, argVecs, n)
     }
+  def holdsNone: Boolean = c == 0L
   def merge(o: AggState): Unit = c += o.asInstanceOf[CountIfState].c
   def finish(): Any = c
 
@@ -1107,6 +1150,7 @@ final class LongSumState extends SumState {
         }
       case _ => super.updateRows(rows, a, argVecs, n)
     }
+  def holdsNone: Boolean = !sawAny
   def merge(o: AggState): Unit = {
     val that = o.asInstanceOf[LongSumState]
     sum.add(that.sum.hi, that.sum.lo)
@@ -1201,6 +1245,7 @@ final class DoubleSumState extends SumState {
         }
       case _ => super.updateRows(rows, a, argVecs, n)
     }
+  def holdsNone: Boolean = !sawAny
   def merge(o: AggState): Unit = {
     val that = o.asInstanceOf[DoubleSumState]
     sum += that.sum
@@ -1237,6 +1282,7 @@ final class DecimalSumState(resultType: DataType.DecimalType) extends SumState {
     var r = 0
     while (r < n) { if (!vec.isNull(r)) add(vec.getBoxed(r)); r += 1 }
   }
+  def holdsNone: Boolean = sum == null
   def merge(o: AggState): Unit = {
     val that = o.asInstanceOf[DecimalSumState]
     if (that.sum != null) add(that.sum)
@@ -1267,6 +1313,7 @@ final class DecimalAvgState(resultType: DataType.DecimalType) extends AggState {
     var r = 0
     while (r < n) { if (!vec.isNull(r)) add(vec.getBoxed(r)); r += 1 }
   }
+  def holdsNone: Boolean = count == 0L
   def merge(o: AggState): Unit = {
     val that = o.asInstanceOf[DecimalAvgState]
     sum = sum.add(that.sum)
@@ -1326,6 +1373,7 @@ final class IntegerAvgState extends AggState {
         while (r < n) { if (none || !iv.nulls.get(r)) rows(r)(a).asInstanceOf[IntegerAvgState].add(vals(r).toLong); r += 1 }
       case _ => super.updateRows(rows, a, argVecs, n)
     }
+  def holdsNone: Boolean = count == 0L
   def merge(o: AggState): Unit = {
     val that = o.asInstanceOf[IntegerAvgState]
     sum.add(that.sum.hi, that.sum.lo)
@@ -1441,6 +1489,7 @@ final class AvgState extends AggState {
         }
       case _ => super.updateRows(rows, a, argVecs, n)
     }
+  def holdsNone: Boolean = count == 0L
   def merge(o: AggState): Unit = {
     val that = o.asInstanceOf[AvgState]
     sum += that.sum
@@ -1665,6 +1714,7 @@ final class MinMaxState(min: Boolean, dt: DataType) extends AggState {
       }
   }
 
+  def holdsNone: Boolean = !hasValue
   def merge(o: AggState): Unit = {
     val that = o.asInstanceOf[MinMaxState]
     if (!that.hasValue) return
@@ -1887,6 +1937,7 @@ final class MomentState(sample: Boolean, stddev: Boolean) extends AggState {
     sq0 = a0
   }
 
+  def holdsNone: Boolean = n == 0L
   def merge(o: AggState): Unit = {
     val that = o.asInstanceOf[MomentState]
     if (that.n == 0L) return
@@ -2001,6 +2052,7 @@ final class CovarState(sample: Boolean) extends AggState {
       cAcc += dx * (y - meanY)
     }
   }
+  def holdsNone: Boolean = n == 0L
   def merge(o: AggState): Unit = {
     val that = o.asInstanceOf[CovarState]
     if (that.n == 0L) return
@@ -2055,6 +2107,7 @@ final class CorrState extends AggState {
       cAcc += dx * dy2
     }
   }
+  def holdsNone: Boolean = n == 0L
   def merge(o: AggState): Unit = {
     val that = o.asInstanceOf[CorrState]
     if (that.n == 0L) return
@@ -2226,7 +2279,7 @@ private[exec] object AggSpiller {
               while (a < nAggs) {
                 val bytes = batch.column(nKeys + a).asInstanceOf[BinaryVector].get(r)
                 val incoming = AggStateSerde.deserializeBytes(aggs(a), bytes, stats)
-                existing(a).merge(incoming)
+                AggMerges.merge(existing(a), incoming)
                 a += 1
               }
             } else {
@@ -2328,7 +2381,7 @@ private[exec] object AggSpiller {
               while (a < nAggs) {
                 val bytes = batch.column(1 + a).asInstanceOf[BinaryVector].get(r)
                 val incoming = AggStateSerde.deserializeBytes(aggs(a), bytes, stats)
-                existing(a).merge(incoming)
+                AggMerges.merge(existing(a), incoming)
                 a += 1
               }
             } else {

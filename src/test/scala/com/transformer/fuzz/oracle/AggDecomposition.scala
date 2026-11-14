@@ -24,21 +24,33 @@ import com.transformer.sql.plan.{AggExprSum, ColRefExpr}
   * spill-serde paths disagree about where a value lives shows up here as a plain
   * wrong answer.
   *
-  * Run under spill as well as in heap, because the spill round-trip is the step
-  * the one-shot side never takes: a global aggregate holds one state and never
-  * flushes, so a serde defect is invisible until the grouped side restores it.
-  * (That is exactly how `MIN`/`MAX` over a `Boolean` column used to break —
-  * `MinMaxState` accumulated into the boxed slot and serialized the long slot,
-  * so a spilled group came back NULL.)
+  * '''States that merge''' (plans/testing/29, W4). The one-shot side runs once,
+  * over every relation as one partition of one batch, where no state merges;
+  * the grouped side runs there and over the three layouts
+  * [[MetaModeDifferential]] uses (batches of three rows, four partitions,
+  * partitions left empty between) and under spill at the case's drawn
+  * threshold, so a group's states merge across partitions and across runs a
+  * spill wrote, each into a state that took no value yet (a partition or a run
+  * whose values were all NULL) and into one that did. `AggMerges` counts both
+  * for each state's class, which `aggDecompositionMergesEveryAggregateBothWays`
+  * guards. Over only one partition of one batch, as this relation ran before,
+  * no state merged: spill wrote one run and folded it into an empty map.
   *
   * Aggregates chosen for exactness: `MIN`/`MAX` over every column type,
-  * `COUNT(*)` and `COUNT(v)` (re-aggregated with `SUM`, normalizing the
-  * empty-relation `SUM` NULL to 0), and `SUM` over INTEGRAL and DECIMAL
+  * `COUNT(*)`, `COUNT(v)` and `COUNT_IF` (re-aggregated with `SUM`, normalizing
+  * the empty-relation `SUM` NULL to 0), and `SUM` over INTEGRAL and DECIMAL
   * columns only — a float `SUM` legitimately differs in the last bits when the
   * addition regroups, and this relation reports exact equality. A decimal
   * `SUM` adds exactly, so its grouped side drives `DecimalSumState`'s merge
   * and spill serde against the one-shot answer, over values a DOUBLE would
-  * add wrong.
+  * add wrong. `AVG` of integers and decimals and `VAR_SAMP`, `VAR_POP`,
+  * `STDDEV_SAMP` and `STDDEV_POP` of INT, BIGINT and DECIMAL are exact too
+  * (`IntegerAvgState`, `DecimalAvgState` and `MomentState` keep exact sums and
+  * divide once), but no aggregate of the groups' values gives the whole's, so
+  * each is checked a group at a time: `SELECT k, agg(v) ... GROUP BY k` in
+  * each mode answers, group for group and bit for bit, as over one partition
+  * of one batch, and so does the global `SELECT agg(v)`, whose partitions'
+  * states merge.
   *
   * Over values at their types' edges a `SUM` can fail on its data. Where the
   * one-shot sum fails, so must the grouped one, whose last sum is the same
@@ -53,6 +65,24 @@ object AggDecomposition {
   private final case class Pair(label: String, oneShot: String, grouped: String,
       dataType: DataType, nullIsZero: Boolean)
 
+  /** An aggregate no aggregate of its groups' values gives: `perGroup`, its
+    * value a group at a time beside the group's key, and `global`, over the
+    * whole relation. */
+  private final case class Exact(label: String, perGroup: String, global: String)
+
+  /** The modes the grouped side runs in, the first the one-shot side's: one
+    * partition of one batch, the three layouts, and spill. */
+  private def modes(mc: MetaCase): Seq[(String, Catalog, ExecutionOptions)] = {
+    val env = mc.env
+    val spilling = mc.spillCatalog()
+    Seq(
+      ("one partition of one batch", env.catalog(), ExecutionOptions.Default),
+      ("layout=1part/tiny-batches", env.catalog(_.singlePartition(batchRows = 3)), ExecutionOptions.Default),
+      ("layout=4-partitions", env.catalog(_.evenPartitions(4, batchRows = 5)), ExecutionOptions.Default),
+      ("layout=empty-partitions", env.catalog(_.withEmptyPartitions(5, batchRows = 4)), ExecutionOptions.Default),
+      (s"spill at ${mc.spill}", spilling, mc.spillOptions(spilling)))
+  }
+
   def check(mc: MetaCase): RelEngine.Verdict = {
     val rel = mc.env.relations.head
     if (rel.keyCols.isEmpty) return RelEngine.Skipped
@@ -63,16 +93,17 @@ object AggDecomposition {
     // `aggDecompositionCoversEveryColumnType` asserts that stays true, so a
     // generator change cannot quietly turn this relation into a no-op.
 
-    val spilling = mc.spillCatalog()
-    Seq(("heap", mc.env.catalog(), ExecutionOptions.Default),
-      (s"spill at ${mc.spill}", spilling, mc.spillOptions(spilling))).foreach { case (mode, catalog, opts) =>
-      pairs.foreach { p =>
-        val a =
-          try scalar(catalog, p.oneShot, opts, p)
-          catch { case e: IllegalArgumentException => return RelEngine.Rejected(RelEngine.rejectReason(e)) }
+    val all = modes(mc)
+    val (_, reference, _) = all.head
+    def reject(e: IllegalArgumentException) = RelEngine.Rejected(RelEngine.rejectReason(e))
+    pairs.foreach { p =>
+      val a =
+        try scalar(reference, p.oneShot, ExecutionOptions.Default, p)
+        catch { case e: IllegalArgumentException => return reject(e) }
+      all.foreach { case (mode, catalog, opts) =>
         val b =
           try scalar(catalog, p.grouped, opts, p)
-          catch { case e: IllegalArgumentException => return RelEngine.Rejected(RelEngine.rejectReason(e)) }
+          catch { case e: IllegalArgumentException => return reject(e) }
         (a, b) match {
           case (Right(x), Right(y)) =>
             if (!RowOracle.scalarEquals(x, y, p.dataType)) {
@@ -88,8 +119,47 @@ object AggDecomposition {
         }
       }
     }
+    exactAggregates(rel).foreach { e =>
+      Seq(e.perGroup, e.global).foreach { sql =>
+        val want =
+          try RelEngine.answer(reference, sql, ExecutionOptions.Default)
+          catch { case x: IllegalArgumentException => return reject(x) }
+        all.tail.foreach { case (mode, catalog, opts) =>
+          (want, RelEngine.answer(catalog, sql, opts)) match {
+            case (Right(w), Right(g)) =>
+              val (ws, gs) = (canonical(w.rows), canonical(g.rows))
+              val same = ws.length == gs.length && ws.zip(gs).forall { case (x, y) =>
+                x._1 == y._1 && RowOracle.scalarEquals(x._2, y._2, w.schema.fields.last.dataType)
+              }
+              if (!same) throw new AssertionError(
+                s"[agg-decomposition] $mode ${e.label} answers otherwise than over one partition of one batch, " +
+                  s"where no state merged:\n  sql  = $sql\n  want = ${show(ws)}\n  got  = ${show(gs)}")
+            case (Left(_), Left(_)) => ()
+            case (w, g) => throw new AssertionError(
+              s"[agg-decomposition] $mode ${e.label}: ${g.fold(f => s"fails on its data ($f)", _ => "answers")} where " +
+                s"over one partition of one batch it ${w.fold(f => s"fails on its data ($f)", _ => "answers")}\n  sql = $sql")
+          }
+        }
+      }
+    }
     RelEngine.Held
   }
+
+  /** Rows of a group's key (or none) and a value, the key as `=` knows it
+    * (every NaN one, a zero of either sign one), ordered by it. */
+  private def canonical(rows: Vector[Array[Any]]): Vector[(String, Any)] =
+    rows.map { r =>
+      val key = r.init.map {
+        case d: java.lang.Double => if (d.isNaN) "NaN" else if (d == 0.0) "0.0" else d.toString
+        case f: java.lang.Float => if (f.isNaN) "NaN" else if (f == 0.0f) "0.0" else f.toString
+        case d: java.math.BigDecimal => d.stripTrailingZeros.toPlainString
+        case other => RowOracle.show(other)
+      }.mkString("|")
+      (key, r.last)
+    }.sortBy(_._1)
+
+  private def show(rows: Vector[(String, Any)]): String =
+    rows.map { case (k, v) => s"($k: ${RowOracle.describe(v)})" }.mkString(" ")
 
   /** The one value `sql` answers, or the failure on its data it stops with. */
   private def scalar(catalog: Catalog, sql: String, opts: ExecutionOptions, p: Pair): Either[String, Any] =
@@ -153,6 +223,20 @@ object AggDecomposition {
   /** Which IEEE special values one case's aggregated columns actually carry. */
   private[fuzz] final case class SpecialValues(nan: Boolean, negZero: Boolean, infinite: Boolean)
 
+  /** Whether a column of `dt` is one whose AVG, VAR and STDDEV are exact. */
+  private def exactlyAveraged(dt: DataType): Boolean = dt match {
+    case DataType.IntType | DataType.LongType | _: DataType.DecimalType => true
+    case _ => false
+  }
+
+  /** The condition `COUNT_IF` counts over a column of `dt`: the column itself
+    * for a BOOLEAN, a sign for a number, and otherwise whether it is NULL. */
+  private def countedIf(c: String, dt: DataType): String = dt match {
+    case DataType.BooleanType => c
+    case t if DataType.isNumeric(t) => s"$c > 0"
+    case _ => s"$c IS NULL"
+  }
+
   /** The decompositions checked for `rel`, grouped on its first key column. */
   private def decompositions(rel: Relation): Seq[Pair] = {
     val fields = rel.schema.fields
@@ -176,8 +260,10 @@ object AggDecomposition {
       val minMax = Seq(
         pair(s"MIN($c)", s"MIN($c)", "MIN(m)", dt),
         pair(s"MAX($c)", s"MAX($c)", "MAX(m)", dt))
+      val counted = countedIf(c, dt)
       val counts = Seq(
-        pair(s"COUNT($c)", s"COUNT($c)", "SUM(m)", DataType.LongType, nullIsZero = true))
+        pair(s"COUNT($c)", s"COUNT($c)", "SUM(m)", DataType.LongType, nullIsZero = true),
+        pair(s"COUNT_IF($counted)", s"COUNT_IF($counted)", "SUM(m)", DataType.LongType, nullIsZero = true))
       // SUM only over integral and decimal columns, which add exactly: a float
       // SUM re-associates when the rows are grouped, so the two sides differ in
       // the last bits by design.
@@ -190,5 +276,27 @@ object AggDecomposition {
       minMax ++ counts ++ sums
     }
     countPairs ++ perColumn
+  }
+
+  /** The exact aggregates no aggregate of groups re-aggregates, each a group
+    * at a time and over the whole relation, over the columns of `rel` that
+    * [[decompositions]] aggregates whose type keeps them exact. */
+  private def exactAggregates(rel: Relation): Seq[Exact] = {
+    val fields = rel.schema.fields
+    val k = s"t.${fields(rel.keyCols.head).name}"
+    val r = s"${rel.name} t"
+    aggColumns(rel).filter(i => exactlyAveraged(fields(i).dataType)).flatMap { i =>
+      val c = s"t.${fields(i).name}"
+      Seq("AVG", "VAR_SAMP", "VAR_POP", "STDDEV_SAMP", "STDDEV_POP").map { f =>
+        Exact(s"$f($c)", s"SELECT $k AS gk, $f($c) AS m FROM $r GROUP BY $k", s"SELECT $f($c) AS m FROM $r")
+      }
+    }
+  }
+
+  /** The labels of the exact aggregates [[check]] runs for `mc`, a group at
+    * a time: the guard reads them. */
+  private[fuzz] def exactLabels(mc: MetaCase): Seq[String] = {
+    val rel = mc.env.relations.head
+    if (rel.keyCols.isEmpty) Seq.empty else exactAggregates(rel).map(_.label.takeWhile(_ != '('))
   }
 }

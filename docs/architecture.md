@@ -2284,6 +2284,17 @@ order, partition fan-out or spill flush order. `compare` takes primitives, so
 the total order costs no boxing in the loop the slot exists to keep
 allocation-free.
 
+States merge where one group's rows were taken by two of them: each
+partition's partial map into the first's, and each run a spill wrote back
+into the map. Every such merge goes through `AggMerges.merge`, which counts
+it by the state's class, into a state that took no value
+(`AggState.holdsNone`: no row for a `COUNT(*)`, no TRUE for a `COUNT_IF`, no
+non-NULL value for any other) or of two that took values; tests read the
+counts (`fuzz/oracle/AggDecomposition`'s guard), as they read `Kernels`
+(plans/testing/29, W4). A merge into an empty state is the branch a merge
+most often gets wrong. A `LongAdder` increment a merge, a group at a time,
+never a row.
+
 ### 6. Window functions: two-stage logical binding
 
 A `fn() OVER (...)` clause is **not** a regular `Expr` — it can't be evaluated

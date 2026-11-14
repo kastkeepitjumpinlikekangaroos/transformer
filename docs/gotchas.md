@@ -3555,6 +3555,13 @@ the engine is not:
   the operators by their names alone, as `SqlEngine` planned them. Counting
   batches for rows fails `fuzzModeDifferential` and the LIMIT property at
   seed 0 and `fuzzModeAgreement` at seed 2. No counter was found wrong (W6).
+- **`AggDecomposition` never merged.** Its header said it drove the states'
+  merges, but both its sides ran over one partition of one batch, where no
+  state merges, and under spill it wrote one run and folded it into an empty
+  map. Its grouped side runs over the layouts and spill now, and the exact
+  `AVG`, `VAR` and `STDDEV` are held a group at a time; `AggMerges` counts
+  every merge, into an empty state and of two (W4). No merge was found
+  wrong.
 
 ## What the plan round trip held out (2026-11-13, held for the user)
 

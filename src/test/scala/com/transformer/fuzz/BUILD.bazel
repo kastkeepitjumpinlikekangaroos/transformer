@@ -157,19 +157,24 @@ scala_junit_test(
 # decomposition (one-shot == group-then-re-aggregate, which drives the
 # partial/final merge and AggState spill serde). Finds SEMANTIC bugs (wrong
 # answers every execution mode agrees on). Default budget is small (each case
-# runs the engine several times), part of `bazel test //...`. Two shards
+# runs the engine several times), part of `bazel test //...`. Five shards
 # split its methods between JVMs: in the parallel suite the class took 165 s
 # of its 300 on a quiet machine (195 s under batch1), 37 s alone, most of it
 # coverage guards whose queries use every core alone and about one beside
-# seven other test JVMs; split, 117 s (plans/testing/20, W5).
+# seven other test JVMs; split in two, 117 s (plans/testing/20, W5), and 192
+# to 203 s under batch1 at loads of 5 to 78; in five before plans/testing/29
+# added the merges, the window reference and the pivots.
 scala_junit_test(
     name = "metamorphic_fuzz_test",
     srcs = ["MetamorphicFuzzTest.scala"],
-    shard_count = 2,
+    shard_count = 5,
     suffixes = ["Test"],
     deps = [
         ":fuzz",
         "//src/main/scala/com/transformer/core",
+        # The merges of aggregate states AggDecomposition's guard counts
+        # (sql/exec AggMerges).
+        "//src/main/scala/com/transformer/sql/exec",
         "//src/main/scala/com/transformer/sql/plan",
         "@maven//:junit_junit",
     ],
@@ -633,6 +638,7 @@ scala_junit_test(
     deps = [
         ":fuzz",
         "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/sql/exec",
         "//src/main/scala/com/transformer/sql/plan",
         "@maven//:junit_junit",
     ],

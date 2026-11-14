@@ -445,6 +445,38 @@ class MetamorphicFuzzTest {
     }
   }
 
+  /** The grouped side of [[AggDecomposition]], over the layouts and under
+    * spill, merges every aggregate's states both ways (plans/testing/29, W4):
+    * into a state that took no value (a partition or a run whose values were
+    * NULL) and of two that took values, as `AggMerges` counts them by state
+    * class over a block of cases, and the exact aggregates a group at a time
+    * are drawn. Before W4 it ran over one partition of one batch, where no
+    * state merged. Runs each case. */
+  @Test def aggDecompositionMergesEveryAggregateBothWays(): Unit = {
+    val before = com.transformer.sql.exec.AggMerges.snapshot()
+    val exact = scala.collection.mutable.Map.empty[String, Int].withDefaultValue(0)
+    (0 until AggMergeGuardSeeds).foreach { i =>
+      val mc = MetaQueryGen.generate(new Rng(AggMergeGuardBase + i))
+      AggDecomposition.exactLabels(mc).foreach(l => exact(l) += 1)
+      AggDecomposition.check(mc)
+    }
+    val merged = com.transformer.sql.exec.AggMerges.snapshot().map { case (k, (into, of)) =>
+      k -> ((into - before.get(k).fold(0L)(_._1), of - before.get(k).fold(0L)(_._2)))
+    }
+    val report = s"over $AggMergeGuardSeeds seeds: merges (into a state of none, of two) " +
+      merged.toSeq.sortBy(_._1).map { case (k, (a, b)) => s"$k $a/$b" }.mkString(", ") +
+      s"; exact aggregates a group at a time ${exact.toSeq.sorted.mkString(", ")}"
+    println(s"[agg-decomposition] $report")
+    AggMergedStates.foreach { state =>
+      val (into, of) = merged.getOrElse(state, (0L, 0L))
+      assertTrue(s"$state rarely merges two states that took values: $report", of >= AggMergeFloor)
+      if (state != "CountStarState")
+        assertTrue(s"$state rarely merges into a state that took none: $report", into >= AggMergeFloor)
+    }
+    Seq("AVG", "VAR_SAMP", "VAR_POP", "STDDEV_SAMP", "STDDEV_POP").foreach(f =>
+      assertTrue(s"$f is rarely checked a group at a time: $report", exact(f) >= AggMergeFloor))
+  }
+
   /** The aggregate-decomposition relation reaches `NaN` / `-0.0` / infinite
     * inputs, not just every column TYPE. It is the relation that drives
     * `MinMaxState.merge` — the one-shot side keeps a single accumulator while
@@ -1377,6 +1409,20 @@ object MetamorphicFuzzTest {
   val TypeCheckGuardBase: Long = 910000L
   val TypeCheckFormFloor: Int = 870
   val TypeCheckSiteFloor: Int = 66
+
+  /** The merge guard's block and floor (plans/testing/29, W4), a third of
+    * the fewest merges of a state class measured over it on 2026-11-14:
+    * into a state that took none, `DecimalSumState` 6, `LongSumState` and
+    * `DecimalAvgState` 8, `IntegerAvgState` 10, `CountState` 57,
+    * `MomentState` 72, `MinMaxState` 114, `CountIfState` 146; of two, 171
+    * (`DecimalSumState`) to 4668; each exact aggregate a group at a time 240.
+    * `COUNT(*)`'s state holds a row whenever it exists, so it merges into
+    * none of no value. */
+  val AggMergeGuardSeeds: Int = 400
+  val AggMergeGuardBase: Long = 2920000L
+  val AggMergeFloor: Int = 2
+  val AggMergedStates: Seq[String] = Seq("CountStarState", "CountState", "CountIfState", "LongSumState",
+    "DecimalSumState", "MinMaxState", "IntegerAvgState", "DecimalAvgState", "MomentState")
 
   /** Window cross_check's guard block. Measured over 2000 seeds: each kind
     * 522 (a rank) to 607 (ROW_NUMBER), two orders over one partitioning 297,
