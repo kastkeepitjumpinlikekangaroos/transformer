@@ -184,6 +184,29 @@ class ShardedModeFuzzTest {
       count = Props.seedCountOr(DefaultShardedSeeds / 4)
     ) { mc => AggDecomposition.check(mc); () }
 
+  // ---- counters where rows move (plans/testing/29, W6) ----------------------
+
+  /** The counters under a LIMIT that stops early, where every join, GROUP BY,
+    * DISTINCT and window runs a shard each ([[oracle.Counters.underALimit]]):
+    * an exchange routes every row its child emits, and each shard's operators
+    * are held as in the unsharded JVM. `fuzzModeAgreement`'s metrics mode
+    * holds every operator read whole here. */
+  @Test def fuzzCountersUnderALimit(): Unit =
+    Props.forAll[Long](
+      name = "sharded-counters-under-a-limit",
+      gen = _.nextLong(),
+      shrink = _ => Iterator.empty,
+      count = Props.seedCountOr(DefaultShardedSeeds)
+    ) { seed => oracle.Counters.underALimit(seed, new oracle.Counters.Reach) }
+
+  /** The sharded counter checks reach the exchanges. Runs each case. */
+  @Test def countersReachTheExchanges(): Unit = {
+    val reach = new oracle.Counters.Reach
+    (0 until CounterGuardSeeds).foreach(i => oracle.Counters.underALimit(2910000L + i, reach))
+    println(s"[sharded-counters] over $CounterGuardSeeds seeds: $reach")
+    assertTrue(s"few exchanges are checked: $reach", reach.checked("ExchangeExec") >= CounterExchangeFloor)
+  }
+
   // ---- keys that move between shards (plans/testing/29, W5) -----------------
 
   /** Every operator that matches, groups or ranks keys agrees with `=` where
@@ -222,6 +245,11 @@ class ShardedModeFuzzTest {
 }
 
 object ShardedModeFuzzTest {
+
+  /** The sharded counter guard's block and floor: below a third of the 985
+    * exchanges measured over it on 2026-11-14. */
+  val CounterGuardSeeds: Int = 200
+  val CounterExchangeFloor: Int = 300
 
   /** The key guard's block and floor, a third of the 592 cases measured over
     * it on 2026-11-14. */

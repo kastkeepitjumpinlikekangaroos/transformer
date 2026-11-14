@@ -1,6 +1,7 @@
 package com.transformer.slt
 
 import com.transformer.core._
+import com.transformer.fuzz.oracle.Counters
 import com.transformer.slt.Modes.Mode
 import com.transformer.slt.Script._
 import com.transformer.sql.exec.NestedLoopGuardException
@@ -429,7 +430,13 @@ final class Runner(dialect: Dialect, ledger: Ledger, modes: Seq[Mode] = Modes.Ve
       catch { case NonFatal(e) => throw new RunFailure(e, atPlan = true) }
     try {
       val rows = drain(q)
-      if (mode.options.metricsEnabled) q.metricsSnapshot
+      // A metrics mode's drained operators are held to its rows, by their
+      // names alone: the plan is SqlEngine's (oracle/Counters).
+      if (mode.options.metricsEnabled) q.metricsSnapshot.foreach { m =>
+        val problems = Counters.check(Counters.byName(m.operatorTree), rows.length.toLong)
+        if (problems.nonEmpty) throw new IllegalStateException(
+          s"The counters of the drained query are not its rows: ${problems.mkString("; ")}")
+      }
       (q.schema, rows)
     } catch { case NonFatal(e) => throw new RunFailure(e, atPlan = false) }
   }

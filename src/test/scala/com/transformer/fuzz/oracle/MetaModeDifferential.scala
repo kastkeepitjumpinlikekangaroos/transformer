@@ -45,8 +45,10 @@ object MetaModeDifferential {
     val movable = mc.query.movableFailure
 
     modes(mc).foreach { case (label, catalog, opts) =>
-      // A drained query's metrics snapshot exercises the metrics path end to end.
-      val other = RelEngine.answer(catalog, body, opts, q => if (opts.metricsEnabled) q.metricsSnapshot)
+      // A metrics mode's drained operators are held to its rows ([[Counters]]).
+      val other =
+        if (opts.metricsEnabled) Counters.answer(catalog, body, opts, label)
+        else RelEngine.answer(catalog, body, opts)
       (base, other) match {
         case (Right(baseAnswer), Right(answer)) =>
           RowOracle.multisetEquals(baseAnswer.schema, baseAnswer.rows, answer.rows).foreach { diff =>

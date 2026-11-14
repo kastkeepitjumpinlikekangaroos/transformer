@@ -3546,6 +3546,15 @@ the engine is not:
   `sharded_mode_fuzz_test` now, and `collocatesEqualKeysInOneShard` holds
   float keys of both zeros and three NaN payloads; that partitioner fails
   both (W5).
+- **Metrics were held to nothing.** The fuzzers took a metrics snapshot and
+  dropped it, and an operator's `rowsIn` is its `rowsOut` by construction, so
+  a counter that counted batches, or a scan that read its rows twice, failed
+  nothing. Every metrics mode holds its drained operators to the rows now
+  (`oracle/Counters`, architecture §2d), under sharding, spill and a LIMIT
+  that stops early (`fuzzCountersUnderALimit`); the slt `metrics` mode holds
+  the operators by their names alone, as `SqlEngine` planned them. Counting
+  batches for rows fails `fuzzModeDifferential` and the LIMIT property at
+  seed 0 and `fuzzModeAgreement` at seed 2. No counter was found wrong (W6).
 
 ## What the plan round trip held out (2026-11-13, held for the user)
 

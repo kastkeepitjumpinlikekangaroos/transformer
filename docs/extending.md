@@ -687,7 +687,11 @@ README's [Querying files](../README.md#querying-files-transformer-query).
 4. Test against `SqlEngineTest`, and run the suite under `--config=verify`,
    which checks every batch the operator emits against the schema it declares,
    and `--config=leaks`, which fails a target that leaves a file or a spill
-   directory open.
+   directory open. Give the operator its line in `fuzz/oracle/Counters`: its
+   children in the order `wrapChildren` lists them, and what its `rowsOut`
+   and custom counters must say beside its children's and the rows it emits
+   (architecture §2d), whole and read in part under a LIMIT; every metrics
+   mode then holds it there.
 5. Move the feature from "intentionally NOT done" in
    [`docs/gotchas.md`](gotchas.md#whats-intentionally-not-done) to the
    supported list in [`README.md`'s "SQL features"](../README.md#sql-features).
@@ -1519,6 +1523,11 @@ the hot loop or drifts the names array out of sync will trip
 6. **Update the counter inventory in `docs/benchmarking.md` §2.** Add a
    one-line description of the new counter so consumers know what it
    measures.
+7. **Hold it to the rows.** Where the counter says something about the rows
+   (a count of groups, of rows read or routed), add its rule to the
+   operator's line in `fuzz/oracle/Counters` and to architecture §2d: every
+   metrics mode of the fuzz harness then holds it, read whole and in part
+   under a LIMIT (plans/testing/29, W6).
 
 If the counter is on the spill code path only (zero when spill never
 fires), document that explicitly — readers of `_perf.json` need to know

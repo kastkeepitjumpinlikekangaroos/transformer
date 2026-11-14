@@ -619,6 +619,31 @@ The on-disk format of `AggStateSerde` is untouched; timing-only
 `SerdeStats` overloads let the operator attribute serde nanos to its
 own counters without changing the bytes a spill run writes.
 
+**What the counters mean, held by every metrics mode** (`fuzz/oracle/Counters`,
+plans/testing/29, W6). An operator's node counts what it emitted, summed over
+the partitions it ran: `rowsOut` and `batchesOut`, and `rowsIn` and
+`batchesIn` the same counts again (`MeteredIterator` counts each batch it
+hands on, once as each), so the rows an operator read are its children's
+`rowsOut`. The root's `rowsOut` is the rows the query returned; a scan's the
+rows of its view; a filter's at most its child's; a projection, a sort, a
+window and an exchange emit what they read, and a UNION what both its sides
+emit; an exchange's `rowsRoutedShardN` add up to its child's rows, every one
+routed in the pre-materialization pass; an aggregate's and a DISTINCT's
+`groupCount` is its `rowsOut`, a global aggregate's one row; a sort's
+`inputRows` is its child's `rowsOut` and its `outputRows` its own; a join's
+`buildSideRows` is its build side's `rowsOut`, its `probeSideRows` at most its
+probe side's (the grace hash path reads no probe bucket whose build bucket is
+empty, for a join that keeps no probe row), its `matchedRows` at most what it
+probed, `unmatchedRows` none unless an outer side keeps them, and its
+`rowsOut` at least the two; a LIMIT emits the fewer of its count and what it
+read, an OFFSET what it read past its count. Through the operators that emit
+what they read, the join or aggregate nearest the root counts the answer's
+rows. A LIMIT stops reading early, and an operator below one may have
+emitted fewer rows than it would whole; a count the operator records before
+it is read (`groupCount`, a sort's in-memory `outputRows`) then exceeds its
+`rowsOut`. A CTE computed once for several readers runs unmeasured
+(`cteMaterializeNanos`), and its readers' scans count its rows.
+
 The full counter inventory plus enable-by-route + macro-bench + JMH
 harness documentation lives in [benchmarking.md](benchmarking.md). The
 on-disk `_perf.json` schema is defined in

@@ -157,6 +157,52 @@ class ModeDifferentialFuzzTest {
     }
   }
 
+  /** The counters under a LIMIT that stops early ([[oracle.Counters]],
+    * plans/testing/29, W6): each of `QueryGen`'s and `MetaQueryGen`'s
+    * queries with a LIMIT of a few rows around it, over partitions of small
+    * batches with metrics on, returns the fewer of that many rows and the
+    * query's, and its drained operators are held to its rows, each read in
+    * part giving at most what it gives whole. The metrics modes of the
+    * differentials hold every operator read whole. */
+  @Test def fuzzCountersUnderALimit(): Unit =
+    Props.forAll[Long](
+      name = "counters-under-a-limit",
+      gen = _.nextLong(),
+      shrink = _ => Iterator.empty,
+      count = Props.seedCountOr(DefaultModeDiffSeeds)
+    ) { seed => oracle.Counters.underALimit(seed, new oracle.Counters.Reach) }
+
+  /** The counter checks reach every operator a query runs: over the limited
+    * queries of [[fuzzCountersUnderALimit]], and `QueryGen`'s queries
+    * spilling at their drawn thresholds over three partitions of four-row
+    * batches and `MetaQueryGen`'s over four partitions, as the metrics modes
+    * run them, each operator kind is checked, scans are held to their
+    * views' rows and joins to both their sides, and a LIMIT reads an
+    * operator in part. Runs each case. */
+  @Test def countersReachEveryOperatorAndALimitThatStopsEarly(): Unit = {
+    import ModeDifferentialFuzzTest._
+    val n = CounterGuardSeeds
+    val reach = new oracle.Counters.Reach
+    (0 until n).foreach { i =>
+      val qc = QueryGen.generate(new Rng(CounterGuardBase + i))
+      val view = qc.dataset.evenPartitions(3, batchRows = 4)
+      val catalog = new Catalog
+      catalog.register(QueryGen.ViewName, view)
+      try oracle.Counters.answer(catalog, qc.sql, DataGen.SpillThreshold.options(qc.spill, Seq(view)), "guard", reach)
+      catch { case _: IllegalArgumentException => () }
+      val mc = MetaQueryGen.generate(new Rng(CounterGuardBase + i))
+      try oracle.Counters.answer(mc.env.catalog(_.evenPartitions(4, batchRows = 5)), mc.bodySql, ExecutionOptions.Default,
+        "guard", reach)
+      catch { case _: IllegalArgumentException => () }
+      oracle.Counters.underALimit(CounterGuardBase + i, reach)
+    }
+    println(s"[counters] over $n seeds of each generator: $reach")
+    CounterOperators.foreach(o => assertTrue(s"few $o are checked: $reach", reach.checked(o) >= CounterOperatorFloor))
+    assertTrue(s"few scans are held to their views' rows: $reach", reach.scansWhole >= CounterOperatorFloor)
+    assertTrue(s"few joins are held to both sides: $reach", reach.joinsHeld >= CounterOperatorFloor)
+    assertTrue(s"a LIMIT rarely reads an operator in part: $reach", reach.inPart >= CounterInPartFloor)
+  }
+
   /** Every call of a catalog function a generated query makes over its table
     * answers NULL on a row exactly where its entry's NULL rule or domain
     * explains it (`oracle/CatalogNulls`), read off the bound plan and
@@ -1089,6 +1135,17 @@ class ModeDifferentialFuzzTest {
 }
 
 object ModeDifferentialFuzzTest {
+
+  /** The counter guard's block and floors (plans/testing/29, W6): below a
+    * third of the counts measured over it on 2026-11-14, the fewest a
+    * GlobalLimitExec's 108 and a LIMIT reading an operator in part 108
+    * (scans held whole 2687, joins 1475). */
+  val CounterGuardSeeds: Int = 400
+  val CounterGuardBase: Long = 2900000L
+  val CounterOperators: Seq[String] = Seq("ScanExec", "FilterExec", "ProjectExec", "HashAggregateExec", "HashJoinExec",
+    "SortExec", "DistinctExec", "WindowExec", "LocalLimitExec", "GlobalLimitExec", "UnionExec")
+  val CounterOperatorFloor: Int = 30
+  val CounterInPartFloor: Int = 30
 
   /** Whether `e` is a CAST that can fail on its input: text read as another
     * type, or a FLOAT or DOUBLE read as an integer with no

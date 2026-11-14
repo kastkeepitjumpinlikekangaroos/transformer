@@ -53,6 +53,14 @@ The names below are the authoritative list, but the `IdxCounterNames`
 arrays in each operator file are the source of truth — link in for the
 canonical inventory.
 
+Every operator's node also carries `rowsIn`, `rowsOut`, `batchesIn` and
+`batchesOut`, what it emitted (the `In` pair the same counts again: the rows
+an operator read are its children's `rowsOut`). What each count must say
+beside the rows a query returned, and beside its children's, is in
+[architecture.md §2d](architecture.md#2d-per-operator-instrumentation-opt-in),
+and every metrics mode of the fuzz harness and the SQL logic tests holds a
+drained query's counters to it (`fuzz/oracle/Counters`).
+
 ### Scan (parquet only)
 
 [`ScanExec`](../src/main/scala/com/transformer/sql/exec/PhysicalPlan.scala)

@@ -83,9 +83,10 @@ object ModeDifferential {
     val movable = qc.query.movableFailure
 
     modes(dataset, qc.spill).foreach { case (label, view, opts) =>
-      // Drain-then-snapshot exercises the metrics path end to end without
-      // affecting the result; the snapshot is discarded.
-      val other = RelEngine.answer(catalogOf(view), sql, opts, q => if (opts.metricsEnabled) q.metricsSnapshot)
+      // A metrics mode's drained operators are held to its rows ([[Counters]]).
+      val other =
+        if (opts.metricsEnabled) Counters.answer(catalogOf(view), sql, opts, label)
+        else RelEngine.answer(catalogOf(view), sql, opts)
       (baseline, other) match {
         case (Right(baselineAnswer), Right(answer)) =>
           RowOracle.multisetEquals(baselineAnswer.schema, baselineAnswer.rows, answer.rows).foreach { diff =>
