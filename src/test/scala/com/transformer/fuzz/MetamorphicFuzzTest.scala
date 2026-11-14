@@ -629,31 +629,28 @@ class MetamorphicFuzzTest {
     * NULL) and of two that took values, as `AggMerges` counts them by state
     * class over a block of cases, and the exact aggregates a group at a time
     * are drawn. Before W4 it ran over one partition of one batch, where no
-    * state merged. Runs each case. */
+    * state merged. Runs each case, and stops drawing once every floor is met:
+    * counts only grow, so it fails exactly where the whole block would. */
   @Test def aggDecompositionMergesEveryAggregateBothWays(): Unit = {
     val before = com.transformer.sql.exec.AggMerges.snapshot()
-    val exact = scala.collection.mutable.Map.empty[String, Int].withDefaultValue(0)
-    com.transformer.sql.exec.AggMerges.counting = true
-    try (0 until AggMergeGuardSeeds).foreach { i =>
-      val mc = MetaQueryGen.generate(new Rng(AggMergeGuardBase + i))
-      AggDecomposition.exactLabels(mc).foreach(l => exact(l) += 1)
-      AggDecomposition.check(mc)
-    } finally com.transformer.sql.exec.AggMerges.counting = false
-    val merged = com.transformer.sql.exec.AggMerges.snapshot().map { case (k, (into, of)) =>
+    def merged: Map[String, (Long, Long)] = com.transformer.sql.exec.AggMerges.snapshot().map { case (k, (into, of)) =>
       k -> ((into - before.get(k).fold(0L)(_._1), of - before.get(k).fold(0L)(_._2)))
     }
-    val report = s"over $AggMergeGuardSeeds seeds: merges (into a state of none, of two) " +
+    val exact = scala.collection.mutable.Map.empty[String, Int].withDefaultValue(0)
+    var drawn = 0
+    com.transformer.sql.exec.AggMerges.counting = true
+    try while (drawn < AggMergeGuardSeeds && mergesShort(merged, exact).nonEmpty) {
+      val mc = MetaQueryGen.generate(new Rng(AggMergeGuardBase + drawn))
+      AggDecomposition.exactLabels(mc).foreach(l => exact(l) += 1)
+      AggDecomposition.check(mc)
+      drawn += 1
+    } finally com.transformer.sql.exec.AggMerges.counting = false
+    val report = s"over $drawn seeds of at most $AggMergeGuardSeeds: merges (into a state of none, of two) " +
       merged.toSeq.sortBy(_._1).map { case (k, (a, b)) => s"$k $a/$b" }.mkString(", ") +
       s"; exact aggregates a group at a time ${exact.toSeq.sorted.mkString(", ")}"
     println(s"[agg-decomposition] $report")
-    AggMergedStates.foreach { state =>
-      val (into, of) = merged.getOrElse(state, (0L, 0L))
-      assertTrue(s"$state rarely merges two states that took values: $report", of >= AggMergeFloor)
-      if (state != "CountStarState")
-        assertTrue(s"$state rarely merges into a state that took none: $report", into >= AggMergeFloor)
-    }
-    Seq("AVG", "VAR_SAMP", "VAR_POP", "STDDEV_SAMP", "STDDEV_POP").foreach(f =>
-      assertTrue(s"$f is rarely checked a group at a time: $report", exact(f) >= AggMergeFloor))
+    val short = mergesShort(merged, exact)
+    assertTrue(s"${short.mkString("; ")}: $report", short.isEmpty)
   }
 
   /** The aggregate-decomposition relation reaches `NaN` / `-0.0` / infinite
@@ -1598,18 +1595,37 @@ object MetamorphicFuzzTest {
   val TypeCheckSiteFloor: Int = 66
 
   /** The merge guard's block and floor (plans/testing/29, W4), a third of
-    * the fewest merges of a state class measured over it on 2026-11-14:
-    * into a state that took none, `DecimalSumState` 6, `LongSumState` and
-    * `DecimalAvgState` 8, `IntegerAvgState` 10, `CountState` 57,
-    * `MomentState` 72, `MinMaxState` 114, `CountIfState` 146; of two, 171
-    * (`DecimalSumState`) to 4668; each exact aggregate a group at a time 240.
-    * `COUNT(*)`'s state holds a row whenever it exists, so it merges into
-    * none of no value. */
+    * the fewest merges of a state class measured over the whole block on
+    * 2026-11-14: into a state that took none, `DecimalSumState` 6,
+    * `LongSumState` and `DecimalAvgState` 8, `IntegerAvgState` 10,
+    * `CountState` 57, `MomentState` 72, `MinMaxState` 114, `CountIfState`
+    * 146; of two, 171 (`DecimalSumState`) to 4668; each exact aggregate a
+    * group at a time 240. The guard stops once every floor is met, at seed
+    * 286 that day (`IntegerAvgState` and `LongSumState` first merge into none
+    * past seed 250); over 2000 seeds from the base, a block starting
+    * anywhere in the first 1600 met them in 178 seeds at the median and 405
+    * at the most. Each case runs about a hundred queries, 25 ms a case
+    * alone and 0.28 s under `--config=chaos`, where the whole block took
+    * 112 s. `COUNT(*)`'s state holds a row whenever it exists, so it merges
+    * into none of no value. */
   val AggMergeGuardSeeds: Int = 400
   val AggMergeGuardBase: Long = 2920000L
   val AggMergeFloor: Int = 2
   val AggMergedStates: Seq[String] = Seq("CountStarState", "CountState", "CountIfState", "LongSumState",
     "DecimalSumState", "MinMaxState", "IntegerAvgState", "DecimalAvgState", "MomentState")
+
+  /** The merge guard's floors not yet met: each state merged both ways and
+    * each exact aggregate drawn `AggMergeFloor` times. */
+  def mergesShort(merged: Map[String, (Long, Long)], exact: collection.Map[String, Int]): Seq[String] =
+    AggMergedStates.flatMap { state =>
+      val (into, of) = merged.getOrElse(state, (0L, 0L))
+      Seq(
+        Option.when(of < AggMergeFloor)(s"$state rarely merges two states that took values"),
+        Option.when(state != "CountStarState" && into < AggMergeFloor)(s"$state rarely merges into a state that took none")
+      ).flatten
+    } ++ Seq("AVG", "VAR_SAMP", "VAR_POP", "STDDEV_SAMP", "STDDEV_POP").collect {
+      case f if exact.getOrElse(f, 0) < AggMergeFloor => s"$f is rarely checked a group at a time"
+    }
 
   /** The window reference's guard block and floors (plans/testing/29, W3),
     * below a third of the counts measured over it on 2026-11-14. */

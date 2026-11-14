@@ -157,17 +157,23 @@ scala_junit_test(
 # decomposition (one-shot == group-then-re-aggregate, which drives the
 # partial/final merge and AggState spill serde). Finds SEMANTIC bugs (wrong
 # answers every execution mode agrees on). Default budget is small (each case
-# runs the engine several times), part of `bazel test //...`. Five shards
+# runs the engine several times), part of `bazel test //...`. Ten shards
 # split its methods between JVMs: in the parallel suite the class took 165 s
 # of its 300 on a quiet machine (195 s under batch1), 37 s alone, most of it
 # coverage guards whose queries use every core alone and about one beside
 # seven other test JVMs; split in two, 117 s (plans/testing/20, W5), and 192
-# to 203 s under batch1 at loads of 5 to 78; in five before plans/testing/29
-# added the merges, the window reference and the pivots.
+# to 203 s under batch1 at loads of 5 to 78; in five once plans/testing/29
+# added the merges, the window reference and the pivots, its slowest shard
+# took 238 s under chaos at a load of 40 to 48, where each of the merge
+# guard's hundred queries a case sleeps at its handoffs (111 s alone at a
+# load of 3). With that guard stopping once its floors are met, in ten the
+# slowest shard took 99 s under chaos at a load of 3 to 7 (the guard 90 s)
+# and 52 s under sharded (2026-11-14). Methods go to shards round-robin in
+# the order of their names, so a new method moves the ones after it.
 scala_junit_test(
     name = "metamorphic_fuzz_test",
     srcs = ["MetamorphicFuzzTest.scala"],
-    shard_count = 5,
+    shard_count = 10,
     suffixes = ["Test"],
     deps = [
         ":fuzz",
