@@ -3607,6 +3607,21 @@ it: the deletion is all there is to do, and it failed.
   the others. Found by the Nth-operation loop at `job.json`'s create.
   `DataJobTest.aWriteBesideTheOutputsThatFailsIsAWarning`; the DAG fuzzer's
   fault cases hold a fault that fails no task to one such warning.
+- **Nothing is synced, so a committed run survives a killed process and not
+  a power cut** (held for the user, decision 1). No code calls `force`: a
+  part's bytes and a record's are in the page cache when the record's rename
+  commits them, and the crash tests' `halt` keeps the page cache, though
+  `Faults` said it stopped the JVM "as a kill or a power cut would". Syncing
+  each staged part and each record's temp file before the rename that
+  commits it, and the directory, with the halt cutting every file back to
+  what its last sync put on the disk, was built and measured (decision 1
+  (a)): `data_job_test`'s halt matrix and the Nth-operation loop's halts held
+  with it and failed without its syncs, but on macOS, where a sync is
+  `F_FULLFSYNC` (3.4 ms a file, 3 ms a directory here), jaffle-shop went from
+  1.33 to 1.55 s (16%) and from 1.40 to 1.56 s (11%) syncing directories only
+  before a commit, polymarket from 21.2 to 22.9 s, interleaved at loads of 4
+  to 12. Over the 10% the decision allowed, so it is not landed; README and
+  `Faults` say what a commit survives.
 
 ## What the engine-against-engine checks could not see (2026-11-14)
 

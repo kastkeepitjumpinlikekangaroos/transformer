@@ -902,6 +902,13 @@ record names before the record is replaced. A `Running` record has no
 `finishedAt`; a build from before it reads it as no record, and still clears
 the directory next run.
 
+A committed run survives a killed process, not a power cut: nothing a run
+writes is synced to the disk, so after a machine loses power a `Succeeded`
+record the disk kept can name part files whose bytes it did not. Syncing each
+part and record before the rename that commits it cost jaffle-shop 11 to 16%
+on macOS, where a sync flushes the drive's cache, and is not done
+(plans/testing/26, decision 1, held for the user).
+
 A reader outside the job (Spark, DuckDB, another job's input glob) should read
 a directory only when its `_run.json` says `Succeeded` or `ValidationFailed`,
 and then the part files it names. No part file appears before the commit, and

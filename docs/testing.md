@@ -323,7 +323,8 @@ directory is cleared (`clear-delete`), the validation samples
 never per row. Armed, the `n`th reach of the point acts once: `throw` (an
 `IOException` naming the point), `enospc` (an `IOException` reading `No space
 left on device`) or `halt` (`Runtime.halt`, exit status 113, so no `finally`
-block runs). A test arms it in its own JVM with `Faults.arm(Faults.Arming(point,
+block runs; a killed process, not a power cut: what the run wrote stays in
+the page cache, and nothing is synced, plans/testing/26 decision 1). A test arms it in its own JVM with `Faults.arm(Faults.Arming(point,
 n, action))` and `Faults.disarm()`, and reads whether it acted with
 `Faults.fired`; a child JVM is armed with
 `-Dtransformer.fault=<point>:<n>:<action>` (or `TRANSFORMER_FAULT`), read once

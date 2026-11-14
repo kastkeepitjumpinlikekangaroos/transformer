@@ -865,6 +865,15 @@ it names.
    there: `_perf.json` and the validation samples go before it. One that
    cannot be written throws, and the task fails naming the write.
 
+**Not synced** (plans/testing/26, decision 1, held). The renames are atomic,
+and no file is forced to the disk: a killed process leaves what the steps
+below say, and a power cut can leave a `Succeeded` record whose part files'
+bytes the disk never got. Syncing each staged part and record before its
+committing rename, and the directory, cost jaffle-shop 16% (11% syncing the
+directory only before a commit) on macOS, where `FileChannel.force` is
+`F_FULLFSYNC`, about 3 ms a file; the crash tests' `halt` is a killed process
+for the same reason.
+
 A run that ends without output — a failure after step 2, or a task that
 failed before it or was skipped — runs `OutputDirectory.settle`: a directory
 not yet marked is marked `Running` first (a directory of strays gets

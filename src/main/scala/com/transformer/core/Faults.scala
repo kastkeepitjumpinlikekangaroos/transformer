@@ -16,7 +16,11 @@ import java.util.concurrent.atomic.AtomicInteger
   * reached it acts, once, as the [[Action]] says: [[Action.Throw]] and
   * [[Action.Enospc]] throw the `IOException` a failed write would, and
   * [[Action.Halt]] stops the JVM where it stands, so no `finally` block runs,
-  * as a kill or a power cut would.
+  * as a killed process stops: what the run wrote stays in the page cache, as
+  * after a kill. A power cut would take what no sync had put on the disk, and
+  * the engine syncs nothing (plans/testing/26, decision 1: syncing each
+  * commit cost jaffle-shop 11 to 16%, so it is held), so a halt is no power
+  * cut.
   *
   * One more point, [[Io]], is no place but a count: every operation the file
   * door makes ([[IoDoor]]: an open, a create, a listing, a directory made, a
