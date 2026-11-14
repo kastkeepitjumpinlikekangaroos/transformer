@@ -3,8 +3,8 @@ package com.transformer.fuzz
 import com.transformer.core._
 import com.transformer.fuzz.MetaQueryGen.MetaCase
 import com.transformer.fuzz.QueryGen.QueryCase
-import com.transformer.fuzz.oracle.{LiteralsAsColumns, RelEngine}
-import com.transformer.sql.plan.{Kernels, PlanSql}
+import com.transformer.fuzz.oracle.{LiteralsAsColumns, RelEngine, RowPath}
+import com.transformer.sql.plan.{BinOpExpr, Expr, Kernels, PlanSql}
 import org.junit.Assert._
 import org.junit.Test
 
@@ -30,6 +30,10 @@ import scala.collection.mutable
   * ([[LiteralsAsColumns]]), which no kernel takes for a constant: each fast
   * path for a constant against the general path it stands for, and each
   * corpus reaches every kernel family ([[Kernels.Family]]).
+  *
+  * '''The row evaluator against the vector one''' (W3): `ExprGen`'s trees
+  * printed as SQL, read a batch at a time in a SELECT list and a row at a
+  * time through `LAG(e, 0)` ([[RowPath]]).
   */
 class VectorFormsFuzzTest {
 
@@ -114,9 +118,93 @@ class VectorFormsFuzzTest {
       }
     }
   }
+
+  // ---- W3: the row evaluator against the vector one ----------------------
+
+  /** `ExprGen`'s trees rendered as SQL, over their batch as a table with a
+    * unique key, read a batch at a time in a SELECT list and a row at a
+    * time through `LAG(e, 0)` ([[RowPath]]): every value equal, and a failure
+    * on the data in both or neither. */
+  @Test def fuzzRowPathOfExpressionTrees(): Unit =
+    Props.forAll[ExprGen.ExprCase](
+      name = "row-path-expr",
+      gen = ExprGen.generate,
+      shrink = c => Shrinker.expr(c.expr).map(e => new ExprGen.ExprCase(c.batch, e)),
+      count = Props.seedCountOr(RowPathSeeds)
+    ) { c => rowPath(c); () }
+
+  /** Most trees render as SQL that binds, and most of those return rows to
+    * compare: generation, rendering and both queries over a block. */
+  @Test def rowPathTreesBindAndReturnRows(): Unit = {
+    var held, rejected, unprintable, withRows = 0
+    val why = scala.collection.mutable.LinkedHashMap.empty[String, Int].withDefaultValue(0)
+    (0 until RowPathGuardSeeds).foreach { i =>
+      val c = ExprGen.generate(new Rng(RowPathGuardBase + i))
+      rowPath(c) match {
+        case RowPathOutcome.Held(rows) => held += 1; if (rows > 0) withRows += 1
+        case RowPathOutcome.Rejected(r) => rejected += 1; why(r.take(100)) += 1
+        case RowPathOutcome.Unprintable(r) => unprintable += 1; why(r.take(100)) += 1
+      }
+    }
+    val report = s"over $RowPathGuardSeeds trees: $held held ($withRows with rows), $rejected refused, " +
+      s"$unprintable unprintable" + why.toSeq.sortBy(-_._2).take(8).map { case (w, n) => s"\n  [$n] $w" }.mkString
+    println(s"[row-path] $report")
+    // A tree holding a BINARY literal has no SQL (no literal writes one), a
+    // tenth or so of them; of the rest, nearly every one binds.
+    assertTrue(s"too many trees have no SQL: $report", unprintable <= RowPathGuardSeeds / 6)
+    assertTrue(s"too few trees are checked: $report", held >= (RowPathGuardSeeds - unprintable) * 19 / 20)
+    assertTrue(s"too few trees return rows: $report", withRows >= held / 2)
+  }
 }
 
 object VectorFormsFuzzTest {
+
+  val RowPathSeeds: Int = 300
+  val RowPathGuardSeeds: Int = 600
+  val RowPathGuardBase: Long = 2720000L
+
+  /** What became of a tree in the row-path property. */
+  sealed trait RowPathOutcome
+  object RowPathOutcome {
+    /** The two paths agreed, over a table of `rows` rows. */
+    final case class Held(rows: Int) extends RowPathOutcome
+    /** The tree printed as SQL that does not bind, for `why`. */
+    final case class Rejected(why: String) extends RowPathOutcome
+    /** No SQL writes the tree (a BINARY literal), or its table. */
+    final case class Unprintable(why: String) extends RowPathOutcome
+  }
+
+  /** `e` with each `==` and `!=` the `=` and `<>` the binder binds them as,
+    * which the printer writes as SQL the parser reads (`ExprGen` draws all
+    * four, which `Ops` reads alike). */
+  private def asBound(e: Expr): Expr = e match {
+    case BinOpExpr("==", l, r, t) => BinOpExpr("=", asBound(l), asBound(r), t)
+    case BinOpExpr("!=", l, r, t) => BinOpExpr("<>", asBound(l), asBound(r), t)
+    case other => Shrinker.rebuild(other, Shrinker.childrenOf(other).map(asBound))
+  }
+
+  /** The key column appended to a tree's batch. */
+  private val RowKey = "rowpath_k"
+
+  /** `c`'s tree through SQL ([[RowPath.check]]): its batch as table `t` with
+    * a unique key appended, the tree printed over the table's columns. */
+  def rowPath(c: ExprGen.ExprCase): RowPathOutcome = {
+    val b = c.batch
+    val n = b.numRows
+    val schema = Schema(b.schema.fields :+ Field(RowKey, DataType.IntType))
+    val key = new IntVector(Array.tabulate(math.max(1, n))(identity), new java.util.BitSet(), math.max(1, n))
+    val catalog = new Catalog
+    try catalog.register("t", new MaterializedView(schema, IndexedSeq(IndexedSeq(
+      ColumnarBatch.fromColumns(schema, b.columns :+ key, n)))))
+    catch { case e: IllegalArgumentException => return RowPathOutcome.Unprintable(String.valueOf(e.getMessage)) }
+    val text =
+      try PlanSql.expression(asBound(c.expr), i => PlanSql.identifier(schema.fields(i).name))
+      catch { case e: PlanSql.UnprintablePlanException => return RowPathOutcome.Unprintable(e.getMessage) }
+    RowPath.check(catalog, "t", RowKey, text) match {
+      case RelEngine.Rejected(why) => RowPathOutcome.Rejected(why)
+      case _ => RowPathOutcome.Held(n)
+    }
+  }
 
   val LiteralSeeds: Int = 200
   val KernelGuardSeeds: Int = 300

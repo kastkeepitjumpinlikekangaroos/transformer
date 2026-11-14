@@ -2,7 +2,7 @@ package com.transformer.slt
 
 import com.transformer.core._
 import com.transformer.fuzz.{DataGen, Rng}
-import com.transformer.fuzz.oracle.{Eet, LiteralsAsColumns, PlanRoundTrip}
+import com.transformer.fuzz.oracle.{Eet, LiteralsAsColumns, PlanRoundTrip, RowPath}
 import com.transformer.read.parquet.ParquetReader
 import com.transformer.sql.exec.{CteResolver, NestedLoopGuardException, PhysicalPlanner, SqlEngine}
 import com.transformer.sql.parse.NestingLimitException
@@ -85,6 +85,13 @@ object Modes {
       * for a constant, run as it is: each fast path for a constant against
       * the general path it stands for (plans/testing/27, W2). */
     case object LiteralsAsColumns extends Text
+    /** The query's bound plan with each expression of a SELECT list that is
+      * no column or literal read a row at a time, through a window's LAG at
+      * offset 0 ([[RowPath.rewrite]]), run as it is: the row evaluator, every
+      * parity test's reference, against the vector one (plans/testing/27,
+      * W3). The window gathers its input into one partition, so the rows are
+      * compared as a multiset ([[Mode.unordered]]). */
+    case object RowPath extends Text
   }
 
   final case class Mode(name: String, layout: Layout, options: ExecutionOptions, optimizer: Optimizer,
@@ -97,7 +104,7 @@ object Modes {
 
     /** Whether this mode's rows are compared with the baseline's as a
       * multiset rather than in their order. */
-    def unordered: Boolean = text == Text.Rewritten || text == Text.LiteralsAsColumns
+    def unordered: Boolean = text == Text.Rewritten || text == Text.LiteralsAsColumns || text == Text.RowPath
   }
 
   /** Spill with no limit on the runs: `spill_max_runs` stops a workload whose
@@ -146,7 +153,8 @@ object Modes {
     Mode("optimized-reprinted", Layout.Single, ExecutionOptions.Default, Optimizer.Off, Text.OptimizedReprinted),
     Mode("rewritten", Layout.Split(2, 2, gaps = false), ExecutionOptions.Default, Optimizer.Full, Text.Rewritten),
     Mode("literals-as-columns", Layout.Split(2, 3, gaps = false), ExecutionOptions.Default, Optimizer.Full,
-      Text.LiteralsAsColumns))
+      Text.LiteralsAsColumns),
+    Mode("row-path", Layout.Split(2, 3, gaps = false), ExecutionOptions.Default, Optimizer.Full, Text.RowPath))
 
   /** Run `sql` over `catalog` under `mode`. The plan is built eagerly, as
     * `SqlEngine.execute` builds it, so a refusal throws here and a failure on
@@ -168,6 +176,8 @@ object Modes {
     case Text.Rewritten => executeRewritten(sql, catalog, mode)
     case Text.LiteralsAsColumns =>
       executeBuilt(sql, LiteralsAsColumns.rewrite(LogicalBuilder.build(sql, catalog)), mode)
+    case Text.RowPath =>
+      RowPath.rewrite(LogicalBuilder.build(sql, catalog)).fold(executeText(sql, catalog, mode))(executeBuilt(sql, _, mode))
   }
 
   /** `built`, the plan of `sql` made over, run under `mode` as

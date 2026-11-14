@@ -1934,6 +1934,13 @@ still calls `eval(batch, row)` for a LAG or LEAD value and for an aggregate's
 arguments, at the rows its frames take, so no row that no frame reads is
 evaluated (an argument failing there would fail the query).
 
+The two paths are held to each other three ways: `ExprParity` calls both
+on generated trees, the semantics tables call both on each cell, and through
+SQL with no hook in the engine, `SELECT k, e` against `SELECT k, LAG(e, 0)
+OVER (ORDER BY k)` (`oracle/RowPath`, plans/testing/27, W3), whose window
+reads its LAG's value a row at a time; the slt `row-path` mode reads every
+SELECT list so.
+
 The trait carries a default implementation that allocates an output vector and
 loops per-row `eval` writing through `setBoxed` — so any `Expr` is correct out
 of the box. Hot nodes override for primitive-array speed:
