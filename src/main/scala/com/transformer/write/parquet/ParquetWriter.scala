@@ -365,8 +365,10 @@ object ParquetWriter {
     * identity hashes, and those differ from one JVM to the next: the same
     * rows, options and threads gave a file of other bytes on every run
     * (plans/testing/25, finding 7). The list keeps its entries, so the
-    * footer keeps its length and is written again where it lies; a footer
-    * already in order is left as it is. */
+    * footer keeps its length and is written again where it lies, in order or
+    * not: written back only out of order, a file took one write fewer in a
+    * JVM whose hashes listed them in order, and a job's Nth file operation
+    * was another operation there (plans/testing/26). */
   private[parquet] def orderEncodings(path: Path): Unit = {
     val channel = IoDoor.openForUpdate(path)
     try {
@@ -374,7 +376,8 @@ object ParquetWriter {
       val tail = readFully(channel, path, size - 8, 8)
       val length = ByteBuffer.wrap(tail).order(ByteOrder.LITTLE_ENDIAN).getInt
       val start = size - 8 - length
-      val meta = Util.readFileMetaData(new ByteArrayInputStream(readFully(channel, path, start, length)))
+      val footer = readFully(channel, path, start, length)
+      val meta = Util.readFileMetaData(new ByteArrayInputStream(footer))
       var changed = false
       meta.getRow_groups.forEach { group =>
         group.getColumns.forEach { chunk =>
@@ -388,16 +391,17 @@ object ParquetWriter {
           }
         }
       }
-      if (changed) {
+      val back = if (!changed) footer else {
         val out = new ByteArrayOutputStream(length)
         Util.writeFileMetaData(meta, out)
         if (out.size != length) throw new IllegalStateException(
           s"the footer of '$path' with its encodings in order is ${out.size} bytes, not its ${length}")
-        val bytes = ByteBuffer.wrap(out.toByteArray)
-        var at = start
-        try while (bytes.hasRemaining) at += channel.write(bytes, at)
-        catch { case e: IOException => throw IoDoor.failed(IoDoor.Op.Write, path, e) }
+        out.toByteArray
       }
+      val bytes = ByteBuffer.wrap(back)
+      var at = start
+      try while (bytes.hasRemaining) at += channel.write(bytes, at)
+      catch { case e: IOException => throw IoDoor.failed(IoDoor.Op.Write, path, e) }
     } finally channel.close()
   }
 

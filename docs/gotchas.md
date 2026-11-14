@@ -3607,6 +3607,24 @@ it: the deletion is all there is to do, and it failed.
   the others. Found by the Nth-operation loop at `job.json`'s create.
   `DataJobTest.aWriteBesideTheOutputsThatFailsIsAWarning`; the DAG fuzzer's
   fault cases hold a fault that fails no task to one such warning.
+- **A parquet write made one write fewer in some JVMs.** The writer reads
+  back the footer parquet-mr wrote to list each chunk's encodings in the
+  format's order (plans/testing/25), and wrote it back only when
+  parquet-mr's `HashSet` had listed them out of that order. The `HashSet`'s
+  order follows the enum constants' identity hashes, so in a JVM whose
+  hashes listed every chunk's in order each file took one write fewer: of
+  four child JVMs running the loop's job, one made 1,198 operations and
+  three 1,239, the 41 parquet files (spill files among them) the same bytes
+  in each. A halt the loop aimed at the last operations of one JVM's count
+  never came in another (the first two nightly blocks, seeds 26111553 and
+  26111534), and a seed kept in `regressions.seeds` could fail another
+  operation in the JVM that replays it. The footer is written back in order
+  or not now, so a write makes the same file operations in every JVM, as it
+  writes the same bytes: eight child JVMs made 1,239 operations each. Found
+  by the loop's campaign; JFR's file-write events, recorded in four
+  children, named the files. `ParquetRoundtripTest.theFooterIsWrittenBackInOrderOrNot`;
+  the loop's `theLoopReachesEveryKindOfOperation` holds a child JVM's count
+  of each kind to its own JVM's.
 - **Nothing is synced, so a committed run survives a killed process and not
   a power cut** (held for the user, decision 1). No code calls `force`: a
   part's bytes and a record's are in the page cache when the record's rename

@@ -1178,10 +1178,11 @@ Both directions skip the `Group`/`SimpleGroup` row-object model that
   `ParquetFileWriter`, which writes them, their column and offset indexes and
   the footer. `finish` then lists each chunk's encodings in that footer in the
   format's order of their numbers (`ParquetWriter.orderEncodings`, written
-  where it lies, its length unchanged): parquet-mr gathers them in a
-  `HashSet`, whose order follows its enum constants' identity hashes and so
-  differed from one JVM to the next, and the same rows, options and threads
-  now write the same bytes (decision 1 of plans/testing/25). `ParquetWriter.write` encodes on the calling thread: a part
+  back where it lies, its length unchanged, in order or not): parquet-mr
+  gathers them in a `HashSet`, whose order follows its enum constants'
+  identity hashes and so differed from one JVM to the next, and the same
+  rows, options and threads now write the same bytes (decision 1 of
+  plans/testing/25) with the same file operations (plans/testing/26). `ParquetWriter.write` encodes on the calling thread: a part
   file of `writePartitioned`, several written at once, and a spill file.
   `writeSliced` encodes one file on several threads: the calling thread cuts
   the rows into slices of `SliceGroups` (4; a test gives another) row groups' worth as

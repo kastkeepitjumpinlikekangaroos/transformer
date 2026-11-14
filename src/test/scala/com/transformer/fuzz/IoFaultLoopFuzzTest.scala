@@ -57,12 +57,20 @@ class IoFaultLoopFuzzTest {
       Props.seedShareOr(DefaultHaltedSeeds, 2))(Loop.halted)
 
   /** The loop is a loop: two counts of the job's operations agree, so the
-    * Nth is one operation, and the job makes every kind of operation the
-    * fault form counts. */
+    * Nth is one operation, and a child JVM's run makes the same operations
+    * but for its spill directory, so the Nth is the same operation in every
+    * JVM; and the job makes every kind of operation the fault form counts. */
   @Test def theLoopReachesEveryKindOfOperation(): Unit = {
     assertEquals("two counts of the job's operations", Loop.total, Loop.count())
     val kinds = Loop.kinds
     IoDoor.Op.Counted.foreach(op => assertTrue(s"no ${op.name} in the job: $kinds", kinds.getOrElse(op, 0) > 0))
+    // A child JVM makes the spill root and its own directory under it, and
+    // lists the root for those dead JVMs left. A parquet file's footer
+    // written back only out of order had a child make 41 writes fewer where
+    // parquet-mr's order was the format's (plans/testing/26).
+    val ownSpillDirectory = Map[IoDoor.Op, Int](IoDoor.Op.MakeDirectory -> 2, IoDoor.Op.List -> 1)
+    assertEquals("a child JVM's operations of each kind",
+      kinds.map { case (op, n) => op -> (n + ownSpillDirectory.getOrElse(op, 0)) }, Loop.childKinds)
     println(s"[io-fault] the job makes ${Loop.total} operations: $kinds; a child JVM ${Loop.childTotal}")
   }
 }
@@ -128,14 +136,28 @@ object IoFaultLoopFuzzTest {
     def total: Int = counted._1
     def kinds: Map[IoDoor.Op, Int] = counted._2
 
+    /** What the counting child printed. */
+    var childLog: String = ""
+
     /** The operations a child JVM's run makes, from its start: it makes the
       * JVM's spill directory too. */
     lazy val childTotal: Int = {
       val out = fresh("child-count")
       IoLoopJob.job(in, out).run()
       val log = runChild(out, Faults.Arming(Faults.Io, Int.MaxValue, Faults.Action.Halt))
+      childLog = log
       val counted = """\[io-loop\] operations (\d+)""".r.findFirstMatchIn(log).map(_.group(1).toInt)
       counted.getOrElse(throw new AssertionError(s"the child counted nothing:\n$log"))
+    }
+
+    /** The counting child's operations of each kind, as it printed them. */
+    def childKinds: Map[IoDoor.Op, Int] = {
+      val _ = childTotal
+      val line = childLog.linesIterator.find(_.startsWith("[io-loop] operations")).getOrElse("")
+      """\((\w+),(\d+)\)""".r.findAllMatchIn(line).map { m =>
+        IoDoor.Op.Counted.find(_.toString == m.group(1)).getOrElse(
+          throw new AssertionError(s"no kind ${m.group(1)}: $line")) -> m.group(2).toInt
+      }.toMap
     }
 
     /** The action of the case running. */
@@ -170,7 +192,11 @@ object IoFaultLoopFuzzTest {
       val out = fresh("halted")
       IoLoopJob.job(in, out).run()
       val log = runChild(out, c.arming)
-      assertTrue(s"$c: the child did not halt:\n$log", log.contains("[io-loop] exit " + Faults.HaltStatus))
+      // A child that ends without halting made fewer operations than the
+      // counting child: its operations by kind, beside the counting child's,
+      // say which.
+      assertTrue(s"$c: the child did not halt (the counting child: $childLog):\n$log",
+        log.contains("[io-loop] exit " + Faults.HaltStatus))
       assertDirectoriesSayWhatTheyHold(out, s"after a halt at $c")
       assertRerunIsClean(out, s"the rerun after a halt at $c")
     }
@@ -181,9 +207,9 @@ object IoFaultLoopFuzzTest {
       val javaBin = Paths.get(System.getProperty("java.home"), "bin", "java").toString
       val log = Files.createTempFile(root, "child-", ".log")
       val spill = Files.createDirectories(fresh("child-spill"))
-      // A serial pool, as this JVM's: on the default pool two children's runs
-      // of the job made 1,239 and 1,198 operations, so the Nth was no one
-      // operation (the first nightly block, seed 26111553).
+      // A serial pool, as this JVM's, so the Nth operation is one operation:
+      // on a pool of threads, the operations of partitions run at once come
+      // in the order the threads reach them.
       val child = new ProcessBuilder(javaBin, "-cp", System.getProperty("java.class.path"),
         s"-D${Settings.Fault.property}=$arming", s"-D${Settings.SpillDir.property}=$spill",
         s"-D${Settings.Parallelism.property}=1", IoLoopJob.getClass.getName.stripSuffix("$"), in.toString, out.toString)
@@ -297,8 +323,9 @@ object IoFaultLoopFuzzTest {
   * `sorted`, a sort, to CSV; `regions`, a DISTINCT, to CSV; and `job.json`.
   *
   * Also the main a child JVM runs it through: `IoLoopJob <in> <out>`. It
-  * prints how many operations the door made, then exits 0, whatever the
-  * job's verdict, unless an armed halt stopped it first.
+  * prints how many operations the door made, in all and of each kind, then
+  * exits 0, whatever the job's verdict, unless an armed halt stopped it
+  * first.
   */
 object IoLoopJob {
 
@@ -367,7 +394,7 @@ object IoLoopJob {
 
   def main(args: Array[String]): Unit = {
     val _ = job(Paths.get(args(0)), Paths.get(args(1))).run()
-    println(s"[io-loop] operations ${Faults.reached}")
+    println(s"[io-loop] operations ${Faults.reached}, ${Faults.ioKinds.toSeq.sortBy(_._1.name).mkString(" ")}")
     System.exit(0)
   }
 }

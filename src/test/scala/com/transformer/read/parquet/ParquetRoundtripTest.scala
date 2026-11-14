@@ -650,6 +650,41 @@ class ParquetRoundtripTest {
     }
   }
 
+  /** A write makes the same file operations in every JVM, as it writes the
+    * same bytes (plans/testing/26, found by the Nth-operation loop's campaign
+    * at seeds 26111553 and 26111534): the footer, read back to list each
+    * chunk's encodings in the format's order, was written back only when
+    * parquet-mr's `HashSet` had listed them out of it, so in a JVM whose
+    * identity hashes listed them in order a file took one write fewer, and a
+    * job's Nth operation was another operation there. The footer is written
+    * back in order or not: a write ends with that write and the commit, for a
+    * file of no row group, whose footer lists no encodings, and for one of
+    * rows. */
+  @Test def theFooterIsWrittenBackInOrderOrNot(): Unit = {
+    import IoDoor.Op._
+    val schema = Schema(Field("k", DataType.IntType), Field("s", DataType.StringType))
+    val target = Files.createTempDirectory("pq-footer-back-").resolve("t.parquet")
+    def lastOperations(batches: () => Iterator[ColumnarBatch]): Seq[IoDoor.Op] = {
+      def write(): Unit = { val _ = TParquetWriter.writeAll(target, schema, batches()) }
+      Faults.arm(Faults.Arming(Faults.Io, Int.MaxValue, Faults.Action.Throw))
+      val total = try { write(); Faults.reached } finally Faults.disarm()
+      Files.delete(target)
+      (total - 4 to total).map { n =>
+        Faults.arm(Faults.Arming(Faults.Io, n, Faults.Action.Throw))
+        try {
+          val _ = assertThrows(classOf[Exception], () => write())
+          Faults.ioHit.map(_.op).orNull
+        } finally Faults.disarm()
+      }
+    }
+    // The staged file opened again, its last 8 bytes and its footer read, the
+    // footer written back, and the file renamed to its name.
+    val ending = Seq(Create, Read, Read, Write, Rename)
+    assertEquals("a file of no row group", ending, lastOperations(() => Iterator.empty))
+    assertEquals("a file of rows", ending,
+      lastOperations(() => Iterator(makeBatch(schema, (0 until 100).map(i => Seq(i, s"v${i % 3}"))))))
+  }
+
   /** A partition whose batches hold no rows writes no part, as one with no
     * batch writes none (plans/testing/25, found by its property at seed 1):
     * a part was opened at a partition's first batch, rows or none, so a
