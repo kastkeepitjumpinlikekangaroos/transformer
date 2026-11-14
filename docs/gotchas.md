@@ -3558,6 +3558,15 @@ the engine where the machine fails it: a file operation, the heap, a signal.
   reads and writes on its channels say theirs the same way (W3).
   `job:file_failure_test`, each case the real condition (a permission, a file
   where a directory goes).
+- **A CSV file whose text could not be read named no file.** A schema is
+  inferred from a file's decoded text, and a file a range cannot cut is read
+  whole the same way, through a stream; a read of it that failed said
+  `Input/output error` and nothing more, the warning of an input that then
+  failed to load too. `CsvReader.naming`, which already named the line of
+  bytes no charset holds, says such a read as the door does now (`cannot read
+  <file>: input/output error`). Found by plans/testing/26's Nth-operation loop, at a
+  read of a CSV input as it loaded. `CsvReaderTest.aReadThatFailsNamesTheFile`
+  fails every read the reader makes in turn.
 
 ## What the engine-against-engine checks could not see (2026-11-14)
 

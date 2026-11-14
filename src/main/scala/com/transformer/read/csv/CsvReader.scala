@@ -216,12 +216,15 @@ object CsvReader {
   }
 
   /** Run `body` over `file`, naming the line of any bytes in it that are no
-    * text in the charset. */
+    * text in the charset, and saying a read of it that failed as the file
+    * door says one ([[IoDoor.failed]]): the decoded text is read through a
+    * stream, whose failure named no file. */
   private[csv] def naming[A](file: Path, options: CsvOptions)(body: => A): A =
     try body
     catch {
       case _: CsvRowParser.InvalidText => throw new IllegalArgumentException(
         s"CSV file '$file' line ${lineOfInvalidText(file, options.charset)} is not valid ${options.charset.name}")
+      case e: IOException => throw IoDoor.failed(IoDoor.Op.Read, file, e)
     }
 
   /** The line of `file` that its first byte sequence with no text in

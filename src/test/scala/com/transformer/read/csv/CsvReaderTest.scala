@@ -36,6 +36,36 @@ class CsvReaderTest {
     out
   }
 
+  /** Each read a CSV file's reader makes that fails says the file, as the
+    * file door says a failure (plans/testing/26): the text a schema is
+    * inferred from is read through a stream, whose failure said
+    * `Input/output error` and nothing more. Every operation the read makes
+    * fails in turn (`transformer.fault=io`). */
+  @Test def aReadThatFailsNamesTheFile(): Unit = {
+    val p = tmpCsv("failing.csv", "id,name\n" + (1 to 3000).map(i => s"$i,name $i").mkString("\n") + "\n")
+    def read(): Unit = {
+      val r = CsvReader.fromPath(p.toString, CsvOptions())
+      (0 until r.numPartitions).foreach { i =>
+        val it = r.readPartition(i)
+        try it.foreach(_ => ()) finally Closing.close(it)
+      }
+    }
+    Faults.arm(Faults.Arming(Faults.Io, Int.MaxValue, Faults.Action.Throw))
+    val total = try { read(); Faults.reached } finally Faults.disarm()
+    var reads = 0
+    (1 to total).foreach { n =>
+      Faults.arm(Faults.Arming(Faults.Io, n, Faults.Action.Throw))
+      try {
+        val e = assertThrows(classOf[Exception], () => read())
+        if (Faults.ioHit.exists(_.op == IoDoor.Op.Read)) {
+          reads += 1
+          assertEquals(s"the read at operation $n", s"cannot read $p: input/output error", e.getMessage)
+        }
+      } finally Faults.disarm()
+    }
+    assertTrue(s"no read among $total operations", reads > 0)
+  }
+
   @Test def inferSchemaIntAndString(): Unit = {
     val p = tmpCsv("data.csv", "id,name\n1,alice\n2,bob\n3,charlie\n")
     val r = CsvReader.fromPath(p.toString, CsvOptions())
