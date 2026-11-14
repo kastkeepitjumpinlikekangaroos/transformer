@@ -10,13 +10,13 @@ import org.apache.parquet.format.Util
 import org.apache.parquet.hadoop.{CodecFactory, ColumnChunkPageWriteStore, ParquetFileWriter}
 import org.apache.parquet.hadoop.ParquetWriter.DEFAULT_PAGE_SIZE
 import org.apache.parquet.hadoop.metadata.CompressionCodecName
-import org.apache.parquet.io.LocalOutputFile
+import org.apache.parquet.io.{OutputFile, PositionOutputStream}
 import org.apache.parquet.schema.MessageType
 
-import java.io.{ByteArrayInputStream, ByteArrayOutputStream}
+import java.io.{BufferedOutputStream, ByteArrayInputStream, ByteArrayOutputStream}
 import java.nio.{ByteBuffer, ByteOrder}
-import java.nio.channels.FileChannel
-import java.nio.file.{Files, Path, StandardCopyOption, StandardOpenOption}
+import java.nio.channels.{Channels, FileChannel}
+import java.nio.file.Path
 import java.util.Locale
 import java.util.concurrent.Callable
 import scala.collection.mutable.ArrayBuffer
@@ -53,7 +53,7 @@ final class ParquetWriter(target: Path, schema: Schema, options: Map[String, Str
 
   private val tmp: Path = {
     val parent = target.getParent
-    if (parent != null) Files.createDirectories(parent)
+    if (parent != null) { val _ = IoDoor.createDirectories(parent) }
     val name = s".${target.getFileName.toString}.${System.nanoTime()}.tmp.parquet"
     if (parent != null) parent.resolve(name) else Path.of(name)
   }
@@ -84,7 +84,7 @@ final class ParquetWriter(target: Path, schema: Schema, options: Map[String, Str
   private val props: ParquetProperties = pages.properties
 
   private val file: ParquetFileWriter = {
-    val f = new ParquetFileWriter(new LocalOutputFile(tmp), messageType, ParquetFileWriter.Mode.CREATE, rowGroupSize,
+    val f = new ParquetFileWriter(new ParquetWriter.StagedFile(tmp), messageType, ParquetFileWriter.Mode.CREATE, rowGroupSize,
       org.apache.parquet.hadoop.ParquetWriter.MAX_PADDING_SIZE_DEFAULT, null, props)
     try f.start() catch { case e: Throwable => try f.close() catch { case _: Throwable => () }; throw e }
     f
@@ -245,7 +245,7 @@ final class ParquetWriter(target: Path, schema: Schema, options: Map[String, Str
 
   /** Rename the finished file to the target path, atomically. */
   def commit(): Unit = {
-    Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+    IoDoor.rename(tmp, target)
     committed = true
   }
 
@@ -261,8 +261,8 @@ final class ParquetWriter(target: Path, schema: Schema, options: Map[String, Str
     if (group != null) { try group.release() catch { case _: Throwable => () }; group = null }
     if (!ended) { try file.close() catch { case _: Throwable => () }; ended = true }
     LeakAudit.closed(this)
-    try Files.deleteIfExists(tmp) catch { case _: Throwable => () }
-    if (committed) try Files.deleteIfExists(target) catch { case _: Throwable => () }
+    try IoDoor.deleteIfExists(tmp) catch { case _: Throwable => () }
+    if (committed) try IoDoor.deleteIfExists(target) catch { case _: Throwable => () }
     ()
   }
 }
@@ -309,13 +309,37 @@ object ParquetWriter {
     * reads its codec settings from. Built once: a writer copies it, which
     * clones its properties rather than parsing Hadoop's default resources
     * again, a millisecond or two a file. Files are written through `java.nio`
-    * (parquet-mr's `LocalOutputFile`), so no Hadoop file system is involved,
+    * ([[StagedFile]]), so no Hadoop file system is involved,
     * and none writes a `.crc` sidecar beside the file: Hadoop's local file
     * system made one, and set its permissions, some 2.5 ms a file. */
   private[parquet] lazy val baseConf: Configuration = {
     val c = new Configuration()
     c.set("fs.defaultFS", "file:///")
     c
+  }
+
+  /** The staged file parquet-mr's file writer writes, opened through the
+    * door ([[IoDoor]]): the stream parquet-mr's own `LocalOutputFile` makes, a
+    * 4 KiB buffer over the file's channel counting the bytes written, so the
+    * bytes and the calls that write them are its. */
+  private[parquet] final class StagedFile(path: Path) extends OutputFile {
+    def create(blockSizeHint: Long): PositionOutputStream = new StagedStream(IoDoor.create(path, replace = false))
+    def createOrOverwrite(blockSizeHint: Long): PositionOutputStream =
+      new StagedStream(IoDoor.create(path, replace = true))
+    def supportsBlockSize(): Boolean = false
+    def defaultBlockSize(): Long = -1L
+    override def getPath: String = path.toString
+  }
+
+  private final class StagedStream(channel: FileChannel) extends PositionOutputStream {
+    private val out = new BufferedOutputStream(Channels.newOutputStream(channel), 4096)
+    private var pos = 0L
+    def getPos: Long = pos
+    def write(b: Int): Unit = { pos += 1; out.write(b) }
+    override def write(b: Array[Byte]): Unit = { pos += b.length; out.write(b) }
+    override def write(b: Array[Byte], off: Int, len: Int): Unit = { pos += len; out.write(b, off, len) }
+    override def flush(): Unit = out.flush()
+    override def close(): Unit = try out.flush() finally out.close()
   }
 
   /** List each column chunk's encodings in the footer of the file at `path`
@@ -327,7 +351,7 @@ object ParquetWriter {
     * footer keeps its length and is written again where it lies; a footer
     * already in order is left as it is. */
   private[parquet] def orderEncodings(path: Path): Unit = {
-    val channel = FileChannel.open(path, StandardOpenOption.READ, StandardOpenOption.WRITE)
+    val channel = IoDoor.openForUpdate(path)
     try {
       val size = channel.size
       val tail = readFully(channel, size - 8, 8)
@@ -522,7 +546,7 @@ object ParquetWriter {
     // rather than in the first partition with a row to write: an empty result
     // would otherwise succeed where any other fails.
     val _ = ParquetSchema.toMessageType(schema)
-    Files.createDirectories(targetDir)
+    val _ = IoDoor.createDirectories(targetDir)
     val n = partitions.length
     if (n == 0) return WrittenParts(Vector.empty, 0L)
     // Cap concurrency for parquet: each in-flight writer holds a row-group buffer

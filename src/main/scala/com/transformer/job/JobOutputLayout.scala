@@ -1,8 +1,9 @@
 package com.transformer.job
 
+import com.transformer.core.IoDoor
+
 import java.nio.file.{Files, Path}
 import scala.collection.mutable
-import scala.jdk.CollectionConverters._
 import scala.util.control.NonFatal
 
 /** What kind of run-output layout a directory holds. The GUI uses
@@ -49,18 +50,15 @@ object JobOutputLayout {
       }
     } else {
       val runs = mutable.ArrayBuffer.empty[(Path, JobRunRecord)]
-      val stream = Files.list(dir)
-      try {
-        stream.iterator().asScala.foreach { sub =>
-          if (Files.isDirectory(sub)) {
-            val j = sub.resolve("job.json")
-            if (Files.isRegularFile(j)) {
-              try JobRunRecord.read(j).foreach(rec => runs += sub -> rec)
-              catch { case NonFatal(_) => () }
-            }
+      IoDoor.list(dir).foreach { sub =>
+        if (Files.isDirectory(sub)) {
+          val j = sub.resolve("job.json")
+          if (Files.isRegularFile(j)) {
+            try JobRunRecord.read(j).foreach(rec => runs += sub -> rec)
+            catch { case NonFatal(_) => () }
           }
         }
-      } finally stream.close()
+      }
       // The whole instant, not its milliseconds: two runs can finish inside one
       // millisecond, and a tie would fall back to the directory's listing order.
       if (runs.isEmpty) Empty

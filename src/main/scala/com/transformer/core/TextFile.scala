@@ -3,7 +3,7 @@ package com.transformer.core
 import java.io.InputStream
 import java.nio.{ByteBuffer, CharBuffer}
 import java.nio.charset.{CodingErrorAction, StandardCharsets}
-import java.nio.file.{Files, Path}
+import java.nio.file.Path
 import java.util.Locale
 
 /** The one door a text file the product is given is read by, as UTF-8: a
@@ -24,7 +24,7 @@ object TextFile {
 
   /** `file`'s text, its byte-order mark skipped; bytes that are not UTF-8
     * throw, naming the file and where. */
-  def read(file: Path): String = decode(Files.readAllBytes(file), file.toString)
+  def read(file: Path): String = decode(IoDoor.readAllBytes(file), file.toString)
 
   /** All of `in` as text by the same rule, `source` naming it in a refusal
     * (`standard input`). */

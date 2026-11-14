@@ -20,7 +20,7 @@ import org.apache.parquet.schema.MessageType
 import java.io.EOFException
 import java.nio.ByteBuffer
 import java.nio.channels.{ClosedByInterruptException, FileChannel}
-import java.nio.file.{Files, Path, StandardOpenOption}
+import java.nio.file.{Files, Path}
 import java.util.concurrent.Callable
 import scala.collection.mutable
 import scala.jdk.CollectionConverters._
@@ -1096,7 +1096,7 @@ private[parquet] final class LocalParquetFile(val path: Path) extends InputFile 
 
   def getLength: Long = size
 
-  def newStream(): SeekableInputStream = new LocalParquetFile.Stream(FileChannel.open(path, StandardOpenOption.READ), path, this)
+  def newStream(): SeekableInputStream = new LocalParquetFile.Stream(IoDoor.openRead(path), path, this)
 
   /** The page check the next row group read through this file's stream
     * runs on the bytes it reads ([[ParquetReader.PageCheck]]), set by the
@@ -1105,7 +1105,7 @@ private[parquet] final class LocalParquetFile(val path: Path) extends InputFile 
 
   /** Walk `check`'s pages in the file itself. */
   private[parquet] def walk(check: ParquetReader.PageCheck): Unit = {
-    val channel = FileChannel.open(path, StandardOpenOption.READ)
+    val channel = IoDoor.openRead(path)
     try check.run(channel) finally channel.close()
   }
 

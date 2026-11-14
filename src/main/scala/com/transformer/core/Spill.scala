@@ -3,7 +3,6 @@ package com.transformer.core
 import java.io.IOException
 import java.nio.file.{Files, Path, Paths}
 import java.util.concurrent.atomic.AtomicLong
-import scala.jdk.CollectionConverters._
 
 /** Shared spill infrastructure: temp-dir lifecycle and per-batch heap-byte
   * estimation. Operators that opt into spill ([[ExecutionOptions.spillEnabled]])
@@ -58,11 +57,11 @@ object Spill {
     * temp directory among them. */
   lazy val rootDir: Path = {
     val base = baseDir
-    Files.createDirectories(base)
+    val _ = IoDoor.createDirectories(base)
     val pid = ProcessHandle.current().pid()
     val suffix = java.lang.Long.toHexString(System.nanoTime() & 0xFFFFFFFFL)
     val p = base.resolve(s"jvm-$pid-$suffix")
-    Files.createDirectories(p)
+    val _ = IoDoor.createDirectories(p)
     // Under the audit its exit hook deletes the directory, once it has looked
     // for what was left in it: two hooks run at once.
     if (!LeakAudit.enabled) Runtime.getRuntime.addShutdownHook(new Thread(new Runnable {
@@ -85,10 +84,7 @@ object Spill {
   def operatorDirsLeft: Seq[Path] = {
     val root = made
     if (root == null || !Files.isDirectory(root)) Nil
-    else {
-      val s = Files.list(root)
-      try s.iterator().asScala.toVector.sortBy(_.toString) finally s.close()
-    }
+    else IoDoor.list(root).sortBy(_.toString)
   }
 
   /** Delete this JVM's spill directory: the audit's exit hook, in place of
@@ -113,7 +109,7 @@ object Spill {
     val suffix = java.lang.Long.toHexString(System.nanoTime() & 0xFFFFFFFFL)
     val name = s"${sanitize(operatorTag)}-$pid-$id-$suffix"
     val dir = rootDir.resolve(name)
-    Files.createDirectories(dir)
+    val _ = IoDoor.createDirectories(dir)
     val opened = new OperatorSpillDir(dir)
     LeakAudit.opened(opened, s"the spill directory '$dir'")
     opened
@@ -210,29 +206,19 @@ object Spill {
   private[core] def cleanupStaleRoots(base: Path, currentName: String): Unit = {
     if (base == null || !Files.isDirectory(base)) return
     try {
-      val stream = Files.list(base)
-      try {
-        stream.iterator().asScala.foreach { p =>
-          val name = p.getFileName.toString
-          if (name != currentName && Files.isDirectory(p)) StaleName.unapplySeq(name).foreach { groups =>
-            val pid = groups.head.toLongOption
-            if (pid.exists(id => !ProcessHandle.of(id).isPresent))
-              try deleteRecursively(p) catch { case _: Throwable => () }
-          }
+      IoDoor.list(base).foreach { p =>
+        val name = p.getFileName.toString
+        if (name != currentName && Files.isDirectory(p)) StaleName.unapplySeq(name).foreach { groups =>
+          val pid = groups.head.toLongOption
+          if (pid.exists(id => !ProcessHandle.of(id).isPresent))
+            try deleteRecursively(p) catch { case _: Throwable => () }
         }
-      } finally stream.close()
+      }
     } catch { case _: IOException => () }
   }
 
 
-  private[core] def deleteRecursively(p: Path): Unit = {
-    if (!Files.exists(p)) return
-    if (Files.isDirectory(p)) {
-      val stream = Files.list(p)
-      try stream.iterator().asScala.foreach(deleteRecursively) finally stream.close()
-    }
-    try Files.deleteIfExists(p) catch { case _: IOException => () }
-  }
+  private[core] def deleteRecursively(p: Path): Unit = IoDoor.deleteTree(p)
 
   private def sanitize(tag: String): String = {
     val sb = new java.lang.StringBuilder(tag.length)

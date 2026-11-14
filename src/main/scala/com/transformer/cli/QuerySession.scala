@@ -2,7 +2,7 @@ package com.transformer.cli
 
 import com.transformer.cli.SqlScript.{Piece, Statement}
 import com.transformer.core.{Catalog, CatalogView, ColumnarBatch, DataType, ExecutedQuery, ExecutionOptions,
-  OptionValues, ParallelDrain, PathScheme, QueryStoppedException, Schema, TextFile}
+  IoDoor, OptionValues, ParallelDrain, PathScheme, QueryStoppedException, Schema, TextFile}
 import com.transformer.gui.{JobSession, RunState, ViewKind}
 import com.transformer.job.{InputFilePath, InputResolver, TaskDag, TaskRunRecord}
 import com.transformer.read.csv.PathGlob
@@ -469,7 +469,7 @@ final class QuerySession {
       (written.rows, written.files.size)
     } catch {
       case t: Throwable =>
-        made.foreach(d => try Files.deleteIfExists(d) catch { case NonFatal(_) => () })
+        made.foreach(d => try IoDoor.deleteIfExists(d) catch { case NonFatal(_) => () })
         // The writer gives the first failure in partition order, which can be
         // a partition stopped by another's failure: that failure is said.
         val real = (0 until n).iterator.map(failures.get).find(f => f != null && !ParallelDrain.isStop(f))
@@ -482,9 +482,7 @@ final class QuerySession {
     if (Files.exists(target)) {
       if (!Files.isDirectory(target)) throw new IllegalArgumentException(
         s"$path is a file; COPY TO with $PerPartitionKey true writes a directory of part files")
-      val entries = Files.list(target)
-      val empty = try !entries.iterator.hasNext finally entries.close()
-      if (!empty) throw new IllegalArgumentException(
+      if (IoDoor.list(target).nonEmpty) throw new IllegalArgumentException(
         s"$path is a directory that holds files; COPY TO with $PerPartitionKey true writes its part files into " +
           "a new directory or an empty one")
     }

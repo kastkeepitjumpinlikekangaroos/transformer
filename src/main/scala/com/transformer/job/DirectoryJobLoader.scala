@@ -1,11 +1,10 @@
 package com.transformer.job
 
-import com.transformer.core.{Json, JsonObject, PathScheme, TextFile}
+import com.transformer.core.{IoDoor, Json, JsonObject, PathScheme, TextFile}
 import com.transformer.read.csv.PathGlob
 import com.transformer.temporal.TemporalVariables
 
 import java.nio.file.{Files, InvalidPathException, Path}
-import scala.jdk.CollectionConverters._
 
 /** Loads a [[DataJob]] from a directory tree — a DBT-style layout where each input
   * and each transformed table is its own subdirectory.
@@ -235,23 +234,11 @@ object DirectoryJobLoader {
     }
   }
 
-  private def listDirsSorted(dir: Path): Seq[Path] = {
-    val stream = Files.list(dir)
-    try {
-      stream.iterator().asScala.toVector
-        .filter(Files.isDirectory(_))
-        .sortBy(_.getFileName.toString)
-    } finally stream.close()
-  }
+  private def listDirsSorted(dir: Path): Seq[Path] =
+    IoDoor.list(dir).filter(Files.isDirectory(_)).sortBy(_.getFileName.toString)
 
-  private def listFilesSorted(dir: Path): Seq[Path] = {
-    val stream = Files.list(dir)
-    try {
-      stream.iterator().asScala.toVector
-        .filter(Files.isRegularFile(_))
-        .sortBy(_.getFileName.toString)
-    } finally stream.close()
-  }
+  private def listFilesSorted(dir: Path): Seq[Path] =
+    IoDoor.list(dir).filter(Files.isRegularFile(_)).sortBy(_.getFileName.toString)
 
   /** `p`, an input's path as its config wrote it, joined to the job
     * directory when relative; one with a scheme is as it is. Whether it is relative is asked of the part

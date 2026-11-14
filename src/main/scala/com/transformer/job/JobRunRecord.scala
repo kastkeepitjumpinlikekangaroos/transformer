@@ -1,8 +1,8 @@
 package com.transformer.job
 
-import com.transformer.core.{Json, JsonArray, JsonNull, JsonValue, TextFile}
+import com.transformer.core.{IoDoor, Json, JsonArray, JsonNull, JsonValue, TextFile}
 
-import java.nio.file.{Files, Path, StandardCopyOption}
+import java.nio.file.{Files, Path}
 import java.time.Instant
 import scala.util.control.NonFatal
 
@@ -95,16 +95,8 @@ object JobRunRecord {
     * doesn't already exist. */
   def write(file: Path, record: JobRunRecord): Unit = {
     val parent = file.getParent
-    if (parent != null && !Files.isDirectory(parent)) Files.createDirectories(parent)
-    val text = serialize(record)
-    val tmp = file.resolveSibling(file.getFileName.toString + ".tmp")
-    Files.writeString(tmp, text)
-    try {
-      Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-    } catch {
-      case _: java.nio.file.AtomicMoveNotSupportedException =>
-        Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING)
-    }
+    if (parent != null && !Files.isDirectory(parent)) { val _ = IoDoor.createDirectories(parent) }
+    IoDoor.replace(file, serialize(record))
   }
 
   /** Read `file`. Returns None for a missing record, a malformed one, and

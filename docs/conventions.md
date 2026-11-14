@@ -363,6 +363,22 @@ specific traps.
   `readAllBytes`, `InputStream.readAllBytes`, `InputStreamReader`,
   `FileReader` or `scala.io.Source` but there, and in the CSV reader, which
   decodes an input in the charset its options name.
+- **A file is opened, listed, made, renamed or deleted through
+  `core/IoDoor`.** Every such operation of the product goes through the door,
+  which counts it: `openRead`, `inputStream` and `readAllBytes` to read;
+  `create`, `outputStream` and `openForUpdate` to write; `replace` for a file
+  written whole in one rename (a run record, a job's own files);
+  `createDirectories`, `list`, `walk`, `rename`, `renameReplacing`,
+  `deleteIfExists` and `deleteTree`. The door routes the open, not the bytes:
+  it hands back the channel or the stream, and the reads and writes are the
+  caller's. parquet-mr's file writer writes through `ParquetWriter.StagedFile`,
+  whose stream the door opens. Asking about a file (`exists`, `isDirectory`,
+  `size`) is no operation and goes straight to `Files`. Rule R13 of
+  `bytecode_rules_test` holds every module to no `Files` call that opens,
+  lists, makes, renames or deletes, no `FileChannel.open`, no `java.io` file
+  stream, `File.delete` or `mkdirs`, no `FileSystemProvider` operation and no
+  Hadoop file system or parquet-mr local or Hadoop file but in the door
+  (plans/testing/26, W1).
 - **A change of a run record's format adds a fixture generation.** Every
   writer the project has had left records a reader of today may meet, so
   `src/test/data/records/` keeps one output tree per generation of the

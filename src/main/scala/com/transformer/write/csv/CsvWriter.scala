@@ -5,7 +5,7 @@ import com.transformer.read.csv.{CsvOptions, CsvValues}
 
 import java.io.{BufferedWriter, OutputStreamWriter, Writer}
 import java.nio.charset.{Charset, CharsetEncoder, CodingErrorAction, StandardCharsets}
-import java.nio.file.{Files, Path, Paths, StandardCopyOption}
+import java.nio.file.{Path, Paths}
 import java.util.Locale
 import java.util.concurrent.Callable
 
@@ -63,7 +63,7 @@ final class CsvWriter(target: Path, schema: Schema, options: CsvWriteOptions = C
 
   private val tmp: Path = {
     val parent = target.getParent
-    if (parent != null) Files.createDirectories(parent)
+    if (parent != null) { val _ = IoDoor.createDirectories(parent) }
     val name = s".${target.getFileName.toString}.${System.nanoTime()}.tmp"
     if (parent != null) parent.resolve(name) else Paths.get(name)
   }
@@ -71,7 +71,7 @@ final class CsvWriter(target: Path, schema: Schema, options: CsvWriteOptions = C
   // A reporting encoder, so a value that slipped past the checks fails the
   // write rather than reaching the file as `?`.
   private val out = new BufferedWriter(
-    new OutputStreamWriter(Files.newOutputStream(tmp), CsvWriter.reportingEncoder(options.charset)))
+    new OutputStreamWriter(IoDoor.outputStream(tmp), CsvWriter.reportingEncoder(options.charset)))
   LeakAudit.opened(this, s"the CSV file '$tmp', being written")
 
   // The header is written here: one a charset cannot encode fails the
@@ -83,7 +83,7 @@ final class CsvWriter(target: Path, schema: Schema, options: CsvWriteOptions = C
       case e: Throwable =>
         try out.close() catch { case _: Throwable => () }
         LeakAudit.closed(this)
-        try Files.deleteIfExists(tmp) catch { case _: Throwable => () }
+        try IoDoor.deleteIfExists(tmp) catch { case _: Throwable => () }
         throw e
     }
 
@@ -102,7 +102,7 @@ final class CsvWriter(target: Path, schema: Schema, options: CsvWriteOptions = C
 
   /** Rename the finished file to the target path, atomically. */
   def commit(): Unit = {
-    Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+    IoDoor.rename(tmp, target)
     committed = true
   }
 
@@ -117,8 +117,8 @@ final class CsvWriter(target: Path, schema: Schema, options: CsvWriteOptions = C
   def abort(): Unit = {
     try out.close() catch { case _: Throwable => () }
     LeakAudit.closed(this)
-    try Files.deleteIfExists(tmp) catch { case _: Throwable => () }
-    if (committed) try Files.deleteIfExists(target) catch { case _: Throwable => () }
+    try IoDoor.deleteIfExists(tmp) catch { case _: Throwable => () }
+    if (committed) try IoDoor.deleteIfExists(target) catch { case _: Throwable => () }
     ()
   }
 }
@@ -281,7 +281,7 @@ object CsvWriter {
       partitions: IndexedSeq[Iterator[ColumnarBatch]],
       options: CsvWriteOptions = CsvWriteOptions()
   ): WrittenParts = {
-    Files.createDirectories(targetDir)
+    val _ = IoDoor.createDirectories(targetDir)
     val parts = if (partitions.isEmpty) IndexedSeq(Iterator.empty) else partitions
     val n = parts.length
     val names = Vector.tabulate(n)(i => "part-%05d.csv".formatLocal(Locale.ROOT, i))

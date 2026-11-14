@@ -1,10 +1,10 @@
 package com.transformer.read.csv
 
-import com.transformer.core.{Metamorphic, Scheduler}
+import com.transformer.core.{IoDoor, Metamorphic, Scheduler}
 
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
-import java.nio.file.{Files, Path, StandardOpenOption}
+import java.nio.file.{Files, Path}
 import java.util.concurrent.Callable
 
 /** A CSV file cut into byte ranges of whole rows, each a partition read on a
@@ -120,7 +120,7 @@ private[csv] object CsvSplit {
     // index until then.
     val leader = Array.tabulate(States)(identity)
     firstRow(RowStart) = from
-    val channel = FileChannel.open(file, StandardOpenOption.READ)
+    val channel = IoDoor.openRead(file)
     try {
       val buf = new Array[Byte](blockBytes)
       var at = from
@@ -270,7 +270,7 @@ private[csv] object CsvSplit {
 
   /** Up to the first `n` bytes of `file`. */
   private def firstBytes(file: Path, n: Int): Array[Byte] = {
-    val channel = FileChannel.open(file, StandardOpenOption.READ)
+    val channel = IoDoor.openRead(file)
     try {
       val bytes = new Array[Byte](n)
       java.util.Arrays.copyOf(bytes, readFully(channel, bytes, 0L, n))

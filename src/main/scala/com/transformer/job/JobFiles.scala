@@ -1,8 +1,8 @@
 package com.transformer.job
 
-import com.transformer.core.{Json, PathScheme}
+import com.transformer.core.{IoDoor, Json, PathScheme}
 
-import java.nio.file.{Files, Path, StandardCopyOption}
+import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters._
 import scala.util.control.NonFatal
 
@@ -68,7 +68,7 @@ object JobFiles {
       throw new IllegalArgumentException(
         s"$dir already contains inputs/ or tables/ — refusing to overwrite an existing project."
       )
-    Files.createDirectories(dir)
+    val _ = IoDoor.createDirectories(dir)
     val csv =
       "id,name,amount\n" +
         "1,alice,10.00\n" +
@@ -115,7 +115,7 @@ object JobFiles {
     val viewDir = jobDir.resolve("inputs").resolve(viewName)
     if (Files.exists(viewDir))
       throw new IllegalArgumentException(s"Input '$viewName' already exists.")
-    Files.createDirectories(viewDir)
+    val _ = IoDoor.createDirectories(viewDir)
     val target = viewDir.resolve("config.json")
     writeAtomic(target, renderInputConfig(relativizeIfUnder(jobDir, path), format, cache, options))
     target
@@ -164,7 +164,7 @@ object JobFiles {
     val viewDir = jobDir.resolve("tables").resolve(viewName)
     if (Files.exists(viewDir))
       throw new IllegalArgumentException(s"Table '$viewName' already exists.")
-    Files.createDirectories(viewDir)
+    val _ = IoDoor.createDirectories(viewDir)
     val main = viewDir.resolve("main.sql")
     writeAtomic(main, normalizeSql(sql))
     writeOutputConfigIfNeeded(viewDir, format, partitionBy, maxPartitions)
@@ -188,7 +188,7 @@ object JobFiles {
     if (!Files.isDirectory(viewDir))
       throw new IllegalArgumentException(s"Table '$viewName' does not exist.")
     val configPath = viewDir.resolve("output.json")
-    if (allDefaults(format, partitionBy, maxPartitions)) Files.deleteIfExists(configPath)
+    if (allDefaults(format, partitionBy, maxPartitions)) { val _ = IoDoor.deleteIfExists(configPath) }
     else writeAtomic(configPath, renderOutputConfig(format, partitionBy, maxPartitions))
   }
 
@@ -220,7 +220,7 @@ object JobFiles {
     if (!Files.isDirectory(tableDir))
       throw new IllegalArgumentException(s"Table '$tableViewName' does not exist.")
     val dir = tableDir.resolve("validations")
-    Files.createDirectories(dir)
+    val _ = IoDoor.createDirectories(dir)
     val target = dir.resolve(s"$validationName.sql")
     if (Files.exists(target))
       throw new IllegalArgumentException(s"Validation '$validationName' already exists.")
@@ -244,10 +244,10 @@ object JobFiles {
   def deleteValidation(jobDir: Path, tableViewName: String, validationName: String): Unit = {
     val target = jobDir.resolve("tables").resolve(tableViewName)
       .resolve("validations").resolve(s"$validationName.sql")
-    Files.deleteIfExists(target)
+    val _ = IoDoor.deleteIfExists(target)
     // Remove the validations dir if it ended up empty so the on-disk layout stays clean.
     val dir = target.getParent
-    if (Files.isDirectory(dir) && isEmpty(dir)) Files.deleteIfExists(dir)
+    if (Files.isDirectory(dir) && isEmpty(dir)) { val _ = IoDoor.deleteIfExists(dir) }
   }
 
   // ---- JSON rendering ------------------------------------------------------
@@ -325,43 +325,19 @@ ${parts.mkString(",\n")}
   /** Atomic temp-then-rename write. Mirrors [[TaskRunRecord.write]]. */
   private def writeAtomic(target: Path, content: String): Unit = {
     val parent = target.getParent
-    if (parent != null && !Files.isDirectory(parent)) Files.createDirectories(parent)
-    val tmp = parent.resolve(s".${target.getFileName.toString}.tmp")
-    Files.writeString(tmp, content)
-    try {
-      Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-    } catch {
-      case _: java.nio.file.AtomicMoveNotSupportedException =>
-        Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING)
-    }
+    if (parent != null && !Files.isDirectory(parent)) { val _ = IoDoor.createDirectories(parent) }
+    IoDoor.replace(target, content, parent.resolve(s".${target.getFileName.toString}.tmp"))
   }
 
-  private def deleteRecursively(dir: Path): Unit = {
-    if (!Files.exists(dir)) return
-    val stream = Files.walk(dir)
-    try {
-      // Delete deepest paths first so directories are empty when we get to them.
-      val all = stream.iterator().asScala.toVector
-      all.sortBy(_.getNameCount)(Ordering[Int].reverse).foreach { p =>
-        try Files.deleteIfExists(p) catch { case NonFatal(_) => () }
-      }
-    } finally stream.close()
-  }
+  private def deleteRecursively(dir: Path): Unit = IoDoor.deleteTree(dir)
 
-  private def findSingleJson(dir: Path): Option[Path] = {
-    val stream = Files.list(dir)
-    try {
-      stream.iterator().asScala.toVector
-        .filter(p => Files.isRegularFile(p) && p.getFileName.toString.endsWith(".json"))
-        .sortBy(_.getFileName.toString)
-        .headOption
-    } finally stream.close()
-  }
+  private def findSingleJson(dir: Path): Option[Path] =
+    IoDoor.list(dir)
+      .filter(p => Files.isRegularFile(p) && p.getFileName.toString.endsWith(".json"))
+      .sortBy(_.getFileName.toString)
+      .headOption
 
-  private def isEmpty(dir: Path): Boolean = {
-    val stream = Files.list(dir)
-    try !stream.iterator().hasNext finally stream.close()
-  }
+  private def isEmpty(dir: Path): Boolean = IoDoor.list(dir).isEmpty
 
   /** If `path` is an absolute path under `jobDir`, return its job-dir-relative
     * form so the on-disk config stays portable when the project is moved or

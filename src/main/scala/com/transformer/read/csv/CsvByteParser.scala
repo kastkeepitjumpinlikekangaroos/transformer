@@ -1,11 +1,10 @@
 package com.transformer.read.csv
 
-import com.transformer.core.Metamorphic
+import com.transformer.core.{IoDoor, Metamorphic}
 
 import java.nio.ByteBuffer
-import java.nio.channels.FileChannel
 import java.nio.charset.{CharacterCodingException, CodingErrorAction, StandardCharsets}
-import java.nio.file.{Path, StandardOpenOption}
+import java.nio.file.Path
 import scala.collection.mutable.ArrayBuffer
 
 /** The rows a CSV parser reads, one at a time: [[CsvRowParser]] over decoded
@@ -58,7 +57,7 @@ private[csv] final class CsvByteParser(
   import CsvByteParser._
 
   require(bufferBytes >= 1, s"a CSV parser's buffer holds 1 byte or more, not $bufferBytes")
-  private val channel = FileChannel.open(file, StandardOpenOption.READ)
+  private val channel = IoDoor.openRead(file)
   private var buf = new Array[Byte](bufferBytes)
   private var pos = 0
   private var limit = 0
@@ -431,7 +430,7 @@ private[csv] object CsvByteParser {
     * a line feed, and a carriage return no line feed follows; read `chunk`
     * bytes at a time. */
   private def breaksBefore(file: Path, at: Long, chunk: Int): Long = {
-    val channel = FileChannel.open(file, StandardOpenOption.READ)
+    val channel = IoDoor.openRead(file)
     try {
       val buf = new Array[Byte](chunk)
       var n = 0L

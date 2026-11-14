@@ -1,15 +1,13 @@
 package com.transformer.job
 
-import com.transformer.core.{CatalogView, DataType, Faults, Field, Json, JsonArray, JsonBool, JsonNumber, JsonObject, JsonString, JsonValue, MaterializedView, PathScheme, Schema, TextFile}
+import com.transformer.core.{CatalogView, DataType, Faults, Field, IoDoor, Json, JsonArray, JsonBool, JsonNumber, JsonObject, JsonString, JsonValue, MaterializedView, PathScheme, Schema, TextFile}
 import com.transformer.read.csv.{CsvOptions, CsvReader}
 import com.transformer.read.parquet.ParquetReader
 
-import java.nio.file.{FileSystem, FileSystems, Files, Path, StandardCopyOption}
+import java.nio.file.{FileSystem, FileSystems, Files, Path}
 import java.time.Instant
 import java.util.Locale
-import scala.collection.mutable
 import scala.util.control.NonFatal
-import scala.jdk.CollectionConverters._
 
 /** Per-task run record in each task's output directory: `Running` while a run
   * writes the directory, then what the run came to — Succeeded,
@@ -128,17 +126,8 @@ object TaskRunRecord {
     * — Failed/Skipped tasks may not have produced their output dir yet but
     * still need a record on disk. */
   def write(dir: Path, record: TaskRunRecord): Unit = {
-    if (!Files.isDirectory(dir)) Files.createDirectories(dir)
-    val text = serialize(record)
-    val target = dir.resolve(FileName)
-    val tmp = dir.resolve(FileName + ".tmp")
-    Files.writeString(tmp, text)
-    try {
-      Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-    } catch {
-      case _: java.nio.file.AtomicMoveNotSupportedException =>
-        Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING)
-    }
+    if (!Files.isDirectory(dir)) { val _ = IoDoor.createDirectories(dir) }
+    IoDoor.replace(dir.resolve(FileName), serialize(record))
   }
 
   /** Read `<dir>/_run.json`. Returns None for a missing record, a malformed
@@ -354,11 +343,8 @@ object TaskRunRecord {
   }
 
   /** The directories directly inside `dir`, in name order. */
-  private def subdirectories(dir: Path): Vector[Path] = {
-    val stream = Files.list(dir)
-    try stream.iterator().asScala.filter(Files.isDirectory(_)).toVector.sortBy(_.getFileName.toString)
-    finally stream.close()
-  }
+  private def subdirectories(dir: Path): Vector[Path] =
+    IoDoor.list(dir).filter(Files.isDirectory(_)).sortBy(_.getFileName.toString)
 
   /** If `dir` holds a `_run.json`, delete every other file a run writes at the
     * top level of `dir` — part files, validation samples, metrics, staged
@@ -373,20 +359,13 @@ object TaskRunRecord {
     */
   def clear(dir: Path): Boolean = {
     if (!isMarked(dir)) return false
-    val doomed = mutable.ArrayBuffer.empty[Path]
-    val stream = Files.list(dir)
-    try {
-      val it = stream.iterator()
-      while (it.hasNext) {
-        val p = it.next()
-        val n = p.getFileName.toString
-        if (n != FileName && Files.isRegularFile(p) && (n.startsWith("part-") || n.startsWith("_") || n.startsWith(".")))
-          doomed += p
-      }
-    } finally stream.close()
+    val doomed = IoDoor.list(dir).filter { p =>
+      val n = p.getFileName.toString
+      n != FileName && Files.isRegularFile(p) && (n.startsWith("part-") || n.startsWith("_") || n.startsWith("."))
+    }
     doomed.foreach { p =>
       Faults.at(Faults.ClearDelete)
-      Files.deleteIfExists(p)
+      val _ = IoDoor.deleteIfExists(p)
     }
     true
   }
@@ -404,18 +383,8 @@ object TaskRunRecord {
   /** Enumerate bare `part-*` file names in `dir`. */
   def listPartFiles(dir: Path): Seq[String] = {
     if (!Files.isDirectory(dir)) return Nil
-    val stream = Files.list(dir)
-    try {
-      val out = mutable.ArrayBuffer.empty[String]
-      val it = stream.iterator()
-      while (it.hasNext) {
-        val p = it.next()
-        val n = p.getFileName.toString
-        if (Files.isRegularFile(p) && n.startsWith("part-")) out += n
-      }
-      out.sortInPlace()
-      out.toVector
-    } finally stream.close()
+    IoDoor.list(dir).filter(p => Files.isRegularFile(p) && p.getFileName.toString.startsWith("part-"))
+      .map(_.getFileName.toString).sorted
   }
 
   /** The most characters of a validation's name a sample file name keeps, so
@@ -444,17 +413,9 @@ object TaskRunRecord {
     * in `taken`. Returns the bare file name so the caller can record it in
     * [[ValidationRecord.sampleFile]]. */
   def writeValidationSample(dir: Path, validationName: String, csv: String, taken: Set[String] = Set.empty): String = {
-    if (!Files.isDirectory(dir)) Files.createDirectories(dir)
+    if (!Files.isDirectory(dir)) { val _ = IoDoor.createDirectories(dir) }
     val name = validationSampleFileName(validationName, taken)
-    val target = dir.resolve(name)
-    val tmp = dir.resolve(name + ".tmp")
-    Files.writeString(tmp, csv)
-    try {
-      val _ = Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-    } catch {
-      case _: java.nio.file.AtomicMoveNotSupportedException =>
-        Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING)
-    }
+    IoDoor.replace(dir.resolve(name), csv)
     name
   }
 

@@ -401,12 +401,51 @@ object BytecodeRules {
       "with U+FFFD unsaid.",
     allowed = Seq(
       Allow("com.transformer.core.TextFile$", "*", "decided (plans/testing/24, decision 2 (a)): the one door"),
+      Allow("com.transformer.core.IoDoor$", "readAllBytes",
+        "the bytes TextFile.read decodes by this rule: the file door (R13, plans/testing/26) opens and reads the " +
+          "file, TextFile makes it text"),
       Allow("com.transformer.read.csv.CsvReader$", "open",
         "a CSV input is decoded in the charset its options name, every byte that is no text in it refused " +
           "(the CSV reader's own rule, csv-semantics decision 4); its rows are data, not a text file the product reads")))
 
+  val R13FileDoor: Rule = Rule("R13", "a file is opened, listed, made, renamed or deleted through the door",
+    AllModules,
+    membersInstead("java/nio/file/Files", "IoDoor", "newInputStream", "newOutputStream", "newByteChannel",
+      "newBufferedReader", "newBufferedWriter", "newDirectoryStream", "readAllBytes", "readString", "readAllLines",
+      "lines", "write", "writeString", "copy", "move", "delete", "deleteIfExists", "createDirectory",
+      "createDirectories", "createFile", "createTempFile", "createTempDirectory", "createLink", "createSymbolicLink",
+      "list", "walk", "walkFileTree", "find") ++
+      Seq(
+        member("java/nio/channels/FileChannel", "open", instead = "IoDoor.openRead, create or openForUpdate"),
+        member("java/nio/channels/AsynchronousFileChannel", "open", instead = "IoDoor"),
+        member("java/io/FileInputStream", "<init>", instead = "IoDoor.openRead or inputStream"),
+        member("java/io/FileOutputStream", "<init>", instead = "IoDoor.create or outputStream"),
+        member("java/io/RandomAccessFile", "<init>", instead = "IoDoor.openRead or openForUpdate"),
+        member("java/io/FileReader", "<init>", instead = "TextFile.read(path)"),
+        member("java/io/FileWriter", "<init>", instead = "IoDoor.outputStream"),
+        member("java/io/PrintWriter", "<init>", "(Ljava/lang/String;)V", instead = "IoDoor.outputStream"),
+        member("java/io/PrintWriter", "<init>", "(Ljava/io/File;)V", instead = "IoDoor.outputStream"),
+        member("java/io/PrintStream", "<init>", "(Ljava/lang/String;)V", instead = "IoDoor.outputStream"),
+        member("java/io/PrintStream", "<init>", "(Ljava/io/File;)V", instead = "IoDoor.outputStream")) ++
+      membersInstead("java/io/File", "IoDoor", "delete", "deleteOnExit", "mkdir", "mkdirs", "renameTo", "list",
+        "listFiles", "createNewFile", "createTempFile") ++
+      membersInstead("java/nio/file/spi/FileSystemProvider", "IoDoor", "newByteChannel", "newFileChannel",
+        "newAsynchronousFileChannel", "newInputStream", "newOutputStream", "newDirectoryStream", "delete",
+        "deleteIfExists", "copy", "move", "createDirectory") ++
+      Seq(
+        anyMember("org/apache/hadoop/fs/FileSystem", instead = "IoDoor"),
+        anyMember("org/apache/parquet/io/LocalOutputFile", instead = "ParquetWriter.StagedFile"),
+        anyMember("org/apache/parquet/io/LocalInputFile", instead = "LocalParquetFile"),
+        anyMember("org/apache/parquet/hadoop/util/HadoopOutputFile", instead = "ParquetWriter.StagedFile"),
+        anyMember("org/apache/parquet/hadoop/util/HadoopInputFile", instead = "LocalParquetFile")),
+    advice = "Every file the product opens, lists, makes, renames or deletes goes through core/IoDoor " +
+      "(plans/testing/26, W1), where the operation is counted. The door routes the open, not the bytes: it hands " +
+      "back the channel, so no read or write gains a call. Asking about a file (exists, isDirectory, size) is no " +
+      "operation, and is not banned.",
+    allowed = Seq(Allow("com.transformer.core.IoDoor$", "*", "decided (plans/testing/26, W1): the one door")))
+
   val All: Seq[Rule] = Seq(R1Locale, R1DesktopFolds, R2FloatOrder, R3FloatKeyBits, R4StringOrder, R5Clock, R6Random,
-    R7Quiet, R8Settings, R9DateDoors, R10Defaults, R11Schemes, R12TextFiles)
+    R7Quiet, R8Settings, R9DateDoors, R10Defaults, R11Schemes, R12TextFiles, R13FileDoor)
 
   // ---------------------------------------------------------------------------
   // Holding a rule

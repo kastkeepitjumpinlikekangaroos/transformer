@@ -191,6 +191,20 @@ scala_junit_test(
     ],
 )
 
+# The file door (core/IoDoor, plans/testing/26 W1): each operation does what
+# the Files call it stands for did and is counted under its kind; replace
+# writes through a temp file and one rename, refusing text UTF-8 cannot hold;
+# deleteTree deletes a link, never what it names.
+scala_junit_test(
+    name = "io_door_test",
+    srcs = ["IoDoorTest.scala"],
+    suffixes = ["Test"],
+    deps = [
+        "//src/main/scala/com/transformer/core",
+        "@maven//:junit_junit",
+    ],
+)
+
 # This package's sources, in which the refusal ledger's test looks for the
 # text of each message a refusal raises (sql/plan:refusal_messages_test).
 filegroup(

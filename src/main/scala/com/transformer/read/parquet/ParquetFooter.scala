@@ -1,5 +1,7 @@
 package com.transformer.read.parquet
 
+import com.transformer.core.IoDoor
+
 import org.apache.parquet.crypto.ParquetCryptoRuntimeException
 import org.apache.parquet.format.{CompressionCodec, Encoding, FileMetaData, LogicalType, RowGroup, SchemaElement, Type, Util}
 import org.apache.parquet.format.converter.ParquetMetadataConverter
@@ -8,7 +10,7 @@ import java.io.ByteArrayInputStream
 import java.nio.{ByteBuffer, ByteOrder}
 import java.nio.channels.FileChannel
 import java.nio.charset.StandardCharsets
-import java.nio.file.{Path, StandardOpenOption}
+import java.nio.file.Path
 import java.util.Locale
 
 import scala.jdk.CollectionConverters._
@@ -87,7 +89,7 @@ private[parquet] object ParquetFooter {
   private final case class Tail(size: Long, magic: String, footer: Option[Array[Byte]])
 
   private def readTail(file: Path): Tail = {
-    val channel = FileChannel.open(file, StandardOpenOption.READ)
+    val channel = IoDoor.openRead(file)
     try {
       val size = channel.size
       if (size < 8) return Tail(size, "", None)

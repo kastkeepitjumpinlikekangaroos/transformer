@@ -1,8 +1,8 @@
 package com.transformer.core.metrics
 
-import com.transformer.core.{Json, JsonObject, TextFile}
+import com.transformer.core.{IoDoor, Json, JsonObject, TextFile}
 
-import java.nio.file.{Files, Path, StandardCopyOption}
+import java.nio.file.{Files, Path}
 import java.time.Instant
 
 /** Per-task performance record written into each task's output directory
@@ -74,17 +74,8 @@ object TaskMetricsRecord {
     * Callers should wrap this in a `try/catch NonFatal` so a failed perf
     * write never poisons an otherwise-successful task. */
   def write(dir: Path, record: TaskMetricsRecord): Unit = {
-    if (!Files.isDirectory(dir)) Files.createDirectories(dir)
-    val text = serialize(record)
-    val target = dir.resolve(FileName)
-    val tmp = dir.resolve(FileName + ".tmp")
-    Files.writeString(tmp, text)
-    try {
-      Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-    } catch {
-      case _: java.nio.file.AtomicMoveNotSupportedException =>
-        Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING)
-    }
+    if (!Files.isDirectory(dir)) { val _ = IoDoor.createDirectories(dir) }
+    IoDoor.replace(dir.resolve(FileName), serialize(record))
   }
 
   /** Read `<dir>/_perf.json`. Returns None when missing or unparseable —

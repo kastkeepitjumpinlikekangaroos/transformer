@@ -4,7 +4,7 @@ import com.transformer.core._
 
 import java.io.{BufferedInputStream, BufferedReader, InputStreamReader, Reader}
 import java.nio.charset.CodingErrorAction
-import java.nio.file.{Files, Path}
+import java.nio.file.Path
 
 /** Reads a folder/glob of CSV files as a single named view. A file is one
   * partition (the unit of parallelism for the executor), or, when it is UTF-8
@@ -202,7 +202,7 @@ object CsvReader {
     * that decodes every byte would read it as text, and UTF-8 said only that
     * its first line was no text. */
   private[csv] def open(file: Path, options: CsvOptions): Reader = {
-    val in = new BufferedInputStream(Files.newInputStream(file))
+    val in = new BufferedInputStream(IoDoor.inputStream(file))
     try {
       in.mark(2)
       val magic = (in.read(), in.read())
@@ -232,7 +232,7 @@ object CsvReader {
     val decoder = charset.newDecoder()
       .onMalformedInput(CodingErrorAction.REPORT)
       .onUnmappableCharacter(CodingErrorAction.REPORT)
-    val channel = java.nio.channels.FileChannel.open(file)
+    val channel = IoDoor.openRead(file)
     try {
       val bytes = java.nio.ByteBuffer.allocate(1 << 16)
       val chars = java.nio.CharBuffer.allocate(1 << 16)

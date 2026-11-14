@@ -1,10 +1,9 @@
 package com.transformer.read.csv
 
-import com.transformer.core.PathScheme
+import com.transformer.core.{IoDoor, PathScheme}
 
 import java.nio.file.{FileSystem, FileSystems, Files, InvalidPathException, Path}
 import scala.collection.mutable
-import scala.jdk.CollectionConverters._
 
 /** The files a path names: a file, every visible file directly inside a
   * directory, or the files a pattern like `data/'*'.csv` or `dir/'**'/'*'.csv`
@@ -113,15 +112,8 @@ object PathGlob {
     catch { case _: InvalidPathException => None }
 
   /** The visible regular files directly inside `dir`. */
-  private def listed(dir: Path): Seq[Path] = {
-    val stream = Files.list(dir)
-    try stream.iterator().asScala
-      .filter(Files.isRegularFile(_))
-      .filterNot(isHidden)
-      .toVector
-      .sortBy(_.toString)
-    finally stream.close()
-  }
+  private def listed(dir: Path): Seq[Path] =
+    IoDoor.list(dir).filter(Files.isRegularFile(_)).filterNot(isHidden).sortBy(_.toString)
 
   /** The visible regular files under `root` that the pattern `written`
     * matches: its leading directories with no pattern character join `root`
@@ -140,15 +132,10 @@ object PathGlob {
     // no link, so a pattern under a linked data directory matched nothing.
     val walked = if (Files.isSymbolicLink(start)) start.toRealPath() else start
     val results = mutable.ArrayBuffer.empty[Path]
-    val stream = Files.walk(walked)
-    try {
-      val it = stream.iterator()
-      while (it.hasNext) {
-        val p = it.next()
-        val rel = walked.relativize(p)
-        if (Files.isRegularFile(p) && !isHidden(p) && matcher.matches(rel)) results += start.resolve(rel)
-      }
-    } finally stream.close()
+    IoDoor.walk(walked).foreach { p =>
+      val rel = walked.relativize(p)
+      if (Files.isRegularFile(p) && !isHidden(p) && matcher.matches(rel)) results += start.resolve(rel)
+    }
     results.sortBy(_.toString).toVector
   }
 

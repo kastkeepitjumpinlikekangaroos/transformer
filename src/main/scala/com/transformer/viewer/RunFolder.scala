@@ -1,12 +1,12 @@
 package com.transformer.viewer
 
+import com.transformer.core.IoDoor
 import com.transformer.job.{JobInputRecord, JobRunRecord, JobTaskSummary, TaskRunRecord, TaskRunStatus}
 import com.transformer.temporal.{TemplateRenderer, TemporalVariables}
 
 import java.nio.file.{Files, Path, Paths}
 import java.util.Locale
 import scala.collection.mutable
-import scala.jdk.CollectionConverters._
 import scala.util.control.NonFatal
 
 /** A folder of job outputs as the data viewer reads it: every dataset under
@@ -165,12 +165,9 @@ object RunFolder {
   }
 
   private def subdirectories(dir: Path): Seq[Path] =
-    try {
-      val stream = Files.list(dir)
-      try stream.iterator().asScala.filter(p => Files.isDirectory(p) && !p.getFileName.toString.startsWith("."))
-        .toVector.sortBy(_.getFileName.toString)
-      finally stream.close()
-    } catch { case NonFatal(_) => Nil }
+    try IoDoor.list(dir).filter(p => Files.isDirectory(p) && !p.getFileName.toString.startsWith("."))
+      .sortBy(_.getFileName.toString)
+    catch { case NonFatal(_) => Nil }
 
   private[viewer] def parentOf(path: String): Option[String] =
     try Option(Paths.get(path).getParent).map(_.toString) catch { case NonFatal(_) => None }
