@@ -6,3 +6,4 @@
 # removes its line (docs/conventions.md, docs/testing.md "Property-based
 # testing").
 parquet-mutation 23018670
+io-fault-halted 26111553

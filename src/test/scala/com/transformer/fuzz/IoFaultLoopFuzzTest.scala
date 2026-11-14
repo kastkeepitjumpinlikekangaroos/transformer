@@ -181,9 +181,12 @@ object IoFaultLoopFuzzTest {
       val javaBin = Paths.get(System.getProperty("java.home"), "bin", "java").toString
       val log = Files.createTempFile(root, "child-", ".log")
       val spill = Files.createDirectories(fresh("child-spill"))
+      // A serial pool, as this JVM's: on the default pool two children's runs
+      // of the job made 1,239 and 1,198 operations, so the Nth was no one
+      // operation (the first nightly block, seed 26111553).
       val child = new ProcessBuilder(javaBin, "-cp", System.getProperty("java.class.path"),
         s"-D${Settings.Fault.property}=$arming", s"-D${Settings.SpillDir.property}=$spill",
-        IoLoopJob.getClass.getName.stripSuffix("$"), in.toString, out.toString)
+        s"-D${Settings.Parallelism.property}=1", IoLoopJob.getClass.getName.stripSuffix("$"), in.toString, out.toString)
         .redirectErrorStream(true).redirectOutput(log.toFile).start()
       assertTrue(s"$arming: the child JVM did not end", child.waitFor(120, TimeUnit.SECONDS))
       Files.readString(log) + s"\n[io-loop] exit ${child.exitValue}\n"
