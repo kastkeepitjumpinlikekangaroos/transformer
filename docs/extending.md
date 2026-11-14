@@ -173,7 +173,14 @@ as their own `WindowFn` ADT cases in `sql/plan/Window.scala`. To add one:
    partition was sorted with — never with `Ops.eq`, which once tied `-0.0`
    with `0.0` and split two `NaN`s the sort had tied (see
    [gotchas.md](gotchas.md)).
-4. Test it in `SqlEngineTest`.
+4. Test it in `SqlEngineTest`, and give it its line in
+   `fuzz/oracle/WindowReference`: a `Fn` drawn by `generate` and its value
+   written from its definition in `check`, over the rows the reference's
+   comparator sorts (a ranking function from the peers' positions; a
+   function a tie leaves one of several, as `ROW_NUMBER`, checked for
+   membership of the legal set), so `fuzzWindowReference` holds it in every
+   layout, at chunks of one to three rows and under spill
+   (plans/testing/29, W3).
 5. Update the supported list in [`README.md`'s "SQL features"](../README.md#sql-features)
    and the omissions block in [`docs/gotchas.md`](gotchas.md#whats-intentionally-not-done).
 

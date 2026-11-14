@@ -3,7 +3,7 @@ package com.transformer.fuzz
 import com.transformer.core._
 import com.transformer.fuzz.MetaQueryGen._
 import com.transformer.fuzz.oracle.{AggDecomposition, Cert, JoinCommutativity, MetaModeDifferential, NoRec, RelEngine, Tlp,
-  TypeCheck, WindowCrossCheck}
+  TypeCheck, WindowCrossCheck, WindowReference}
 import com.transformer.sql.plan._
 import org.junit.Assert._
 import org.junit.{After, Test}
@@ -176,6 +176,62 @@ class MetamorphicFuzzTest {
       shrink = WindowCrossCheck.shrink,
       count = Props.seedCountOr(DefaultMetaSeeds * 3)
     ) { c => WindowCrossCheck.check(c); () }
+
+  /** Windows by definition ([[WindowReference]], plans/testing/29, W3):
+    * `ROW_NUMBER`, `RANK`, `DENSE_RANK`, `LAG` and `LEAD` over a `DataGen`
+    * table of any column types, one to three ORDER BY keys of any type in
+    * either direction and NULL placement, with and without PARTITION BY,
+    * held to their definitions over rows a comparator written in the test
+    * orders, in four layouts and under spill, the rows held in chunks of
+    * `DataGen.ChunkRows`. Four runs a case. */
+  @Test def fuzzWindowReference(): Unit =
+    Props.forAll[WindowReference.WindowCase](
+      name = "window-reference",
+      gen = WindowReference.generate,
+      shrink = WindowReference.shrink,
+      count = Props.seedCountOr(DefaultMetaSeeds * 2)
+    ) { c => WindowReference.check(c); () }
+
+  /** The window reference reaches what it is about: every column type as an
+    * ORDER BY key and as the first, the first among them those a window's
+    * sorter compares by a long prefix (`NameSorter`: an integer, a date, a
+    * timestamp, a boolean, a float), one, two and three keys, each direction
+    * and an explicit NULL placement, a PARTITION BY and none, each function,
+    * rows tied on every key, a partition of more rows than a chunk; and the
+    * engine runs most cases. Generation, and a run of the first cases. */
+  @Test def windowReferenceReachesEveryKeyTypeAndFunction(): Unit = {
+    val n = WindowReferenceGuardSeeds
+    val first, anyKey, fns, keys = scala.collection.mutable.Map.empty[String, Int].withDefaultValue(0)
+    var partitioned, spans, ties, placed, desc, ran = 0
+    (0 until n).foreach { i =>
+      val c = WindowReference.generate(new Rng(WindowReferenceGuardBase + i))
+      val s = WindowReference.shape(c)
+      first(s.firstKey) += 1
+      s.keyTypes.foreach(t => anyKey(t) += 1)
+      fns(s.fn) += 1
+      keys(s.keys.toString) += 1
+      if (s.partitioned) partitioned += 1
+      if (s.spansChunks) spans += 1
+      if (s.ties) ties += 1
+      if (s.explicitNulls) placed += 1
+      if (s.desc) desc += 1
+      if (i < WindowReferenceRunSeeds && WindowReference.check(c)) ran += 1
+    }
+    val report = s"over $n seeds: first key ${first.toSeq.sorted.mkString(", ")}; any key ${anyKey.toSeq.sorted.mkString(", ")}; " +
+      s"functions ${fns.toSeq.sorted.mkString(", ")}; keys ${keys.toSeq.sorted.mkString(", ")}; partitioned $partitioned; " +
+      s"a partition past a chunk $spans; ties $ties; NULLs placed $placed; DESC $desc; ran $ran of $WindowReferenceRunSeeds"
+    println(s"[window-reference] $report")
+    ExprGen.GenTypes.map(ExprGen.kind).distinct.foreach { t =>
+      assertTrue(s"$t is rarely a first ORDER BY key: $report", first(t) >= WindowReferenceTypeFloor)
+      assertTrue(s"$t is rarely an ORDER BY key: $report", anyKey(t) >= WindowReferenceTypeFloor)
+    }
+    Seq("ROW_NUMBER", "RANK", "DENSE_RANK", "LAG", "LEAD").foreach(f =>
+      assertTrue(s"$f is rarely drawn: $report", fns(f) >= WindowReferenceFloor))
+    Seq("1", "2", "3").foreach(k => assertTrue(s"$k keys are rare: $report", keys(k) >= WindowReferenceFloor))
+    Seq(partitioned, n - partitioned, spans, ties, placed, desc).foreach(x =>
+      assertTrue(s"a shape is rare: $report", x >= WindowReferenceFloor))
+    assertTrue(s"few cases run: $report", ran >= WindowReferenceRunSeeds * 9 / 10)
+  }
 
   /** Every spill threshold is drawn for the meta properties' spilling modes
     * (`DataGen.SpillThreshold`, plans/testing/21); what each reaches in a
@@ -1423,6 +1479,14 @@ object MetamorphicFuzzTest {
   val AggMergeFloor: Int = 2
   val AggMergedStates: Seq[String] = Seq("CountStarState", "CountState", "CountIfState", "LongSumState",
     "DecimalSumState", "MinMaxState", "IntegerAvgState", "DecimalAvgState", "MomentState")
+
+  /** The window reference's guard block and floors (plans/testing/29, W3),
+    * below a third of the counts measured over it on 2026-11-14. */
+  val WindowReferenceGuardSeeds: Int = 4000
+  val WindowReferenceGuardBase: Long = 2930000L
+  val WindowReferenceRunSeeds: Int = 300
+  val WindowReferenceTypeFloor: Int = 120
+  val WindowReferenceFloor: Int = 170
 
   /** Window cross_check's guard block. Measured over 2000 seeds: each kind
     * 522 (a rank) to 607 (ROW_NUMBER), two orders over one partitioning 297,

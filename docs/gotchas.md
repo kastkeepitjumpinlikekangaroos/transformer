@@ -3562,6 +3562,16 @@ the engine is not:
   `AVG`, `VAR` and `STDDEV` are held a group at a time; `AggMerges` counts
   every merge, into an empty state and of two (W4). No merge was found
   wrong.
+- **A window's own sorter had no reference order.** `ROW_NUMBER`, `RANK`,
+  `DENSE_RANK`, `LAG` and `LEAD`, several keys, and string, date or boolean
+  keys were compared engine against engine only (`WindowCrossCheck`, tables
+  of up to 24 rows); `NameSorter`'s long-prefix path was named by no test.
+  `fuzzWindowReference` holds them to their definitions over rows a
+  comparator written in the test sorts, every key type, one to three keys,
+  either direction and NULL placement, at chunks of one to three rows and
+  under spill (W3). It found nothing wrong; a value read back from a spilled
+  run is at its column's declared scale, as README says, so the reference
+  compares decimals by value.
 
 ## What the plan round trip held out (2026-11-13, held for the user)
 
