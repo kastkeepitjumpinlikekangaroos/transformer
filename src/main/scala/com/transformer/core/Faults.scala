@@ -83,8 +83,12 @@ object Faults {
       * it was given room for, as a channel's read and write may; any other
       * operation goes on. */
     case object Short extends Action("short")
+    /** An `OutOfMemoryError`, as a JVM whose heap ran out throws wherever it
+      * stands: the stop path a test cannot reach by running out of heap on
+      * purpose (plans/testing/26, W6). */
+    case object Oom extends Action("oom")
 
-    val All: Vector[Action] = Vector(Throw, Enospc, Halt, Short)
+    val All: Vector[Action] = Vector(Throw, Enospc, Halt, Short, Oom)
   }
 
   /** The exit status of a JVM a [[Action.Halt]] stopped. */
@@ -144,6 +148,7 @@ object Faults {
       case Action.Enospc => throw new IOException("No space left on device")
       case Action.Halt => halt(a.arming.toString)
       case Action.Short => ()
+      case Action.Oom => throw new OutOfMemoryError(s"Injected fault at ${a.arming}")
     }
   }
 
@@ -178,6 +183,7 @@ object Faults {
           case Action.Enospc => throw new FileSystemException(path.toString, null, "No space left on device")
           case Action.Halt => halt(s"${a.arming} (${a.hit})"); false
           case Action.Short => op == IoDoor.Op.Read || op == IoDoor.Op.Write
+          case Action.Oom => throw new OutOfMemoryError(s"Injected fault at ${a.arming} (${a.hit})")
         }
       }
     }

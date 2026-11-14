@@ -489,6 +489,31 @@ class DagSchedulerFuzzTest {
     assertTrue(s"no stopped run left a task a session reopened unfinished", seen.unfinished > 0)
   }
 
+  /** Coverage guard for the stop (plans/testing/26, W6): a run stopped as a
+    * JVM out of memory stops it is drawn, and over real runs a stop fires and
+    * a task is skipped `not run`. A task queued in the pool before the stop
+    * and skipped by the thread that picks it up after is rare at eight
+    * threads; `job:out_of_memory_test` reaches it on a serial pool. */
+  @Test def generatorCoversStops(): Unit = {
+    val n = Props.seedCountOr(2000)
+    val drawn = (0 until n).count(i => JobDagGen.generate(new Rng(Props.baseSeed + i)).stopPlan.isDefined)
+    var seed = Props.baseSeed
+    var ran = 0
+    while ((DagSchedule.StopTally.fired.get == 0 ||
+      DagSchedule.StopTally.notRunReady.get + DagSchedule.StopTally.notRunQueued.get == 0) &&
+      seed < Props.baseSeed + 3000) {
+      val jc = JobDagGen.generate(new Rng(seed))
+      if (jc.stopPlan.isDefined) { DagSchedule.check(jc); ran += 1 }
+      seed += 1
+    }
+    println(s"[dag-schedule] stops drawn over $n seeds: $drawn; over $ran stopped runs: ${DagSchedule.StopTally}")
+    // Near a third of the rate measured over the default 2000 seeds.
+    assertTrue(s"stops drawn $drawn times over $n", drawn > n / 60)
+    assertTrue(s"no stop fired over $ran runs", DagSchedule.StopTally.fired.get > 0)
+    assertTrue(s"no task was skipped not run over $ran runs",
+      DagSchedule.StopTally.notRunReady.get + DagSchedule.StopTally.notRunQueued.get > 0)
+  }
+
   /** The seed is the repro key: the same seed must rebuild the same job. */
   @Test def sameSeedReproduces(): Unit = {
     val a = JobDagGen.generate(new Rng(4242L))

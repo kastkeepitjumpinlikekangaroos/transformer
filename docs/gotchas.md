@@ -3622,6 +3622,14 @@ it: the deletion is all there is to do, and it failed.
   before a commit, polymarket from 21.2 to 22.9 s, interleaved at loads of 4
   to 12. Over the 10% the decision allowed, so it is not landed; README and
   `Faults` say what a commit survives.
+- **The stop path was outside every generated run.** A task that runs out
+  of memory stops the run, and the tasks it had not started are skipped `not
+  run`; the DAG fuzzer's oracle held every run to having no error, and one
+  hand test, by timing, reached the stop. The fuzzer draws a run stopped so
+  in a tenth of its cases with no fault now, and `job:out_of_memory_test`
+  reaches the runner's skip of a task queued before the stop, and
+  `DataJob.oomHint`, a cached input that runs out of memory, which nothing
+  reached. They found nothing wrong.
 
 ## What the engine-against-engine checks could not see (2026-11-14)
 

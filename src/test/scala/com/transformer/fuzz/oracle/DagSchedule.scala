@@ -2,7 +2,7 @@ package com.transformer.fuzz.oracle
 
 import com.transformer.core.{Chaos, Faults, Settings, SqlExecutorRegistry}
 import com.transformer.fuzz.DagCrashChild
-import com.transformer.fuzz.JobDagGen.{Fails, FailsInValidation, FailsWhileWriting, FaultPlan, JobCase, Ok, ValidationFails}
+import com.transformer.fuzz.JobDagGen.{Fails, FailsInValidation, FailsWhileWriting, FaultPlan, JobCase, Ok, StopPlan, ValidationFails}
 import com.transformer.job.{JobResult, JobRunRecord, TaskProgressListener, TaskResult, TaskRunRecord, TaskRunStatus, TaskStatus}
 import com.transformer.sql.exec.SqlEngine
 
@@ -122,6 +122,9 @@ object DagSchedule {
           verifyStopped(jc, plan, fired, result, root, time)
           Stopped(plan, fired, result, Hydration.checkUnfinished(jc, root, time))
         }
+        jc.stopPlan.filter(_.run == r).foreach { plan =>
+          verifyStoppedRun(jc, plan, runWithWatchdog(jc, root, time, stopping = true), root, time)
+        }
         val result = runWithWatchdog(jc, root, time)
         verify(jc, result, root, time)
         Run(time, result, stopped)
@@ -175,10 +178,10 @@ object DagSchedule {
     * reported as a failure with a thread dump instead of hanging the JVM; a
     * listener records every callback, and the run is held to the protocol
     * (invariant 10). */
-  private def runWithWatchdog(jc: JobCase, root: Path, time: Instant): JobResult = {
+  private def runWithWatchdog(jc: JobCase, root: Path, time: Instant, stopping: Boolean = false): JobResult = {
     val job = jc.build(root, time)
     SqlEngine.init()
-    val executor = jc.executor(SqlExecutorRegistry.get)
+    val executor = jc.executor(SqlExecutorRegistry.get, stopping)
     val listener = new Recording(jc.listenerThrows)
     val (result, caller) = watched(s"case = $jc", TimeoutMillis)((job.run(executor, listener), Thread.currentThread))
     checkListener(jc, job.inputs.size, result, listener.calls.asScala.toVector, caller)
@@ -225,7 +228,11 @@ object DagSchedule {
       val cs = byTask(t.index)
       val skipped = kind(tasks(t.index).status) == "Skipped"
       val shape =
-        if (skipped) cs.map(_.kind) == Vector("finish") && cs.head.thread == caller
+        if (skipped && cs.map(_.kind) == Vector("enqueued", "finish"))
+          // Queued before the run stopped, and skipped `not run` by the pool
+          // thread that picked it up after (plans/testing/26, W6).
+          notRun(result, tasks(t.index)) && cs.head.thread == caller && cs(1).thread != caller
+        else if (skipped) cs.map(_.kind) == Vector("finish") && cs.head.thread == caller
         else cs.map(_.kind) == Vector("enqueued", "start", "finish") && cs.head.thread == caller &&
           cs(1).thread == cs(2).thread && cs(1).thread != caller
       assert(shape, s"[dag-listener] task ${t.view} (${kind(tasks(t.index).status)}) got " +
@@ -310,6 +317,78 @@ object DagSchedule {
       assert(result.succeeded == tasks.forall(_.succeeded), s"[dag-fault] the stopped run's verdict ${result.succeeded}$ctx")
     }
     checkDirectories(jc, root, time, ctx)
+  }
+
+  /** What the stopped runs of this JVM did: how many stops fired, and how
+    * many tasks were skipped `not run`, by the runner's thread (ready after
+    * the stop) and by the pool thread that picked up one queued before it. */
+  object StopTally {
+    val fired = new java.util.concurrent.atomic.AtomicInteger
+    val notRunReady = new java.util.concurrent.atomic.AtomicInteger
+    val notRunQueued = new java.util.concurrent.atomic.AtomicInteger
+    override def toString: String = s"fired ${fired.get}, not run ready ${notRunReady.get}, queued ${notRunQueued.get}"
+  }
+
+  /** Whether `r` was skipped because `result`'s run stopped before it began. */
+  private def notRun(result: JobResult, r: TaskResult): Boolean =
+    result.error.exists(s => r.status == TaskStatus.Skipped(s"not run: $s"))
+
+  /** What a run a [[StopPlan]] stopped leaves (plans/testing/26, W6; finding
+    * 7). Its task failed out of memory, saying so with its hint, and the run
+    * says it stopped after that task; every task that had not started is
+    * skipped `not run`, naming why, and did no work, and the tasks after a
+    * skipped one are skipped too; the rest are what a run gives them. Every
+    * record, the manifest and every directory say so, and the warnings are
+    * a run's. A stop whose task never ran (an upstream failed) stopped
+    * nothing: the run is a run. */
+  private def verifyStoppedRun(jc: JobCase, plan: StopPlan, result: JobResult, root: Path, time: Instant): Unit = {
+    val tasks = result.tasks.toVector
+    def ctx = s"\n  stop = $plan\n  case = $jc\n${statusTable(jc, tasks)}"
+    // The executor runs out of memory on the stop's query, so every task of
+    // the same text does; the first to finish stops the run.
+    val stoppers = jc.tasks.indices.filter(i => jc.mainSql(jc.tasks(i)) == jc.mainSql(jc.tasks(plan.task)))
+    val outOfMemory = stoppers.filter { i =>
+      tasks(i).status match {
+        case TaskStatus.Failed(msg) => msg.startsWith("out of memory (java.lang.OutOfMemoryError: Injected")
+        case _ => false
+      }
+    }
+    outOfMemory.headOption match {
+      case Some(_) =>
+        outOfMemory.foreach { i =>
+          val TaskStatus.Failed(msg) = tasks(i).status: @unchecked
+          assert(msg.contains("give the JVM more heap with -Xmx, or let the task spill to disk"),
+            s"[dag-stop] task ${jc.tasks(i).view}'s failure gives no hint: ${shown(msg)}$ctx")
+        }
+        val reasons = outOfMemory.map { i =>
+          val TaskStatus.Failed(msg) = tasks(i).status: @unchecked
+          s"the job stopped after task '${jc.tasks(i).displayName}' failed: $msg"
+        }
+        assert(result.error.exists(reasons.contains),
+          s"[dag-stop] the run said it stopped with ${result.error.map(shown)}$ctx")
+        val skippedNotRun = jc.tasks.indices.filter(i => notRun(result, tasks(i))).toSet
+        val expected = expectedStatuses(jc, failed = outOfMemory.toSet, notRun = skippedNotRun)
+        jc.tasks.indices.foreach { i =>
+          assert(kind(tasks(i).status) == expected(i),
+            s"[dag-stop] task ${jc.tasks(i).view}: expected ${expected(i)}, got ${describe(tasks(i).status)}$ctx")
+        }
+        assert(!result.succeeded, s"[dag-stop] a stopped run said it succeeded$ctx")
+        StopTally.fired.incrementAndGet()
+        skippedNotRun.foreach { i =>
+          if (tasks(i).enqueuedAt == tasks(i).startedAt) StopTally.notRunReady.incrementAndGet()
+          else StopTally.notRunQueued.incrementAndGet()
+        }
+        checkTimestamps(jc, tasks, result.error)
+        checkOrdering(jc, tasks)
+        checkSkipReasons(jc, tasks, result.error)
+        checkRunRecords(jc, tasks, root, time)
+        checkJobManifest(jc, tasks, result, root, time)
+        checkDirectories(jc, root, time, ctx)
+        checkWarnings(jc, result)
+      case _ =>
+        // Its task never reached its query: the stop stopped nothing.
+        verify(jc, result, root, time)
+    }
   }
 
   /** A failure's message is a fault's: what [[Faults]] throws, maybe in the
@@ -495,14 +574,14 @@ object DagSchedule {
 
   /** The status every task must end in, from the DAG alone; `failed`, the
     * tasks a fault failed, end `Failed` where they run. */
-  def expectedStatuses(jc: JobCase, failed: Set[Int] = Set.empty): Vector[String] = {
+  def expectedStatuses(jc: JobCase, failed: Set[Int] = Set.empty, notRun: Set[Int] = Set.empty): Vector[String] = {
     val brokenInput = jc.inputs.map(_.broken)
     val out = Array.fill(jc.tasks.length)("")
     jc.tasks.foreach { t =>
       val upstreamBad =
         t.inputSrcs.exists(brokenInput) || t.taskDeps.exists(j => out(j) != "Succeeded")
       out(t.index) =
-        if (upstreamBad) "Skipped"
+        if (upstreamBad || notRun.contains(t.index)) "Skipped"
         else if (failed.contains(t.index)) "Failed"
         else t.outcome match {
           case Ok => "Succeeded"
@@ -513,14 +592,17 @@ object DagSchedule {
     out.toVector
   }
 
-  private def checkTimestamps(jc: JobCase, tasks: Vector[TaskResult]): Unit =
+  private def checkTimestamps(jc: JobCase, tasks: Vector[TaskResult], stop: Option[String] = None): Unit =
     tasks.foreach { r =>
       assert(!r.startedAt.isBefore(r.enqueuedAt),
         s"[dag-schedule] task ${r.taskName}: startedAt ${r.startedAt} < enqueuedAt ${r.enqueuedAt}\n  case = $jc")
       assert(!r.finishedAt.isBefore(r.startedAt),
         s"[dag-schedule] task ${r.taskName}: finishedAt ${r.finishedAt} < startedAt ${r.startedAt}\n  case = $jc")
       if (kind(r.status) == "Skipped") {
-        assert(r.enqueuedAt == r.startedAt && r.startedAt == r.finishedAt,
+        // One queued before the run stopped waited in the pool: its
+        // enqueuedAt is when it was queued.
+        val queued = stop.exists(s => r.status == TaskStatus.Skipped(s"not run: $s"))
+        assert((queued || r.enqueuedAt == r.startedAt) && r.startedAt == r.finishedAt,
           s"[dag-schedule] skipped task ${r.taskName} has non-coincident timestamps " +
             s"(${r.enqueuedAt}/${r.startedAt}/${r.finishedAt}) — it did work it should not have\n  case = $jc")
         assert(r.rowsProduced == 0L,
@@ -544,9 +626,10 @@ object DagSchedule {
 
   /** A skip must name the upstream that caused it — the reason is what the run
     * record and the GUI show, so a generic or wrong attribution is a real defect. */
-  private def checkSkipReasons(jc: JobCase, tasks: Vector[TaskResult]): Unit =
+  private def checkSkipReasons(jc: JobCase, tasks: Vector[TaskResult], stop: Option[String] = None): Unit =
     jc.tasks.foreach { t =>
       tasks(t.index).status match {
+        case TaskStatus.Skipped(reason) if stop.exists(s => reason == s"not run: $s") => ()
         case TaskStatus.Skipped(reason) =>
           val names = t.taskDeps.map(j => jc.tasks(j).displayName) ++ t.inputSrcs.map(j => jc.inputs(j).view)
           assert(names.exists(reason.contains),
@@ -570,6 +653,8 @@ object DagSchedule {
       s"[dag-schedule] manifest lists ${rec.tasks.length} tasks, job has ${jc.tasks.length}\n  case = $jc")
     assert(rec.succeeded == result.succeeded,
       s"[dag-schedule] manifest says succeeded=${rec.succeeded}, run said ${result.succeeded}\n  case = $jc")
+    assert(rec.errorMessage == result.error,
+      s"[dag-schedule] manifest says the run stopped with ${rec.errorMessage}, run said ${result.error}\n  case = $jc")
     assert(rec.warnings == result.warnings,
       s"[dag-schedule] manifest warnings ${rec.warnings.map(shown)}, run said ${result.warnings.map(shown)}\n" +
         s"  case = $jc")

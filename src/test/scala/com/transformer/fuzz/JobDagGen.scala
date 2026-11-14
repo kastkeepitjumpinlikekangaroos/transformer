@@ -287,6 +287,14 @@ object JobDagGen {
     override def toString: String = s"run $run, $arming${if (overEarlier) " over the run's own output" else ""}"
   }
 
+  /** Run `run` stopped as a JVM out of memory stops it (plans/testing/26, W6):
+    * task `task`'s query throws an `OutOfMemoryError` ([[JobCase.executor]]),
+    * which stops the run, no task starting after it; then the run reruns
+    * clean. */
+  final case class StopPlan(run: Int, task: Int) {
+    override def toString: String = s"run $run, t$task out of memory"
+  }
+
   /** A whole generated job. Rendered to a runnable [[DataJob]] by [[build]],
     * which needs a scratch directory for the input CSVs and task outputs.
     * `corruption` is applied to the finished tree by [[corrupt]]; `fault`
@@ -297,10 +305,14 @@ object JobDagGen {
       layout: RunLayout,
       corruption: Option[Corruption] = None,
       fault: Option[FaultPlan] = None,
-      listenerThrows: Boolean = false) {
+      listenerThrows: Boolean = false,
+      stop: Option[StopPlan] = None) {
 
     /** [[fault]], while it names a run the layout has: a shrink can drop one. */
     def faultPlan: Option[FaultPlan] = fault.filter(_.run < layout.runs)
+
+    /** [[stop]], while it names a run and a task the case has. */
+    def stopPlan: Option[StopPlan] = stop.filter(s => s.run < layout.runs && s.task < tasks.length)
 
     /** Whether a task reads [[PoisonView]]. */
     def poisoned: Boolean = tasks.exists(_.outcome == FailsWhileWriting)
@@ -532,13 +544,16 @@ object JobDagGen {
       * run records is exactly the drawn text. Every other such task, by its
       * place in the job, throws a `LinkageError` rather than an
       * `IllegalStateException`: an `Error` the runner must turn into the task's
-      * failure as well, where it used to leave the run waiting for ever. */
-    def executor(engine: SqlExecutor): SqlExecutor = {
+      * failure as well, where it used to leave the run waiting for ever. With
+      * `stopping`, the [[StopPlan]]'s task throws an `OutOfMemoryError`. */
+    def executor(engine: SqlExecutor, stopping: Boolean = false): SqlExecutor = {
       val injected: Map[String, () => Throwable] =
         tasks.zipWithIndex.collect { case (t, i) if t.outcome == Fails && t.failure.isDefined =>
           val message = t.failure.get.text
           mainSql(t) -> (() => if (i % 2 == 1) new LinkageError(message) else new IllegalStateException(message))
-        }.toMap
+        }.toMap ++ stopPlan.filter(_ => stopping).map { s =>
+          mainSql(tasks(s.task)) -> (() => new OutOfMemoryError(s"Injected: t${s.task} out of memory"))
+        }
       if (injected.isEmpty) engine
       else new SqlExecutor {
         def execute(sql: String, catalog: Catalog, opts: ExecutionOptions): ExecutedQuery =
@@ -573,7 +588,8 @@ object JobDagGen {
       val corrupt = corruption.map(c => s", corruption=$c").getOrElse("")
       val stopped = faultPlan.map(f => s", fault=$f").getOrElse("")
       val listener = if (listenerThrows) ", listener throws" else ""
-      s"JobCase(inputs=[$ins], tasks=[$ts], dir=$dir, runs=[${layout.executionTimes.mkString(", ")}]$corrupt$stopped$listener)"
+      val oom = stopPlan.map(s => s", stop=$s").getOrElse("")
+      s"JobCase(inputs=[$ins], tasks=[$ts], dir=$dir, runs=[${layout.executionTimes.mkString(", ")}]$corrupt$stopped$listener$oom)"
     }
   }
 
@@ -629,8 +645,16 @@ object JobDagGen {
     val fault = drawFault(rng.split(), layout)
     val listenerThrows = rng.split().bool(0.15)
     val formatted = drawInputFormats(rng.split(), inputs ++ unread)
-    JobCase(formatted, rigged, layout, Some(corruption), fault, listenerThrows)
+    val stop = drawStop(rng.split(), layout, rigged.length, fault)
+    JobCase(formatted, rigged, layout, Some(corruption), fault, listenerThrows, stop)
   }
+
+  /** A tenth of the cases with no fault stop one run as a JVM out of memory
+    * stops it ([[StopPlan]]), at any task. Drawn last, from a stream of its
+    * own, so a seed's case is the one it always was (plans/testing/26, W6). */
+  private def drawStop(rng: Rng, layout: RunLayout, tasks: Int, fault: Option[FaultPlan]): Option[StopPlan] =
+    if (fault.isDefined || !rng.bool(0.1)) None
+    else Some(StopPlan(rng.nextInt(layout.runs), rng.nextInt(tasks)))
 
   /** A quarter of the inputs are parquet files; a third of the rest are CSV
     * files read in ranges of 100 to 400 bytes, padded with a row for every two

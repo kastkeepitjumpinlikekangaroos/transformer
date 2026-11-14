@@ -35,6 +35,24 @@ scala_junit_test(
     ],
 )
 
+# Out of memory where a test can make it happen (plans/testing/26, W6): a
+# task's query that throws OutOfMemoryError stops the run, the task queued
+# behind it is skipped `not run` by the pool thread that picks it up after
+# the stop, and a cached input that runs out of memory is a warning with its
+# hint. A serial pool, so the task behind is queued.
+scala_junit_test(
+    name = "out_of_memory_test",
+    srcs = ["OutOfMemoryTest.scala"],
+    jvm_flags = ["-Dtransformer.scheduler.parallelism=1"],
+    suffixes = ["Test"],
+    deps = [
+        "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/job",
+        "//src/main/scala/com/transformer/sql/exec",
+        "@maven//:junit_junit",
+    ],
+)
+
 # Under chaos, a job that reads, spills a sharded aggregate, writes and hands
 # its output on passes every chaos point and answers as it does without them.
 scala_junit_test(
