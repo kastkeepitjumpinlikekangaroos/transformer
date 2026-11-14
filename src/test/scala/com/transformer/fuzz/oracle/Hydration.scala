@@ -3,7 +3,7 @@ package com.transformer.fuzz.oracle
 import com.transformer.fuzz.JobDagGen
 import com.transformer.fuzz.JobDagGen.{Corruption, JobCase}
 import com.transformer.fuzz.oracle.DagSchedule.Run
-import com.transformer.gui.{JobSession, RunState, UiTaskState}
+import com.transformer.gui.{JobSession, RunFlow, RunState, UiTaskState}
 import com.transformer.job.{FailedValidation, JobTaskSummary, TaskResult, TaskRunRecord, TaskRunStatus, TaskStatus}
 
 import java.nio.file.{Path, Paths}
@@ -266,6 +266,8 @@ object Hydration {
     var unfinished: Int = 0
     /** Tasks rigged to fail after they start writing that did, by outcome. */
     val writeFailures: mutable.Map[String, Int] = mutable.Map.empty.withDefaultValue(0)
+    /** Runs fed live to a session and held to a reopen of their output. */
+    var live: Int = 0
 
     def add(other: Report): Unit = {
       other.sources.foreach { case (k, v) => sources(k) += v }
@@ -279,6 +281,7 @@ object Hydration {
       other.faults.foreach { case (k, v) => faults(k) += v }
       unfinished += other.unfinished
       other.writeFailures.foreach { case (k, v) => writeFailures(k) += v }
+      live += other.live
     }
   }
 
@@ -303,6 +306,7 @@ object Hydration {
     val jobDir = jc.writeDirectoryJob(root)
     val intact = disk(jc, runs, root)
     checkRecordsRead(jc, runs, intact, report)
+    checkLive(jc, runs, root, jobDir, intact, report)
     reopen(jc, runs, root, jobDir, intact, "", report)
     if (jc.corruptionApplies) {
       jc.corrupt(root, runs.last.executionTime)
@@ -345,6 +349,65 @@ object Hydration {
         case _ => ()
       }
     }
+
+  /** The last run fed to a session as the GUI's Run feeds it ([[RunFlow]]'s
+    * listener, each task's callbacks in the order they came, then the run's
+    * end), and held to a fresh reopen of the run's output: each task's
+    * state, output, record, runs and reason, `job.json`, the run picker and
+    * the warnings (plans/testing/31, W4). The reopen is the one [[compare]]
+    * holds to the runs, so a session fed live is held to them too; a task
+    * the reopen rebuilds from its `job.json` entry (one that writes no
+    * output) shows its run's result live, which the entry holds but for its
+    * failed validations' sample rows. A case with an adversarial task name
+    * is left out: its records name a task the directory job does not
+    * have. */
+  private def checkLive(jc: JobCase, runs: Vector[Run], root: Path, jobDir: Path, d: Disk, report: Report): Unit = {
+    if (jc.tasks.exists(_.name.isDefined)) return
+    val run = runs.last
+    val sources = view(jc, runs, root, d, run.executionTime, None).sources
+    def ctx: String = s"\n  fed live from the run at ${run.executionTime}\n  case = $jc"
+    def asReopened(i: Int, s: UiTaskState): UiTaskState = (sources(i), s) match {
+      case (FromSummary(_, _, _, _), UiTaskState.Done(r)) => r.status match {
+        case TaskStatus.ValidationFailed(fs) =>
+          UiTaskState.Done(r.copy(status = TaskStatus.ValidationFailed(fs.map(_.copy(sampleRowsCsv = "")))))
+        case _ => s
+      }
+      case _ => s
+    }
+    val live = open(jc, root, jobDir, run.executionTime)
+    live.beginRun()
+    val listener = RunFlow.listener(live, body => body)
+    run.calls.foreach { c =>
+      c.kind match {
+        case "enqueued" => listener.onTaskEnqueued(c.index, "")
+        case "start" => listener.onTaskStart(c.index, "")
+        case "finish" => listener.onTaskFinish(c.index, c.result.get)
+        case _ => ()
+      }
+    }
+    live.endRun(run.result)
+    val reopened = open(jc, root, jobDir, run.executionTime)
+    jc.tasks.indices.foreach { i =>
+      val t = jc.tasks(i).view
+      assert(asReopened(i, live.taskStates(i)) == reopened.taskStates(i),
+        s"[hydration-live] task $t shows ${live.taskStates(i)} live, ${reopened.taskStates(i)} reopened$ctx")
+      assert(live.outputPathFor(i) == reopened.outputPathFor(i),
+        s"[hydration-live] task $t's output is ${live.outputPathFor(i)} live, ${reopened.outputPathFor(i)} reopened$ctx")
+      assert(live.taskRecordFor(i) == reopened.taskRecordFor(i),
+        s"[hydration-live] task $t's record is ${live.taskRecordFor(i)} live, ${reopened.taskRecordFor(i)} reopened$ctx")
+      assert(live.historicalRunsFor(i) == reopened.historicalRunsFor(i),
+        s"[hydration-live] task $t's runs are ${live.historicalRunsFor(i)} live, ${reopened.historicalRunsFor(i)} reopened$ctx")
+      assert(live.summaryReasonFor(i) == reopened.summaryReasonFor(i),
+        s"[hydration-live] task $t's reason is ${live.summaryReasonFor(i)} live, ${reopened.summaryReasonFor(i)} reopened$ctx")
+    }
+    assert(live.jobRecord == reopened.jobRecord,
+      s"[hydration-live] job.json is ${live.jobRecord} live, ${reopened.jobRecord} reopened$ctx")
+    assert(live.availableRuns == reopened.availableRuns,
+      s"[hydration-live] the run picker lists ${live.availableRuns.map(_._1)} live, ${reopened.availableRuns.map(_._1)} reopened$ctx")
+    assert(live.hydrationWarnings == reopened.hydrationWarnings,
+      s"[hydration-live] warnings ${live.hydrationWarnings} live, ${reopened.hydrationWarnings} reopened$ctx")
+    report.live += 1
+  }
 
   /** The three ways a session opens the job, each compared with what `d`
     * implies. */

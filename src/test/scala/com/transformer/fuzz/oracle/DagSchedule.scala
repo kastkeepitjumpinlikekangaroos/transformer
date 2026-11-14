@@ -106,7 +106,8 @@ object DagSchedule {
 
   /** One run of a generated job: the execution time it ran at, what it
     * returned, and the attempt a fault stopped before it, if one did. */
-  final case class Run(executionTime: Instant, result: JobResult, stopped: Option[Stopped] = None)
+  final case class Run(executionTime: Instant, result: JobResult, stopped: Option[Stopped] = None,
+      calls: Vector[Call] = Vector.empty)
 
   /** Runs each of `jc`'s runs, in order, in one fresh scratch directory and
     * asserts every invariant above after each, a run a fault stops first
@@ -117,17 +118,17 @@ object DagSchedule {
     try {
       val runs = jc.layout.executionTimes.zipWithIndex.map { case (time, r) =>
         val stopped = jc.faultPlan.filter(_.run == r).map { plan =>
-          if (plan.overEarlier) verify(jc, runWithWatchdog(jc, root, time), root, time)
+          if (plan.overEarlier) verify(jc, runWithWatchdog(jc, root, time).result, root, time)
           val (fired, result) = if (crash) haltChild(jc, root, r, plan) else throwInJvm(jc, root, time, plan)
           verifyStopped(jc, plan, fired, result, root, time)
           Stopped(plan, fired, result, Hydration.checkUnfinished(jc, root, time))
         }
         jc.stopPlan.filter(_.run == r).foreach { plan =>
-          verifyStoppedRun(jc, plan, runWithWatchdog(jc, root, time, stopping = true), root, time)
+          verifyStoppedRun(jc, plan, runWithWatchdog(jc, root, time, stopping = true).result, root, time)
         }
-        val result = runWithWatchdog(jc, root, time)
-        verify(jc, result, root, time)
-        Run(time, result, stopped)
+        val ran = runWithWatchdog(jc, root, time)
+        verify(jc, ran.result, root, time)
+        Run(time, ran.result, stopped, ran.calls)
       }
       after(runs, root)
     } finally deleteRecursively(root)
@@ -138,7 +139,7 @@ object DagSchedule {
   private def throwInJvm(jc: JobCase, root: Path, time: Instant, plan: FaultPlan): (Boolean, Option[JobResult]) = {
     Faults.arm(plan.arming)
     try {
-      val result = runWithWatchdog(jc, root, time)
+      val result = runWithWatchdog(jc, root, time).result
       (Faults.fired, Some(result))
     } finally Faults.disarm()
   }
@@ -178,15 +179,19 @@ object DagSchedule {
     * reported as a failure with a thread dump instead of hanging the JVM; a
     * listener records every callback, and the run is held to the protocol
     * (invariant 10). */
-  private def runWithWatchdog(jc: JobCase, root: Path, time: Instant, stopping: Boolean = false): JobResult = {
+  private def runWithWatchdog(jc: JobCase, root: Path, time: Instant, stopping: Boolean = false): Ran = {
     val job = jc.build(root, time)
     SqlEngine.init()
     val executor = jc.executor(SqlExecutorRegistry.get, stopping)
     val listener = new Recording(jc.listenerThrows)
     val (result, caller) = watched(s"case = $jc", TimeoutMillis)((job.run(executor, listener), Thread.currentThread))
-    checkListener(jc, job.inputs.size, result, listener.calls.asScala.toVector, caller)
-    result
+    val calls = listener.calls.asScala.toVector.sortBy(_.seq)
+    checkListener(jc, job.inputs.size, result, calls, caller)
+    Ran(result, calls)
   }
+
+  /** What a run returned, and the callbacks its listener got, in order. */
+  final case class Ran(result: JobResult, calls: Vector[Call])
 
   /** One callback a run made: its order among the run's, which callback,
     * the input or task it was for, the thread it came on, and the result an

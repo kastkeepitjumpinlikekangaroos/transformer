@@ -127,7 +127,10 @@ scala_junit_test(
 
 scala_junit_test(
     name = "job_session_test",
-    srcs = ["JobSessionTest.scala"],
+    srcs = [
+        "JobSessionLiveTest.scala",
+        "JobSessionTest.scala",
+    ],
     suffixes = ["Test"],
     deps = [
         "//src/main/scala/com/transformer/core",

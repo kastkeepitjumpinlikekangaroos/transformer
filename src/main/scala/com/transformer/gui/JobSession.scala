@@ -685,10 +685,13 @@ final class JobSession {
     if (taskIndex >= 0 && taskIndex < _taskStates.size) {
       _taskStates = _taskStates.updated(taskIndex, UiTaskState.Done(result))
       _outputPaths = _outputPaths.updated(taskIndex, result.outputPath)
-      // Refresh the record so post-run UI reflects the freshest on-disk state.
-      val freshRecord = result.outputPath.flatMap { p =>
+      // Refresh the record so post-run UI reflects the freshest on-disk state:
+      // the one the run wrote where the task writes, a failed or skipped
+      // task's too, when it names the task, as a reopen of the run reads it.
+      val task = _dag.flatMap(_.nodes.lift(taskIndex)).map(_.task)
+      val freshRecord = result.outputPath.orElse(plannedOutputPathFor(taskIndex)).flatMap { p =>
         try TaskRunRecord.read(Paths.get(p)) catch { case NonFatal(_) => None }
-      }
+      }.filter(rec => task.exists(_.displayName == rec.taskName))
       _taskRecords = _taskRecords.updated(taskIndex, freshRecord)
       // Re-discover historical partitions so a brand-new run is immediately
       // visible in the picker dropdown.

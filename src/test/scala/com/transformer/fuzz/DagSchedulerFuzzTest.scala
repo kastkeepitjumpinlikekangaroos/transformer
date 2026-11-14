@@ -329,6 +329,8 @@ class DagSchedulerFuzzTest {
     assertTrue(s"no session listed two runs: ${seen.multiRunSessions}", seen.multiRunSessions > 0)
     assertTrue(s"no run was picked: ${seen.openings.toMap}", seen.openings("picked") > 0)
     assertTrue(s"no session opened at an earlier time: ${seen.openings.toMap}", seen.openings("earlier") > 0)
+    println(s"[hydration] runs fed live to a session and held to a reopen: ${seen.live} of $sampled")
+    assertTrue(s"runs fed live to a session=${seen.live} of $sampled", seen.live > sampled / 4)
   }
 
   /** Coverage guard for the corruption mode: every corruption is drawn (the

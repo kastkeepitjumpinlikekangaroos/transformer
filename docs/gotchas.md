@@ -4334,6 +4334,22 @@ changes no answer, as far as reading the code shows:
   twice, `< 1`): a task thread's allocated bytes are never 0 at its start or
   its end.
 
+## Defects the GUI's tests found (2026-11-14, fixed)
+
+[plans/testing/31](../plans/testing/31-gui-under-test.md) drove the job GUI's
+session from a real run and its windows on a headless platform:
+
+- **A task that failed or was skipped showed no record until the job was
+  reopened.** `JobSession.markTaskFinished` read a finished task's
+  `_run.json` from the output path its result gives, which only a task that
+  wrote output has, so the record the runner writes where a failed or
+  skipped task writes was missing from the session that ran it and there
+  once the job was opened again. It reads the record where the task writes
+  now, when the record names the task, as a reopen does
+  (`JobSessionLiveTest`, which fails before the fix, and the DAG fuzzer's
+  `checkLive`, a session fed each generated run's callbacks and held to a
+  reopen of its output).
+
 ## Keys the vim engine answers otherwise than Neovim
 
 The SQL editor's vim engine takes Neovim, with its defaults and
