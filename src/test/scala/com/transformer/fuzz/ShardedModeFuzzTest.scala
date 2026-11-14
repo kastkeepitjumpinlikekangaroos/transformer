@@ -153,13 +153,19 @@ class ShardedModeFuzzTest {
       count = Props.seedCountOr(DefaultShardedSeeds * 2) // NoREC is cheap (2 queries)
     ) { nc => NoRec.check(nc); () }
 
-  @Test def fuzzModeAgreement(): Unit =
-    Props.forAll[MetaCase](
+  @Test def fuzzModeAgreement(): Unit = {
+    val tally = new CaseTally("sharded-meta-mode-differential")
+    tally.around(Props.forAll[MetaCase](
       name = "sharded-meta-mode-differential",
       gen = MetaQueryGen.generate,
       shrink = Shrinker.metaCase,
       count = Props.seedCountOr(DefaultShardedSeeds)
-    ) { mc => MetaModeDifferential.check(mc); () }
+    ) { mc => tally(MetaModeDifferential.check(mc) match {
+      case RelEngine.Held => "held"
+      case RelEngine.Skipped => "nothing to check"
+      case RelEngine.Rejected(reason) => "refused: " + reason.split(' ').take(4).mkString(" ")
+    }) })
+  }
 
   /** Commuting a join matters most here: under `broadcast_threshold=1` the
     * planner takes the shuffle-join path, so the swap moves which side is
@@ -191,13 +197,15 @@ class ShardedModeFuzzTest {
     * an exchange routes every row its child emits, and each shard's operators
     * are held as in the unsharded JVM. `fuzzModeAgreement`'s metrics mode
     * holds every operator read whole here. */
-  @Test def fuzzCountersUnderALimit(): Unit =
-    Props.forAll[Long](
+  @Test def fuzzCountersUnderALimit(): Unit = {
+    val reach = new oracle.Counters.Reach
+    try Props.forAll[Long](
       name = "sharded-counters-under-a-limit",
       gen = _.nextLong(),
       shrink = _ => Iterator.empty,
       count = Props.seedCountOr(DefaultShardedSeeds)
-    ) { seed => oracle.Counters.underALimit(seed, new oracle.Counters.Reach) }
+    ) { seed => oracle.Counters.underALimit(seed, reach) } finally println(s"[sharded-counters-under-a-limit] tally: $reach")
+  }
 
   /** The sharded counter checks reach the exchanges. Runs each case. */
   @Test def countersReachTheExchanges(): Unit = {
@@ -216,15 +224,20 @@ class ShardedModeFuzzTest {
     * reach one shard. In the unsharded JVM (`mode_differential_fuzz_test`)
     * no row moves, and a partitioner that hashed a float's bits failed
     * nothing. */
-  @Test def fuzzKeyEquality(): Unit =
-    Props.forAll[DataGen.KeyCase](
+  @Test def fuzzKeyEquality(): Unit = {
+    val tally = new CaseTally("sharded-key-equality")
+    tally.around(Props.forAll[DataGen.KeyCase](
       name = "sharded-key-equality",
       gen = DataGen.generateKeyCase,
       shrink = KeyEquality.shrink,
       // Eleven queries in each of seven layouts per case, as in the unsharded
       // JVM; a campaign runs an eighth of its count.
       count = Props.seedShareOr(40, share = 8)
-    ) { c => KeyEquality.check(c) }
+    ) { c =>
+      KeyEquality.check(c)
+      tally(if (KeyEquality.holdsEqualKeysOfOtherBits(c)) "equal keys of other bits" else "keys of one bits each")
+    })
+  }
 
   /** The key cases reach what the sharded property is about: a share of them
     * hold two keys `=` calls equal whose bits differ, and their join and

@@ -151,6 +151,19 @@ object Props {
     Option(System.getProperty(prop)).orElse(Option(System.getenv(env))).filter(_.trim.nonEmpty)
 }
 
+/** What a property's cases came to, counted by name as it runs and printed
+  * when it ends, pass or fail: how many were checked, refused at bind time
+  * (by the reason's first words) or had nothing to check, and the shapes they
+  * reached. A campaign or a probe at a large count reads it from the log, as
+  * a guard's tallies are read at its own block (plans/testing/29). */
+final class CaseTally(name: String) {
+  private val counts = scala.collection.mutable.LinkedHashMap.empty[String, Long]
+  def apply(what: String): Unit = counts(what) = counts.getOrElse(what, 0L) + 1L
+  def print(): Unit = println(s"[$name] tally: " + counts.toSeq.sortBy(_._1).map { case (k, n) => s"$k $n" }.mkString(", "))
+  /** Run `block`, then print, whether it passed or threw. */
+  def around(block: => Unit): Unit = try block finally print()
+}
+
 /** `regressions.seeds`, a resource of the fuzz library
   * (`src/test/scala/com/transformer/fuzz/regressions.seeds`): a line a seed a
   * campaign found failing, its property's name (as [[Props.forAll]] names it)

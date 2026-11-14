@@ -164,13 +164,15 @@ class ModeDifferentialFuzzTest {
     * query's, and its drained operators are held to its rows, each read in
     * part giving at most what it gives whole. The metrics modes of the
     * differentials hold every operator read whole. */
-  @Test def fuzzCountersUnderALimit(): Unit =
-    Props.forAll[Long](
+  @Test def fuzzCountersUnderALimit(): Unit = {
+    val reach = new oracle.Counters.Reach
+    try Props.forAll[Long](
       name = "counters-under-a-limit",
       gen = _.nextLong(),
       shrink = _ => Iterator.empty,
       count = Props.seedCountOr(DefaultModeDiffSeeds)
-    ) { seed => oracle.Counters.underALimit(seed, new oracle.Counters.Reach) }
+    ) { seed => oracle.Counters.underALimit(seed, reach) } finally println(s"[counters-under-a-limit] tally: $reach")
+  }
 
   /** The counter checks reach every operator a query runs: over the limited
     * queries of [[fuzzCountersUnderALimit]], and `QueryGen`'s queries
@@ -248,7 +250,8 @@ class ModeDifferentialFuzzTest {
   private val FunctionFloor = 24
 
   @Test def fuzzModeDifferential(): Unit = {
-    Props.forAll[QueryCase](
+    val tally = new CaseTally("mode-differential")
+    tally.around(Props.forAll[QueryCase](
       name = "mode-differential",
       gen = QueryGen.generate,
       shrink = Shrinker.queryCase,
@@ -256,9 +259,11 @@ class ModeDifferentialFuzzTest {
     ) { qc =>
       // Rejected (the generator's own un-bindable SQL) is a pass; a real
       // divergence throws AssertionError, which Props minimizes and reports.
-      ModeDifferential.check(qc)
-      ()
-    }
+      tally(ModeDifferential.check(qc) match {
+        case ModeDifferential.Agreed => "agreed"
+        case ModeDifferential.Rejected(reason) => "refused: " + reason.split(' ').take(4).mkString(" ")
+      })
+    })
   }
 
   /** Coverage guard for the spill thresholds [[fuzzModeDifferential]] draws

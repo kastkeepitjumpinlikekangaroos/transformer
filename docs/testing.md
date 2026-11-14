@@ -1622,7 +1622,12 @@ share, `sort_key_order_test` for the typed order a sort compares by, and
   `Props.seedShareOr`, which gives a property whose case runs the engine
   about `share` times as often as its class's cheap ones that share of a
   campaign's count, so each takes about the same time: plans/testing/29's
-  merges, pivots and sharded key equality), generates a
+  merges, pivots and sharded key equality; each of plans/testing/29's
+  properties, and `fuzzModeDifferential` and both `fuzzModeAgreement`s,
+  counts its cases in a `CaseTally` printed when it ends, pass or fail, as
+  `[<name>] tally: ...`: held, refused by the reason's first words, nothing
+  to check, and the shapes it reached, so a campaign's or a probe's log
+  gives at its own count what a guard gives at its block), generates a
   value, runs the property, and on the first failure greedily **shrinks** to a
   minimal counterexample before failing the JUnit test with the seed. Before
   the block it replays the property's lines of **`regressions.seeds`**

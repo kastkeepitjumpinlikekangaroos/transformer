@@ -86,13 +86,15 @@ class MetamorphicFuzzTest {
       count = Props.seedCountOr(DefaultMetaSeeds * 2) // NoREC is cheap (2 queries)
     ) { nc => NoRec.check(nc); () }
 
-  @Test def fuzzModeAgreement(): Unit =
-    Props.forAll[MetaCase](
+  @Test def fuzzModeAgreement(): Unit = {
+    val tally = new CaseTally("meta-mode-differential")
+    tally.around(Props.forAll[MetaCase](
       name = "meta-mode-differential",
       gen = MetaQueryGen.generate,
       shrink = Shrinker.metaCase,
       count = Props.seedCountOr(DefaultMetaSeeds)
-    ) { mc => MetaModeDifferential.check(mc); () }
+    ) { mc => tally(MetamorphicFuzzTest.verdict(MetaModeDifferential.check(mc))) })
+  }
 
   @Test def fuzzJoinCommutativity(): Unit =
     Props.forAll[MetaCase](
@@ -102,8 +104,11 @@ class MetamorphicFuzzTest {
       count = Props.seedCountOr(DefaultMetaSeeds * 2) // cheap: two executions per case
     ) { mc => JoinCommutativity.check(mc); () }
 
-  @Test def fuzzAggDecomposition(): Unit =
-    Props.forAll[MetaCase](
+  @Test def fuzzAggDecomposition(): Unit = {
+    val aggTally = new CaseTally("agg-decomposition")
+    val merged = com.transformer.sql.exec.AggMerges.snapshot()
+    com.transformer.sql.exec.AggMerges.counting = true
+    try aggTally.around(Props.forAll[MetaCase](
       name = "agg-decomposition",
       gen = MetaQueryGen.generate,
       shrink = Shrinker.metaCase,
@@ -112,7 +117,14 @@ class MetamorphicFuzzTest {
       // time in five — so the default budget is a quarter of the others', and a
       // campaign's an eighth of its count (plans/testing/29, W4).
       count = Props.seedShareOr(DefaultMetaSeeds / 4, share = 8)
-    ) { mc => AggDecomposition.check(mc); () }
+    ) { mc => aggTally(MetamorphicFuzzTest.verdict(AggDecomposition.check(mc))) }) finally {
+      com.transformer.sql.exec.AggMerges.counting = false
+      println("[agg-decomposition] merges (into a state of none, of two): " +
+        com.transformer.sql.exec.AggMerges.snapshot().toSeq.sortBy(_._1).map { case (k, (a, b)) =>
+          s"$k ${a - merged.get(k).fold(0L)(_._1)}/${b - merged.get(k).fold(0L)(_._2)}"
+        }.mkString(", "))
+    }
+  }
 
   // ---- pivot rows (plans/testing/29, W1) ------------------------------------
 
@@ -124,26 +136,43 @@ class MetamorphicFuzzTest {
     * (decision 2 (a)); the rest runs in `metamorphic_fuzz_campaign`, a sixth
     * of its count, as a case runs the engine about nine times and writes a
     * parquet file. */
-  @Test def fuzzPivot(): Unit =
-    Props.forAll[Pivot.PivotCase](
+  @Test def fuzzPivot(): Unit = {
+    val tally = new CaseTally("pivot")
+    tally.around(Props.forAll[Pivot.PivotCase](
       name = "pivot",
       gen = Pivot.generate,
       shrink = Pivot.shrink,
       count = Props.seedShareOr(DefaultMetaSeeds, share = 6)
-    ) { c => Pivot.check(c); () }
+    ) { c =>
+      val r = Pivot.check(c)
+      tally(r.verdict.takeWhile(_ != ':'))
+      if (r.verdict == "checked") {
+        tally(s"rectified ${r.rectified}")
+        if (r.pushed) tally("in a pushed filter")
+        if (r.pushed && r.skipped > 0) tally("in a pushed filter, row groups skipped")
+      }
+    })
+  }
 
   /** A pivot row of each side and an ON condition rectified for the pair:
     * the pair is in the answer of every join kind that keeps it, on every
     * path [[oracle.ForcedPlans]] spells. About fifty runs a case, so a
     * quarter of [[fuzzTlp]]'s seeds take about its time, and a campaign runs an
     * eighth of its count. */
-  @Test def fuzzPivotJoin(): Unit =
-    Props.forAll[Pivot.JoinCase](
+  @Test def fuzzPivotJoin(): Unit = {
+    val tally = new CaseTally("pivot-join")
+    tally.around(Props.forAll[Pivot.JoinCase](
       name = "pivot-join",
       gen = Pivot.generateJoin,
       shrink = Pivot.shrinkJoin,
       count = Props.seedShareOr(DefaultMetaSeeds / 4, share = 8)
-    ) { c => Pivot.checkJoin(c); () }
+    ) { c =>
+      val r = Pivot.checkJoin(c)
+      tally(r.verdict.takeWhile(_ != ':'))
+      if (r.keyed) tally("keyed")
+      r.checked.foreach { case (kind, n) => (0 until n).foreach(_ => tally(s"pair held, $kind")) }
+    })
+  }
 
   /** The pivots reach what they are about: most conditions print, bind and
     * are checked, each rectification is common, a pivot is held in a filter
@@ -261,13 +290,22 @@ class MetamorphicFuzzTest {
     * held to their definitions over rows a comparator written in the test
     * orders, in four layouts and under spill, the rows held in chunks of
     * `DataGen.ChunkRows`. Four runs a case. */
-  @Test def fuzzWindowReference(): Unit =
-    Props.forAll[WindowReference.WindowCase](
+  @Test def fuzzWindowReference(): Unit = {
+    val tally = new CaseTally("window-reference")
+    tally.around(Props.forAll[WindowReference.WindowCase](
       name = "window-reference",
       gen = WindowReference.generate,
       shrink = WindowReference.shrink,
       count = Props.seedCountOr(DefaultMetaSeeds * 2)
-    ) { c => WindowReference.check(c); () }
+    ) { c =>
+      tally(if (WindowReference.check(c)) "ran" else "refused")
+      val s = WindowReference.shape(c)
+      tally(s"function ${s.fn}")
+      tally(s"first key ${s.firstKey}")
+      if (s.spansChunks) tally("a partition past a chunk")
+      if (s.ties) tally("ties")
+    })
+  }
 
   /** The window reference reaches what it is about: every column type as an
     * ORDER BY key and as the first, the first among them those a window's
@@ -1518,6 +1556,14 @@ class MetamorphicFuzzTest {
 }
 
 object MetamorphicFuzzTest {
+
+  /** A relation's verdict as a tally names it: a refusal by its reason's
+    * first words. */
+  def verdict(v: RelEngine.Verdict): String = v match {
+    case RelEngine.Held => "held"
+    case RelEngine.Skipped => "nothing to check"
+    case RelEngine.Rejected(reason) => "refused: " + reason.split(' ').take(4).mkString(" ")
+  }
 
   /** A generated case and the seed its draws beyond the case (CERT's sizes
     * and restrictions) come from. */
