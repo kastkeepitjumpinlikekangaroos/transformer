@@ -588,11 +588,12 @@ class MetamorphicFuzzTest {
   @Test def aggDecompositionMergesEveryAggregateBothWays(): Unit = {
     val before = com.transformer.sql.exec.AggMerges.snapshot()
     val exact = scala.collection.mutable.Map.empty[String, Int].withDefaultValue(0)
-    (0 until AggMergeGuardSeeds).foreach { i =>
+    com.transformer.sql.exec.AggMerges.counting = true
+    try (0 until AggMergeGuardSeeds).foreach { i =>
       val mc = MetaQueryGen.generate(new Rng(AggMergeGuardBase + i))
       AggDecomposition.exactLabels(mc).foreach(l => exact(l) += 1)
       AggDecomposition.check(mc)
-    }
+    } finally com.transformer.sql.exec.AggMerges.counting = false
     val merged = com.transformer.sql.exec.AggMerges.snapshot().map { case (k, (into, of)) =>
       k -> ((into - before.get(k).fold(0L)(_._1), of - before.get(k).fold(0L)(_._2)))
     }

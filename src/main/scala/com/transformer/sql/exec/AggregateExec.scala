@@ -255,11 +255,15 @@ final case class HashAggregateExec(
   private def mergeLong(
       a: LongHashMap[Array[AggState]],
       b: LongHashMap[Array[AggState]]): LongHashMap[Array[AggState]] = {
+    val counting = AggMerges.counting
     b.forEach { (isNull, k, bs) =>
       val existing = if (isNull) a.getNull else a.get(k)
       if (existing != null) {
         var i = 0
-        while (i < existing.length) { AggMerges.merge(existing(i), bs(i)); i += 1 }
+        while (i < existing.length) {
+          if (counting) AggMerges.merge(existing(i), bs(i)) else existing(i).merge(bs(i))
+          i += 1
+        }
       } else {
         val _ = if (isNull) a.putNull(bs) else a.put(k, bs)
       }
@@ -521,6 +525,7 @@ final case class HashAggregateExec(
   private def merge(
       a: util.LinkedHashMap[AnyRef, Array[AggState]],
       b: util.LinkedHashMap[AnyRef, Array[AggState]]): util.LinkedHashMap[AnyRef, Array[AggState]] = {
+    val counting = AggMerges.counting
     val it = b.entrySet().iterator()
     while (it.hasNext) {
       val entry = it.next()
@@ -529,7 +534,10 @@ final case class HashAggregateExec(
       val existing = a.get(k)
       if (existing != null) {
         var i = 0
-        while (i < existing.length) { AggMerges.merge(existing(i), bs(i)); i += 1 }
+        while (i < existing.length) {
+          if (counting) AggMerges.merge(existing(i), bs(i)) else existing(i).merge(bs(i))
+          i += 1
+        }
       } else {
         a.put(k, bs)
       }
@@ -791,16 +799,24 @@ sealed trait AggState {
     throw new UnsupportedOperationException(s"${getClass.getSimpleName} cannot be spilled in v1")
 }
 
-/** How many merges of each aggregate state's class this JVM made: into a
-  * state that held no value ([[AggState.holdsNone]]) of one that did, and of
-  * two that did. Read only by tests, whose guard holds that a corpus merges
-  * every aggregate both ways (plans/testing/29, W4), so that a check of
-  * states that merge compares merged states: the one into an empty state is
-  * the branch a merge most often gets wrong (a COVAR's and a CORR's took the
-  * other's mean and count whole). Every merge [[HashAggregateExec]] makes, of
-  * the partitions' partial maps and of the runs a spill folds back, is one of
-  * these; a `LongAdder` increment a merge, as `Kernels` counts a batch. */
+/** How many merges of each aggregate state's class this JVM made while
+  * [[counting]]: into a state that held no value ([[AggState.holdsNone]]) of
+  * one that did, and of two that did. Read only by tests, whose guard holds
+  * that a corpus merges every aggregate both ways (plans/testing/29, W4), so
+  * that a check of states that merge compares merged states: the one into
+  * an empty state is the branch a merge most often gets wrong (a COVAR's and
+  * a CORR's took the other's mean and count whole). Every merge
+  * [[HashAggregateExec]] makes, of the partitions' partial maps and of the
+  * runs a spill folds back, goes through [[merge]] while [[counting]]. A
+  * merge is a group's, not a batch's as `Kernels` counts: counted always, they
+  * cost a GROUP BY of a million groups over eight files 13% of its time, so
+  * they are counted only while a test turns [[counting]] on, and otherwise
+  * cost one read of it a map or a run merged. */
 object AggMerges {
+
+  /** Whether [[merge]] counts: off, but while a test that reads the counts
+    * runs. */
+  @volatile var counting: Boolean = false
 
   private val byName = new java.util.concurrent.ConcurrentHashMap[String, Array[java.util.concurrent.atomic.LongAdder]]()
 
@@ -809,7 +825,9 @@ object AggMerges {
       byName.computeIfAbsent(c.getSimpleName, _ => Array.fill(2)(new java.util.concurrent.atomic.LongAdder))
   }
 
-  /** `from` merged into `into`, counted. */
+  /** `from` merged into `into`, and counted: a merge site calls it while
+    * [[counting]], read once a map or a run it merges, and merges directly
+    * otherwise. */
   def merge(into: AggState, from: AggState): Unit = {
     if (!from.holdsNone) byClass.get(into.getClass)(if (into.holdsNone) 0 else 1).increment()
     into.merge(from)
@@ -2255,6 +2273,7 @@ private[exec] object AggSpiller {
       stats: AggStateSerde.SerdeStats): Unit = {
     if (files.isEmpty) return
     val nAggs = aggs.length
+    val counting = AggMerges.counting
     val keyBuf = new Array[Any](nKeys)
     var f = 0
     while (f < files.length) {
@@ -2279,7 +2298,7 @@ private[exec] object AggSpiller {
               while (a < nAggs) {
                 val bytes = batch.column(nKeys + a).asInstanceOf[BinaryVector].get(r)
                 val incoming = AggStateSerde.deserializeBytes(aggs(a), bytes, stats)
-                AggMerges.merge(existing(a), incoming)
+                if (counting) AggMerges.merge(existing(a), incoming) else existing(a).merge(incoming)
                 a += 1
               }
             } else {
@@ -2361,6 +2380,7 @@ private[exec] object AggSpiller {
       stats: AggStateSerde.SerdeStats): Unit = {
     if (files.isEmpty) return
     val nAggs = aggs.length
+    val counting = AggMerges.counting
     var f = 0
     while (f < files.length) {
       val reader = ParquetReader.fromPath(files(f).toString)
@@ -2381,7 +2401,7 @@ private[exec] object AggSpiller {
               while (a < nAggs) {
                 val bytes = batch.column(1 + a).asInstanceOf[BinaryVector].get(r)
                 val incoming = AggStateSerde.deserializeBytes(aggs(a), bytes, stats)
-                AggMerges.merge(existing(a), incoming)
+                if (counting) AggMerges.merge(existing(a), incoming) else existing(a).merge(incoming)
                 a += 1
               }
             } else {

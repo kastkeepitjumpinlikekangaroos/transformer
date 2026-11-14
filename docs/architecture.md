@@ -2286,14 +2286,16 @@ allocation-free.
 
 States merge where one group's rows were taken by two of them: each
 partition's partial map into the first's, and each run a spill wrote back
-into the map. Every such merge goes through `AggMerges.merge`, which counts
-it by the state's class, into a state that took no value
-(`AggState.holdsNone`: no row for a `COUNT(*)`, no TRUE for a `COUNT_IF`, no
-non-NULL value for any other) or of two that took values; tests read the
-counts (`fuzz/oracle/AggDecomposition`'s guard), as they read `Kernels`
-(plans/testing/29, W4). A merge into an empty state is the branch a merge
-most often gets wrong. A `LongAdder` increment a merge, a group at a time,
-never a row.
+into the map. While a test turns `AggMerges.counting` on, every such merge
+goes through `AggMerges.merge`, which counts it by the state's class, into a
+state that took no value (`AggState.holdsNone`: no row for a `COUNT(*)`, no
+TRUE for a `COUNT_IF`, no non-NULL value for any other) or of two that took
+values; the test reads the counts (`fuzz/oracle/AggDecomposition`'s guard),
+as tests read `Kernels` (plans/testing/29, W4). A merge into an empty state
+is the branch a merge most often gets wrong. A merge is a group's, so
+counting each always cost a `GROUP BY` of a million groups over eight files
+13% of its time: off, a merge site reads the flag once a map or a run it
+merges, and merges directly.
 
 ### 6. Window functions: two-stage logical binding
 

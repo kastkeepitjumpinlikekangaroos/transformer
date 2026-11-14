@@ -90,6 +90,29 @@ class OperatorCountersTest {
   // HashAggregateExec — populated counters
   // ------------------------------------------------------------------
 
+  /** `AggMerges` counts the states a GROUP BY merges only while a test turns
+    * counting on: a merge is a group's and a partition's, and counted always
+    * they cost a GROUP BY of a million groups over eight files 13% of its
+    * time (plans/testing/29). Off, a GROUP BY over four partitions that share
+    * every key merges and counts nothing; on, it counts. */
+  @Test def aggMergesCountOnlyWhileCounting(): Unit = {
+    val schema = Schema(Vector(Field("k", DataType.IntType), Field("v", DataType.LongType)))
+    val parts = (0 until 4).map(p => (0 until 50).map(i => Array[Any](Integer.valueOf(i % 10), java.lang.Long.valueOf(p + i.toLong))).toVector).toVector
+    val k = ColRefExpr(0, "k", DataType.IntType)
+    val v = ColRefExpr(1, "v", DataType.LongType)
+    def groupBy(): Unit = {
+      val _ = drain(HashAggregateExec(new InMemoryPlan(schema, parts), groupKeys = Seq((k, "k")),
+        aggregates = Seq((AggExprSum(v), "s"), (AggExprCountStar(), "n")), opts = ExecutionOptions.Default))
+    }
+    def merged(): Long = AggMerges.snapshot().values.map { case (a, b) => a + b }.sum
+    val before = merged()
+    groupBy()
+    assertEquals("merges counted with counting off", before, merged())
+    AggMerges.counting = true
+    try groupBy() finally AggMerges.counting = false
+    assertTrue("no merge counted with counting on", merged() > before)
+  }
+
   @Test def hashAggregateExecPopulatesInMemoryCounters(): Unit = {
     // Build a (k, v) plan: 4 distinct keys, 100 rows total.
     val schema = Schema(Vector(
