@@ -492,6 +492,18 @@ specific traps.
   query again with its literals as columns, which no kernel takes for a
   constant (plans/testing/27, W2; docs/extending.md, "Add an expression
   kernel").
+- **An answer is held to a reference the engine is not.** An oracle that
+  compares the engine with itself (one mode with another, the row path with
+  the vector path, a query with its rewrite) is blind to whatever both sides
+  share. A new operator, window function or aggregate names the reference
+  its answers are held to, written in the test from the definition:
+  its rows in `src/test/semantics/operators.txt` with a reference in
+  `OperatorTable` where one is cheap, its line in `fuzz/oracle/WindowReference`,
+  its pair in `fuzz/oracle/AggDecomposition`, its counters' rule in
+  `fuzz/oracle/Counters`; and a filter or a join keeps the pivot rows of
+  `fuzz/oracle/Pivot`. Where the reference and the engine disagree, the
+  reference is checked against the Postgres ports and the agreed corpus
+  before the engine is called wrong (plans/testing/29).
 - **Anything that ORDERS values compares through the one total order,
   wherever it lives.** Boxed: `Ops.cmp`. Primitive `double` slot:
   `Ops.floatCompare`, the same order without the boxing (`MinMaxState` keeps

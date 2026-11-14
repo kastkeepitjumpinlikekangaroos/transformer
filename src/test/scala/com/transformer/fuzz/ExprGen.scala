@@ -188,6 +188,18 @@ object ExprGen {
     new ExprCase(batch, expr, generated = true)
   }
 
+  /** A batch and a BOOLEAN tree over it, drawn as [[generate]] draws a case
+    * but for the tree's type: the pivot property's condition
+    * (`oracle/Pivot`, plans/testing/29, W1). A generator of its own, so no
+    * other property's seed moves. */
+  def generatePredicate(rng: Rng): ExprCase = {
+    val structRng = rng.split()
+    val dataRng = rng.split()
+    val exprRng = rng.split()
+    val (schema, batch) = genBatch(structRng, dataRng)
+    new ExprCase(batch, genTyped(exprRng, schema, DataType.BooleanType, exprRng.between(1, 4)), generated = true)
+  }
+
   // ---- the binder's forms for an operand read once ------------------------
 
   /** How often a tree is drawn inside one of the two forms the binder makes

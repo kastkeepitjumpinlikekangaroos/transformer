@@ -181,7 +181,7 @@ class ShardedModeFuzzTest {
       name = "sharded-agg-decomposition",
       gen = MetaQueryGen.generate,
       shrink = Shrinker.metaCase,
-      count = Props.seedCountOr(DefaultShardedSeeds / 4)
+      count = Props.seedShareOr(DefaultShardedSeeds / 4, share = 8)
     ) { mc => AggDecomposition.check(mc); () }
 
   // ---- counters where rows move (plans/testing/29, W6) ----------------------
@@ -221,8 +221,9 @@ class ShardedModeFuzzTest {
       name = "sharded-key-equality",
       gen = DataGen.generateKeyCase,
       shrink = KeyEquality.shrink,
-      // Eleven queries in each of seven layouts per case, as in the unsharded JVM.
-      count = Props.seedCountOr(40)
+      // Eleven queries in each of seven layouts per case, as in the unsharded
+      // JVM; a campaign runs an eighth of its count.
+      count = Props.seedShareOr(40, share = 8)
     ) { c => KeyEquality.check(c) }
 
   /** The key cases reach what the sharded property is about: a share of them

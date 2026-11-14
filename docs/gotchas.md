@@ -3562,6 +3562,13 @@ the engine is not:
   `AVG`, `VAR` and `STDDEV` are held a group at a time; `AggMerges` counts
   every merge, into an empty state and of two (W4). No merge was found
   wrong.
+- **No exact oracle for a dropped row.** TLP, NoREC and the mode relations
+  are metamorphic: a filter or a join that drops the same row on both sides
+  of a relation passes each. `fuzzPivot` and `fuzzPivotJoin` choose a row
+  first and rectify a condition to hold on it, by the row evaluator, so the
+  row must come back: from every layout, from a parquet scan the condition's
+  comparison is pushed into, and from every join kind and path (W1). They
+  found nothing dropped.
 - **A window's own sorter had no reference order.** `ROW_NUMBER`, `RANK`,
   `DENSE_RANK`, `LAG` and `LEAD`, several keys, and string, date or boolean
   keys were compared engine against engine only (`WindowCrossCheck`, tables

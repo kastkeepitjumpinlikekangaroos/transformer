@@ -3,7 +3,7 @@ package com.transformer.fuzz
 import com.transformer.core._
 import com.transformer.fuzz.MetaQueryGen._
 import com.transformer.fuzz.oracle.{AggDecomposition, Cert, JoinCommutativity, MetaModeDifferential, NoRec, RelEngine, Tlp,
-  TypeCheck, WindowCrossCheck, WindowReference}
+  Pivot, TypeCheck, WindowCrossCheck, WindowReference}
 import com.transformer.sql.plan._
 import org.junit.Assert._
 import org.junit.{After, Test}
@@ -107,11 +107,88 @@ class MetamorphicFuzzTest {
       name = "agg-decomposition",
       gen = MetaQueryGen.generate,
       shrink = Shrinker.metaCase,
-      // The heaviest property here — each case runs ~7 decompositions under two
-      // modes, i.e. ~28 executions — so the DEFAULT budget is a quarter of the
-      // others'. An explicit `-Dfuzz.seeds=N` still scales it for a campaign.
-      count = Props.seedCountOr(DefaultMetaSeeds / 4)
+      // The heaviest property here — each case runs up to ~20 decompositions,
+      // the grouped side in five modes, and the exact aggregates a group at a
+      // time in five — so the default budget is a quarter of the others', and a
+      // campaign's an eighth of its count (plans/testing/29, W4).
+      count = Props.seedShareOr(DefaultMetaSeeds / 4, share = 8)
     ) { mc => AggDecomposition.check(mc); () }
+
+  // ---- pivot rows (plans/testing/29, W1) ------------------------------------
+
+  /** Pivoted query synthesis ([[Pivot]]): a row chosen first, an `ExprGen`
+    * condition evaluated on it alone by the row evaluator and rectified to
+    * hold there, and the row must be in the filtered answer in every layout
+    * and from a parquet file whose scan takes the comparison drawn beside
+    * it. Its share of the default suite is a budget like [[fuzzTlp]]'s
+    * (decision 2 (a)); the rest runs in `metamorphic_fuzz_campaign`, a sixth
+    * of its count, as a case runs the engine about nine times and writes a
+    * parquet file. */
+  @Test def fuzzPivot(): Unit =
+    Props.forAll[Pivot.PivotCase](
+      name = "pivot",
+      gen = Pivot.generate,
+      shrink = Pivot.shrink,
+      count = Props.seedShareOr(DefaultMetaSeeds, share = 6)
+    ) { c => Pivot.check(c); () }
+
+  /** A pivot row of each side and an ON condition rectified for the pair:
+    * the pair is in the answer of every join kind that keeps it, on every
+    * path [[oracle.ForcedPlans]] spells. About fifty runs a case, so a
+    * quarter of [[fuzzTlp]]'s seeds take about its time, and a campaign runs an
+    * eighth of its count. */
+  @Test def fuzzPivotJoin(): Unit =
+    Props.forAll[Pivot.JoinCase](
+      name = "pivot-join",
+      gen = Pivot.generateJoin,
+      shrink = Pivot.shrinkJoin,
+      count = Props.seedShareOr(DefaultMetaSeeds / 4, share = 8)
+    ) { c => Pivot.checkJoin(c); () }
+
+  /** The pivots reach what they are about: most conditions print, bind and
+    * are checked, each rectification is common, a pivot is held in a filter
+    * pushed into a parquet scan, some of it with row groups the statistics
+    * skipped, and in each join kind on each path a join is planned on
+    * (broadcast, in waves, pairing, grace hash), its pair hashed on its keys
+    * in most. Runs each case. */
+  @Test def pivotsReachAPushedFilterEveryJoinKindAndPath(): Unit = {
+    val verdicts, rectified = scala.collection.mutable.Map.empty[String, Int].withDefaultValue(0)
+    var pushed, skipping = 0
+    (0 until PivotGuardSeeds).foreach { i =>
+      val r = Pivot.check(Pivot.generate(new Rng(PivotGuardBase + i)))
+      verdicts(r.verdict.takeWhile(_ != ':')) += 1
+      if (r.verdict == "checked") {
+        rectified(r.rectified) += 1
+        if (r.pushed) pushed += 1
+        if (r.pushed && r.skipped > 0) skipping += 1
+      }
+    }
+    val paths = scala.collection.mutable.Map.empty[String, Int].withDefaultValue(0)
+    val labels = scala.collection.mutable.Map.empty[String, Int].withDefaultValue(0)
+    var joins, keyed = 0
+    (0 until PivotJoinGuardSeeds).foreach { i =>
+      val r = Pivot.checkJoin(Pivot.generateJoin(new Rng(PivotGuardBase + i)), Some(paths))
+      if (r.verdict == "checked") {
+        joins += 1
+        if (r.keyed) keyed += 1
+        r.checked.foreach { case (k, n) => labels(k) += n }
+      }
+    }
+    val report = s"over $PivotGuardSeeds seeds: ${verdicts.toSeq.sorted.mkString(", ")}; rectified " +
+      s"${rectified.toSeq.sorted.mkString(", ")}; pushed $pushed, skipping row groups $skipping; joins over " +
+      s"$PivotJoinGuardSeeds seeds: checked $joins, keyed $keyed; pairs held ${labels.toSeq.sorted.mkString(", ")}; " +
+      s"paths ${paths.toSeq.sorted.mkString(", ")}"
+    println(s"[pivot] $report")
+    assertTrue(s"few conditions are checked: $report", verdicts("checked") >= PivotGuardSeeds * 3 / 4)
+    Seq("p", "NOT p", "p IS NULL").foreach(k => assertTrue(s"a rectification $k is rare: $report", rectified(k) >= PivotFloor))
+    assertTrue(s"a pivot is rarely in a pushed filter: $report", pushed >= PivotFloor)
+    assertTrue(s"a pushed filter rarely skips a row group: $report", skipping >= PivotFloor)
+    assertTrue(s"few joins are checked: $report", joins >= PivotJoinGuardSeeds / 3)
+    assertTrue(s"few pairs are hashed on their keys: $report", keyed >= PivotJoinFloor)
+    (Seq("CROSS JOIN") ++ Pivot.Kinds).foreach(k => assertTrue(s"$k rarely holds a pair: $report", labels(k) >= PivotJoinFloor))
+    Seq("INNER broadcast", "LEFT broadcast", "RIGHT broadcast", "FULL in waves", "INNER pairing", "FULL pairing",
+      "INNER grace hash", "FULL grace hash").foreach(p => assertTrue(s"a join $p is rare: $report", paths(p) >= PivotJoinFloor))
+  }
 
   // ---- three small relations (plans/testing/16, W4) ------------------------
 
@@ -1487,6 +1564,20 @@ object MetamorphicFuzzTest {
   val WindowReferenceRunSeeds: Int = 300
   val WindowReferenceTypeFloor: Int = 120
   val WindowReferenceFloor: Int = 170
+
+  /** The pivot guards' blocks and floors (plans/testing/29, W1), a third of
+    * the counts measured on 2026-11-14 at a load of 3 over 1000 and 150
+    * seeds (74 s), scaled to these blocks: 893 conditions checked (24 failing
+    * on the pivot, 38 refused, 45 holding a BINARY literal no SQL writes);
+    * rectified `p` 340, `NOT p` 321, `p IS NULL` 232; in a pushed filter 445,
+    * 143 of them with row groups skipped; joins checked 89, keyed 61, each
+    * kind holding its pair 1157 times, each path from 244 (grace hash) to
+    * 458 (pairing). */
+  val PivotGuardSeeds: Int = 300
+  val PivotJoinGuardSeeds: Int = 45
+  val PivotGuardBase: Long = 2940000L
+  val PivotFloor: Int = 14
+  val PivotJoinFloor: Int = 6
 
   /** Window cross_check's guard block. Measured over 2000 seeds: each kind
     * 522 (a rank) to 607 (ROW_NUMBER), two orders over one partitioning 297,

@@ -47,6 +47,15 @@ object Props {
     * `-Dfuzz.seeds=N` campaign. */
   def seedCountOr(default: Int): Int = intConfig("fuzz.seeds", "FUZZ_SEEDS", default)
 
+  /** `default`, or a `share`th of the configured `fuzz.seeds` budget (one at
+    * least) when one is set: for a property whose case runs the engine about
+    * `share` times as often as its class's cheap ones, so a campaign's count
+    * gives each property about the same time (plans/testing/29: the merges,
+    * the pivots and the window reference). */
+  def seedShareOr(default: Int, share: Int): Int =
+    rawConfig("fuzz.seeds", "FUZZ_SEEDS").flatMap(s => scala.util.Try(s.trim.toInt).toOption)
+      .map(n => math.max(1, n / share)).getOrElse(default)
+
   /** The block a bind-rejection guard reads: `default`, or `fuzz.probe_seeds` /
     * `FUZZ_PROBE_SEEDS` when set. A generator change that touches typing or
     * rendering is probed at 20000 seeds or more, since a rejection is counted
