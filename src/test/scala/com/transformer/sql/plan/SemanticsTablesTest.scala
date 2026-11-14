@@ -66,6 +66,18 @@ class SemanticsTablesTest {
       strict.contains(s"`$k`")))
   }
 
+  /** The operators' value table holds most of its cells to a reference
+    * outside `Ops` (plans/testing/29, W2): exact integer and decimal
+    * arithmetic, IEEE arithmetic, a total order, three-valued logic, LIKE by
+    * definition; a cell no reference reaches is the reader's. */
+  @Test def theOperatorTableHoldsMostCellsToAReference(): Unit = {
+    val _ = generated
+    val c = OperatorTable.counts
+    println(s"[semantics] operators.txt: ${c.referenced} cells held to a reference, ${c.unreferenced} read by a person")
+    assertTrue(s"few cells are held to a reference: $c", c.referenced >= OperatorReferencedFloor)
+    assertTrue(s"more cells than the reader read have no reference: ${c.unreferenced}", c.unreferenced <= OperatorUnreferencedCeiling)
+  }
+
   // ---- the coercion tables' properties -------------------------------------
 
   /** Every construct of a family gives one cell per pair: the comparisons
@@ -151,6 +163,12 @@ class SemanticsTablesTest {
 }
 
 object SemanticsTablesTest {
+
+  /** The operators' table's cells held to a reference, and the most it
+    * leaves to its reader, who read every one of them in the commit that
+    * made the table (plans/testing/29, W2). */
+  val OperatorReferencedFloor: Int = 11000
+  val OperatorUnreferencedCeiling: Int = 814
 
   import CoercionMatrix.{Cell, Refused, Typed}
   import Semantics.{Column, Kind}

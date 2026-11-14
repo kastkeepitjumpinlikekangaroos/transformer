@@ -21,6 +21,7 @@ object SemanticsTables {
     CoercionMatrix.Families.map(f => f.file -> (() => CoercionMatrix.generate(f))) ++
     Seq(FunctionSweep.TextFile, FunctionSweep.MathFile, FunctionSweep.FlowFile)
       .map(f => f -> (() => FunctionSweep.generate(f))) ++
+    Seq(OperatorTable.File -> (() => OperatorTable.generate())) ++
     Seq(AggregateSweep.AggregatesFile -> (() => AggregateSweep.generateAggregates()),
       AggregateSweep.WindowsFile -> (() => AggregateSweep.generateWindows()),
       NameTable.File -> (() => NameTable.generate()),

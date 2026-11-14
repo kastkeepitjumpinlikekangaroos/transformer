@@ -1457,6 +1457,28 @@ every case (plans/testing/09).
   finding shows (`KnownFindings`: a comparison types an `INT` or `BIGINT`
   beside a `DECIMAL` as that `DECIMAL`, a branch as the `DECIMAL` that holds
   both), which fails the test once it no longer shows.
+- `operators.txt`: the operators' value table (`OperatorTable`,
+  plans/testing/29, W2). `= < + - * / %`, `||`, AND, OR, NOT, IS NULL, IN,
+  BETWEEN (two shapes), LIKE and CASE over pairs of operand kinds the coercion
+  tables admit (each type with itself, the numeric pairs that meet as another
+  type, a column beside an integer, decimal, text and NULL literal), over the
+  cross product of their edge values (a STRING's cut to ten texts, LIKE's
+  patterns to fifteen): a table cut by kind pair, not by sampling values, so
+  its diff stays readable. Where both operands are columns, each cell is
+  written three ways, two columns, a column and a literal of the other's
+  value, a literal and a column (the constant kernels beside the general
+  ones), each checked three ways as the other tables are; forms the binder
+  types alike must answer alike, and where it types a literal otherwise
+  (beside a DECIMAL) the line gives each form's answer. Each answer is held,
+  where a reference outside `Ops` is cheap, to one written in the test:
+  exact integer and decimal arithmetic through `BigInteger` and `BigDecimal`
+  under the result type the bound expression declares, IEEE arithmetic for a
+  FLOAT and a DOUBLE, comparison through a total order, three-valued logic
+  from its truth tables, a LIKE matcher. 12,458 lines: 11,592 cells held to a reference; 814 no reference reaches, which were read by hand when the table was made.
+  `theOperatorTableHoldsMostCellsToAReference` holds the counts; the cells no
+  reference reaches (a BIGINT or a FLOAT beside a DOUBLE, a DOUBLE beside a
+  DECIMAL, a decimal literal beside a DOUBLE) were read by a person
+  (decision 1 (a)). With the INT and BIGINT kernel for a column compared with a constant reading `<` as `<=`, it fails in 31 cells, where the column-and-literal form's two paths disagree; a kernel wrong on both paths meets the reference.
 - `functions-text.txt`, `functions-math.txt`, `functions-flow.txt`: the
   function sweep (`FunctionSweep`). Every function `FunctionCatalog` binds as a
   call, at each arity it takes (a variadic one at one, two and three

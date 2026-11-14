@@ -868,6 +868,12 @@ several passes walk every kind of it, so a new node (as `SwitchCaseExpr` and
    by `ExprGen` over the rest too (`genBinderForm`), made of a generated
    plan's expressions by `oracle/BinderForms`, and read by
    `PlanRoundTrip.normalize` as the form its text binds to.
+4. Its rows in `src/test/semantics/operators.txt`: an `Op` of
+   `sql/plan/OperatorTable` over the pairs of kinds its typing admits, with a
+   reference written from its definition where one is cheap (exact
+   arithmetic, an order, a truth table, a matcher), and the table
+   regenerated; the cells no reference reaches are read in the commit that
+   adds them (plans/testing/29, W2).
 
 ## Add an expression kernel
 

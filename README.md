@@ -1976,6 +1976,10 @@ kinds where two values meet: the type they are compared as (`=`, `<`, `BETWEEN`,
 `IN`, `NULLIF`, a `CASE` switch), the type of the one result they become (a
 `CASE`, `COALESCE`, `IF`, `GREATEST`, `LEAST`, `LAG`'s default, a `UNION`
 column), the type of arithmetic on them (`+ - * / %`, `MOD`), or the refusal.
+[`operators.txt`](src/test/semantics/operators.txt) is the values of those
+operators and of `||`, `AND`, `OR`, `NOT`, `IS NULL`, `IN`, `BETWEEN`, `LIKE` and
+`CASE` over pairs of those kinds at their edge values, each written with the
+operands as columns and with either one a literal.
 [`functions-text.txt`](src/test/semantics/functions-text.txt),
 [`functions-math.txt`](src/test/semantics/functions-math.txt) and
 [`functions-flow.txt`](src/test/semantics/functions-flow.txt) are every function

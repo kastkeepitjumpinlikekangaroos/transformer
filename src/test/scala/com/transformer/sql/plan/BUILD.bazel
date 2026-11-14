@@ -155,6 +155,7 @@ scala_library(
         "ConfigKeyTable.scala",
         "FunctionSweep.scala",
         "NameTable.scala",
+        "OperatorTable.scala",
         "Semantics.scala",
         "SemanticsTables.scala",
     ],
