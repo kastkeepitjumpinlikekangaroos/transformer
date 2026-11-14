@@ -902,6 +902,9 @@ record names before the record is replaced. A `Running` record has no
 `finishedAt`; a build from before it reads it as no record, and still clears
 the directory next run.
 
+A run stopped by SIGTERM (a scheduler's timeout, Ctrl-C) leaves what a killed
+run leaves, and its spill files go as the JVM exits.
+
 A committed run survives a killed process, not a power cut: nothing a run
 writes is synced to the disk, so after a machine loses power a `Succeeded`
 record the disk kept can name part files whose bytes it did not. Syncing each

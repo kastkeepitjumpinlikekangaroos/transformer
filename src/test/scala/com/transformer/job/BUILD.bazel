@@ -53,6 +53,21 @@ scala_junit_test(
     ],
 )
 
+# A run stopped by SIGTERM (plans/testing/26, W7): a child JVM held mid-task
+# is sent TERM, exits 143, its spill directory gone, its task's directory
+# holding its Running record, and a rerun succeeds.
+scala_junit_test(
+    name = "sigterm_test",
+    srcs = ["SigtermTest.scala"],
+    suffixes = ["Test"],
+    deps = [
+        "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/job",
+        "//src/main/scala/com/transformer/sql/exec",
+        "@maven//:junit_junit",
+    ],
+)
+
 # Under chaos, a job that reads, spills a sharded aggregate, writes and hands
 # its output on passes every chaos point and answers as it does without them.
 scala_junit_test(

@@ -3630,6 +3630,12 @@ it: the deletion is all there is to do, and it failed.
   reaches the runner's skip of a task queued before the stop, and
   `DataJob.oomHint`, a cached input that runs out of memory, which nothing
   reached. They found nothing wrong.
+- **Only a kill was tested.** A run stopped by SIGTERM runs the JVM's
+  shutdown hooks, which no test ran. `job:sigterm_test` sends TERM to a child
+  JVM mid-task (held 0.6 s after it starts): it exits 143, its spill directory
+  goes with its own hook, and
+  its task's directory holds the `Running` record a killed run leaves, which
+  the next run clears. It found nothing wrong.
 
 ## What the engine-against-engine checks could not see (2026-11-14)
 
