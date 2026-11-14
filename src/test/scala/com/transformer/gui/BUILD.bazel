@@ -1,14 +1,15 @@
 load("@rules_scala//scala:scala.bzl", "scala_binary", "scala_junit_test", "scala_library")
 
-# The session, layout, vim and chart tests depend on `gui:session`, `gui:vim`
-# or `gui:chart` alone, so they run with no JavaFX on the classpath; the
-# highlighter and key-event tests need the shared `gui:components`, and the
-# rest the job GUI's `gui`.
+# The session, layout, vim, chart and rows tests depend on `gui:session`,
+# `gui:vim`, `gui:chart` or `gui:rows` alone, so they run with no JavaFX on the
+# classpath; the highlighter and key-event tests need the shared
+# `gui:components`, and the rest the job GUI's `gui`.
 
 scala_junit_test(
     name = "chart_test",
     srcs = [
         "ChartDataTest.scala",
+        "ChartFileTest.scala",
         "ChartScaleTest.scala",
     ],
     suffixes = ["Test"],
@@ -26,6 +27,7 @@ scala_junit_test(
 scala_junit_test(
     name = "vim_engine_test",
     srcs = [
+        "EditorBufferTest.scala",
         "VimCorpusTest.scala",
         "VimEngineTest.scala",
     ],
@@ -62,6 +64,18 @@ scala_binary(
         ":vim_cases",
         "//src/main/scala/com/transformer/core",
         "//src/test/scala/com/transformer/fuzz",
+    ],
+)
+
+# What a grid of rows shows (RowSample), with no JavaFX.
+scala_junit_test(
+    name = "rows_test",
+    srcs = ["RowSampleTest.scala"],
+    suffixes = ["Test"],
+    deps = [
+        "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/gui:rows",
+        "@maven//:junit_junit",
     ],
 )
 

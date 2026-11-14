@@ -1,15 +1,16 @@
 load("@rules_scala//scala:scala.bzl", "scala_library")
 
 # The state every panel shares — JobSession, which opens a job directory and
-# rebuilds a finished run from its records — and the DAG layout it computes.
-# No JavaFX: a test or a fuzz target reaches the GUI's hydration without the
-# toolkit's jars on its classpath. `gui` exports it, so a dependent of `gui`
-# sees both.
+# rebuilds a finished run from its records — the DAG layout it computes, and
+# what Run does to it (RunFlow). No JavaFX: a test or a fuzz target reaches
+# the GUI's hydration and a live run without the toolkit's jars on its
+# classpath. `gui` exports it, so a dependent of `gui` sees them.
 scala_library(
     name = "session",
     srcs = [
         "DagLayout.scala",
         "JobSession.scala",
+        "RunFlow.scala",
     ],
     visibility = ["//visibility:public"],
     deps = [
@@ -22,11 +23,13 @@ scala_library(
 )
 
 # The SQL editor's vim mode: keys, motions, operators, registers, undo and ex
-# commands over a plain string behind the VimBuffer trait. No JavaFX and no
-# other dependency, so its tests drive it with strings; `gui` exports it.
+# commands over a plain string behind the VimBuffer trait, and the buffer and
+# status line the editor gives it (EditorBuffer). No JavaFX and no other
+# dependency, so its tests drive it with strings; `gui` exports it.
 scala_library(
     name = "vim",
     srcs = [
+        "EditorBuffer.scala",
         "VimCommand.scala",
         "VimEngine.scala",
         "VimKey.scala",
@@ -35,14 +38,26 @@ scala_library(
     visibility = ["//visibility:public"],
 )
 
+# What a grid of rows shows, with no JavaFX: a view's first rows, a cell's
+# text, the order a column sorts in, a column's width and the text a copy
+# holds (RowSample). DataGrid lays them out; its test drives them with
+# batches.
+scala_library(
+    name = "rows",
+    srcs = ["RowSample.scala"],
+    visibility = ["//visibility:public"],
+    deps = ["//src/main/scala/com/transformer/core"],
+)
+
 # What a chart of a query's result draws, worked out with no JavaFX: what to
 # draw (ChartSpec: the type, the column along X, the columns up Y, how rows
 # sharing an X combine, a split into series), the series a result's rows make
-# (ChartData), and the ticks and labels along the axes (ChartScale). Its tests
-# drive it with rows and no toolkit; `components` draws it (ChartCanvas,
-# ChartPane).
+# (ChartData), the ticks and labels along the axes (ChartScale), and the file
+# a chart is saved as (ChartFile). Its tests drive it with rows and no
+# toolkit; `components` draws it (ChartCanvas, ChartPane).
 CHART = [
     "ChartData.scala",
+    "ChartFile.scala",
     "ChartScale.scala",
 ]
 
@@ -94,9 +109,13 @@ scala_library(
     resource_strip_prefix = "src/main/scala",
     resources = ["transformer.css"],
     visibility = ["//visibility:public"],
-    exports = [":vim"],
+    exports = [
+        ":rows",
+        ":vim",
+    ],
     deps = [
         ":chart",
+        ":rows",
         ":vim",
         "//src/main/scala/com/transformer/core",
         "//src/main/scala/com/transformer/job",
@@ -119,7 +138,10 @@ scala_library(
         ["**/*.scala"],
         exclude = [
             "DagLayout.scala",
+            "EditorBuffer.scala",
             "JobSession.scala",
+            "RowSample.scala",
+            "RunFlow.scala",
             "VimCommand.scala",
             "VimEngine.scala",
             "VimKey.scala",

@@ -51,6 +51,7 @@ scala_junit_test(
         "//src/main/scala/com/transformer/cli",
         "//src/main/scala/com/transformer/core",
         "//src/main/scala/com/transformer/gui",
+        "//src/main/scala/com/transformer/gui:rows",
         "//src/main/scala/com/transformer/gui:session",
         "//src/main/scala/com/transformer/job",
         "//src/main/scala/com/transformer/read/csv",

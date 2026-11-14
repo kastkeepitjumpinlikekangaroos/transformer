@@ -11,11 +11,9 @@ import javafx.scene.image.{PixelFormat, WritableImage}
 import javafx.scene.layout.{FlowPane, HBox, Priority, Region, StackPane, VBox}
 import javafx.stage.{FileChooser, Stage}
 
-import java.awt.image.BufferedImage
-import java.io.{File, IOException}
+import java.io.File
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
-import javax.imageio.ImageIO
 import scala.util.control.NonFatal
 
 /** A query's result as a chart ([[ChartCanvas]]), under a row of choices:
@@ -271,18 +269,18 @@ final class ChartPane(owner: () => Stage) extends VBox {
     val chooser = new FileChooser()
     chooser.setTitle("Save the chart as a PNG")
     chooser.getExtensionFilters.add(new FileChooser.ExtensionFilter("PNG image", "*.png"))
-    chooser.setInitialFileName(ChartPane.fileName(d))
+    chooser.setInitialFileName(ChartFile.fileName(d))
     ChartPane.lastDirectory.filter(_.isDirectory).foreach(chooser.setInitialDirectory)
     Option(chooser.showSaveDialog(owner())).foreach { chosen =>
       val file =
         if (chosen.getName.toLowerCase(Locale.ROOT).endsWith(".png")) chosen
         else new File(chosen.getParentFile, chosen.getName + ".png")
       ChartPane.lastDirectory = Option(file.getParentFile)
-      val image = ChartPane.Pixels(canvas.image(2.0))
+      val image = ChartPane.pixels(canvas.image(2.0))
       savedLabel.setText("Saving…")
       val worker = new Thread(() => {
         val outcome =
-          try Right(ChartPane.writePng(image, file))
+          try Right(ChartFile.writePng(image, file))
           catch { case NonFatal(e) => Left(Option(e.getMessage).getOrElse(e.toString)) }
         FxHelpers.onFx(outcome match {
           case Right(_) =>
@@ -307,33 +305,13 @@ object ChartPane {
   private def batches(mv: MaterializedView): Iterator[ColumnarBatch] =
     Iterator.range(0, mv.numPartitions).flatMap(mv.readPartition)
 
-  /** A file name for a chart, after what it draws: `revenue_by_month.png`. */
-  def fileName(d: ChartData): String = {
-    val what = if (d.yTitle.nonEmpty) d.yTitle else d.series.map(_.name).mkString("_")
-    val name = s"${what}_by_${d.xTitle}".replaceAll("[^A-Za-z0-9_-]+", "_").replaceAll("_+", "_")
-      .stripPrefix("_").stripSuffix("_")
-    s"${if (name.isEmpty) "chart" else name.take(80)}.png"
-  }
-
-  /** An image's pixels, a row after another, each as ARGB. */
-  final case class Pixels(width: Int, height: Int, argb: Array[Int])
-
-  object Pixels {
-    /** `image`'s pixels, read on the FX thread. */
-    def apply(image: WritableImage): Pixels = {
-      val w = image.getWidth.toInt
-      val h = image.getHeight.toInt
-      val argb = new Array[Int](w * h)
-      image.getPixelReader.getPixels(0, 0, w, h, PixelFormat.getIntArgbInstance, argb, 0, w)
-      Pixels(w, h, argb)
-    }
-  }
-
-  /** Write `image` to `file` as a PNG, on any thread. */
-  def writePng(image: Pixels, file: File): Unit = {
-    val out = new BufferedImage(image.width, image.height, BufferedImage.TYPE_INT_RGB)
-    out.setRGB(0, 0, image.width, image.height, image.argb, 0, image.width)
-    if (!ImageIO.write(out, "png", file)) throw new IOException("this Java has no PNG writer")
+  /** `image`'s pixels, read on the FX thread. */
+  def pixels(image: WritableImage): ChartFile.Pixels = {
+    val w = image.getWidth.toInt
+    val h = image.getHeight.toInt
+    val argb = new Array[Int](w * h)
+    image.getPixelReader.getPixels(0, 0, w, h, PixelFormat.getIntArgbInstance, argb, 0, w)
+    ChartFile.Pixels(w, h, argb)
   }
 
   private def icon(t: ChartType): Node = t match {

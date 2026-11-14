@@ -253,7 +253,7 @@ final class ResultsTabPane(
         val outcome =
           try {
             val resolved = input.copy(path = renderedPath)
-            LoadOutcome.Success(DataGrid.sample(InputResolver.resolve(resolved)))
+            LoadOutcome.Success(RowSample.of(InputResolver.resolve(resolved)))
           } catch {
             case NonFatal(e) => LoadOutcome.Failed(Option(e.getMessage).getOrElse(e.toString))
           }
@@ -310,7 +310,7 @@ final class ResultsTabPane(
     * reads it: through its `_run.json` when it has one. */
   private def loadFromDisk(path: String): RowSample = {
     if (!Files.exists(Paths.get(path))) throw new RuntimeException(s"output path does not exist: $path")
-    DataGrid.sample(JobSession.readOutputAsView(path))
+    RowSample.of(JobSession.readOutputAsView(path))
   }
 
   // -------------------- validations tab --------------------

@@ -290,7 +290,7 @@ final class InspectorPane(
 }
 
 /** A table's first rows, or an outside input's: the first
-  * [[DataGrid.PreviewRows]] of them, read on a worker as a query reads them,
+  * [[RowSample.PreviewRows]] of them, read on a worker as a query reads them,
   * with a line saying what they are and Reload beside it. */
 final class SamplePane(session: ViewerSession, node: NodeId) extends VBox {
 
@@ -330,7 +330,7 @@ final class SamplePane(session: ViewerSession, node: NodeId) extends VBox {
     grid.setPlaceholderText("Reading…")
     val worker = new Thread(() => {
       val result: Either[String, RowSample] =
-        try catalog.view(node).map(v => Right(DataGrid.sample(v)))
+        try catalog.view(node).map(v => Right(RowSample.of(v)))
           .getOrElse(Left(catalog.unreadable(node).getOrElse(s"$name has no rows to read")))
         catch { case NonFatal(e) => Left(Option(e.getMessage).getOrElse(e.toString)) }
       FxHelpers.onFx {

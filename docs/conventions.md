@@ -145,6 +145,13 @@ specific traps.
   and `Alert` the GUI makes goes through `Theme.style`: the theme reaches it
   as the user-agent stylesheet, the GUI's own classes only through that call. The data viewer's classes are in the
   same file, under their own heading.
+- **A panel holds no logic a test cannot reach without a scene.** What a
+  node shows, how it formats, sorts or names something, and what an action
+  does to the session go into a class with no JavaFX import, with a test:
+  `RowSample` beside `DataGrid`, `ChartFile` beside `ChartPane`, `RunFlow`
+  beside `ControlsPanel`'s Run, `EditorBuffer` and `VimStatus` beside
+  `SqlEditor`. The node keeps layout and wiring, which the scene smoke tests
+  reach ([testing.md](testing.md)).
 - **What both GUIs show alike is one component, in `gui:components`.** The job
   GUI and the data viewer share the theme, the SQL editor (its highlighting
   and vim keys), the SQL console (`QueryConsole`, with its chart,

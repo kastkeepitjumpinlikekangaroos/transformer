@@ -46,28 +46,24 @@ final class SqlEditor extends BorderPane {
   private var onWrite: () => Option[String] = () => Some("E32: No file name")
   private var onQuit: Boolean => Option[String] = _ => Some("Nothing to close here")
 
-  private val buffer: VimBuffer = new VimBuffer {
-    def text: String = area.getText
-    def caret: Int = area.getCaretPosition
-    def editable: Boolean = area.isEditable
-    def replace(start: Int, end: Int, replacement: String): Unit = area.replaceText(start, end, replacement)
-    def select(anchor: Int, caret: Int): Unit = {
-      area.selectRange(anchor, caret)
-      area.requestFollowCaret()
-    }
-    def visibleLines: (Int, Int) =
-      try (area.firstVisibleParToAllParIndex, area.lastVisibleParToAllParIndex)
-      catch { case NonFatal(_) => (0, math.max(0, area.getParagraphs.size - 1)) }
-    def scrollTo(line: Int, where: VimScroll): Unit = where match {
-      case VimScroll.Top => area.showParagraphAtTop(line)
-      case VimScroll.Center => area.showParagraphAtCenter(line)
-      case VimScroll.Bottom => area.showParagraphAtBottom(line)
-    }
-    def clipboard: Option[String] = clipboardText
-    def setClipboard(text: String): Unit = putClipboard(text)
-    def write(): Option[String] = onWrite()
-    def quit(force: Boolean): Option[String] = onQuit(force)
-  }
+  private val buffer: VimBuffer = new EditorBuffer(
+    new EditorArea {
+      def text: String = area.getText
+      def caret: Int = area.getCaretPosition
+      def editable: Boolean = area.isEditable
+      def replaceText(start: Int, end: Int, replacement: String): Unit = area.replaceText(start, end, replacement)
+      def selectRange(anchor: Int, caret: Int): Unit = area.selectRange(anchor, caret)
+      def followCaret(): Unit = area.requestFollowCaret()
+      def visibleParagraphs: (Int, Int) = (area.firstVisibleParToAllParIndex, area.lastVisibleParToAllParIndex)
+      def paragraphCount: Int = area.getParagraphs.size
+      def showParagraphAtTop(line: Int): Unit = area.showParagraphAtTop(line)
+      def showParagraphAtCenter(line: Int): Unit = area.showParagraphAtCenter(line)
+      def showParagraphAtBottom(line: Int): Unit = area.showParagraphAtBottom(line)
+    },
+    () => clipboardText,
+    putClipboard,
+    () => onWrite(),
+    force => onQuit(force))
 
   private val engine = new VimEngine(buffer)
 
@@ -205,7 +201,7 @@ final class SqlEditor extends BorderPane {
     case Shortcut.Redo => withEngine(engine.redo())
     case Shortcut.Copy => withEngine(engine.copySelection()).foreach(putClipboard)
     case Shortcut.Cut => withEngine(engine.cutSelection()).foreach(putClipboard)
-    case Shortcut.Paste => clipboardText.foreach(t => withEngine(engine.paste(t)))
+    case Shortcut.Paste => buffer.clipboard.foreach(t => withEngine(engine.paste(t)))
     case Shortcut.SelectAll => withEngine(engine.selectAll())
   }
 
@@ -243,21 +239,10 @@ final class SqlEditor extends BorderPane {
     val vim = vimEnabled.get
     Seq(modeLabel, pendingLabel).foreach { l => l.setVisible(vim); l.setManaged(vim) }
     if (vim) {
-      val (name, cls) = engine.mode match {
-        case VimMode.Normal => ("NORMAL", "normal")
-        case VimMode.Insert => ("INSERT", "insert")
-        case VimMode.Replace => ("REPLACE", "replace")
-        case VimMode.Visual => ("VISUAL", "visual")
-        case VimMode.VisualLine => ("V-LINE", "visual")
-        case VimMode.CommandLine => ("COMMAND", "command")
-      }
+      val (name, cls) = VimStatus.mode(engine.mode)
       modeLabel.setText(name)
       modeLabel.getStyleClass.setAll("label", "vim-mode", cls)
-      val msg = engine.commandLine
-        .orElse(Some(engine.lastMessage).filter(_.nonEmpty))
-        .orElse(engine.recording.map(r => s"recording @$r"))
-        .getOrElse("")
-      messageLabel.setText(msg)
+      messageLabel.setText(VimStatus.message(engine))
       messageLabel.getStyleClass.setAll("label", "vim-message")
       if (engine.statusIsError) messageLabel.getStyleClass.add("error")
       pendingLabel.setText(engine.pendingKeys)
@@ -397,8 +382,7 @@ object SqlEditor {
     t.getLayoutBounds.getWidth
   }
 
-  private def clipboardText: Option[String] =
-    Option(Clipboard.getSystemClipboard.getString).map(_.replace("\r\n", "\n"))
+  private def clipboardText: Option[String] = Option(Clipboard.getSystemClipboard.getString)
 
   private def putClipboard(s: String): Unit = {
     val content = new ClipboardContent()

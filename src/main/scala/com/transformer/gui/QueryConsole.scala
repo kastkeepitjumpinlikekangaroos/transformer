@@ -28,7 +28,7 @@ import scala.util.control.NonFatal
   * window. The result is materialized, so Persist can write it after, its
   * partitions read on the pool at once ([[ParallelDrain.eachPartition]]), a
   * failure in one stopping the rest; the grid shows its first
-  * [[DataGrid.PreviewRows]] rows. A query started later always wins over one
+  * [[RowSample.PreviewRows]] rows. A query started later always wins over one
   * still running.
   */
 final class QueryConsole(
@@ -174,7 +174,7 @@ final class QueryConsole(
       while (p < mv.numPartitions) {
         mv.readPartition(p).foreach { b =>
           total += b.numRows
-          DataGrid.append(b, rows, DataGrid.PreviewRows)
+          RowSample.append(b, rows, RowSample.PreviewRows)
         }
         p += 1
       }

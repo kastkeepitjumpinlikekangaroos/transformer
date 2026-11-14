@@ -75,6 +75,7 @@ object BytecodeRules {
   val Desktop: Seq[Module] = Seq(
     module("gui:vim", "gui/VimKey"),
     module("gui:chart", "gui/ChartData"),
+    module("gui:rows", "gui/RowSample"),
     module("gui:components", "gui/SqlHighlighter"),
     module("gui", "gui/TaskDetailsPanel"),
     module("viewer:model", "viewer/ViewerSession"),

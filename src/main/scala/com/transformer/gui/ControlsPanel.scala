@@ -2,7 +2,7 @@ package com.transformer.gui
 
 import atlantafx.base.theme.Styles
 import com.transformer.core.SqlExecutorRegistry
-import com.transformer.job.{JobRunRecord, TaskProgressListener, TaskResult, TaskRunStatus, TaskStatus}
+import com.transformer.job.{JobRunRecord, TaskRunStatus, TaskStatus}
 
 import javafx.geometry.Pos
 import javafx.scene.Node
@@ -14,15 +14,14 @@ import javafx.stage.Stage
 import java.nio.file.Path
 import java.time.{Instant, LocalDate, LocalDateTime, LocalTime, ZoneOffset}
 import java.time.format.DateTimeFormatter
-import scala.util.control.NonFatal
 
 /** The header across the top of the window: the job that is open, the
   * execution time and output directory a run uses, a picker over the run
   * snapshots on disk when there are two or more, the run's status, and Run.
   *
   * Mutations flow into [[JobSession]] (which notifies the rest of the UI).
-  * Pressing Run launches a worker thread that calls `dataJob.run` with a
-  * [[TaskProgressListener]] marshalling task events back onto the FX thread.
+  * Pressing Run hands the session to [[RunFlow]], which runs the job on a
+  * worker thread and posts each event back onto the FX thread.
   */
 final class ControlsPanel(session: JobSession, owner: () => Stage) extends HBox {
 
@@ -330,41 +329,10 @@ final class ControlsPanel(session: JobSession, owner: () => Stage) extends HBox 
   }
 
   private def onRun(): Unit = {
-    val job = session.dataJob.getOrElse(return)
-    session.beginRun()
-
-    val listener = new TaskProgressListener {
-      override def onTaskEnqueued(taskIndex: Int, taskName: String): Unit =
-        FxHelpers.onFx(session.markTaskQueued(taskIndex))
-      def onTaskStart(taskIndex: Int, taskName: String): Unit =
-        FxHelpers.onFx(session.markTaskRunning(taskIndex))
-      def onTaskFinish(taskIndex: Int, result: TaskResult): Unit =
-        FxHelpers.onFx(session.markTaskFinished(taskIndex, result))
-      override def onInputStart(inputIndex: Int, viewName: String): Unit =
-        FxHelpers.onFx(session.markInputLoading(inputIndex))
-      override def onInputFinish(inputIndex: Int, viewName: String, succeeded: Boolean, errorMessage: Option[String]): Unit =
-        FxHelpers.onFx(session.markInputFinished(inputIndex, succeeded, errorMessage))
-    }
-
-    val worker = new Thread(new Runnable {
-      def run(): Unit = {
-        val result =
-          try {
-            com.transformer.sql.exec.SqlEngine.init()
-            job.run(SqlExecutorRegistry.get, listener)
-          } catch {
-            case NonFatal(e) =>
-              com.transformer.job.JobResult(
-                succeeded = false,
-                tasks = Nil,
-                error = Some(Option(e.getMessage).getOrElse(e.toString))
-              )
-          }
-        FxHelpers.onFx(session.endRun(result))
-      }
-    }, "transformer-gui-runner")
-    worker.setDaemon(true)
-    worker.start()
+    val _ = RunFlow.start(session, () => {
+      com.transformer.sql.exec.SqlEngine.init()
+      SqlExecutorRegistry.get
+    }, body => FxHelpers.onFx(body))
   }
 }
 
