@@ -16,6 +16,7 @@ exports_files(
     ],
     visibility = [
         "//src/test/scala/com/transformer/core:__pkg__",
+        "//src/test/scala/com/transformer/gui:__pkg__",
         "//src/test/scala/com/transformer/job:__pkg__",
         "//src/test/scala/com/transformer/read/csv:__pkg__",
         "//src/test/scala/com/transformer/read/parquet:__pkg__",

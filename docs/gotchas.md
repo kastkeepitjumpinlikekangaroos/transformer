@@ -4296,6 +4296,21 @@ changes no answer, as far as reading the code shows:
   twice, `< 1`): a task thread's allocated bytes are never 0 at its start or
   its end.
 
+## Keys the vim engine answers otherwise than Neovim
+
+The SQL editor's vim engine takes Neovim, with its defaults and
+`shiftwidth=2 expandtab`, as its reference (docs/conventions.md), and
+`gui:vim_engine_test` holds it to Neovim's recorded answers
+(`src/test/data/vim/README.md`). A case it answers otherwise on purpose cites
+a row of this table, the vim ledger, by its id in the corpus's decision field;
+the test reads the table (`VimLedger`), fails a case citing an id that is no
+row, and fails a citing case the engine now answers as Neovim does, so no
+citation outlives its reason.
+
+| id | rule | stated in | decided in |
+|---|---|---|---|
+| `vim-unexamined` | Not decided yet: a case on which the engine answered otherwise than Neovim when the corpus was first recorded, 666 of its 2,000, before [plans/testing/31](../plans/testing/31-gui-under-test.md)'s W3 examined each and matched Neovim or decided otherwise. | [plans/testing/31](../plans/testing/31-gui-under-test.md), W2 | Pending, plans/testing/31 W3 |
+
 ## Answers that differ from other engines by design
 
 The engine answers some queries otherwise than another engine does, on

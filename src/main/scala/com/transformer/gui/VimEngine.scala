@@ -95,8 +95,17 @@ final class VimEngine(buffer: VimBuffer) {
   private val macros = mutable.Map.empty[Char, Vector[VimKey]]
   private var lastMacro: Option[Char] = None
   private var replayDepth: Int = 0
-  /** The last command failed: a running macro stops. */
-  private var failed: Boolean = false
+  private var _failed: Boolean = false
+  /** How often vim would have rung its bell so far ([[bells]]). */
+  private var bellCount: Int = 0
+
+  /** The last command failed: a running macro stops. Each failure rings vim's
+    * bell. */
+  private def failed: Boolean = _failed
+  private def failed_=(value: Boolean): Unit = {
+    if (value) bellCount += 1
+    _failed = value
+  }
 
   private var insert: Option[InsertSession] = None
   private var lastInsertAt: Option[Int] = None
@@ -177,6 +186,24 @@ final class VimEngine(buffer: VimBuffer) {
 
   def recording: Option[Char] = recordInto
 
+  // ==================== what a test reads ====================
+
+  /** vim's cursor: the character it is on outside insert mode, where typing
+    * goes in it, the moving end of a visual selection. */
+  private[gui] def cursorOffset: Int = cursor
+
+  /** Where the visual selection began: its other end. */
+  private[gui] def anchorOffset: Int = anchor
+
+  /** How often vim would have rung its bell: each command that failed, each
+    * error it reported, each `<Esc>` with nothing to cancel. */
+  private[gui] def bells: Int = bellCount
+
+  /** What register `name` holds, as `p` would put it, and whether it is
+    * whole lines; None when it holds nothing. */
+  private[gui] def registerContent(name: Char): Option[(String, Boolean)] =
+    readRegister(Some(name)).map(r => (r.text, r.linewise))
+
   // ==================== what the host calls ====================
 
   /** Handle one key. False when the key means nothing here and the host may
@@ -190,6 +217,7 @@ final class VimEngine(buffer: VimBuffer) {
       case _ => normalKey(key)
     }
     show()
+    if (!consumed) bellCount += 1
     consumed
   }
 
@@ -1720,7 +1748,11 @@ final class VimEngine(buffer: VimBuffer) {
   // ==================== messages ====================
 
   private def setMessage(s: String): Unit = { message = s; messageIsError = false }
-  private def setError(s: String): Unit = { message = s; messageIsError = true }
+  private def setError(s: String): Unit = {
+    message = s
+    messageIsError = true
+    bellCount += 1
+  }
   private def clearMessage(): Unit = { message = ""; messageIsError = false }
 }
 

@@ -555,7 +555,11 @@ changes the text is listed in `VimEngine.changes`, which makes it one undo
 step and what `.` repeats. Add cases to `gui/vim_engine_test` whose expected
 text and cursor are what `nvim --clean` (with `shiftwidth=2 expandtab`) does
 from the same start, and list the command in README's vim section and
-`ShortcutsDialog`.
+`ShortcutsDialog`. Then let `fuzz/VimKeyGen` draw it (and name it in
+`VimKeyGen.Features`, so the guard expects it), and record the corpus again
+(`src/test/data/vim/README.md`): Neovim's answers to the new keys then hold
+the engine, and a difference kept on purpose is a row of the vim ledger in
+docs/gotchas.md that its cases cite.
 
 To extend the interactive SQL console (`SqlConsolePanel`, the view chips over
 a `QueryConsole`): the catalog comes

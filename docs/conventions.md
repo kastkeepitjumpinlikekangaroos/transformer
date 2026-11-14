@@ -123,7 +123,11 @@ specific traps.
   four files, so `gui/vim_engine_test` drives the engine with strings. A case
   there states what Neovim (with its defaults and `shiftwidth=2 expandtab`)
   leaves from the same text and keys: check a new one against `nvim --clean`
-  rather than memory of vim, which is how its cursor rules were settled.
+  rather than memory of vim, which is how its cursor rules were settled. The
+  corpus in `src/test/data/vim` holds Neovim's recorded answers to generated
+  keys ([testing.md](testing.md#the-vim-corpus)); where the engine answers
+  otherwise on purpose, the rule is a row of the vim ledger in
+  [gotchas.md](gotchas.md) and its cases cite it.
 - **What a chart draws builds without JavaFX.** `ChartData` (what to draw and
   the series a result's rows make) and `ChartScale` (ticks and labels) are
   `//src/main/scala/com/transformer/gui:chart`, and `gui/chart_test` drives

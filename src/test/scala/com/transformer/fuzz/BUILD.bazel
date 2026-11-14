@@ -32,6 +32,8 @@ scala_library(
     deps = [
         "//src/main/scala/com/transformer/core",
         "//src/main/scala/com/transformer/gui:session",
+        # VimKey's notation, in which VimKeyGen writes its keys.
+        "//src/main/scala/com/transformer/gui:vim",
         "//src/main/scala/com/transformer/job",
         "//src/main/scala/com/transformer/read/csv",
         "//src/main/scala/com/transformer/read/parquet",

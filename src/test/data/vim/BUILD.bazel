@@ -1,0 +1,10 @@
+# Neovim's answers to vim key sequences (README.md), which
+# //src/test/scala/com/transformer/gui:vim_engine_test holds the vim engine to.
+filegroup(
+    name = "files",
+    srcs = glob(
+        ["**"],
+        exclude = ["BUILD.bazel"],
+    ),
+    visibility = ["//visibility:public"],
+)
