@@ -1596,6 +1596,12 @@ columns. To add a new pass:
    end-to-end query correctness is unchanged.
 5. Update [`docs/architecture.md`'s "Logical plan optimization"](architecture.md#9-logical-plan-optimization)
    to describe the new pass and where it sits in the order.
+6. **Run it otherwise than together.** Give it a mode of `slt/Modes.Passes`
+   alone and one with it left out, as `JoinOrder` and the three passes have
+   (`slt_passes_test`, plans/testing/29, W7): a pass that only ever runs
+   after another meets only the plans that one leaves it, and a script that
+   reaches what it rewrites on its own (`join/order.test` for `JoinOrder`'s
+   filter above a run it reorders).
 
 ## Add a setting
 

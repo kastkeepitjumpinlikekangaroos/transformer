@@ -1,0 +1,41 @@
+# Joins written in an order JoinOrder changes, under a WHERE that reads the
+# tables it moves (plans/testing/29, W7). A cross product written first is
+# put after the join that connects its tables, so the columns of the third
+# table move; with filter pushdown first the WHERE's conjuncts go down to
+# the scans and the joins before JoinOrder runs, and JoinOrder alone (the
+# slt_passes_test modes) must move the WHERE's columns with the tables.
+
+statement ok
+CREATE TABLE o1 (a INT, b INT)
+
+statement ok
+CREATE TABLE o2 (a INT, b INT, x INT)
+
+statement ok
+CREATE TABLE o3 (b INT, c INT)
+
+statement ok
+INSERT INTO o1 VALUES (1, 10), (2, 20), (3, 30)
+
+statement ok
+INSERT INTO o2 VALUES (1, 100, 5), (2, 200, 6), (3, 300, 7)
+
+statement ok
+INSERT INTO o3 VALUES (100, 1), (200, -1), (300, 2)
+
+query INT,INT,INT rowsort
+SELECT o1.a, o2.x, o3.c FROM o1 JOIN o3 ON TRUE JOIN o2 ON o2.a = o1.a AND o2.b = o3.b WHERE o3.c > 0
+----
+1	5	1
+3	7	2
+
+query INT,INT,INT rowsort
+SELECT o1.a, o2.x, o3.c FROM o1 JOIN o3 ON TRUE JOIN o2 ON o2.a = o1.a AND o2.b = o3.b WHERE o1.b + o3.c > 11 AND o2.x < 7
+----
+2	6	-1
+
+query INT,INT rowsort
+SELECT o3.c, o1.a FROM o3 JOIN o1 ON TRUE JOIN o2 ON o2.a = o1.a AND o2.b = o3.b WHERE o3.c < 0 OR o1.a = 3
+----
+-1	2
+2	3

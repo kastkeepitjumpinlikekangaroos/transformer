@@ -50,6 +50,31 @@ scala_junit_test(
     ],
 )
 
+# Every script under src/test/slt, each query under the baseline and the
+# logical optimizer's passes run otherwise than together (Modes.Passes,
+# plans/testing/29, W7): JoinOrder alone, which filter pushdown, always before
+# it, otherwise leaves only predicates above an outer join to remap, and the
+# three passes with each left out in turn. A target of its own, not modes of
+# slt_test, which was past half its timeout under load. Four shards. Part of
+# `bazel test //...`.
+scala_junit_test(
+    name = "slt_passes_test",
+    srcs = [
+        "SltPassesTest.scala",
+        "SltTest.scala",
+    ],
+    suffixes = ["SltPassesTest"],
+    shard_count = 4,
+    data = [
+        "//:docs/gotchas.md",
+        "//src/test/slt:scripts",
+    ],
+    deps = [
+        ":slt",
+        "@maven//:junit_junit",
+    ],
+)
+
 # The slt corpus reaches every kernel family (sql/plan/Kernels): the agreed
 # scripts, which the fuzz generators drew, and this repo's own scripts of
 # types, NULLs and conditionals, run in the baseline and the

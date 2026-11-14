@@ -141,6 +141,28 @@ final class Runner(dialect: Dialect, ledger: Ledger, modes: Seq[Mode] = Modes.Ve
     (out.result().mkString("\n"), problems.result())
   }
 
+  /** Each query of the script at `path` that runs, with its tables as they
+    * stand when it runs, its statements carried out as the baseline carries
+    * them out: `visit` is given the query's line, its SQL as the dialect
+    * prepared it and a catalog of the tables in one partition. A statement
+    * that fails is skipped; for a report over a script's queries (the
+    * estimate report of `tools/checks`, plans/testing/29, W7), not a check. */
+  def eachQuery(file: String, path: Path)(visit: (Int, String, Catalog) => Unit): Unit = {
+    val text = read(path)
+    val dialect = this.dialect.forScript(text)
+    val db = new Database(dialect, directory(path))
+    val views = new Modes.Views
+    try Script.parse(file, text, ledger, format, includer(path)).foreach {
+      case q: Query if q.runs =>
+        db.refreshViews(body => baselineRows(body, db, views))
+        visit(q.line, dialect.prepare(q.sql), views.catalog(db.allTables, Modes.Baseline.layout))
+      case s: Statement if s.runs =>
+        try statements(s.sql).foreach(one => db.execute(dialect.prepare(one), sql => baselineRows(sql, db, views)))
+        catch { case NonFatal(_) => () }
+      case _ => ()
+    } finally views.close()
+  }
+
   // ---- statements ---------------------------------------------------------------
 
   private def statement(s: Statement, db: Database, views: Modes.Views): Outcome = {

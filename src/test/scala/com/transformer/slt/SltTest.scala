@@ -31,10 +31,19 @@ import scala.jdk.CollectionConverters._
 @RunWith(classOf[Parameterized])
 class SltTest(name: String, path: Path) {
 
-  @Test def scriptPasses(): Unit = {
-    val result = new Runner(Dialect.forPath(name), SltTest.ledger).run(name, path)
+  @Test def scriptPasses(): Unit = SltTest.check(name, path, Modes.Verification, againstPostgres = true)
+}
+
+object SltTest {
+
+  /** Run the script `name` at `path` under the baseline and `modes`, and
+    * fail with its problems; a port of Postgres's tests is held to
+    * Postgres's own output too, when `againstPostgres`. */
+  def check(name: String, path: Path, modes: Seq[Modes.Mode], againstPostgres: Boolean): Unit = {
+    val result = new Runner(Dialect.forPath(name), SltTest.ledger, modes).run(name, path)
     val problems = result.problems
-    val differences = if (name.startsWith("postgres/")) PgExpected.check(name, path, SltTest.ledger) else Vector.empty
+    val differences =
+      if (againstPostgres && name.startsWith("postgres/")) PgExpected.check(name, path, SltTest.ledger) else Vector.empty
     assertTrue(s"$name says other than Postgres printed:\n  ${differences.mkString("\n  ")}", differences.isEmpty)
     if (problems.nonEmpty || result.stoppedAt.isDefined) {
       val shown = problems.take(10).map { r =>
@@ -54,9 +63,6 @@ class SltTest(name: String, path: Path) {
       case _ => false
     }))
   }
-}
-
-object SltTest {
 
   /** Every spill threshold a query can draw ([[Modes.spillThreshold]],
     * plans/testing/21) ran a fifth of the spilling modes' queries in this

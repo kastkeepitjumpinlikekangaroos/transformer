@@ -3569,6 +3569,13 @@ the engine is not:
   `operators.txt` gives each operator's values over its kinds' edges, each
   written with a literal on either side too, held to a reference written in
   the test where one is cheap (W2). Read by hand, the 814 cells no reference reaches (a BIGINT beside a DOUBLE, a DOUBLE beside a DECIMAL(5,2), a FLOAT beside a DECIMAL(38,10), a DOUBLE beside a decimal literal, under `=` and `<`) agree with the documented rules. They show finding T1 (below, held for the user) at two more edges: a float column beside a DECIMAL column fails on NaN and the infinities even on a row where the DECIMAL is NULL, and a DECIMAL written in the query beside a FLOAT compares as a DOUBLE, so FLOAT 2.7 and DECIMAL 2.7 are equal as two columns and not with the decimal written as a constant. No reference disagreed with the engine once its own two misreadings were fixed (a decimal literal `-0.0` is the DOUBLE -0.0 beside a DOUBLE; a decimal literal's type follows its written digits, so two forms of a quotient keep different scales).
+- **`JoinOrder` never ran alone, and no estimate was held to the rows.** The
+  slt modes ran no optimizer, filter pushdown alone, projection pushdown
+  alone, or all three; with filter pushdown always first, `JoinOrder`'s remap
+  of a `LogicalFilter` met a predicate that reads columns only above an outer
+  join. `slt_passes_test` runs `JoinOrder` alone and each pass left out
+  (W7). The estimate report (`bazel run //tools/checks:estimates`) prints
+  each plan node's estimate beside its rows; it is no gate. Its first report: a join's estimate is within two times of its rows for 57% of joins, and TPC-H's are estimated up to 3,003 times their rows (6,005 for 1).
 - **No exact oracle for a dropped row.** TLP, NoREC and the mode relations
   are metamorphic: a filter or a join that drops the same row on both sides
   of a relation passes each. `fuzzPivot` and `fuzzPivotJoin` choose a row

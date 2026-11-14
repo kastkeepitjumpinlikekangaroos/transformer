@@ -61,6 +61,14 @@ object Modes {
     case object Off extends Optimizer
     case object FilterPushdownOnly extends Optimizer
     case object ProjectionPushdownOnly extends Optimizer
+    /** `JoinOrder` alone: with filter pushdown always before it, its remap
+      * of a `LogicalFilter` met a predicate that reads columns only above an
+      * outer join (plans/testing/29, finding 7). */
+    case object JoinOrderOnly extends Optimizer
+    /** The three passes but one, each in its place. */
+    case object WithoutFilterPushdown extends Optimizer
+    case object WithoutJoinOrder extends Optimizer
+    case object WithoutProjectionPushdown extends Optimizer
   }
 
   /** The text a mode runs: the query as written, or its plan printed as SQL
@@ -155,6 +163,17 @@ object Modes {
     Mode("literals-as-columns", Layout.Split(2, 3, gaps = false), ExecutionOptions.Default, Optimizer.Full,
       Text.LiteralsAsColumns),
     Mode("row-path", Layout.Split(2, 3, gaps = false), ExecutionOptions.Default, Optimizer.Full, Text.RowPath))
+
+  /** The logical optimizer's passes run otherwise than together
+    * (plans/testing/29, W7): `JoinOrder` alone, and the three passes with
+    * each left out in turn. `slt_passes_test` runs them, a target of its
+    * own: `slt_test` was past half its timeout under load. */
+  val Passes: Seq[Mode] = Seq(
+    Mode("join-order-only", Layout.Split(2, 2, gaps = false), ExecutionOptions.Default, Optimizer.JoinOrderOnly),
+    Mode("no-filter-pushdown", Layout.Split(2, 2, gaps = false), ExecutionOptions.Default, Optimizer.WithoutFilterPushdown),
+    Mode("no-join-order", Layout.Split(2, 2, gaps = false), ExecutionOptions.Default, Optimizer.WithoutJoinOrder),
+    Mode("no-projection-pushdown", Layout.Split(2, 2, gaps = false), ExecutionOptions.Default,
+      Optimizer.WithoutProjectionPushdown))
 
   /** Run `sql` over `catalog` under `mode`. The plan is built eagerly, as
     * `SqlEngine.execute` builds it, so a refusal throws here and a failure on
@@ -273,6 +292,10 @@ object Modes {
       val optimized = partial match {
         case Optimizer.FilterPushdownOnly => LogicalOptimizer.filterPushdown(resolved)
         case Optimizer.ProjectionPushdownOnly => LogicalOptimizer.projectionPushdown(resolved)
+        case Optimizer.JoinOrderOnly => LogicalOptimizer.joinOrder(resolved)
+        case Optimizer.WithoutFilterPushdown => LogicalOptimizer.projectionPushdown(LogicalOptimizer.joinOrder(resolved))
+        case Optimizer.WithoutJoinOrder => LogicalOptimizer.projectionPushdown(LogicalOptimizer.filterPushdown(resolved))
+        case Optimizer.WithoutProjectionPushdown => LogicalOptimizer.joinOrder(LogicalOptimizer.filterPushdown(resolved))
         case _ => resolved
       }
       val physical = PhysicalPlanner.plan(optimized, options)

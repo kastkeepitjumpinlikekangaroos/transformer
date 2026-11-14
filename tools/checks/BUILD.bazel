@@ -25,6 +25,24 @@ scala_binary(
     deps = [":checks_lib"],
 )
 
+# Each plan node's cardinality estimate beside the rows it produced, over the
+# TPC-H script and MetaQueryGen's queries (plans/testing/29, W7): a report,
+# not a gate, and no check of the runner; nothing fails on a ratio.
+#   bazel run //tools/checks:estimates -- [seeds]
+scala_binary(
+    name = "estimates",
+    testonly = True,
+    srcs = ["Estimates.scala"],
+    main_class = "com.transformer.tools.checks.Estimates",
+    deps = [
+        "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/sql/exec",
+        "//src/main/scala/com/transformer/sql/plan",
+        "//src/test/scala/com/transformer/fuzz",
+        "//src/test/scala/com/transformer/slt",
+    ],
+)
+
 # The runner over a recorded build event file (each target's worst shard, its
 # timeout, the target nearest it), the ledger read and written in a scratch
 # file, status over a history of three commits, a failing seed added to a

@@ -2976,7 +2976,8 @@ engine and multiply each one across execution modes:
   carries out the DDL itself (`Database`) and runs every query under fourteen
   verification modes (`Modes`: layouts, spill, metrics, parquet files read
   back, columns stored in another order, the logical optimizer off or one
-  pass at a time, the plan printed as SQL, below, and the plan rewritten in
+  pass at a time, and in `slt_passes_test` `JoinOrder` alone and each pass
+  left out, the plan printed as SQL, below, and the plan rewritten in
   forms that cannot change its values, EET's relation), DuckDB's query
   verification. Each mode must print the baseline's result. A record the
   engine answers otherwise by design cites its rule in the ledger in
