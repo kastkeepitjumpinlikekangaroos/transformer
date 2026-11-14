@@ -80,21 +80,23 @@ final case class DataJob(
           return JobResult(succeeded = false, tasks = Nil, error = Some(e.getMessage))
       }
 
-    val (results, inputFailures, stopped) = runUnifiedDag(dag, executor, catalog, vars, guarded)
+    val unwritten = new DataJob.Unwritten
+    val (results, inputFailures, stopped) = runUnifiedDag(dag, executor, catalog, vars, guarded, unwritten)
     val runFinished = Instant.now()
 
-    val warnings = inputWarnings(dag, inputFailures) ++ runConsistencyChecks(results.toSeq) ++ cloudRecordWarning ++
-      guarded.warning
+    val warnings = inputWarnings(dag, inputFailures) ++ runConsistencyChecks(results.toSeq) ++ unwritten.warnings ++
+      cloudRecordWarning ++ guarded.warning
     // The tasks alone decide the verdict: a warning never fails a run. A run
     // that stopped has a task that failed it.
     val succeeded = results.forall(_.succeeded)
-    writeJobRecord(dag, results.toSeq, vars, runStarted, runFinished, succeeded, stopped, warnings)
+    // A job.json that cannot be written can say so nowhere but in the result.
+    val manifest = writeJobRecord(dag, results.toSeq, vars, runStarted, runFinished, succeeded, stopped, warnings)
 
     JobResult(
       succeeded = succeeded,
       tasks = results.toSeq,
       error = stopped,
-      warnings = warnings
+      warnings = warnings ++ manifest
     )
   }
 
@@ -137,7 +139,8 @@ final case class DataJob(
       executor: SqlExecutor,
       catalog: Catalog,
       vars: TemporalVariables,
-      listener: TaskProgressListener.Guarded
+      listener: TaskProgressListener.Guarded,
+      unwritten: DataJob.Unwritten
   ): (Array[TaskResult], IndexedSeq[Option[String]], Option[String]) = {
     val nTasks = dag.nodes.size
     val taskResults = Array.ofDim[TaskResult](nTasks)
@@ -227,7 +230,7 @@ final case class DataJob(
         if (upstreamFailed(i) || stopped.get != null) {
           val reason = upstreamFailReason(i).orElse(Option(stopped.get).map(s => s"not run: $s"))
             .getOrElse("upstream failure")
-          writeSkippedRecord(node, reason, enqueuedAt, vars)
+          writeSkippedRecord(node, reason, enqueuedAt, vars, unwritten)
           val tr = TaskResult(
             node.task.displayName, TaskStatus.Skipped(reason), 0L, None,
             startedAt = enqueuedAt, finishedAt = enqueuedAt, enqueuedAt = enqueuedAt
@@ -260,12 +263,12 @@ final case class DataJob(
                 Option(stopped.get) match {
                   case Some(stop) =>
                     val reason = s"not run: $stop"
-                    writeSkippedRecord(node, reason, enqueuedAt, vars)
+                    writeSkippedRecord(node, reason, enqueuedAt, vars, unwritten)
                     val now = Instant.now()
                     result = TaskResult(name, TaskStatus.Skipped(reason), 0L, None, now, now, enqueuedAt)
                   case None =>
                     listener.onTaskStart(i, name)
-                    val run = runOneTask(node, executor, catalog, vars, enqueuedAt, needsView)
+                    val run = runOneTask(node, executor, catalog, vars, enqueuedAt, needsView, unwritten)
                     run.stop.foreach(stopped.compareAndSet(null, _))
                     result = run.result
                 }
@@ -393,7 +396,8 @@ final case class DataJob(
       catalog: Catalog,
       vars: TemporalVariables,
       enqueuedAt: Instant,
-      hasDownstreamConsumers: Boolean
+      hasDownstreamConsumers: Boolean,
+      unwritten: DataJob.Unwritten
   ): TaskRun = {
     val task = node.task
     val started = Instant.now()
@@ -448,11 +452,11 @@ final case class DataJob(
       // cannot be written throws, and fails the task.
       def finishOutput(failures: Seq[ValidationFailure], finished: Instant): Unit = {
         maybeWritePerfRecord(opts, taskName, writtenOutput, q, vars, enqueuedAt, started, finished,
-          cpu0, alloc0, gc0, tid)
+          cpu0, alloc0, gc0, tid, unwritten)
         for (out <- output; (ofp, _) <- writtenOutput) {
           if (failures.nonEmpty)
             writeValidationFailedRecord(out, node, ofp, writtenFiles, q.schema, q.rowsProduced, failures,
-              enqueuedAt, started, finished, vars)
+              enqueuedAt, started, finished, vars, unwritten)
           else
             writeSucceededRecord(out, node, ofp, writtenFiles, q.schema, q.rowsProduced, enqueuedAt, started,
               finished, vars)
@@ -491,7 +495,7 @@ final case class DataJob(
       case e: Throwable =>
         val finished = Instant.now()
         val msg = failureMessage(e)
-        writeFailedRecord(node, output, msg, enqueuedAt, started, finished, vars)
+        writeFailedRecord(node, output, msg, enqueuedAt, started, finished, vars, unwritten)
         TaskRun(TaskResult(taskName, TaskStatus.Failed(msg), 0L, None, started, finished, enqueuedAt),
           stopReason(taskName, e))
     } finally executed.foreach(_.close())
@@ -536,8 +540,8 @@ final case class DataJob(
     * enabled for this task. No-op when [[ExecutionOptions.metricsEnabled]]
     * is false or when the task has no output directory.
     *
-    * Failure is swallowed via `try/catch NonFatal` — a failed perf write
-    * must never poison an otherwise-successful task. */
+    * A failed perf write never fails the task: it is a warning in the run's
+    * result ([[DataJob.Unwritten]]). */
   private def maybeWritePerfRecord(
       opts: ExecutionOptions,
       taskName: String,
@@ -550,7 +554,8 @@ final case class DataJob(
       cpu0: Long,
       alloc0: Long,
       gc0: com.transformer.core.metrics.GcSample,
-      threadId: Long
+      threadId: Long,
+      unwritten: DataJob.Unwritten
   ): Unit = {
     if (!opts.metricsEnabled) return
     writtenOutput.foreach { case (_, renderedPath) =>
@@ -576,7 +581,7 @@ final case class DataJob(
         )
         Faults.at(Faults.PerfRecord)
         TaskMetricsRecord.write(Paths.get(renderedPath), record)
-      } catch { case NonFatal(_) => () }
+      } catch { case NonFatal(e) => unwritten.add(s"task '$taskName': its ${TaskMetricsRecord.FileName}", e) }
     }
   }
 
@@ -639,8 +644,8 @@ final case class DataJob(
   /** Stamp a ValidationFailed [[TaskRunRecord]] after per-validation
     * `_validation-<slug>.csv` sample files. Part files are left on disk — the
     * data was successfully produced, only the integrity checks disagreed. A
-    * sample that cannot be written is recorded without one; a record that
-    * cannot be written fails the task.
+    * sample that cannot be written is recorded without one, and is a warning
+    * in the run's result; a record that cannot be written fails the task.
     */
   private def writeValidationFailedRecord(
       out: OutputDirectory,
@@ -653,7 +658,8 @@ final case class DataJob(
       enqueuedAt: Instant,
       startedAt: Instant,
       finishedAt: Instant,
-      vars: TemporalVariables
+      vars: TemporalVariables,
+      unwritten: DataJob.Unwritten
   ): Unit = {
     val failureByName = failures.iterator.map(f => f.validationName -> f).toMap
     // Each failed validation's sample gets its own file, even where two names
@@ -666,7 +672,11 @@ final case class DataJob(
             try {
               Faults.at(Faults.ValidationSample)
               Some(TaskRunRecord.writeValidationSample(out.dir, v.name, f.sampleRowsCsv, taken.toSet))
-            } catch { case NonFatal(_) => None }
+            } catch {
+              case NonFatal(e) =>
+                unwritten.add(s"task '${node.task.displayName}': the sample of validation '${v.name}'", e)
+                None
+            }
           sampleName.foreach(taken += _)
           ValidationRecord(
             name = v.name,
@@ -688,7 +698,7 @@ final case class DataJob(
     * on a best-effort basis — if rendering itself throws, the failure is
     * recorded only in [[JobRunRecord]]. A record that cannot be written
     * leaves the directory `Running`, or as it was if not even that could
-    * be, which the next run clears. */
+    * be, which the next run clears, and is a warning in the run's result. */
   private def writeFailedRecord(
       node: TaskDagNode,
       output: Option[OutputDirectory],
@@ -696,7 +706,8 @@ final case class DataJob(
       enqueuedAt: Instant,
       startedAt: Instant,
       finishedAt: Instant,
-      vars: TemporalVariables
+      vars: TemporalVariables,
+      unwritten: DataJob.Unwritten
   ): Unit = node.task.outputFile.foreach { ofp =>
     if (ofp.isCloud) return
     try {
@@ -720,17 +731,19 @@ final case class DataJob(
         options = ofp.options,
         sql = Some(node.renderedMainSql)
       ))
-    } catch { case NonFatal(_) => () }
+    } catch { case NonFatal(e) => unwritten.add(s"task '${node.task.displayName}': its Failed record", e) }
   }
 
   /** Stamp a Skipped [[TaskRunRecord]] for a task whose upstream failed:
     * the directory is marked `Running`, the earlier run's files go, and then
-    * the Skipped record ([[OutputDirectory.settle]]). */
+    * the Skipped record ([[OutputDirectory.settle]]). One that cannot be
+    * written is a warning in the run's result. */
   private def writeSkippedRecord(
       node: TaskDagNode,
       reason: String,
       now: Instant,
-      vars: TemporalVariables
+      vars: TemporalVariables,
+      unwritten: DataJob.Unwritten
   ): Unit = node.task.outputFile.foreach { ofp =>
     if (ofp.isCloud) return
     try {
@@ -753,7 +766,7 @@ final case class DataJob(
         options = ofp.options,
         sql = Some(node.renderedMainSql)
       ))
-    } catch { case NonFatal(_) => () }
+    } catch { case NonFatal(e) => unwritten.add(s"task '${node.task.displayName}': its Skipped record", e) }
   }
 
   /** Writes `q` into the task's output directory `out` and returns the part
@@ -900,7 +913,9 @@ final case class DataJob(
     * pointer per task so the GUI can load one file to find everything, and
     * records the run's lineage: each input as it was read, and what each
     * task's main SQL reads. Its paths are absolute, so a reader finds them
-    * from any working directory. */
+    * from any working directory. Returns the warning that it was not
+    * written, when it could not be: the run's result is the one place left
+    * to say so. */
   private def writeJobRecord(
       dag: TaskDag,
       results: Seq[TaskResult],
@@ -910,7 +925,7 @@ final case class DataJob(
       succeeded: Boolean,
       errorMessage: Option[String],
       warnings: Seq[String]
-  ): Unit = jobRunOutput.filterNot(_.isCloud).foreach { ofp =>
+  ): Option[String] = jobRunOutput.filterNot(_.isCloud).flatMap { ofp =>
     try {
       val target = ofp.localPath(vars)
       val inputNames = inputs.iterator.map(in => in.viewName.toLowerCase(Locale.ROOT) -> in.viewName).toMap
@@ -986,7 +1001,8 @@ final case class DataJob(
           catch { case NonFatal(_) => None },
         inputs = Some(inputRecords)
       ))
-    } catch { case NonFatal(_) => () }
+      None
+    } catch { case NonFatal(e) => Some(s"the job-run record was not written: ${Option(e.getMessage).getOrElse(e.toString)}") }
   }
 
   /** The run's warning that its job-run record was not written, when
@@ -1084,6 +1100,21 @@ object DataJob {
   /** A task's result, and why the run stops, when the task's failure stops
     * it (`stopsTheJob`). */
   private final case class TaskRun(result: TaskResult, stop: Option[String])
+
+  /** What a run could not write beside its outputs, which fails no task: a
+    * task's `Failed` or `Skipped` record, a failed validation's sample, its
+    * metrics. Each is a warning in the run's result and its `job.json`, as
+    * every problem a run meets is (plans/robustness/08); each failed with no
+    * word anywhere (plans/testing/26's loop). */
+  private final class Unwritten {
+    private val said = new java.util.concurrent.ConcurrentLinkedQueue[String]()
+
+    def add(what: String, e: Throwable): Unit = {
+      val _ = said.add(s"$what was not written: ${Option(e.getMessage).getOrElse(e.toString)}")
+    }
+
+    def warnings: Seq[String] = said.toArray(new Array[String](0)).toSeq
+  }
 
   /** Whether every task spills, [[Settings.ForceSpill]]
     * (`transformer.macro.force_spill`), resolved once at class load. See

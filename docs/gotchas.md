@@ -3586,6 +3586,21 @@ the engine where the machine fails it: a file operation, the heap, a signal.
   device`. Found by the Nth-operation loop at a window's bucket write.
   `ParquetRoundtripTest.aWriteThatFailsNamesTheStagedFile` fails every write
   a file takes in turn.
+- **Five writes beside a run's outputs failed with no word anywhere.** A
+  task's `Failed` or `Skipped` record (and the `Running` record and the
+  clear before either), a failed validation's sample, `_perf.json` and
+  `job.json` fail no task when they cannot be written, by design: the next
+  run clears what a missing record leaves, and the rest are a task's
+  extras. Each was swallowed, so a run whose `job.json` was not written
+  reported nothing, and the GUI showed the run before it as the latest. Each
+  is a warning in the run's result now, as every problem a run meets is
+  (plans/robustness/08): `task 'f': its Failed record was not written:
+  <why>`, `task 'v': the sample of validation 'v1' was not written: <why>`,
+  `task 't': its _perf.json was not written: <why>`, and `the job-run record
+  was not written: <why>`, the result's last warning, as `job.json` holds
+  the others. Found by the Nth-operation loop at `job.json`'s create.
+  `DataJobTest.aWriteBesideTheOutputsThatFailsIsAWarning`; the DAG fuzzer's
+  fault cases hold a fault that fails no task to one such warning.
 
 ## What the engine-against-engine checks could not see (2026-11-14)
 

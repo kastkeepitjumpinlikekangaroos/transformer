@@ -1772,6 +1772,29 @@ class DataJobTest {
         assertStatusesAfterAFault(result, broken, s"a fault at $arming")
     }
 
+  /** A write beside the outputs that fails fails no task, and is a warning
+    * saying it was not written: a task's `Failed` or `Skipped` record, a
+    * failed validation's sample, `_perf.json` and `job.json` each failed
+    * with no word anywhere (plans/testing/26's loop). `job.json`'s is the
+    * result's last warning, as the manifest holds the others. */
+  @Test def aWriteBesideTheOutputsThatFailsIsAWarning(): Unit = {
+    val in = tmpDir("dj-unwritten-in-")
+    FaultJob.writeInputs(in)
+    Seq(
+      Faults.PerfRecord -> "task 't': its _perf.json",
+      Faults.ValidationSample -> "task 'v': the sample of validation 'small'",
+      Faults.FailedRecord -> "task 'f': its Failed record",
+      Faults.SkippedRecord -> "task 's': its Skipped record",
+      Faults.JobRecord -> "the job-run record").foreach { case (point, what) =>
+      val out = tmpDir("dj-unwritten-")
+      val arming = Faults.Arming(point, 1, Faults.Action.Throw)
+      Faults.arm(arming)
+      val result = try FaultJob.job(in, out).run() finally Faults.disarm()
+      assertEquals(point, FaultJob.statuses(), result.tasks.map(t => t.taskName -> kindOf(t.status)))
+      assertEquals(point, Seq(s"$what was not written: Injected fault at $arming"), result.warnings)
+    }
+  }
+
   /** A full disk at the final record fails the task, naming the write: the
     * record is the commit, and a task without one did not finish. */
   @Test def aFullDiskAtTheFinalRecordFailsTheTaskNamingTheWrite(): Unit = {

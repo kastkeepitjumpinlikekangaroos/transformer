@@ -238,7 +238,9 @@ object DagSchedule {
         s"[dag-listener] task ${t.view}'s first callback came before an upstream's last$ctx")
     }
     if (jc.listenerThrows) {
-      val warning = result.warnings.lastOption.getOrElse("")
+      // The run's last warning but one that job.json was not written, which
+      // comes after the warnings job.json holds.
+      val warning = result.warnings.filterNot(_.startsWith("the job-run record was not written: ")).lastOption.getOrElse("")
       assert(warning.startsWith(s"$ListenerWarning${calls.size} calls, which the run went past; the first, "),
         s"[dag-listener] a listener that threw on all ${calls.size} calls left the warning '${shown(warning)}'$ctx")
     }
@@ -300,7 +302,11 @@ object DagSchedule {
       checkOrdering(jc, tasks)
       checkSkipReasons(jc, tasks)
       checkStoppedRecords(jc, tasks, root, time, ctx)
-      checkWarnings(jc, result)
+      // A fault that failed no task failed a write beside the outputs (a
+      // `Failed` or `Skipped` record, the `Running` record and the clear before
+      // either, a sample, `_perf.json`, `job.json`), which the run's result
+      // says was not written.
+      checkWarnings(jc, result, unwritten = if (fired && hit.isEmpty) 1 else 0)
       assert(result.succeeded == tasks.forall(_.succeeded), s"[dag-fault] the stopped run's verdict ${result.succeeded}$ctx")
     }
     checkDirectories(jc, root, time, ctx)
@@ -414,12 +420,19 @@ object DagSchedule {
   /** How the warning a throwing listener leaves begins. */
   val ListenerWarning: String = "the progress listener threw on "
 
-  private def checkWarnings(jc: JobCase, result: JobResult): Unit = {
+  /** The warnings of `result`: [[expectedWarnings]], in order, and
+    * `unwritten` more, each a write beside the run's outputs that the fault
+    * failed, which fails no task and is said `was not written` with the
+    * fault's message (plans/testing/26). */
+  private def checkWarnings(jc: JobCase, result: JobResult, unwritten: Int = 0): Unit = {
     val expected = expectedWarnings(jc)
-    val got = result.warnings.toVector
-    assert(got.length == expected.length && got.zip(expected).forall { case (w, start) => w.startsWith(start) },
-      s"[dag-schedule] warnings ${got.map(shown).mkString("[", "; ", "]")}, expected one per input that " +
-        s"failed to load, beginning ${expected.mkString("[", "; ", "]")}\n  case = $jc")
+    val (faulted, got) = result.warnings.toVector.partition(w => w.contains(" was not written: ") && isFault(w))
+    assert(got.length == expected.length && got.zip(expected).forall { case (w, start) => w.startsWith(start) } &&
+      faulted.length == unwritten,
+      s"[dag-schedule] warnings ${result.warnings.map(shown).mkString("[", "; ", "]")}, expected one per input " +
+        s"that failed to load, beginning ${expected.mkString("[", "; ", "]")}" +
+        (if (unwritten > 0) s", and $unwritten saying a write the fault failed was not written" else "") +
+        s"\n  case = $jc")
   }
 
   /** A task configured with an output directory must leave a `_run.json` there

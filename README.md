@@ -997,6 +997,12 @@ data:
   disk: part-00000.csv`), and a failed validation's sample gone (`task 't':
   declared validation sample missing: _validation-v.csv`). Something else,
   another process or a person, changed the directory while the run went on.
+- **A write the run could not make beside its outputs**, which fails no
+  task: a task's `Failed` or `Skipped` record (`task 'f': its Failed record
+  was not written: <why>`; the next run clears what it leaves), a failed
+  validation's sample, `_perf.json`, and `job.json` itself (`the job-run
+  record was not written: <why>`), which only the run's result and the CLI
+  can say.
 - **A progress listener that threw** (a `TaskProgressListener` a program
   embedding the engine passed to `run`): how many of its calls threw and what
   the first threw. A display's error never fails a run; it used to vanish.
