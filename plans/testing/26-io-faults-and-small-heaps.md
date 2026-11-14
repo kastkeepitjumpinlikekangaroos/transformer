@@ -1,16 +1,16 @@
 # Plan 26: a failure at every I/O call, and a heap too small
 
-> Status: **done** 2026-11-14 on `testing-round-4` (2d316e8, 421d3d8,
-> 4a8034e, 0a68b09, 95c2033, 5df4f99, 270157f, a9e9235, 9818efe, 19fd7fb,
-> 9cde7d4, 0c5f00e, 8590175 and the ledger; decision 3 (a) taken as
-> recommended while the user was away (2026-11-10), not yet confirmed;
-> decisions 1 (a) and 2 (a) taken as recommended and held, not landed: the
-> sync cost jaffle-shop 11 to 16%, past the 10% its condition allowed, and
-> the bounded fold is a perf plan's work; finding 2 and four defects the
-> loop found fixed; see Outcome) · from the 2026-11-09 test survey, category 6 of 11
-> (what a run does when the machine fails it) · Effort: 1-2 weeks · Risk:
-> medium-high (one door for file I/O through the engine; two decisions change
-> what the product promises) · Depends on:
+> Status: **done** 2026-11-14 on `testing-round-4` (2d316e8, 421d3d8, 4a8034e,
+> 0a68b09, 95c2033, 5df4f99, 270157f, a9e9235, 9818efe, 19fd7fb, 9cde7d4,
+> 0c5f00e, 8590175, 5071ee1, cf6028b, 0842ea7 and the ledger; decision 3 (a)
+> taken as recommended while the user was away (2026-11-10), not yet
+> confirmed; decisions 1 (a) and 2 (a) taken as recommended and held, not
+> landed: the sync cost jaffle-shop 11 to 16%, past the 10% its condition
+> allowed, and the bounded fold is a perf plan's work; finding 2 and five
+> defects the loop found fixed; see Outcome) · from the 2026-11-09 test
+> survey, category 6 of 11 (what a run does when the machine fails it) ·
+> Effort: 1-2 weeks · Risk: medium-high (one door for file I/O through the
+> engine; two decisions change what the product promises) · Depends on:
 > [20](20-opt-in-checks-run-and-are-recorded.md) (the ledger; campaigns at
 > night) · Run on: Opus 5.5 at max effort (see
 > [Launch prompt](#launch-prompt))
@@ -302,8 +302,10 @@ round 4 (the user away; decisions as recorded above).
 (W2's fault form), 95c2033, 5df4f99, 270157f and a9e9235 (the four defects
 the loop found, each with a test that fails at the commit before), 9818efe
 (W2's loop and campaign), 19fd7fb (W4, the sync held), 9cde7d4 (W6),
-0c5f00e (W7), 8590175 (W5, decision 2 (a) held), then the plan and the
-ledger.
+0c5f00e (W7), 8590175 (W5, decision 2 (a) held), 5071ee1 (this record),
+cf6028b (the loop's children on a serial pool, after the first campaign
+block), 0842ea7 (the fifth defect the loop found, by its campaign, with a
+test that fails at the commit before), then the last checks and the ledger.
 
 **Finding 2, a failing window's spill directory**, isolated: no consumer of
 a query leaves one, as a failed read of a query's partition closes it, but
@@ -414,7 +416,10 @@ committed part, the rerun clean. Nothing wrong found.
 **Held for the user.** Decision 1 (a)'s sync (its cost, above); decision 2
 (a)'s bounded fold; a spilling join or window's bucket writers' pages;
 `ParquetFooter.readTail`'s single read of a file's last 8 bytes (a
-mislabelled refusal on a short read, on an error path).
+mislabelled refusal on a short read, on an error path). Outside this plan:
+the DAG oracle holds a task's `finishedAt` at or after its `startedAt`, two
+`Instant.now()` readings of the wall clock, which macOS's `timed` steps
+(below); a step back records a task finishing before it started.
 
 **Claude's own calls.** The door routes opens, listings, directories made,
 renames and deletes, not questions about files; reads and writes on its
@@ -429,9 +434,46 @@ writes made warnings by plans/robustness/08's rule rather than failing a
 task or the run; the stop drawn in a tenth of the cases with no fault, from
 a stream of its own; the stop's executor failing every task of its text;
 the SIGTERM and small-heap children run at the default configuration;
-per-operator heaps in the small-heap test, `exclusive`.
+per-operator heaps in the small-heap test, `exclusive`; the fifth defect
+fixed in the writer, its footer written back in order or not, rather than
+allowed for in the loop.
 
-**Left undone.** Decisions 1 (a) and 2 (a), held as above. The loop's
-campaign ran once here at its full count (see the round's log); its nightly
-count, 2,500, is set from these measurements.
+**Last checks** (at 5071ee1, through the runner, one at a time): the eleven
+configurations green (batch1 649 s, batch2 537, sharded 609, serial 600,
+zone 539, hashzero 542, verify 482, leaks 472, chaos 529, metamorphic 471,
+scramble 484; loads 12 to 116 from a peer project), metamorphic at the fresh
+seed 2611140 green (480 s), and the campaigns at seed 26111400:
+dag_scheduler, starved and sharded at 6,000 seeds (173, 157, 173 s),
+dag_crash 300 (159 s), csv 30,000 (198 s), parquet_writer 3,000 (132 s),
+parquet 3,000 (122 s), green. `io_fault_loop` at 2,500 failed at seed
+26111553: a halted child ran to its end after 1,198 operations where the
+counting child made 1,239. cf6028b ran the children on a serial pool, as the
+loop's JVM is (right for its own reason: on a pool, the operations of
+partitions run at once come in the order the threads reach them), but the
+campaign at seed 26111410 failed the same way at seed 26111534, and a block
+at seed 26111420 at seed 26111477, where the children's counts by kind
+agreed in every kind but writes (110 against 98). Four child JVMs recording
+their file writes with JFR named the files: in the one that made 1,198
+operations, each of the 41 parquet files (spill files among them) took one
+write fewer, its footer not written back, and was as long as the others'
+(the `joined` part compared whole: the same bytes). The footer, read back to
+list each chunk's encodings in the format's order (plans/testing/25), was
+written back only when parquet-mr's `HashSet`, ordered by identity hashes,
+had listed them out of it. 0842ea7 writes it back in order or not, the fifth
+defect the loop found
+(`ParquetRoundtripTest.theFooterIsWrittenBackInOrderOrNot`, failing at
+cf6028b), and `theLoopReachesEveryKindOfOperation` holds a child JVM's count
+of each kind to its own JVM's; eight child JVMs then made 1,239 operations
+each. At 0842ea7: the default suite red once, then green (476 s, loads 11 to
+25): `dag_scheduler_fuzz_test`'s `generatorCoversFaultPoints` failed on a
+task whose `finishedAt` was 49.6 ms before its `startedAt`, two
+`Instant.now()` readings, as macOS's `timed` stepped the wall clock back
+51.6 ms (its `settimeofday` at that moment in the system log; held, above);
+jaffle-shop 15/15, Job SUCCEEDED; the campaigns covering the change at the
+fresh seed 26111450, parquet_writer 3,000 green (136 s) and io_fault_loop
+2,500 green (952 s, loads 4 to 21). The other configurations ran at 5071ee1;
+the commits since change a test's pool and add one write to a footer pass
+every configuration runs.
+
+**Left undone.** Decisions 1 (a) and 2 (a), held as above.
 
