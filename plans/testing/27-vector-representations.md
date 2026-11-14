@@ -1,8 +1,15 @@
 # Plan 27: one answer for every way a vector can hold the same values
 
-> Status: **not started** · from the 2026-11-09 test survey, category 7 of 11
-> (vector representations) · Effort: 5-7 days · Risk: low-medium (test modes
-> and generator widenings; one small binder change under a decision) ·
+> Status: **done** 2026-11-13 on `testing-round-4` (045267a, d8cf83d,
+> 2f9ed1d, 0cfc603, 4d95185, 52ffa0e, 2b2df03, c220a65, b84e678 and the ledger;
+> the three decisions taken as recommended while the user was away
+> (2026-11-10), not yet confirmed; finding 8 fixed; the new checks found no
+> wrong answer in their default blocks, each proved by a defect written in
+> for it; the first campaigns at a fresh seed found two defects, fixed, and
+> a NULLIF round trip, held for the user) · from the 2026-11-09 test
+> survey, category 7 of 11 (vector representations) · Effort: 5-7 days ·
+> Risk: low-medium (test modes and generator widenings; one small binder
+> change under a decision) ·
 > Depends on: [21](21-metamorphic-constants.md) is better first; shares the
 > fuzz generators with [29](29-independent-references.md) and the SQL logic
 > test runner with [34](34-more-outside-corpora.md) · Run on: Opus 5.5 at max
@@ -185,6 +192,42 @@ the property it touches is re-measured.
    a bitset stops at the row count (finding 8 fixed) **(recommended)**; (b)
    forbidden, checked by `BatchInvariants`.
 
+### Taken
+
+Each taken as recommended while the user was away (2026-11-10), not yet
+confirmed:
+
+1. **(a)**: the binder folds a negated number literal into the negative
+   literal (`Analyzer.negation`) and each of an IN list's cast literals into
+   a literal of the list's type, a NULL item a NULL of it
+   (`Analyzer.foldedCast`), once, at bind time (d8cf83d). A negation that
+   would overflow (the least INT or BIGINT) and a cast that fails are left to
+   fail on the rows that read them, and a cast to a DECIMAL is left a cast
+   (c220a65): the printer writes it as its operand, where a literal of its
+   digits could bind as a DOUBLE (`9223372036854775808 IN (10.0)`, found by
+   the first `plan_roundtrip` campaign at a fresh seed), and a list of
+   decimals is scanned, not hashed, either way. The plan round trip compares
+   the folded form with nothing to normalize (`PlanRoundTrip` folded a chain
+   of negations itself before). A printed plan changes only where a literal
+   prints as its own type: an IN list's BIGINT item `CAST(1 AS BIGINT)` as
+   `CAST('1' AS BIGINT)`, its NULL as `NULL`, a negation of a BIGINT, FLOAT
+   or DOUBLE written as a CAST as the CAST of the negative value; no golden
+   plan, `EXPLAIN` test or slt record held either, so none was regenerated,
+   and README's `EXPLAIN` text is unchanged. Plan 22's pushdown reads the
+   folded literals as it read the casts, and plan 28's rule (one type, the
+   same bits) holds them. Over the kernel guard's 300 seeds the fold moved
+   `QueryGen`'s comparisons with a constant from 258 batches to 356 and its
+   hoisted IN sets from 84 to 99 (136 while it folded a cast to a DECIMAL
+   too).
+2. **(a)**: a NULL slot's value is unspecified, and `--config=scramble`
+   holds every operator to it (2f9ed1d): `BatchInvariants` checks nothing
+   under a NULL bit, and the 62 sites that set a bit and leave the slot stay
+   as they are.
+3. **(a)**: stale NULL bits past a batch's rows are allowed, and every reader
+   of a bitset stops at the row count. Finding 8 fixed (045267a):
+   `HashPartitioner.shardsOf` counted a key's bits past the rows as NULL
+   keys in the exchange's `keyNullCount`.
+
 ## Decisions already made
 
 - NaN equals NaN and -0.0 equals 0.0 everywhere; a key's bits are canonical
@@ -261,3 +304,160 @@ Report: the scramble runs' results (default-suite layout and whole-suite
 config), which kernel families each corpus reached before and after, each
 guard's counts, each detection proof, and every defect found with its seed.
 ```
+
+## Outcome
+
+Done 2026-11-13 on `testing-round-4`, base f480a85, in nine commits and the
+ledger's: 045267a (finding 8), d8cf83d (decision 1), 2f9ed1d (W1), 0cfc603
+(W2), 4d95185 (W3), 52ffa0e (W4), and three from the first campaigns at a
+fresh seed: 2b2df03 and c220a65 (two defects, fixed) and b84e678 (one finding
+held). The plan's checks found no wrong answer in their default blocks;
+finding 8 was by reading.
+
+**W1, values under NULL bits and past the rows.** `core/Scramble` copies a
+batch with its rows and, under every NULL bit and in three slots past the
+rows, values at their types' edges, every other batch NULL past its rows
+too. Three ways in: `DataGen.Dataset.scrambled`, a layout of
+`ModeDifferential`, `MetaModeDifferential` and the slt runner (mode
+`scrambled`); `--config=scramble` (`transformer.scramble`, internal), the
+walk `verify` uses wrapping every operator in a `ScrambledPlan`, whose
+first run over the whole suite failed only the two tests that read a plan's
+wrappers (fixed); and `vector_forms_fuzz_test`'s battery, which reads every
+column of `DataGen`'s tables bare at every kind of operator, since the
+differentials' scrambled layout reaches an operator only where a generated
+query reads a column bare (a projection, a cast or a gather makes vectors
+whose NULL slots hold the zero `setNull` writes). `sql/exec/scramble_test`
+holds that every operator class and the query's consumer read scrambled
+batches. Finding 8's test: metrics equal with and without stale bits
+(`OperatorCountersTest`, failing at f480a85). Detection: a SUM adding an
+INT's NULL slot into its total fails the battery at seed 39, `slt_test`'s
+`scrambled` mode in two shards and `scramble_test` under the config, where
+the differentials' default blocks pass.
+
+**W2, a literal as a column.** `oracle/LiteralsAsColumns` makes each literal
+of a bound plan `CASE WHEN TRUE THEN lit END` and runs the plan as it is;
+the slt mode `literals-as-columns` and three properties (QueryGen,
+MetaQueryGen, SqlTextGen's honoured clauses) held every query to it.
+`sql/plan/Kernels` counts the batches of seven kernel families;
+`eachCorpusReachesEveryKernelFamily` and `slt/kernel_reach_test` require
+each family of each corpus. Before decision 1 and after, over the guard's 300
+seeds (compareScalar / hoisted IN): QueryGen 258/84 to 356/99 (336/136
+while the fold took a cast to a DECIMAL too, before c220a65), MetaQueryGen
+76/6 to 77/12, SqlTextGen 234/12 to 258/34, the slt guard's 13
+scripts 573/102 to 571/145; MetaQueryGen reached the hoisted IN set and
+SqlTextGen `compareWidenedScalar` only with producers new here (a
+comparison with a literal written as an IN list from a stream of its own;
+a spelling of an INT beside a DOUBLE). Detection: an integer comparison
+with a constant reading `<` as `<=` fails the multi-relation property at
+seed 182.
+
+**W3, the row evaluator.** `oracle/RowPath`: `SELECT k, e` against `SELECT
+k, LAG(e, 0) OVER (ORDER BY k)` over each `ExprGen` tree printed as SQL
+(600 trees: 528 checked, 1 refused, 71 holding a BINARY literal no SQL
+writes), and the slt mode `row-path`, which reads every SELECT list's
+expressions through such a LAG. Detection: `IF`'s row path reading both
+its values fails at seed 44.
+
+**W4, generators.** The binder's two forms over deterministic operands:
+`ExprGen` draws a tree inside one on 15% of its unguarded seeds
+(`genBinderForm`, a stream of its own; over 6,000 seeds 362 switches and
+332 betweens), and `oracle/BinderForms` makes them of the generators' plans
+(a switch of `e` over `e`, a BETWEEN of a column the condition reads), runs
+them through the optimizer's walks and prints them back
+(`PlanRoundTrip.normalize` reads each as the form its text binds to).
+LIKE patterns of several runs in `ExprGen`'s and `TextPool`'s pools, and
+`Segments` against the regex over random patterns and texts. `DataGen` and
+`MetaQueryGen` give a string, a decimal and a byte array as the pool's own
+instance on an even row and one of its own on an odd row (`DataGen.fresh`).
+Strings of one `hashCode` (`ab` and `bC`, `abab`, `bCbC`, `abbC`, `bCab`;
+the textbook `Aa` and `BB` read as a class name to the frontend fuzzer's
+check of what a message may show) in `TextPool.Values`, `DataGen`'s pool,
+`KeyedRowsTest`'s and as a string key pair of `KeyEquality`. Keys of nine to
+twelve columns and of type NULL against a pass over the rows; a FLOAT `%`
+by zero is counted (9 of 6,000 `ExprGen` seeds). Detection: a BETWEEN's row
+path leaving out its high bound fails `fuzzExprParity` at seed 226 (passes
+with the forms off); a `Segments` match letting a middle run overlap the
+suffix fails at seed 22; an identity cache taking two equal instances for
+two keys fails the scrambled-columns battery at seed 9 (passes over the
+instances `DataGen` drew before); a join's table taking equal tags for
+equal keys fails `fuzzKeyEquality` at seed 10 (passes without the string
+pair); a ninth key's NULL bit in the first byte fails the wide keys at seed
+3. Bind rejections over 20,000 seeds: QueryGen 141 (as before, each a branch
+list mixing a DECIMAL and a DOUBLE), MetaQueryGen 6 of 40,000 probes.
+
+**The first campaigns at a fresh seed** (20261113270000: `vector_forms`,
+`mode_differential`, `metamorphic`, `expr_parity`, `plan_roundtrip`, `eet`
+and `frontend`) found three things. The row path of the binder's two forms
+skipped a WHEN and a bound on a NULL operand's row, answering the ELSE
+where the vector path, which evaluates the searched form, failed on a WHEN
+of `CAST('' AS BIGINT)` (`expr_parity`, seed 20261113272232, through W4's
+forms over operands that read no `RAND()`; fixed in 2b2df03,
+`ExprBatchTest.aFormReadOnceReadsItsWhenAndBoundOnANullOperandsRowAsItsSearchedFormDoes`
+failing at 52ffa0e). Decision 1's fold made the items of an IN list that
+meets as a DECIMAL literals the printer writes as DOUBLEs:
+`9223372036854775808 IN (10.0)` printed as `9223372036854775808.0 IN
+(10.0)` (`plan_roundtrip`, seed 20261113281712; fixed in c220a65, a cast to a
+DECIMAL left a cast, as before the fold,
+`PlanSqlTest.aNegatedLiteralAndAnInListsCastLiteralsBindAsLiterals`
+failing at 2b2df03; the kernel guard's QueryGen hoisted IN sets 136 to 99,
+its comparisons with a constant 336 to 356). And a NULLIF round trip, held
+below (`plan_roundtrip`, seed 20261113279279).
+
+**Runs.** `bazel test //...` through the runner at every commit, green (120
+targets at f480a85, 123 from W4: `scramble_test`, `vector_forms_fuzz_test`,
+`kernel_reach_test`; 305 to 591 s, the last three at loads of 38 to 53 on
+eight cores from another project's build, where `slt_test`'s slowest shard
+took 226 and 237 of its 300 s, its shards 62 to 236 s as the load rose);
+jaffle-shop 15 of 15, Job SUCCEEDED, at every commit. `--config=scramble`
+first at 2f9ed1d's tree (two plan-shape tests red, fixed), then green. The
+eleven configurations at 52ffa0e, one at a time, clean, all green, at loads
+of 16 to 78 from the peer build: batch1 447 s (`metamorphic_fuzz_test` 192
+of 300 s, 64%), batch2 468 (`slt_test` 188, 63%), sharded 451
+(`frontend_fuzz_test` 179, 60%), serial 406, zone 373, hashzero 608
+(`spill_stress_test` 593 of 900, 66%), verify 390, leaks 372, chaos (seed 1)
+411 (`metamorphic_fuzz_test` 166, 55%), metamorphic (seed 1) 373, scramble
+381 (`metamorphic_fuzz_test` 148, 49%); metamorphic again at seed 2727 green
+375 s. Campaigns at a fresh seed, 20261113270000, at 52ffa0e, one at a time
+at their nightly counts: `vector_forms` 15,000 green 540 s,
+`mode_differential` 12,000 green 620, `metamorphic` 25,000 green 566,
+`expr_parity` 900,000 red at seed 20261113272232 (fixed in 2b2df03),
+`plan_roundtrip` 30,000 red at seeds 20261113279279 (held, b84e678) and
+20261113281712 (fixed in c220a65), `eet` 15,000 green 652, `frontend`
+150,000 green 533. After the fixes, at b84e678, clean: the seven campaigns
+again at another fresh seed, 20261114500000, all green: `expr_parity`
+900,000 459 s, `plan_roundtrip` 30,000 535, `eet` 15,000 573,
+`mode_differential` 12,000 730, `vector_forms` 15,000 480, `frontend`
+150,000 525, `metamorphic` 25,000 592; the eleven configurations, one at a
+time, all green, at loads of 5 to 31: batch1 516 s (`metamorphic_fuzz_test`
+203 of 300 s, 68%), batch2 440, sharded 422, serial 435, zone 417, hashzero
+663 (`spill_stress_test` 585 of 900, 65%), verify 366, leaks 361, chaos
+(seed 1) 394, metamorphic (seed 1) 376, scramble 386
+(`metamorphic_fuzz_test` 128, 43%); and metamorphic at a fresh seed, 271114,
+green 386 s. Campaign `vector_forms` timed at seed 27000000 (1,000 seeds, 38
+s). Benchmarks, interleaved against f480a85's jars: polymarket after the
+fold 18.6/18.6/16.0 s against 17.6/18.4/17.2 s, after W2's counters
+23.4/15.0/16.1 s against 15.2/19.6/15.1 s; ExprEvalBench (ns/op)
+binOpArithVec 875/841, binOpCompareVec 186/188, isNullVec 488/493, litVec
+337/336: within noise. Not run again for the two fixes, which touch no path
+polymarket's queries or ExprEvalBench take (a DECIMAL IN list's casts; the
+row path of the forms that read RAND()).
+
+**Held.** One finding, older than the plan: `NULLIF(1.0000, 0.10 - c2)`,
+`c2` a DECIMAL(9,2), keeps 1.0000 as the DOUBLE 1.0 (NULLIF returns its
+first argument as it is) while its comparison reads the DECIMAL(5,4) of the
+written digits and casts `0.10 - c2` to DECIMAL(12,4); printed, the literal
+is `1.0`, which binds the comparison as DECIMAL(10,2). The two answer alike
+but near a DECIMAL's 38 digits. Fixing it is a choice: NULLIF returns such a
+literal as the DECIMAL its comparison reads (a result type changes), or a
+literal keeps its written digits for the printer to write. Recorded in
+docs/gotchas.md ("What the plan round trip held out"); `PlanRoundTrip` sets
+that cast aside until the user chooses (b84e678). CLAUDE.md needs no change.
+
+**Left undone.** Nothing of the plan. Two readings of its text, Claude's
+calls: the slt row-path mode reads a SELECT list's expressions through the
+LAG in place, comparing the result with the script's, where the plan said
+it adds the pair to the select list (a LAG at offset 0 reads its own row
+whatever the order, so no unique key is needed); and EET and the plan round
+trip meet the binder's two forms through `oracle/BinderForms`, which runs
+and prints them, since a printed form binds back as the searched CASE or
+the two comparisons and EET runs its forms printed.
