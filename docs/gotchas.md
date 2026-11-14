@@ -3746,6 +3746,24 @@ the engine is not:
   run is at its column's declared scale, as README says, so the reference
   compares decimals by value.
 
+## Defects in the vim engine (2026-11-14, fixed)
+
+The 2026-11-09 survey ran 2,000 generated key sequences through the vim
+engine and through `nvim --clean --headless` a case at a time
+([plans/testing/31](../plans/testing/31-gui-under-test.md)). What it found
+that was a defect, not a difference of behaviour:
+
+- **A bracket text object at the end of the text threw.** `di(`, `ci{`,
+  `yib` or `vab` in an empty editor, or on the empty line after a last line
+  break, started its search for the open bracket one character past the end
+  (`VimText.bracketObject`) and raised `StringIndexOutOfBoundsException` out
+  of `handleKey`; the GUI's key handler lost the key. The search starts at the
+  text's last character there now, so the object finds nothing and fails as
+  Neovim's does: the text and the mode stay, `c` does not insert, and `v`
+  stays in visual mode (`VimEngineTest.anObjectAtTheEndOfTheTextFindsNothing`,
+  every bracket and quote object). The quote objects look at the cursor's
+  line alone and never threw.
+
 ## What the plan round trip held out (2026-11-13, held for the user)
 
 The first `plan_roundtrip_fuzz_campaign` at a fresh seed after

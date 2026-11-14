@@ -306,6 +306,26 @@ class VimEngineTest {
     check("|abc", "di(", "|abc")
   }
 
+  /** A bracket or quote object at the end of the text, in an empty editor or
+    * on the empty line after a last line break, finds nothing and fails as
+    * Neovim does: the text and the mode stay, and `c` does not insert. */
+  @Test def anObjectAtTheEndOfTheTextFindsNothing(): Unit = {
+    val objects = Seq("i(", "a(", "ib", "ab", "i)", "i[", "a]", "i{", "aB", "iB", "i<", "a>",
+      "i\"", "a\"", "i'", "a'", "i`", "a`")
+    for (start <- Seq("|", "f(a) [b] {c} <d> \"e\" 'f' `g`\n|"); obj <- objects) {
+      for (op <- Seq("d", "y", "c")) {
+        val (e, b) = setup(start)
+        type_(e, s"$op$obj")
+        assertEquals(s"'$op$obj' on '$start'", start, b.shown)
+        assertEquals(s"'$op$obj' on '$start'", VimMode.Normal, e.mode)
+      }
+      val (e, b) = setup(start)
+      type_(e, s"v$obj")
+      assertEquals(s"'v$obj' on '$start'", VimMode.Visual, e.mode)
+      assertEquals(s"'v$obj' on '$start'", start.replace("|", ""), b.text)
+    }
+  }
+
   @Test def paragraphObjects(): Unit = {
     check("a\n|b\n\nc", "dip", "|\nc")
     check("a\n|b\n\nc", "dap", "|c")

@@ -338,11 +338,13 @@ private[gui] object VimText {
   /** `i(` / `a(` and their kin: the `count`-th pair of brackets around `pos`,
     * with them or without. When the open bracket ends its line and the close
     * bracket starts one, the inner span is the lines between, linewise, as in
-    * vim. */
+    * vim. At the end of the text (an empty editor, or the empty line after a
+    * last line break) the search starts at the last character. */
   def bracketObject(t: String, pos: Int, open: Char, close: Char, inner: Boolean, count: Int): Option[Span] = {
     val first =
       if (pos < t.length && t.charAt(pos) == open) Some(pos)
-      else unmatchedOpenBefore(t, if (pos < t.length && t.charAt(pos) == close) pos else pos + 1, open, close)
+      else if (pos < t.length && t.charAt(pos) == close) unmatchedOpenBefore(t, pos, open, close)
+      else unmatchedOpenBefore(t, math.min(pos + 1, t.length), open, close)
     var o = first.getOrElse(return None)
     var k = 1
     while (k < count) {
