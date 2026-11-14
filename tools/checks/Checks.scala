@@ -89,7 +89,8 @@ object Catalog {
     campaign("dag_scheduler", "DagSchedulerFuzzTest", nightly = 24000),
     campaign("sharded_dag_scheduler", "DagSchedulerFuzzTest", nightly = 24000),
     campaign("starved_dag_scheduler", "DagSchedulerFuzzTest", nightly = 24000),
-    campaign("dag_crash", "DagCrashFuzzTest", nightly = 1300))
+    campaign("dag_crash", "DagCrashFuzzTest", nightly = 1300),
+    campaign("io_fault_loop", "IoFaultLoopFuzzTest", nightly = 2500))
 
   private def campaign(name: String, cls: String, nightly: Int, timeoutSeconds: Int = 3600): Check.Campaign =
     Check.Campaign(name, s"$FuzzPackage:${name}_fuzz_campaign", s"com.transformer.fuzz.$cls#fuzz.*", nightly, timeoutSeconds)

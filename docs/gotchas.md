@@ -3533,6 +3533,12 @@ each fixed:
 
 [plans/testing/26](../plans/testing/26-io-faults-and-small-heaps.md) fails
 the engine where the machine fails it: a file operation, the heap, a signal.
+Its Nth-operation loop (`fuzz:io_fault_loop_fuzz_test`) fails each of a
+small job's 1,236 file operations in turn, thrown as that operation fails or
+a read or write come back short, and halted in a child JVM; the entries
+below that it found say so. A spill directory whose own deletion fails (its
+listing, or a delete in it) is left until the JVM exits, whose hook deletes
+it: the deletion is all there is to do, and it failed.
 
 - **A window that failed left its spill directory when nothing closed its
   output.** A spilling sort, window or grace join emits through

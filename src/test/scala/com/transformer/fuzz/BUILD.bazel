@@ -852,6 +852,46 @@ scala_junit_test(
     ],
 )
 
+# The Nth file operation fails, for every N (plans/testing/26, W2): a job
+# looped over, the Nth door operation thrown as it fails or a read or write
+# come back short, and a child JVM halted at the Nth; the run says what
+# failed, its directories say what they hold, nothing is left open or
+# spilled, and a rerun is clean. Under the leak audit, the pool serial so the
+# Nth operation is one operation. The default suite runs a sample; the
+# campaign below, at night, the whole loop.
+scala_junit_test(
+    name = "io_fault_loop_fuzz_test",
+    srcs = ["IoFaultLoopFuzzTest.scala"],
+    jvm_flags = [
+        "-Dtransformer.audit_leaks=true",
+        "-Dtransformer.scheduler.parallelism=1",
+    ],
+    suffixes = ["Test"],
+    deps = [
+        ":fuzz",
+        "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/job",
+        "@maven//:junit_junit",
+    ],
+)
+
+scala_junit_test(
+    name = "io_fault_loop_fuzz_campaign",
+    srcs = ["IoFaultLoopFuzzTest.scala"],
+    jvm_flags = [
+        "-Dtransformer.audit_leaks=true",
+        "-Dtransformer.scheduler.parallelism=1",
+    ],
+    suffixes = ["Test"],
+    tags = ["fuzz"],
+    deps = [
+        ":fuzz",
+        "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/job",
+        "@maven//:junit_junit",
+    ],
+)
+
 # This package's sources, in which the refusal ledger's test looks for the
 # text of each message a refusal raises (sql/plan:refusal_messages_test).
 filegroup(

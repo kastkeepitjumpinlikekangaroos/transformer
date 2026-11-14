@@ -71,6 +71,17 @@ object Props {
   /** One seed a property runs, and whether it came from the replay file. */
   private[fuzz] final case class Seed(value: Long, replayed: Boolean)
 
+  /** [[forAll]] for a property whose case is its seed's own, not a draw:
+    * seed `s`'s case is `at(s)`, and a failure is not shrunk. A loop over the
+    * nth of something (plans/testing/26's file operations) runs every n in a
+    * block of consecutive seeds, from any base, so a campaign's block is the
+    * whole loop and the default block a sample of it. */
+  def forEachSeed[A](name: String, at: Long => A, count: Int = seedCount)(prop: A => Unit): Unit =
+    seeds(name, Replay.seeds, baseSeed, count).foreach { seed =>
+      val value = at(seed.value)
+      runProp(prop, value).foreach(failure => fail(name, seed, value, failure))
+    }
+
   /** The seeds [[forAll]] runs for `name`: those `replayed` lists for it, in
     * its order, then `count` from `base`. */
   private[fuzz] def seeds(name: String, replayed: Map[String, Vector[Long]], base: Long, count: Int): Iterator[Seed] =

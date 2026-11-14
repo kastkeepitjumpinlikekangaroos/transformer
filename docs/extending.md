@@ -693,6 +693,12 @@ README's [Querying files](../README.md#querying-files-transformer-query).
    (docs/conventions.md, "Never let a pool task wait on a lazily-shared
    breaker result"). Never a `lazy val` or `synchronized`; `SharedOnce`'s
    claim and latch are the fallback for a plan run without the pass.
+   Its spill files go through the file door, as the writers and readers it
+   spills with already do (`ParquetWriter`, `ParquetReader`, `Spill`), so
+   `fuzz:io_fault_loop_fuzz_test` fails each of their operations in turn:
+   give `IoLoopJob` a task the operator runs in, spilling, and the loop holds
+   it to failing cleanly, leaving no spill directory and rerunning clean
+   (plans/testing/26).
    The operator follows the close protocol (architecture §3h): its output
    closes its inputs (`Closing.over`), a pool task of it drains an input in
    `Closing.draining`, and a spill directory it opens is released when its
