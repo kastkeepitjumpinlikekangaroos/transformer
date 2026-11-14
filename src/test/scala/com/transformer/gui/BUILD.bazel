@@ -44,6 +44,54 @@ scala_junit_test(
     ],
 )
 
+# What a scene smoke test needs of JavaFX on Monocle's headless platform (Fx):
+# the platform started with Java's preferences held in memory, work on the FX
+# thread, waiting a pulse at a time with a bound, nodes found by type, a
+# picture of a scene. The viewer's smoke test uses it too.
+scala_library(
+    name = "scene_kit",
+    testonly = True,
+    srcs = ["Fx.scala"],
+    visibility = ["//src/test/scala/com/transformer/viewer:__pkg__"],
+    deps = [
+        "//src/main/scala/com/transformer/gui:chart",
+        "//src/main/scala/com/transformer/gui:components",
+        "@maven//:org_openjfx_javafx_base_mac_aarch64",
+        "@maven//:org_openjfx_javafx_controls_mac_aarch64",
+        "@maven//:org_openjfx_javafx_graphics_mac_aarch64",
+    ],
+)
+
+# The job GUI built, opened, run, previewed, queried, charted, persisted and
+# reopened, and typed into, on Monocle's headless platform: no window opens on
+# a screen, and the JVM is the test's own. The headless screen is made larger
+# than the window (its default, 1280x800, fails the window's repaints).
+scala_junit_test(
+    name = "scene_smoke_test",
+    srcs = ["SceneSmokeTest.scala"],
+    jvm_flags = [
+        "-Dglass.platform=Monocle",
+        "-Dmonocle.platform=Headless",
+        "-Dprism.order=sw",
+        "-Dheadless.geometry=1920x1200-32",
+        "-Djava.awt.headless=true",
+    ],
+    runtime_deps = ["@maven//:org_testfx_openjfx_monocle"],
+    suffixes = ["Test"],
+    deps = [
+        ":scene_kit",
+        "//src/main/scala/com/transformer/gui",
+        "//src/main/scala/com/transformer/gui:chart",
+        "//src/main/scala/com/transformer/job",
+        "@maven//:junit_junit",
+        "@maven//:org_fxmisc_flowless_flowless",
+        "@maven//:org_fxmisc_richtext_richtextfx",
+        "@maven//:org_openjfx_javafx_base_mac_aarch64",
+        "@maven//:org_openjfx_javafx_controls_mac_aarch64",
+        "@maven//:org_openjfx_javafx_graphics_mac_aarch64",
+    ],
+)
+
 # A corpus file of vim cases, read and written (VimCases).
 scala_library(
     name = "vim_cases",

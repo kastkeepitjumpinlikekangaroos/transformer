@@ -267,6 +267,8 @@ manifest that could not reach a Failed or Skipped task's `_run.json` — and, re
 | `gui/result_persister_test` | Interactive-SQL persist path: one part file per source partition with `_run.json` record stamping status=Succeeded + the right row count + format + file list, `csvHeader=false` toggle, `maxPartitions=Some(1)` coalesces multiple partitions into a single part file, unknown format rejected; **it writes as a job's task does** (plans/testing/06): a directory of stray part files no record names is refused and left as it was (it wrote over them and named all four in its record), a save that fails part way (half a surrogate pair in its second partition, now a fault at the second partition's first batch) leaves only a `Failed` record, and the record names exactly the parts the save wrote |
 | `gui/dag_layout_test` | `DagLayout.compute` with no JavaFX on the classpath (`gui:session` alone): an empty DAG, tasks only (the layering the canvas always used), inputs laid out as layer zero beside the tasks that read them, input names matched case-insensitively, and the `TaskDagNode` input deps the layout reads, including those a validation's SQL adds |
 | `gui/chart_test` | What a query's chart draws, with no JavaFX on the classpath (`gui:chart` alone), over batches built from rows. `ChartDataTest`: the spec a result suggests (a line along its first date, bars along text, numbers alone, nothing without a column of numbers to draw along another) and what a spec keeps for the next result (columns by name in any case, the type while X stays; a column along X is not also up Y); rows sharing an X combined as each aggregate does, NULLs left out and COUNT 0 where there are none, Y titled `SUM(amount)` only when rows combined; bands of text in the order they came and of numbers and dates sorted, NULL last, -0.0 one band with 0.0; a line along dates, timestamps and numbers, a NULL X left out in a note; a series per Y column or per split value, past eight the seven largest and Other, which combines its own rows (its AVG is not an average of averages); a pie's slices folded past seven, its zeros unlisted and its negatives refused; a scatter's rows uncombined, its first 10,000 only; bars stopping at 500; no rows, no values, no Y; NaN and infinity left out in a note. `ChartScaleTest`: round ticks holding a range, in decimal (0.3, not 0.30000000000000004), a one-value range widened, never more than asked for; labels in full with commas below 10,000 and compact (`2.5K`, `-20K`, `1.5M`) on an axis reaching it; values and shares as a tooltip writes them; calendar ticks by month, day, Monday, round years and hours, a date axis a day apart at least. `ChartFileTest`: a chart's file is named after what it draws, what a file name cannot hold one underscore; the PNG holds the pixels it was given |
+| `gui/scene_smoke_test` | The job GUI built on Monocle's headless platform in a JVM of its own and used as a person uses it ([The scene smoke tests](#the-scene-smoke-tests)): a job opened, run, its rows previewed, queried, charted and persisted from the console, opened again over a second run, and vim keys typed into an editor; every check on the scene graph |
+| `viewer/scene_smoke_test` | The data viewer built the same way over a folder of two jobs: its list, a query across both, a table inspected, its lineage |
 | `gui/rows_test` | What a grid of rows shows, with no JavaFX (`gui:rows` alone, `RowSampleTest`): a view's first rows read a partition at a time and no partition past them, a sample truncated only when rows are left out; `append` up to its max; a cell's text (a decimal in full, bytes by their count); NULL first then values by their own order, bytes unsigned, mixed types by their text; a column as wide as its header and its first values, between 70 and 360 pixels; a copy tab-separated with its header and NULL as nothing |
 | `gui/job_session_test` | What a `JobSession` reads back from disk, with no JavaFX on the classpath (it depends on `gui:session` alone). `readOutputAsView` routes an ext-less output directory by its `_run.json` format (a parquet directory is not read as CSV), lets the record's format override a `.parquet` path substring, and falls back to the substring for a bare CSV file with no record. **Reopening a finished run** of a directory job with one task per terminal status (succeeded, failed, validation-failed, skipped): every task's three timestamps and queue wait are the ones the run reported, a Failed or Skipped task has no output path (the run reported none, and the details panel must not say "Wrote to"), and a record written without an enqueue time reopens with no queue wait; **reopening without a task's record** (the rules of plans/robustness/15): a deleted record reopens from the task's `job.json` entry with its failed validations' names and row counts, timestamps and output, and one run-log line; two swapped records each reopen from their own entry, neither in the other's partition picker; a `runFile` that resolves nowhere falls back to the task's own record of the same run, silently; a deleted `job.json` leaves every task restored from its record and one warning; a `job.json` from before entries carried timestamps and failed validations still reads, its task's duration and failed validations unknown; and **a task whose `_run.json` says `Running`** (its run stopped while writing the directory) **reopens as `UiTaskState.Unfinished`**, with no output path and no preview, though `job.json` says it succeeded (plans/testing/06); **the partition picker lists both runs of a templated output under `Projects [work]/`** (plans/testing/30, finding 1); **a task whose record is of another schema version reopens from its `job.json` entry**, the run log naming the version (plans/testing/30, finding 5); **a reopened run shows its consistency warnings** from `job.json`, the task whose record went reopened from its entry (finding 8). **A session fed from its own run** (`JobSessionLiveTest`, plans/testing/31, W4): a directory job with a task of each outcome and an input that fails, run through `RunFlow` as the GUI's Run does, each callback's update drained from a queue as the FX thread would: after each, no task's or input's state moves back, a finished task's output and record are the run's and an unfinished one has none, and the session is running and cannot run again; at the end every task is `Done` with the run's result, the failed input `Failed`, and every task's state, output, record, partition picker and reason, `job.json`, the run picker and the warnings equal a fresh reopen's. A run whose executor throws ends failed with its message |
 | `viewer/model_test` | The data viewer's model with no JavaFX on the classpath (`viewer:model` alone), over real jobs run into a temporary folder (`Fixtures`: a shop reading a CSV outside the folder, marketing reading the shop's table, a report reading marketing's through a glob). `RunFolderTest`: every job output under the folder is a dataset with its tables and their directories; the runs of a templated output are one dataset, newest first, named without the templated part, whether it comes after the job's name or before it; a folder that is one run is named after itself, and SQL names are identifiers, unique regardless of case; a `job.json` from before records carried a template is a dataset of its own, and an unreadable one a warning; a folder moved since its runs still finds its tables; a table whose `_run.json` says `Running` is unfinished, with no rows and no SQL name, whatever its `job.json` entry says (plans/testing/06). `LineageTest`: edges within a job (input → table, table → table) and across jobs (a table directory, a glob of part files), the whole lineage of a table both ways, the datasets each reads and is read by; an input reading a file in a table, or the table through a symbolic link, is that table's; an input reading an older run joins the table and says it is not the run shown; the layout puts datasets in columns by what they read and nodes inside their box, inputs first, none overlapping, and hit-tests a node and a box; one table's lineage (`aTablesLineageAlone`) lays out only what it is made from and what is made from it, a box only for the datasets those are in, still in columns, and a dataset's lineage is every node of it and theirs. `QueryCatalogTest`: one `<dataset>__<table>` name per table and outside input; a query joining tables of three jobs, an outside input, and a CTE named in another case; a query with a window frame written as its start alone, whose tables went unregistered; a CTE named as the table it reads, in its body and in a definition after another's (`aCteNamedAsTheTableItReadsReadsTheTable`); `shop.customers` and an unknown name refused with the name to write; a failed table has no rows, and no SQL name, and the catalog says why for the inspector's Data; showing another run reads its tables and keeps the selection; reading the folder again keeps the selection on the same table though a dataset added before it moves its index, finds an input and a dataset again, and drops what is gone. `InspectorHistoryTest`: Back and Forward through an inspector's subjects, each with its view, and a new step from the middle dropping what Forward would reach; updating the steps moves each to where the session finds it and drops the rest, or refuses when the subject shown is gone; which views a table, an outside input, an input reading another dataset's table and a dataset each have; an input recorded under a folder whose name holds `[` joins the table it names (plans/testing/30, decision 1) |
@@ -278,42 +280,65 @@ manifest that could not reach a Failed or Skipped task's `_run.json` — and, re
 
 `JobSession` is not thin UI: it opens a job directory and rebuilds a finished run
 from its records, and `gui/job_session_test` plus the `Hydration` oracle in
-`fuzz/dag_scheduler_fuzz_test` cover it. It builds with `DagLayout` as
+`fuzz/dag_scheduler_fuzz_test` cover it, a session fed live from a run too.
+It builds with `DagLayout` and `RunFlow` as
 `//src/main/scala/com/transformer/gui:session`, which has no JavaFX dependency,
-so both tests (and `gui/dag_layout_test`) run without the toolkit's jars. The
-panels that render what the session holds (`SqlEditor`, `TaskDetailsPanel`,
-`ResultsTabPane`, `DagCanvas`, etc.) have no JUnit tests — they're thin UI over
-the session, the vim engine (`gui/vim_engine_test`) and the engine APIs.
-Smoke-test them by launching `java -jar bazel-bin/transformer_deploy.jar gui
-<job-dir>` (or `bazel-bin/examples/gui_app/gui_app_deploy.jar`); rebuild
-`//:transformer_deploy.jar` first, since `bazel build //:transformer` does not.
-The data viewer is the same: its model is `viewer/model_test`'s (the
-inspector's views and history included), and its panels (`ViewerTabs`,
-`InspectorPane`, `DetailsPanel`, `LineageCanvas`, `DatasetTree`) are thin UI
-over `ViewerSession`. The chart both apps' SQL consoles have is the same over
-`gui:chart` (`gui/chart_test`): `ChartPane` and `ChartCanvas` only lay out
-and paint what `ChartData` worked out. Smoke-test it with `java -jar
-bazel-bin/transformer_viewer_deploy.jar <folder>` over a folder holding a few
-jobs' outputs, one reading another's, after `bazel build
-//:transformer_viewer_deploy.jar`.
+so both tests (and `gui/dag_layout_test`) run without the toolkit's jars. What
+a panel works out is in a class with no JavaFX and a test of its own
+(`RowSample`, `ChartFile`, `EditorBuffer`, `VimStatus`, `RunFlow`); the data
+viewer's model is `viewer/model_test`'s (the inspector's views and history
+included), and the chart both apps' SQL consoles have is `gui:chart`'s
+(`gui/chart_test`).
 
-To look at them without a window (from an agent, or on a machine with no
-display), run the deploy jar under Monocle, JavaFX's headless platform:
-download `org.testfx:openjfx-monocle:21.0.2`, put it on the classpath beside
-`transformer_deploy.jar`, and run with `-Dglass.platform=Monocle
--Dmonocle.platform=Headless -Dprism.order=sw -Dheadless.geometry=1920x1200-32`
-(the default headless screen, 1280x800, is smaller than the window and fails
-its repaints). A small program that calls `GuiApp.main` (or `ViewerMain.main`
-on `transformer_viewer_deploy.jar`), finds the window with
-`Window.getWindows`, fires key and mouse events at nodes and saves
-`Scene.snapshot` as PNG drives it like a user; the vim editor reads keys fired
-at its `CodeArea` exactly as it reads typed ones. Monocle's headless fonts
-draw italic text upright, so check a style such as the viewer's preview tab
-by reading the label's `getFont` (`System Italic`), not the picture. A
-`MouseEvent` made without a source takes scene coordinates: pass it
-`node.localToScene(x, y)`, or a chart's pointer reading lands off the chart.
-Save PNG… opens a native file chooser, which Monocle has none of; save the
-same image with `ChartCanvas.image(2.0)` and `ChartFile.writePng`.
+### The scene smoke tests
+
+`gui/scene_smoke_test` and `viewer/scene_smoke_test` (plans/testing/31, W6)
+build the windows themselves on Monocle, JavaFX's headless platform
+(`org.testfx:openjfx-monocle`, test-only), each in a JVM of its own whose
+flags choose it, so no window opens on a screen. `GuiApp.show` and
+`ViewerApp.show` build a window over a session the test holds, and `Fx`
+(`gui:scene_kit`) runs work on the FX thread, waits for a condition of the
+scene graph a pulse at a time with a bound (never a sleep), finds nodes by
+type, and writes a picture of the last scene to the test's undeclared outputs
+(`job-gui.png`, `viewer.png`) for a person to look at; no test compares it.
+They read the scene graph, never pixels.
+
+The job GUI over a job of three tasks written to the test's temporary
+directory: opened, the header and the DAG's counts name the tasks and a
+task's SQL is in its details' editor; run with the Run button, every task
+ends as the run says, the DAG counts each outcome and the details show the
+rows; a task's rows previewed in a grid; a console query's rows, its chart,
+and its rows persisted through the Persist dialog to a directory; opened
+again over a second run, the task's record and both runs in its output
+picker; vim keys fired at the console's editor, its text and mode line
+following the engine. The viewer over a folder of two jobs, the second
+reading the first's table: its list, a query across both, a table inspected,
+its lineage drawn.
+
+Each test prints how long each step waited (a `[scene]` line in its log,
+each step well under a second); a step's bound is 60 s, a run's 120 s.
+`Fx.start` holds Java's preferences in memory (`MemoryPreferences`), so
+neither test reads or writes the user's (the editor's vim setting, the
+viewer's last folder). Both run under `--config=leaks` too, where a scene
+that left a file or an engine thread open fails. The pitfalls a headless
+scene met are in [gotchas.md](gotchas.md).
+
+What they leave to a person: how a window looks (fonts, colours, spacing),
+mouse work on the canvases (a click on a DAG card, a drag in the lineage),
+the native file choosers (Monocle has none), and the macOS menu bar. Look at
+the pictures, or run the apps: `java -jar bazel-bin/transformer_deploy.jar
+gui <job-dir>` and `java -jar bazel-bin/transformer_viewer_deploy.jar
+<folder>` after `bazel build //:transformer_deploy.jar
+//:transformer_viewer_deploy.jar` (never over `examples/`: Run writes beside
+the job). To drive a deploy jar headless by hand, put Monocle's jar
+(`@maven//:org_testfx_openjfx_monocle`) on its classpath and pass the flags
+the smoke tests' targets give. Monocle's headless fonts draw italic text
+upright, so check a style such as the viewer's preview tab by reading the
+label's `getFont` (`System Italic`), not the picture. A `MouseEvent` made
+without a source takes scene coordinates: pass it `node.localToScene(x, y)`,
+or a chart's pointer reading lands off the chart. Save PNG… opens a native
+file chooser, which Monocle has none of; save the same image with
+`ChartCanvas.image(2.0)` and `ChartFile.writePng`.
 
 ### Fault points (`transformer.fault`)
 

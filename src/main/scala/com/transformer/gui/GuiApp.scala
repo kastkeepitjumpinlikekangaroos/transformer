@@ -24,10 +24,27 @@ import java.nio.file.Paths
 final class GuiApp extends Application {
 
   override def start(primaryStage: Stage): Unit = {
+    val session = new JobSession()
+    GuiApp.show(primaryStage, session)
+    // A job directory given on the command line opens at once.
+    val args = getParameters.getRaw
+    if (args.size() >= 1) {
+      val first = args.get(0).trim
+      if (first.nonEmpty) session.openJobDir(Paths.get(first).toAbsolutePath.normalize())
+    }
+  }
+}
+
+object GuiApp {
+  def main(args: Array[String]): Unit = Application.launch(classOf[GuiApp], args: _*)
+
+  /** The window over `session`, built on `primaryStage` and shown: the
+    * theme, the menus, the header, the DAG over the tabs. `start` calls it;
+    * the scene smoke test calls it with a session of its own. */
+  def show(primaryStage: Stage, session: JobSession): Unit = {
     Theme.install()
     primaryStage.setTitle("Transformer")
 
-    val session = new JobSession()
     val canvas = new DagCanvas(session)
     val controls = new ControlsPanel(session, () => primaryStage)
     val details = new TaskDetailsPanel(session, () => primaryStage)
@@ -67,13 +84,6 @@ final class GuiApp extends Application {
     primaryStage.setMinWidth(900)
     primaryStage.setMinHeight(600)
     primaryStage.show()
-
-    // Optional CLI arg: open a job dir at startup.
-    val args = getParameters.getRaw
-    if (args.size() >= 1) {
-      val first = args.get(0).trim
-      if (first.nonEmpty) session.openJobDir(Paths.get(first).toAbsolutePath.normalize())
-    }
   }
 
   private def buildMenuBar(stage: Stage, session: JobSession, canvas: DagCanvas): MenuBar = {
@@ -181,8 +191,4 @@ final class GuiApp extends Application {
     bar.setUseSystemMenuBar(true)
     bar
   }
-}
-
-object GuiApp {
-  def main(args: Array[String]): Unit = Application.launch(classOf[GuiApp], args: _*)
 }

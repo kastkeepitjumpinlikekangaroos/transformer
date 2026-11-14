@@ -617,6 +617,25 @@ ship a fix or move something from "not done" to "done".
   `GraphicsContext` also keeps what the last paint set (text alignment,
   baseline, line width, caps), so each `ChartCanvas` paint sets them back
   before it starts.
+- **A scene on Monocle, JavaFX's headless platform, needs what a screen
+  gives for free.** The scene smoke tests ([testing.md](testing.md#the-scene-smoke-tests))
+  met four things. Its default screen, 1280x800, is smaller than the job
+  GUI's window and fails its repaints, so the targets pass
+  `-Dheadless.geometry=1920x1200-32`. A button whose action opens a modal
+  dialog (`showAndWait`, as Persist results… does) returns only once the
+  dialog closes, so a test fires it without waiting (`Fx.later`) and then
+  waits for the new window. The vim editor reads a printable key from its
+  `KEY_TYPED` event and every other key from `KEY_PRESSED`, so a test sends a
+  key as a keyboard does, pressed and then typed. And Java's preferences, where
+  the editor's vim setting and the viewer's last folder live, are the user's
+  unless the JVM is given others: `FileSystemPreferencesFactory`, the usual
+  way to put them in a directory, throws `UnsatisfiedLinkError` on macOS,
+  whose JDK has none of its native methods, so `Fx.start` installs an
+  in-memory factory (`MemoryPreferences`) through
+  `java.util.prefs.PreferencesFactory` before anything reads them. That error
+  is a `LinkageError`, which `NonFatal` does not match: a task on the FX
+  thread that caught only `NonFatal` lost it and left the test waiting out its
+  bound, so `Fx.onFx` hands back whatever its task threw.
 - **Bazel prints a compiler warning only when its target compiles.** A cached
   target prints nothing, so a warning that does not fail the build is seen
   once, by whoever changed the file, if they look. That is why every warning
@@ -2776,7 +2795,7 @@ left open, and the close protocol (architecture §3h, decision 4) releases it:
   CSV partition only when it found no next row, and a spilling operator's
   directory went only when its output was drained, its shutdown hook covering
   the rest. So `LIMIT` (which stopped pulling), a query that failed or was
-  stopped part way, and the data viewer's preview (`DataGrid.sample`, which
+  stopped part way, and the data viewer's preview (`RowSample.of`, which
   reads the first rows of a partition) left files open until garbage
   collection and spill directories until the JVM exited, which in the GUI,
   the viewer or the `transformer query` shell accumulates. `sql/exec:closing_test`

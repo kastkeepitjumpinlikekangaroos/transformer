@@ -5,7 +5,10 @@ load("@rules_scala//scala:scala.bzl", "scala_junit_test")
 # (Fixtures.scala) and reads them back as the viewer does.
 scala_junit_test(
     name = "model_test",
-    srcs = glob(["*.scala"]),
+    srcs = glob(
+        ["*.scala"],
+        exclude = ["SceneSmokeTest.scala"],
+    ),
     suffixes = ["Test"],
     deps = [
         "//src/main/scala/com/transformer/core",
@@ -14,6 +17,35 @@ scala_junit_test(
         "//src/main/scala/com/transformer/temporal",
         "//src/main/scala/com/transformer/viewer:model",
         "@maven//:junit_junit",
+    ],
+)
+
+# The data viewer built over a folder of two jobs, its list, a query across
+# both, a table inspected and its lineage, on Monocle's headless platform: no
+# window opens on a screen, and the JVM is the test's own.
+scala_junit_test(
+    name = "scene_smoke_test",
+    srcs = ["SceneSmokeTest.scala"],
+    jvm_flags = [
+        "-Dglass.platform=Monocle",
+        "-Dmonocle.platform=Headless",
+        "-Dprism.order=sw",
+        "-Dheadless.geometry=1920x1200-32",
+        "-Djava.awt.headless=true",
+    ],
+    runtime_deps = ["@maven//:org_testfx_openjfx_monocle"],
+    suffixes = ["Test"],
+    deps = [
+        "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/gui:components",
+        "//src/main/scala/com/transformer/job",
+        "//src/main/scala/com/transformer/temporal",
+        "//src/main/scala/com/transformer/viewer",
+        "//src/test/scala/com/transformer/gui:scene_kit",
+        "@maven//:junit_junit",
+        "@maven//:org_openjfx_javafx_base_mac_aarch64",
+        "@maven//:org_openjfx_javafx_controls_mac_aarch64",
+        "@maven//:org_openjfx_javafx_graphics_mac_aarch64",
     ],
 )
 

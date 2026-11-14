@@ -522,13 +522,13 @@ what the two share is `gui:components`. Pattern recap:
 
 To add a new panel: write a JavaFX `Region` subclass that takes `JobSession`
 in its ctor, registers a listener, and reads accessors. Wire it into
-`GuiApp.start` (BorderPane has free slots; or nest in the SplitPane). Don't
+`GuiApp.show` (BorderPane has free slots; or nest in the SplitPane). Don't
 add new state to JobSession unless multiple panels need it. Style it with
 classes: AtlantaFX's (`Styles.ACCENT`, `Styles.SMALL`, `Tweaks.EDGE_TO_EDGE`)
 for standard controls, and a class added to `transformer.css` for anything of
 its own (`.card`, `.chip`, `.pill` and `.section-label` are there already).
 SQL anywhere in it is a `SqlEditor` (or a `SqlView`, read-only with a Copy
-button), never a `TextArea`, and rows are a `DataGrid` (`DataGrid.sample`
+button), never a `TextArea`, and rows are a `DataGrid` (`RowSample.of`
 reads a view's first rows), never a bare `TableView`. A piece the data viewer
 could use too goes into `gui:components` (add its file to `COMPONENTS` in
 `gui/BUILD.bazel`), public and taking its inputs as arguments rather than a
@@ -545,6 +545,13 @@ one (only functions written without parentheses, like `CURRENT_DATE`, are
 listed). Cover the change in `gui/sql_highlighter_test`. Each kind's style
 class comes from `SqlHighlighter.styleClass`, and its colour is a `-sql-*`
 looked-up colour in `transformer.css` (GitHub's dark palette).
+
+A new panel: keep what it works out (formatting, naming, sorting, what an
+action does to the session) in a class with no JavaFX import and a test
+(docs/conventions.md), and give it a line in its app's scene smoke test
+(`gui/scene_smoke_test` or `viewer/scene_smoke_test`): build it through
+`GuiApp.show` or `ViewerApp.show`, wait with `Fx.waitFor` for what it shows
+in the scene graph, and never sleep.
 
 To add a vim command: give it an `Action` (or a `Motion`) in
 `VimCommand.scala`, read its keys in `VimParser` (`normalCommand`,

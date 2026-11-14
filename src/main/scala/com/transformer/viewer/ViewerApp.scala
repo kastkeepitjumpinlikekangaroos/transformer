@@ -35,10 +35,21 @@ import scala.util.control.NonFatal
 final class ViewerApp extends Application {
 
   override def start(stage: Stage): Unit = {
+    val session = new ViewerSession
+    ViewerApp.show(stage, session)
+    val args = getParameters.getRaw
+    if (!args.isEmpty && args.get(0).trim.nonEmpty) ViewerApp.open(session, Paths.get(args.get(0).trim))
+  }
+}
+
+object ViewerApp {
+  /** The window over `session`, built on `stage` and shown: the theme, the
+    * menus, the header, the list beside the tabs. `start` calls it; the
+    * scene smoke test calls it with a session of its own. */
+  def show(stage: Stage, session: ViewerSession): Unit = {
     Theme.install()
     stage.setTitle("Transformer data viewer")
 
-    val session = new ViewerSession
     val tree = new DatasetTree(session)
     val tabs = new ViewerTabs(session, () => stage)
     val header = new ViewerHeader(session, () => chooseFolder(stage, session), () => reload(session),
@@ -67,9 +78,6 @@ final class ViewerApp extends Application {
     stage.setMinWidth(900)
     stage.setMinHeight(600)
     stage.show()
-
-    val args = getParameters.getRaw
-    if (!args.isEmpty && args.get(0).trim.nonEmpty) open(session, Paths.get(args.get(0).trim))
   }
 
   private def menuBar(stage: Stage, session: ViewerSession, tabs: ViewerTabs, tree: DatasetTree): MenuBar = {
@@ -142,16 +150,16 @@ final class ViewerApp extends Application {
   }
 
   private def chooseFolder(stage: Stage, session: ViewerSession): Unit = {
-    val initial = session.folder.map(_.root.toFile).orElse(ViewerApp.lastFolder.map(_.toFile))
+    val initial = session.folder.map(_.root.toFile).orElse(lastFolder.map(_.toFile))
     FxHelpers.chooseDirectory(stage, "Open a folder of job outputs", initial).foreach(f => open(session, f.toPath))
   }
 
   private def reload(session: ViewerSession): Unit = session.folder.foreach(f => open(session, f.root))
 
   /** Read `dir` on a worker, then show it. */
-  private def open(session: ViewerSession, dir: Path): Unit = {
+  def open(session: ViewerSession, dir: Path): Unit = {
     val root = dir.toAbsolutePath.normalize()
-    ViewerApp.rememberFolder(root)
+    rememberFolder(root)
     session.beginScan(root)
     val worker = new Thread(() => {
       val folder =
@@ -162,9 +170,7 @@ final class ViewerApp extends Application {
     worker.setDaemon(true)
     worker.start()
   }
-}
 
-object ViewerApp {
   private val FolderPreference = "lastFolder"
   private lazy val prefs = Preferences.userNodeForPackage(classOf[ViewerApp])
 
