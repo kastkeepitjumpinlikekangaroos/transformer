@@ -1,13 +1,13 @@
 # Plan 29: a reference the engine is not
 
 > Status: **done** 2026-11-14 on `testing-round-4` (85fb969, 32f3971, 9e5e122,
-> ef832c9, 127eaa4, 318f23a, 83e4daf and the ledger; both decisions taken as
-> recommended while the user was away (2026-11-10), not yet confirmed; each
-> oracle proved by a defect written in for it; no wrong answer found; the
-> held finding T1 shows at two more edges; the eleven configurations, the
-> campaigns at a fresh seed and the 20,000-seed probes were stopped at the
-> harness's call for the report and are left to run, see Outcome) · from the
-> 2026-11-09 test survey, category 8 of 11
+> ef832c9, 127eaa4, 318f23a, 83e4daf, then b702579, df7406d, ac8b2df,
+> e60f2c3, a7605cf and the ledger; both decisions taken as recommended while
+> the user was away (2026-11-10), not yet confirmed; each oracle proved by a
+> defect written in for it; no wrong answer found; the held finding T1 shows
+> at two more edges; the eleven configurations, the campaigns at a fresh
+> seed, the 20,000-seed probes and the examples green, see Outcome) · from
+> the 2026-11-09 test survey, category 8 of 11
 > (a reference where the engine is compared only with itself, part 2: values)
 > · Effort: 1-2 weeks · Risk: low (test oracles; a defect one finds is fixed
 > on its own) · Depends on: [21](21-metamorphic-constants.md) (windows and
@@ -259,13 +259,18 @@ target's time before and after.
 ## Outcome
 
 Done 2026-11-14 on `testing-round-4`, base d4c3221, in seven commits, one a
-workstream, and the ledger's: 85fb969 (W5), 32f3971 (W6), 9e5e122 (W4),
-ef832c9 (W3), 127eaa4 (W1), 318f23a (W2), 83e4daf (W7). Each oracle was
-proved by a defect written into src/main for it, in place, the file restored
-after (`git diff --stat -- src/main` checked each time). No oracle found a
-wrong answer of the engine; the decision-1 reading of `operators.txt` found
-the held finding T1 of plans/testing/16 at two more edges, recorded beside
-it.
+workstream, five the last checks called for, and the ledger's: 85fb969 (W5),
+32f3971 (W6), 9e5e122 (W4), ef832c9 (W3), 127eaa4 (W1), 318f23a (W2),
+83e4daf (W7); b702579 (`AggMerges` counts only while a test turns counting
+on), df7406d (the properties tally their cases as they run), ac8b2df and
+e60f2c3 (the pivot guard where the sharding gates are open; ac8b2df alone
+does not compile, a name it reused, which e60f2c3 renames), a7605cf (the
+merge guard stops once its floors are met; `metamorphic_fuzz_test` in ten
+shards). Each oracle was proved by a defect written into src/main for it, in
+place, the file restored after (`git diff --stat -- src/main` checked each
+time). No oracle found a wrong answer of the engine; the decision-1 reading
+of `operators.txt` found the held finding T1 of plans/testing/16 at two more
+edges, recorded beside it.
 
 **W5, key equality where rows move.** `sharded_mode_fuzz_test` runs
 `fuzzKeyEquality` under its open gates (the join shuffles both sides; GROUP
@@ -306,7 +311,8 @@ batch. `sql/exec/AggMerges` (test-read, as `Kernels`) counts every merge by
 state class, into an empty state (`AggState.holdsNone`) and of two:
 `aggDecompositionMergesEveryAggregateBothWays` over 400 seeds, into none
 from 6 (`DecimalSumState`) to 146 (`CountIfState`), of two from 171 to
-4,668, floor 2. Proof: an `IntegerAvgState.merge` dropping the right side's
+4,668, floor 2; it stops drawing once every floor is met (seed 286), since
+counts only grow. Proof: an `IntegerAvgState.merge` dropping the right side's
 count fails it at seed 1 in both JVMs (and `fuzzModeDifferential` at seed
 13).
 
@@ -357,7 +363,11 @@ within two times and TPC-H's at line 285 at 3,003 times (6,005 for 1).
 **Targets' times.** `metamorphic_fuzz_test` split from two shards to five
 before the additions (192 to 203 s of 300 under batch1 in two,
 plans/testing/27); in five, in the default suite at loads of 16 to 35, its
-slowest shard 66 s before W1 and 97 to 136 s after. `mode_differential_fuzz_test`
+slowest shard 66 s before W1 and 97 to 136 s after, and 238 s under
+`--config=chaos` at a load of 40 to 48, where each of the merge guard's
+hundred queries a case sleeps at its handoffs (the guard 111 s alone at a
+load of 3); with the guard stopping once its floors are met, in ten shards
+the slowest 99 s under chaos at a load of 3 to 7. `mode_differential_fuzz_test`
 from two to four once W6's guard took one of two to 176 s at a load of 23;
 under batch1 alone at a load of 6 to 9, 11 to 59 s. `slt_test` unchanged but
 for the names-only counter check of its metrics mode; the new modes run in
@@ -367,20 +377,64 @@ metamorphic 32 s (22 before), sharded_mode 29 s (19), so their nightly
 counts are 20,000 each (25,000 and 30,000 before); the heavy properties take
 a share of a campaign's count (`Props.seedShareOr`).
 
-**Not run, left for the orchestrator.** The harness called for the report
-two minutes into the last checks, so these, required by the round's brief
-since `AggMerges` touches src/main, were stopped before any finished and
-are left to run (the script that runs them one at a time is described in
-the log entry): the eleven configurations (`tools/checks/checks run batch1
-batch2 sharded serial zone hashzero verify leaks chaos metamorphic
-scramble`, metamorphic once more at a fresh seed), the campaigns
-`metamorphic`, `sharded_mode` and `mode_differential` at a fresh seed and
-their nightly counts, the 20,000-seed probes of the properties a campaign
-gives a share (`fuzzPivot` at `FUZZ_SEEDS=120000`, `fuzzPivotJoin` and
-`fuzzAggDecomposition` at 160,000, the sharded `fuzzKeyEquality` at
-160,000), `fuzzCountersUnderALimit` at 20,000, and the examples (polymarket's
-time beside `AggMerges`' count a merge). Each commit was green in the default
-suite (362 to 441 s, 123 targets and then 124) with jaffle-shop 15 of 15.
+**The last checks**, one at a time, each time beside the one-minute load at
+its start and end, a ledger line each, each at the commit then at HEAD. At
+df7406d: the default suite green in 468 s (loads 16 and 21; slowest
+`metamorphic_fuzz_test`, 156 s of 300) and jaffle-shop 15 of 15; the
+campaigns at seed 20261114290000 at their nightly counts, metamorphic 751 s
+(21 and 2), sharded_mode 452 s (2 and 3) and mode_differential 669 s
+(3 and 3), green; batch1 474 s (3 and 25), batch2 462 s (25 and 21) and
+serial 452 s (24 and 22, `slt_test` 173 s), green; sharded red in 443 s
+(21 and 24), the pivot guard expecting a keyed join broadcast where the open
+gates run it a shard each (ac8b2df). At ac8b2df, zone (388 s, 22 and 32) and
+hashzero (518 s, 32 and 24) red, not building (e60f2c3). At e60f2c3: verify
+440 s (24 and 58), leaks 462 s (58 and 27), chaos 488 s (27 and 41,
+`metamorphic_fuzz_test` 238 s), metamorphic 436 s (41 and 57), scramble
+444 s (57 and 39) and metamorphic at seed 291114 436 s (39 and 31), green,
+and the probes and examples below. At a7605cf, after the fixes: the default
+suite green in 448 s (6 and 30; slowest `frontend_fuzz_test`, 127 s) and
+jaffle-shop 15 of 15; sharded 478 s (28 and 17), zone 452 s (17 and 28),
+hashzero 550 s (28 and 8), chaos 489 s (8 and 12), batch1 512 s (12 and 21),
+leaks 456 s (21 and 23) and serial 457 s (23 and 24), all green.
+`metamorphic_fuzz_test`'s slowest shard took 74 to 133 s (chaos). The
+nearest any target came to its timeout was `slt_test`, 180 s under chaos,
+179 s under serial and 157 s under batch1, each shard set by one script more
+shards cannot split (`agreed/outer_join.test` 112 s under chaos,
+`postgres/window.test` 139 s under serial, `tpch/tpch.test` 128 s under
+batch1): the finding plans/testing/20 held (fewer test JVMs at once). This
+plan changed `slt_test`'s work only by the names-only counter check.
+
+**Probes to 20,000 seeds** at seed 20261114295000 (`FUZZ_SEEDS` times the
+property's share), at e60f2c3, all green. `fuzzPivot`, 505 s (loads 31 and 3): 17,597
+conditions checked, rectified `p` 6,640, `NOT p` 6,317 and `p IS NULL`
+4,640, in a pushed filter 8,993 with row groups skipped 2,875; refused at
+bind 638 (3.2%), failing on the pivot 659, holding a BINARY no SQL writes
+1,106. `fuzzPivotJoin`, 1,606 s (3 and 3): 12,587 pairs checked, 7,340
+hashed on keys, 6,115 with no rows, inner, left, right and full each
+holding its pair 163,224 times and cross 12,552; refused 352 (1.8%),
+failing on the pivot 359, unprintable 587. `fuzzAggDecomposition`, 491 s
+(3 and 3): 20,000 held; merges into none and of two from `DecimalSumState`
+269 and 11,258 to `MinMaxState` 5,414 and 223,970. Sharded,
+`fuzzAggDecomposition` 521 s (3 and 3) and `fuzzKeyEquality` 763 s (3 and
+3): 5,909 cases of equal keys of other bits, 14,091 of keys of one bits
+each. `fuzzCountersUnderALimit`, 94 s (3 and 3): every operator kind,
+`GlobalLimitExec` 5,971, scans read whole 72,182 and in part under a LIMIT
+5,770, joins 53,647. `fuzzModeDifferential` 8,000 more, 104 s (3 and 3):
+7,945 agreed, 55 refused at bind, each a CASE, COALESCE, IF, GREATEST or
+LEAST over decimals of two scales (plans/testing/09's rule). The examples
+twice in a row, polymarket 24 s and 21 s (loads 3 to 13).
+
+**`AggMerges`' cost.** As 9e5e122 landed it counted every merge, a
+`ClassValue` lookup and a `LongAdder` add per state. Polymarket,
+interleaved with a jar of the commit before at loads of 2 to 20: 16.6,
+16.2 and 17.6 s against 22.9, 17.3 and 17.0, within noise; its queries
+merge few states. A GROUP BY of 981,823 groups over 4,000,000 rows of eight
+CSV files, five aggregates: 1.65 to 1.72 s against 1.44 to 1.52 at a load
+of 13, 13% slower. b702579 counts only while a test sets
+`AggMerges.counting`, read once a merge site: 1.44 to 1.46 s against 1.46
+to 1.48 at a load of 5 (each side's first run, 1.87 and 1.75, left out),
+and polymarket 14.2, 17.1 and 15.4 s against 14.8, 15.7 and 17.8 at loads
+of 5 to 16. `aggMergesCountOnlyWhileCounting` holds the switch.
 
 **Held for the user.** Nothing new of the engine. T1 (plans/testing/16)
 shows at two more edges, in `operators.txt` and docs/gotchas.md: a float
@@ -400,6 +454,9 @@ it so a parquet scan takes a filter; `operators.txt` writes each cell in
 three forms and requires them to agree only over one type; its STRING edges
 are cut to ten texts; `slt_passes_test` and the estimate report are targets
 of their own; `join/order.test` was added when the corpus missed the remap;
-the metamorphic and sharded campaigns' nightly counts were lowered.
+the metamorphic and sharded campaigns' nightly counts were lowered;
+`AggMerges` counts only while a test turns counting on, rather than always;
+the merge guard stops once its floors are met; `metamorphic_fuzz_test` in
+ten shards.
 
-**Left undone.** Nothing of the plan's workstreams; the last checks above.
+**Left undone.** Nothing.
