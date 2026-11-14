@@ -97,4 +97,27 @@ class FileFailureTest {
     val error = result.error.getOrElse(fail(s"no error: $result").toString)
     assertTrue(error, error.contains(s"task 't' (its main SQL): cannot read $sql: permission denied"))
   }
+
+  /** A record the run's closing checks cannot read is said so, with why:
+    * it was warned `missing _run.json` whatever kept it from being read
+    * (plans/testing/26's loop). The record is made unreadable once its task
+    * has finished, before the checks read it. */
+  @Test def aRecordTheClosingChecksCannotReadIsSaidUnreadable(): Unit = {
+    val in = tmpDir("ff-in-")
+    input(in)
+    val out = tmpDir("ff-out-")
+    val record = out.resolve("t").resolve(TaskRunRecord.FileName)
+    val hide = new TaskProgressListener {
+      def onTaskStart(taskIndex: Int, taskName: String): Unit = ()
+      def onTaskFinish(taskIndex: Int, result: TaskResult): Unit =
+        Files.setPosixFilePermissions(record, PosixFilePermissions.fromString("---------"))
+    }
+    com.transformer.sql.exec.SqlEngine.init()
+    val result = try oneTask(in, out).run(com.transformer.core.SqlExecutorRegistry.get, hide)
+      finally Files.setPosixFilePermissions(record, PosixFilePermissions.fromString("rw-------"))
+    assumeFalse("permissions stop nothing here", result.warnings.isEmpty)
+    assertEquals(Seq(s"task 't': its _run.json in ${out.resolve("t")} is unreadable: cannot read $record: permission denied"),
+      result.warnings)
+  }
 }
+

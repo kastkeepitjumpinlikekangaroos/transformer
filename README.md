@@ -992,7 +992,8 @@ data:
   you stopped using does not go unnoticed.
 - **Consistency checks**, made once every task has finished, of what each
   task's record names: its `_run.json` gone (`task 't': missing _run.json in
-  <dir>`), a part file it names gone (`task 't': declared part file missing on
+  <dir>`) or unreadable (`task 't': its _run.json in <dir> is unreadable:
+  <why>`), a part file it names gone (`task 't': declared part file missing on
   disk: part-00000.csv`), and a failed validation's sample gone (`task 't':
   declared validation sample missing: _validation-v.csv`). Something else,
   another process or a person, changed the directory while the run went on.

@@ -3567,6 +3567,15 @@ the engine where the machine fails it: a file operation, the heap, a signal.
   <file>: input/output error`). Found by plans/testing/26's Nth-operation loop, at a
   read of a CSV input as it loaded. `CsvReaderTest.aReadThatFailsNamesTheFile`
   fails every read the reader makes in turn.
+- **A record the run's closing checks could not read was warned missing.**
+  Once every task has finished, the run reads each task's record back and
+  warns of what it names that is gone. A record that was there but could not
+  be read, its open failed or its text no record, was warned `task 't':
+  missing _run.json in <dir>`, whatever kept it from being read. It is
+  warned `task 't': its _run.json in <dir> is unreadable: <why>` now, the why
+  the file door's (`cannot read <file>: permission denied`) or the record
+  reader's. Found by the Nth-operation loop at the open of a record as the
+  checks read it. `FileFailureTest.aRecordTheClosingChecksCannotReadIsSaidUnreadable`.
 
 ## What the engine-against-engine checks could not see (2026-11-14)
 

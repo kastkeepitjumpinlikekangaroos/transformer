@@ -30,6 +30,7 @@ scala_junit_test(
     deps = [
         "//src/main/scala/com/transformer/core",
         "//src/main/scala/com/transformer/job",
+        "//src/main/scala/com/transformer/sql/exec",
         "@maven//:junit_junit",
     ],
 )

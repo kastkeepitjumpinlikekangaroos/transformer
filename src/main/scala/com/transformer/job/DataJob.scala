@@ -1036,10 +1036,12 @@ final case class DataJob(
     results.foreach { r =>
       r.outputPath.foreach { outPath =>
         val dir = Paths.get(outPath)
-        TaskRunRecord.read(dir) match {
-          case None =>
+        TaskRunRecord.load(dir) match {
+          case Left("missing") =>
             warnings += s"task '${r.taskName}': missing _run.json in $outPath"
-          case Some(rec) =>
+          case Left(why) =>
+            warnings += s"task '${r.taskName}': its _run.json in $outPath is $why"
+          case Right(rec) =>
             rec.outputFiles.foreach { f =>
               if (!Files.isRegularFile(dir.resolve(f)))
                 warnings += s"task '${r.taskName}': declared part file missing on disk: $f"
