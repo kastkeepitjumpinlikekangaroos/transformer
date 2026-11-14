@@ -164,6 +164,37 @@ class ExprBatchTest {
 
   private def classOf(v: Any): String = if (v == null) "null" else v.getClass.getName
 
+  /** A simple CASE and a BETWEEN whose operand is read once (the binder's
+    * forms for one that reads RAND()) read a WHEN and a bound on a NULL
+    * operand's row as their searched forms do: one that fails there fails the
+    * row on both paths. The row path skipped them on such a row and answered
+    * the ELSE or NULL where the vector path, evaluating the searched form,
+    * failed (`fuzz:expr_parity_fuzz_campaign`, seed 20261113272232, a NULL
+    * BIGINT operand beside a WHEN of `CAST('' AS BIGINT)`; plans/testing/27,
+    * W4's forms). */
+  @Test def aFormReadOnceReadsItsWhenAndBoundOnANullOperandsRowAsItsSearchedFormDoes(): Unit = {
+    val b = batch("x" -> longCol(i => i.toLong, _ => true), "y" -> longCol(i => (i % 3).toLong))
+    val operand = ColRefExpr(0, "x", DataType.LongType)
+    val failing = CastExpr(LitExpr("", DataType.StringType), DataType.LongType)
+    val switch = SwitchCaseExpr(operand, Seq(SwitchBranch(DataType.LongType, failing, LitExpr(1, DataType.IntType)),
+      SwitchBranch(DataType.LongType, LitExpr(0L, DataType.LongType), LitExpr(2, DataType.IntType))),
+      Some(LitExpr(3, DataType.IntType)), DataType.IntType)
+    val between = BetweenExpr(operand, failing, LitExpr(5L, DataType.LongType))
+    Seq[Expr](switch, between).foreach { e =>
+      val byVec = scala.util.Try(e.evalVec(b))
+      val byRow = scala.util.Try((0 until N).map(e.eval(b, _)))
+      assertTrue(s"$e: the vector path fails, $byVec", byVec.isFailure)
+      assertTrue(s"$e: the row path fails as the vector path does, $byRow", byRow.isFailure)
+    }
+    // Where the WHEN and the bounds read, the two answer alike, a NULL
+    // operand taking the ELSE and a BETWEEN of it NULL.
+    val y = ColRefExpr(1, "y", DataType.LongType)
+    assertParity(SwitchCaseExpr(operand, Seq(SwitchBranch(DataType.LongType, y, LitExpr(1, DataType.IntType))),
+      Some(LitExpr(3, DataType.IntType)), DataType.IntType), b)
+    assertParity(BetweenExpr(operand, y, LitExpr(5L, DataType.LongType)), b)
+    assertParity(BetweenExpr(y, LitExpr(1L, DataType.LongType), operand), b)
+  }
+
   private def normalize(v: Any, dt: DataType): Any = {
     if (v == null) return null
     dt match {

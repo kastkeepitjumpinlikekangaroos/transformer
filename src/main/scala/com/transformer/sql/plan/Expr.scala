@@ -562,15 +562,17 @@ final case class SwitchCaseExpr(
     elseExpr: Option[Expr],
     dataType: DataType) extends Expr {
 
+  /** Each WHEN is read on the row until one matches, a NULL operand's row
+    * too, as the searched CASE of its comparisons reads it ([[evalVec]], and
+    * the binder's form of every other simple CASE): a WHEN that fails there
+    * fails the row on both paths. */
   def eval(batch: ColumnarBatch, row: Int): Any = {
     val v = operand.eval(batch, row)
-    if (v != null) {
-      val it = branches.iterator
-      while (it.hasNext) {
-        val b = it.next()
-        val w = b.when.eval(batch, row)
-        if (w != null && Ops.eq(Casts.cast(v, operand.dataType, b.compareAs), w)) return b.value.eval(batch, row)
-      }
+    val it = branches.iterator
+    while (it.hasNext) {
+      val b = it.next()
+      val w = b.when.eval(batch, row)
+      if (v != null && w != null && Ops.eq(Casts.cast(v, operand.dataType, b.compareAs), w)) return b.value.eval(batch, row)
     }
     elseExpr.map(_.eval(batch, row)).orNull
   }
@@ -598,20 +600,21 @@ final case class SwitchCaseExpr(
 final case class BetweenExpr(child: Expr, low: Expr, high: Expr) extends Expr {
   def dataType: DataType = DataType.BooleanType
 
+  /** `x >= lo AND x <= hi` a row at a time: `lo` read on every row, a NULL
+    * `x`'s too, and `hi` where `x >= lo` is not FALSE, as the AND its vector
+    * path evaluates reads them, so a bound that fails there fails the row on
+    * both paths. */
   def eval(batch: ColumnarBatch, row: Int): Any = {
     val v = child.eval(batch, row)
-    if (v == null) null
+    val l = low.eval(batch, row)
+    val atLeast: Any = if (v == null || l == null) null else Ops.cmp(v, l) >= 0
+    if (atLeast == false) false
     else {
-      val l = low.eval(batch, row)
-      val atLeast: Any = if (l == null) null else Ops.cmp(v, l) >= 0
-      if (atLeast == false) false
-      else {
-        val h = high.eval(batch, row)
-        val atMost: Any = if (h == null) null else Ops.cmp(v, h) <= 0
-        if (atMost == false) false
-        else if (atLeast == null || atMost == null) null
-        else true
-      }
+      val h = high.eval(batch, row)
+      val atMost: Any = if (v == null || h == null) null else Ops.cmp(v, h) <= 0
+      if (atMost == false) false
+      else if (atLeast == null || atMost == null) null
+      else true
     }
   }
 

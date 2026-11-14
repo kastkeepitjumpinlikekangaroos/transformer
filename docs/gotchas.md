@@ -3500,8 +3500,24 @@ otherwise than a batch at a time; and the generators' new shapes (W4: the
 binder's two forms over deterministic operands, LIKE patterns of several
 runs, strings and decimals met as one instance and as two, strings of one
 `hashCode`, keys of nine to twelve columns and of type NULL, a FLOAT `%` by
-zero) found no defect either. Each check was proved by a defect written in
-for it (docs/testing.md, `vector_forms_fuzz_test`).
+zero) found none in their default blocks. Each check was proved by a defect
+written in for it (docs/testing.md, `vector_forms_fuzz_test`).
+
+The first campaigns at a fresh seed after W4 (20261113270000) found these,
+each fixed:
+
+- **A simple CASE and a BETWEEN that read their operand once skipped, a row
+  at a time, a WHEN and a bound on a NULL operand's row.** The binder makes
+  either only for an operand that reads `RAND()`. The vector path evaluates
+  the searched CASE of the comparisons, or their AND, and a comparison reads
+  both its sides on every row, a NULL operand's too; the row path
+  (`SwitchCaseExpr.eval`, `BetweenExpr.eval`) answered such a row's ELSE, or
+  NULL, without reading the WHENs or the low bound, so beside a WHEN that
+  fails, `CAST('' AS BIGINT)`, the row path answered where the vector path
+  failed. The row path reads them now, as the searched forms do
+  (`ExprBatchTest.aFormReadOnceReadsItsWhenAndBoundOnANullOperandsRowAsItsSearchedFormDoes`).
+  Found by `expr_parity_fuzz_campaign` at seed 20261113272232, through W4's
+  forms over operands that read no `RAND()`.
 
 ## What the literature oracles held out (2026-11-02, held for the user)
 

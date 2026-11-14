@@ -2006,7 +2006,11 @@ of the box. Hot nodes override for primitive-array speed:
   reads). The vector path appends the operand's vector to the batch as one
   more column (`Expr.withColumn`, sharing the batch's own) and evaluates the
   same `CaseExpr` or `AND` over a reference to it, so the guards are those of
-  the general nodes.
+  the general nodes. A row at a time they read what those read: each WHEN
+  until one matches and the low bound on every row, a NULL operand's too, and
+  the high bound where `x >= lo` is not FALSE, so a WHEN or a bound that fails
+  there fails the row on both paths (plans/testing/27: the row path skipped
+  them on a NULL operand's row).
 - **Conditionals evaluate an operand only where the answer needs it.**
   `CASE`, `IF`, `COALESCE`, `IN` and `AND` / `OR` evaluate each operand
   through `Operand.evalVec(e, batch, needed)`: over the whole batch, which is
