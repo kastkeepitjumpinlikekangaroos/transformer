@@ -3529,6 +3529,26 @@ each fixed:
   (`PlanSqlTest.aNegatedLiteralAndAnInListsCastLiteralsBindAsLiterals`).
   Found by `plan_roundtrip_fuzz_campaign` at seed 20261113281712.
 
+## What a failed disk, a short heap and a stop left (2026-11-14)
+
+[plans/testing/26](../plans/testing/26-io-faults-and-small-heaps.md) fails
+the engine where the machine fails it: a file operation, the heap, a signal.
+
+- **A window that failed left its spill directory when nothing closed its
+  output.** A spilling sort, window or grace join emits through
+  `OperatorSpillDir.closeOnDrain`, which deleted the directory when its
+  output was drained or closed. A query's consumer closes it, and a read of a
+  query's partition that fails closes it as the failure goes by
+  (`ExecutedQuery.partition`), so no consumer of a query left one; but the
+  window tests read the operator directly, and their drain closes nothing,
+  so the first spilled window that threw (every one at a batch capacity of 1,
+  plans/testing/20's finding 8) left its directory for every later test's
+  check to report. `closeOnDrain` deletes the directory as a read fails now,
+  as the query's partition does.
+  `WindowExecSpillTest.aSpilledWindowThatFailsDeletesItsDirectoryAsTheFailureGoesBy`;
+  `ClosingTest` holds a window over every row whose input fails or is
+  stopped, which no test read before.
+
 ## What the engine-against-engine checks could not see (2026-11-14)
 
 Most oracles compare the engine with itself: one mode with another, the row

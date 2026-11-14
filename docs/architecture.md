@@ -1431,9 +1431,10 @@ plans/testing/17):
   (`Closing.over`), so closing a query's partitions closes the plan under them;
   a breaker that reads its spill runs as it emits (a sort's merge, a spilled
   window's buckets, a grace-hash join's buckets) closes them and its
-  directory when drained or closed (`OperatorSpillDir.closeOnDrain`); an
-  abandoned one, neither drained nor closed, keeps its files until the JVM
-  exits. An aggregate and a DISTINCT fold their runs before they emit, so
+  directory when drained or closed, or as a read of it fails
+  (`OperatorSpillDir.closeOnDrain`, as `ExecutedQuery.partition` closes a
+  partition whose read fails); an abandoned one, neither drained nor closed,
+  keeps its files until the JVM exits. An aggregate and a DISTINCT fold their runs before they emit, so
   their directories go then.
 - **What stops reading closes.** A `LIMIT` closes its input once it has its
   rows (`Closing.limited`), and `GlobalLimitExec` and `OffsetExec` execute each

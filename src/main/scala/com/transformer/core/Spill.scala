@@ -290,17 +290,22 @@ final class OperatorSpillDir private[core] (val dir: java.nio.file.Path) extends
   }
 
   /** `inner`, which reads this directory's files, as an iterator that wipes
-    * the directory when it is drained or closed, whichever comes first, and
-    * closes `inner` too ([[Closing]]): the emit path of an operator that
-    * reads its spill files as it emits. */
+    * the directory when it is drained, closed or fails, whichever comes
+    * first, and closes `inner` too ([[Closing]]): the emit path of an
+    * operator that reads its spill files as it emits. A failure releases the
+    * directory as it goes by, as a query's partition does
+    * (`ExecutedQuery.partition`), so a consumer that never closes a failed
+    * read leaves no directory: a window that failed under a test's drain left
+    * its directory for every later test to find (plans/testing/26, finding
+    * 2). */
   def closeOnDrain(inner: Iterator[ColumnarBatch]): Iterator[ColumnarBatch] =
     new Iterator[ColumnarBatch] with AutoCloseable {
       def hasNext: Boolean = {
-        val h = !closed && inner.hasNext
+        val h = !closed && (try inner.hasNext catch { case t: Throwable => shut(); throw t })
         if (!h) shut()
         h
       }
-      def next(): ColumnarBatch = inner.next()
+      def next(): ColumnarBatch = try inner.next() catch { case t: Throwable => shut(); throw t }
       def close(): Unit = shut()
       private def shut(): Unit = {
         Closing.close(inner)

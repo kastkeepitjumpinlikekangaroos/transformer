@@ -227,6 +227,27 @@ class WindowExecSpillTest {
     }
   }
 
+  /** A spilled window whose function fails on a bucket's rows deletes its
+    * directory as the failure goes by, before anything closes its output:
+    * read by a drain that never closes it, as this file's own drain is, the
+    * directory stayed, and every later test's check reported it
+    * (plans/testing/26, finding 2; plans/testing/20, finding 8). */
+  @Test def aSpilledWindowThatFailsDeletesItsDirectoryAsTheFailureGoesBy(): Unit = {
+    val plan = kvPlan(N = 2000, K = 7, seed = 11L)
+    val k = ColRefExpr(0, "k", DataType.IntType)
+    val v = ColRefExpr(1, "v", DataType.LongType)
+    // v * 2^62 overflows a BIGINT at every v of 2 or more.
+    val overflows = BinOpExpr("*", v, LitExpr(1L << 62, DataType.LongType), DataType.LongType)
+    val spec = WindowSpec(Seq(k), Seq(SortKey(v, true)), WindowFrame.defaultFor(hasOrderBy = true))
+    val win = WindowDef(spec, WindowFnLag(overflows, offset = 1, default = None), "lagv")
+    val outSchema = Schema(plan.outputSchema.fields :+ Field("lagv", DataType.LongType))
+    val out = WindowExec(plan, Seq(win), spillyOpts()).execute(0)
+    val e = assertThrows(classOf[ArithmeticException], () => { val _ = drainRows(out, outSchema) })
+    assertTrue(e.getMessage, e.getMessage.startsWith("Integer overflow"))
+    assertEquals("the failed window's spill directory", Nil, Spill.operatorDirsLeft)
+    Closing.close(out)
+  }
+
   // ---- NULL partition keys ------------------------------------------------
 
   @Test def nullPartitionKeysGroupTogetherUnderSpill(): Unit = {

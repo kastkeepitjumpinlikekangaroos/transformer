@@ -190,6 +190,32 @@ class ClosingTest {
       assertThrows(classOf[QueryStoppedException], () => rows(SqlEngine.execute("SELECT k FROM c ORDER BY k", c, stopped)))
     }
 
+  /** A window over every row reads its input's partitions at once
+    * (`ParallelDrain.eachPartition`): one that fails stops the others, and
+    * every one is closed (plans/testing/26, finding 2). */
+  @Test def aWholeInputWindowWhoseInputFailsClosesEveryInput(): Unit =
+    releases("a window over a scan that fails") { c =>
+      val e = assertThrows(classOf[IllegalArgumentException], () =>
+        rows(SqlEngine.execute("SELECT k, ROW_NUMBER() OVER (ORDER BY s) AS n FROM bad", c)))
+      assertTrue(e.getMessage, e.getMessage.contains("'oops' cannot be read as"))
+    }
+
+  @Test def aStoppedWholeInputWindowClosesEveryInput(): Unit =
+    releases("a stopped window") { c =>
+      val stopped = ExecutionOptions(stopped = () => true)
+      assertThrows(classOf[QueryStoppedException], () =>
+        rows(SqlEngine.execute("SELECT k, ROW_NUMBER() OVER (PARTITION BY k ORDER BY s) AS n FROM c", c, stopped)))
+    }
+
+  /** A spilled window whose function fails on a bucket releases its bucket
+    * files and its directory. */
+  @Test def aSpilledWindowThatFailsReleasesItsBuckets(): Unit =
+    releases("a spilled window that fails") { c =>
+      val e = assertThrows(classOf[ArithmeticException], () =>
+        rows(SqlEngine.execute("SELECT k, LAG(k * 1000000) OVER (PARTITION BY k % 7 ORDER BY s) AS p FROM c", c, spill)))
+      assertTrue(e.getMessage, e.getMessage.startsWith("Integer overflow"))
+    }
+
   @Test def aQueryThatFailsAsItIsReadIsReleasedByClose(): Unit =
     releases("a scan that fails as it is read") { c =>
       val q = SqlEngine.execute("SELECT k, s FROM bad", c)
