@@ -267,3 +267,14 @@ utc	commit	tree	check	seed	seeds	jobs	outcome	seconds	slowest
 2026-11-14T05:56:23Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	metamorphic	271114	-	-	green	386	//src/test/scala/com/transformer/slt:slt_test 130/300s 43%
 2026-11-14T06:04:20Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	dirty	default	-	-	-	green	367	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 146/300s 49%
 2026-11-14T06:04:48Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	dirty	examples	-	-	-	green	27	polymarket 25/1800s 1%
+2026-11-14T06:55:00Z	d4c3221adbfd644ede5538178bbf84bfd5867a01	dirty	default	-	-	-	green	362	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 124/300s 41%
+2026-11-14T07:08:33Z	85fb9698332325fe38e218fc9d49c100b99823ed	dirty	default	-	-	-	green	367	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 177/300s 59%
+2026-11-14T07:20:12Z	32f39715f7c7a74091bf6813464b5b041afc5813	dirty	default	-	-	-	green	393	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 138/300s 46%
+2026-11-14T07:29:29Z	9e5e122101d9498418702b0aa5d9985c45f2b615	dirty	default	-	-	-	green	398	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 139/300s 46%
+2026-11-14T07:37:16Z	ef832c9df240cae2ae4be183ffaf677fbf5ea261	dirty	campaign:metamorphic	29000000	1000	-	green	33	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_campaign 33/3600s 1%
+2026-11-14T07:37:51Z	ef832c9df240cae2ae4be183ffaf677fbf5ea261	dirty	campaign:sharded_mode	29000000	1000	-	green	34	//src/test/scala/com/transformer/fuzz:sharded_mode_fuzz_campaign 34/3600s 1%
+2026-11-14T07:38:56Z	ef832c9df240cae2ae4be183ffaf677fbf5ea261	dirty	campaign:metamorphic	29000000	1000	-	green	32	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_campaign 32/3600s 1%
+2026-11-14T07:39:25Z	ef832c9df240cae2ae4be183ffaf677fbf5ea261	dirty	campaign:sharded_mode	29000000	1000	-	green	29	//src/test/scala/com/transformer/fuzz:sharded_mode_fuzz_campaign 29/3600s 1%
+2026-11-14T07:46:52Z	ef832c9df240cae2ae4be183ffaf677fbf5ea261	dirty	default	-	-	-	green	420	//src/test/scala/com/transformer/fuzz:eet_fuzz_test 121/300s 40%
+2026-11-14T07:58:59Z	127eaa4439f0b6fe5588728ba28e5f6e96f9b0f0	dirty	default	-	-	-	green	404	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 130/300s 43%
+2026-11-14T08:12:18Z	318f23ad013912192a968be2962208924ec426b3	dirty	default	-	-	-	green	441	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 136/300s 45%

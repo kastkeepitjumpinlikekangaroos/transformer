@@ -1,6 +1,13 @@
 # Plan 29: a reference the engine is not
 
-> Status: **not started** · from the 2026-11-09 test survey, category 8 of 11
+> Status: **done** 2026-11-14 on `testing-round-4` (85fb969, 32f3971, 9e5e122,
+> ef832c9, 127eaa4, 318f23a, 83e4daf and the ledger; both decisions taken as
+> recommended while the user was away (2026-11-10), not yet confirmed; each
+> oracle proved by a defect written in for it; no wrong answer found; the
+> held finding T1 shows at two more edges; the eleven configurations, the
+> campaigns at a fresh seed and the 20,000-seed probes were stopped at the
+> harness's call for the report and are left to run, see Outcome) · from the
+> 2026-11-09 test survey, category 8 of 11
 > (a reference where the engine is compared only with itself, part 2: values)
 > · Effort: 1-2 weeks · Risk: low (test oracles; a defect one finds is fixed
 > on its own) · Depends on: [21](21-metamorphic-constants.md) (windows and
@@ -162,12 +169,14 @@ it produced, and the largest ratios.
 1. **What `operators.txt` is checked against.**
    - (a) The three-way check, a reference in the test for exact arithmetic,
      comparison and logic, and the diff read by a person for the rest
-     **(recommended)**.
+     **(recommended)**. **Taken as recommended while the user was away
+     (2026-11-10), not yet confirmed.** No PostgreSQL or DuckDB run.
    - (b) As (a), and a sample of cells run through PostgreSQL and DuckDB
      offline and kept where the two agree, as the agreed corpus was made.
 2. **How large the pivot property is in the default suite.** (a) A budget
    like `fuzzTlp`'s, the rest in its campaign **(recommended)**; (b) larger,
-   with `metamorphic_fuzz_test` split first (plan 20, W5).
+   with `metamorphic_fuzz_test` split first (plan 20, W5). **(a) taken as
+   recommended while the user was away (2026-11-10), not yet confirmed.**
 
 ## Decisions already made
 
@@ -246,3 +255,151 @@ Report: each oracle's guard counts and detection proof, every defect found
 with its seed, the estimate report's largest ratios, and each touched
 target's time before and after.
 ```
+
+## Outcome
+
+Done 2026-11-14 on `testing-round-4`, base d4c3221, in seven commits, one a
+workstream, and the ledger's: 85fb969 (W5), 32f3971 (W6), 9e5e122 (W4),
+ef832c9 (W3), 127eaa4 (W1), 318f23a (W2), 83e4daf (W7). Each oracle was
+proved by a defect written into src/main for it, in place, the file restored
+after (`git diff --stat -- src/main` checked each time). No oracle found a
+wrong answer of the engine; the decision-1 reading of `operators.txt` found
+the held finding T1 of plans/testing/16 at two more edges, recorded beside
+it.
+
+**W5, key equality where rows move.** `sharded_mode_fuzz_test` runs
+`fuzzKeyEquality` under its open gates (the join shuffles both sides; GROUP
+BY, DISTINCT, UNION and PARTITION BY run a shard each);
+`keyEqualityMovesEqualKeysOfOtherBits`: 592 of 2,000 cases hold two keys `=`
+calls equal whose bits differ (floor 190), and the join and GROUP BY plan
+four shards. `collocatesEqualKeysInOneShard` holds DOUBLE and FLOAT keys of
+both zeros and three NaN payloads over 3, 5, 8 and 12 shards. Proof:
+`HashPartitioner` hashing floats by their raw bits fails the sharded
+property at seed 2 (a UNION makes two groups of NaN) and the exchange test at
+3 shards; the unsharded property passes it.
+
+**W6, counters against the rows.** `oracle/Counters` runs a metrics mode's
+query step by step as `SqlEngine` runs a measured one, walks the snapshot
+beside the plan, and holds each operator: the root's `rowsOut` is the rows
+returned; a scan's its view's; a filter's at most its input's; a projection,
+sort, window and exchange emit what they read; an aggregate's and a
+DISTINCT's `groupCount` is its `rowsOut`; a join's build and probe counts
+are its sides'; a LIMIT's the fewer of its count and what it read; below a
+LIMIT an equality is at most (architecture §2d states it all). Every metrics
+mode of `ModeDifferential` and `MetaModeDifferential` (sharded too) answers
+through it; the slt `metrics` mode holds the operators by their names.
+`fuzzCountersUnderALimit` (both JVMs): the generators' queries under a LIMIT
+of 0 to 7 rows. Guards: every operator kind over 400 seeds of each generator
+(`GlobalLimitExec` the fewest at 108; scans 2,687, joins 1,475, read in part
+108; floors 30); sharded, 985 exchanges over 200 seeds (floor 300). Proof:
+counting a batch as one row fails `fuzzModeDifferential` and the LIMIT
+property at seed 0 and `fuzzModeAgreement` at seed 2, in both JVMs.
+`rowsIn` stays the rows emitted, as before, and is documented so.
+
+**W4, aggregates that merge.** `AggDecomposition`'s grouped side runs over
+one partition of one batch, the three layouts `MetaModeDifferential` uses
+and spill at the case's threshold; `COUNT_IF` re-aggregates with `SUM`; the
+exact `AVG` of integers and decimals and `VAR_SAMP`, `VAR_POP`,
+`STDDEV_SAMP` and `STDDEV_POP` of INT, BIGINT and DECIMAL are checked a
+group at a time and globally, bit for bit, against one partition of one
+batch. `sql/exec/AggMerges` (test-read, as `Kernels`) counts every merge by
+state class, into an empty state (`AggState.holdsNone`) and of two:
+`aggDecompositionMergesEveryAggregateBothWays` over 400 seeds, into none
+from 6 (`DecimalSumState`) to 146 (`CountIfState`), of two from 171 to
+4,668, floor 2. Proof: an `IntegerAvgState.merge` dropping the right side's
+count fails it at seed 1 in both JVMs (and `fuzzModeDifferential` at seed
+13).
+
+**W3, windows by definition.** `oracle/WindowReference` holds `ROW_NUMBER`,
+`RANK`, `DENSE_RANK`, `LAG` and `LEAD` to their definitions over a
+comparator written in the test, every key type, one to three keys, either
+direction and NULL placement, with and without PARTITION BY, at
+`DataGen.ChunkRows`' chunks, in four layouts and under spill; `ROW_NUMBER`
+checked for membership of the legal set, `LAG`/`LEAD` by the query's own
+`ROW_NUMBER` over the same window. Guard over 4,000 seeds: every type the
+first key on 378 to 433, each function on 522 to 1,016, all 300 cases run.
+Proof: a RANK restarting at a chunk's first row fails it at seed 0 (and
+`fuzzKeyEquality`'s RANK count), where `fuzzWindowCrossCheck` passes.
+
+**W1, pivot rows.** `oracle/Pivot`: an `ExprGen` condition
+(`ExprGen.generatePredicate`, a stream of its own) printed, bound and
+evaluated on a chosen row by the row evaluator, rectified to hold, and the
+row required from every layout and from a parquet file whose scan takes a
+comparison drawn beside the condition; for joins, a pair and a rectified
+ON condition, the pair required from inner, left, right, full and cross
+joins with the optimizer on and on every `ForcedPlans` path. Decision 2 (a):
+`fuzzPivot` 80 seeds and `fuzzPivotJoin` 20 in the default suite, the rest
+in the campaign. Guard over 300 and 45 seeds: 276 checked, each
+rectification 71 to 104, in a pushed filter 127 with row groups skipped 40,
+27 pairs, 18 hashed on keys, each kind 351 times, each path 72 to 144.
+Proof: a filter dropping a row with a NULL operand fails `fuzzPivot` at seed
+1 (and TLP and NoREC at seed 4).
+
+**W2, a value table for operators.** `src/test/semantics/operators.txt`
+(`OperatorTable`, 12,458 lines): `= < + - * / %`, `||`, AND, OR, NOT, IS
+NULL, IN, BETWEEN, LIKE and CASE over the pairs of kinds the coercion tables
+admit, cut by kind pair, each cell three forms where both operands are
+columns, each form three ways. Decision 1 (a): 11,592 cells held to
+references in the test (exact integer and decimal arithmetic, IEEE
+arithmetic, a total order, three-valued logic, a LIKE matcher); the 814 no
+reference reaches read by hand, every one by the documented rules, showing
+T1 at two more edges. Proof: the integer kernel for a constant reading `<`
+as `<=` fails it in 31 cells.
+
+**W7, JoinOrder alone, and estimates in view.** `slt_passes_test` (four
+shards) runs every script under `JoinOrder` alone and each pass left out;
+`join/order.test` reaches `JoinOrder`'s filter remap, which the corpus did
+not: with the remap dropped, `join-order-only` fails two of its queries and
+every mode of `slt_test` passes. `bazel run //tools/checks:estimates`: each
+plan node's estimate beside its rows; its first report put 57% of joins
+within two times and TPC-H's at line 285 at 3,003 times (6,005 for 1).
+
+**Targets' times.** `metamorphic_fuzz_test` split from two shards to five
+before the additions (192 to 203 s of 300 under batch1 in two,
+plans/testing/27); in five, in the default suite at loads of 16 to 35, its
+slowest shard 66 s before W1 and 97 to 136 s after. `mode_differential_fuzz_test`
+from two to four once W6's guard took one of two to 176 s at a load of 23;
+under batch1 alone at a load of 6 to 9, 11 to 59 s. `slt_test` unchanged but
+for the names-only counter check of its metrics mode; the new modes run in
+`slt_passes_test`, 26 to 28 s a shard. `sharded_mode_fuzz_test` 6 to 46 s.
+`semantics_tables_test` 5 s alone. Campaigns at 1,000 seeds alone:
+metamorphic 32 s (22 before), sharded_mode 29 s (19), so their nightly
+counts are 20,000 each (25,000 and 30,000 before); the heavy properties take
+a share of a campaign's count (`Props.seedShareOr`).
+
+**Not run, left for the orchestrator.** The harness called for the report
+two minutes into the last checks, so these, required by the round's brief
+since `AggMerges` touches src/main, were stopped before any finished and
+are left to run (the script that runs them one at a time is described in
+the log entry): the eleven configurations (`tools/checks/checks run batch1
+batch2 sharded serial zone hashzero verify leaks chaos metamorphic
+scramble`, metamorphic once more at a fresh seed), the campaigns
+`metamorphic`, `sharded_mode` and `mode_differential` at a fresh seed and
+their nightly counts, the 20,000-seed probes of the properties a campaign
+gives a share (`fuzzPivot` at `FUZZ_SEEDS=120000`, `fuzzPivotJoin` and
+`fuzzAggDecomposition` at 160,000, the sharded `fuzzKeyEquality` at
+160,000), `fuzzCountersUnderALimit` at 20,000, and the examples (polymarket's
+time beside `AggMerges`' count a merge). Each commit was green in the default
+suite (362 to 441 s, 123 targets and then 124) with jaffle-shop 15 of 15.
+
+**Held for the user.** Nothing new of the engine. T1 (plans/testing/16)
+shows at two more edges, in `operators.txt` and docs/gotchas.md: a float
+column beside a DECIMAL column fails on NaN and the infinities even where
+the DECIMAL is NULL, and a DECIMAL written in the query beside a FLOAT
+compares as a DOUBLE, so FLOAT 2.7 and DECIMAL 2.7 are equal as two columns
+and not with the decimal written.
+
+**Claude's own calls.** Counters runs the metrics modes' queries step by
+step, as `SqlEngine.executeMeasured` does, to pair the snapshot with the
+plan, and keeps `rowsIn`'s meaning; `AggMerges` is a counter in src/main,
+read only by tests; the exact aggregates are held a group at a time rather
+than re-aggregated; W3 and W1 live in `metamorphic_fuzz_test`, split first;
+the pivot's condition is re-bound from its printed text and evaluated by
+the row evaluator of the bound tree; a pushable comparison is drawn beside
+it so a parquet scan takes a filter; `operators.txt` writes each cell in
+three forms and requires them to agree only over one type; its STRING edges
+are cut to ten texts; `slt_passes_test` and the estimate report are targets
+of their own; `join/order.test` was added when the corpus missed the remap;
+the metamorphic and sharded campaigns' nightly counts were lowered.
+
+**Left undone.** Nothing of the plan's workstreams; the last checks above.
