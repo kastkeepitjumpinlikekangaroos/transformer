@@ -3529,6 +3529,29 @@ each fixed:
   (`PlanSqlTest.aNegatedLiteralAndAnInListsCastLiteralsBindAsLiterals`).
   Found by `plan_roundtrip_fuzz_campaign` at seed 20261113281712.
 
+## What the plan round trip held out (2026-11-13, held for the user)
+
+The first `plan_roundtrip_fuzz_campaign` at a fresh seed after
+[plans/testing/27](../plans/testing/27-vector-representations.md)'s W4
+found a plan the printer cannot write back, whose fix is a choice:
+
+- **A NULLIF whose first argument is a DOUBLE literal beside a DECIMAL
+  compares by digits its plan does not keep.** NULLIF returns its first
+  argument as it is (the one place the binder leaves `Ops.decimalCompare` a
+  mixed pair, above), so in `NULLIF(1.0000, 0.10 - c2)`, `c2` a
+  DECIMAL(9,2), the literal stays the DOUBLE 1.0, while the comparison reads
+  it as the DECIMAL(5,4) of its written digits, as a number beside a DECIMAL
+  is read, and casts `0.10 - c2` to the DECIMAL(12,4) the two meet as. The
+  printer writes the DOUBLE as `1.0`, which meets `0.10 - c2` as a
+  DECIMAL(10,2), so the printed query binds to another plan (seed
+  20261113279279). The two answer alike but for values near a DECIMAL's 38
+  digits, where the two casts overflow at different sizes. Either NULLIF
+  returns such a literal as the DECIMAL the comparison reads it as (a result
+  type changes: `NULLIF(1.0000, d)` is a DECIMAL(5,4), not a DOUBLE), or a
+  literal keeps its written digits for the printer to write (a field of
+  `LitExpr`). Until one is chosen, `PlanRoundTrip` sets aside the cast on the
+  second argument of a NULLIF whose first is a DOUBLE literal.
+
 ## What the literature oracles held out (2026-11-02, held for the user)
 
 Three findings of [plans/testing/16](../plans/testing/16-literature-oracles.md)'s
