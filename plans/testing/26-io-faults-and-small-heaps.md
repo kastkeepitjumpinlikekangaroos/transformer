@@ -1,6 +1,13 @@
 # Plan 26: a failure at every I/O call, and a heap too small
 
-> Status: **not started** · from the 2026-11-09 test survey, category 6 of 11
+> Status: **done** 2026-11-14 on `testing-round-4` (2d316e8, 421d3d8,
+> 4a8034e, 0a68b09, 95c2033, 5df4f99, 270157f, a9e9235, 9818efe, 19fd7fb,
+> 9cde7d4, 0c5f00e, 8590175 and the ledger; decision 3 (a) taken as
+> recommended while the user was away (2026-11-10), not yet confirmed;
+> decisions 1 (a) and 2 (a) taken as recommended and held, not landed: the
+> sync cost jaffle-shop 11 to 16%, past the 10% its condition allowed, and
+> the bounded fold is a perf plan's work; finding 2 and four defects the
+> loop found fixed; see Outcome) · from the 2026-11-09 test survey, category 6 of 11
 > (what a run does when the machine fails it) · Effort: 1-2 weeks · Risk:
 > medium-high (one door for file I/O through the engine; two decisions change
 > what the product promises) · Depends on:
@@ -180,17 +187,32 @@ leaves, and the rerun succeeds.
    - (a) A power cut: sync before each committing rename
      **(recommended)**: a `Succeeded` record that names bytes the disk never
      got is the failure plan 06 set out to end; measure the cost on jaffle and
-     polymarket and report it.
+     polymarket and report it. **Taken as recommended while the user was away
+     (2026-11-10), not yet confirmed, with the orchestrator's condition: land
+     it unless jaffle-shop or polymarket slows by more than about 10%. Built
+     and measured, then held by that condition** (jaffle-shop 16%, 11% with
+     the directory synced only before a commit; see Outcome): README and
+     `Faults` say a committed run survives a killed process, not a power
+     cut, which is (b)'s text.
    - (b) A killed process only, documented.
 2. **GROUP BY and DISTINCT under spill.**
    - (a) Bound them: fold spilled runs a hash partition at a time, as the
      grace join does, so memory is bounded by a partition's groups
-     **(recommended)**: README already promises it.
+     **(recommended)**: README already promises it. **Taken as recommended
+     while the user was away (2026-11-10), not yet confirmed, and held: not
+     landed** (the orchestrator's condition: land it whole, green and within
+     the benchmarks' noise, or not at all). It is engine work on a perf
+     plan's scale, five execute paths of two operators, and this session
+     spent its time on the other workstreams; README and gotchas say what
+     spill bounds today, and `job:small_heap_test` holds it (see Outcome).
    - (b) Keep the fold and correct README and gotchas: spill does not help a
      GROUP BY or DISTINCT with more groups than the heap holds.
 3. **Where the Nth-operation loop runs.** (a) A sample in the default suite,
    the whole loop at night **(recommended)**; (b) the whole loop in the
-   default suite, whatever its time.
+   default suite, whatever its time. **(a) taken as recommended while the
+   user was away (2026-11-10), not yet confirmed**: 200 thrown seeds and three
+   halts in the default suite (about 20 s), the whole loop both ways and a
+   halt at every operation in `io_fault_loop_fuzz_campaign`, nightly.
 
 ## Decisions already made
 
@@ -270,3 +292,146 @@ and every N at which an invariant failed before its fix, findings 2, 4 and 6
 before and after, the cost of sync on jaffle and polymarket if taken, and the
 small-heap table again at HEAD.
 ```
+
+## Outcome
+
+Done 2026-11-14 on `testing-round-4`, base 6a3da36, by the eleventh agent of
+round 4 (the user away; decisions as recorded above).
+
+**Commits.** 2d316e8 (finding 2), 421d3d8 (W1), 4a8034e (W3), 0a68b09
+(W2's fault form), 95c2033, 5df4f99, 270157f and a9e9235 (the four defects
+the loop found, each with a test that fails at the commit before), 9818efe
+(W2's loop and campaign), 19fd7fb (W4, the sync held), 9cde7d4 (W6),
+0c5f00e (W7), 8590175 (W5, decision 2 (a) held), then the plan and the
+ledger.
+
+**Finding 2, a failing window's spill directory**, isolated: no consumer of
+a query leaves one, as a failed read of a query's partition closes it, but
+the window tests read the operator directly and their drain closes nothing,
+so the first spilled window that threw left its directory for every later
+test to report. `OperatorSpillDir.closeOnDrain` deletes the directory as a
+read fails now, as `ExecutedQuery.partition` does
+(`WindowExecSpillTest.aSpilledWindowThatFailsDeletesItsDirectoryAsTheFailureGoesBy`,
+which fails at the base exactly as plan 20's finding 8 read: the next
+tests' checks report the directory). `ClosingTest` holds a window over every
+row whose input fails or is stopped, through `eachPartition`.
+
+**W1, the inventory** (calls in src/main's classes that open, list, make,
+rename or delete a file, before the door): core 12, read/csv 8,
+read/parquet 3 (and parquet-mr's reads through `LocalParquetFile`, ours),
+write/csv 7, write/parquet 6 and parquet-mr's `LocalOutputFile`, job 34, cli
+2, viewer/model 1, sql/exec none (its spill files go through the writers
+and readers), the gui modules none (only questions about files). Every one
+goes through `core/IoDoor` now; parquet-mr's file writer writes through
+`ParquetWriter.StagedFile`, the stream `LocalOutputFile` makes over a
+channel the door opened (no change to the bytes or the calls, so no
+allowlist entry), and bytecode rule R13 holds the rest, with a sabotage
+check (`Files.list` in `Spill.operatorDirsLeft` fails it naming the line).
+
+**Finding 4 before and after** (`job:file_failure_test`, each a real
+condition): a read-only task directory failed its task with
+`.../t/_run.json.tmp`, now `cannot write .../t/_run.json.tmp: permission
+denied`; an unreadable input warned `failed to load input 'src':
+/.../a.csv`, now `... cannot read /.../a.csv: permission denied`; an
+unreadable `main.sql` failed the job with `task 't' (its main SQL):
+/.../main.sql`, now `... cannot read /.../main.sql: permission denied`; an
+output path that is a file said the path alone, now `cannot create the
+directory <path>: a file of that name is there already`.
+
+**W2, the loop.** `IoLoopJob` makes 1,236 file operations over an earlier
+run's output (723 reads, 110 writes, 135 opens, 97 creates, 56 renames, 54
+directories made, 50 deletes, 11 listings), a child JVM 1,239 from its
+start. Every N at which an invariant failed before its fix, at the loop's
+first runs: N = 6 (a read of `orders` as its input loaded: `Input/output
+error`, naming no file; 95c2033), N = 1219 (the open of `joined/_run.json`
+as the run's closing checks read it: warned `missing _run.json`; 5df4f99),
+N = 988 (a write of a spilled window's bucket: parquet-mr's `can not write
+PageHeader(...)`, naming no file; 270157f), and N = 1234 (the create of
+`job.json.tmp`: the run said nothing; a9e9235, with `_perf.json`, a sample
+and a `Failed` or `Skipped` record, each silent the same way). N = 949, a
+listing of an aggregate's spill directory as it was deleted, left the
+directory: no defect, the deletion is all there is to do, and the JVM's
+exit deletes it; the loop allows a spill directory whose own deletion
+failed. At the fixes the whole thrown loop, 2,472 seeds (every operation
+thrown and short), and 150 halts in child JVMs are green. A short read
+broke nothing the loop reaches; `ParquetFooter.readTail` reads a file's
+last 8 bytes in one call and would mislabel a refusal on a short read, a
+path the loop does not reach (error paths only), left as it is.
+
+**W4, the cost of sync** (decision 1 (a), held). Built: each staged part
+synced as it is finished and its directory once the parts are renamed,
+each record's temp file synced before its rename and its directory after,
+and the halt cutting every file the door wrote back to its last sync under
+a lock (the door's `durability`). With the syncs, `data_job_test`'s halt
+matrix and the loop's halts held; without them, the halt matrix failed at
+`clear-delete` (a `Running` record cut to nothing beside the earlier run's
+parts) and the loop's halt at its 131st operation. A file sync here is
+`F_FULLFSYNC`, 3.4 ms, a directory's 3 ms. Interleaved against 9818efe:
+jaffle-shop 1.31 to 1.35 s before, 1.51 to 1.59 after (16%, six rounds each
+at a load of 6); syncing directories only before a commit, 1.37 to 1.47
+against 1.54 to 1.60 (11%, load 8); polymarket 24.8, 21.2, 19.0 s against
+24.1, 22.9, 20.3 (8% at the medians, loads 4 to 12). Past the 10% the
+decision's condition allowed, so not landed: README, architecture, gotchas
+and testing say a committed run survives a killed process and not a power
+cut, and `Faults` says its halt is a killed process. To land it later: the
+change is about 140 lines (`IoDoor.sync`, `syncDirectory`, `replace` and
+the two `writePartitioned` syncing, `OutputDirectory.mark` syncing the
+directory after the `Running` record, `Faults.halt` dropping unsynced bytes
+under the door's lock).
+
+**W5, the small-heap table at HEAD** (finding 6's probe, 25 million groups
+from a 5,000-row table crossed with itself, `transformer query` counting
+them, loads 3 to 6):
+
+| heap | with `--spill` | without |
+|---|---|---|
+| `-Xmx1g` | out of memory, 6.7 s | out of memory, 2.2 s |
+| `-Xmx1400m` | out of memory, 7.8 s | out of memory, 3.3 s |
+| `-Xmx2g` | 7.5 s, 2.21 GB resident | 3.6 s, 2.18 GB resident |
+| `-Xmx3g` | 7.6 s, 2.98 GB resident | 3.4 s, 2.66 GB resident |
+
+(The audit's times were for a query that returned its groups.) Decision 2
+(a) is held, so spill still does not bound a GROUP BY or a DISTINCT with
+more groups than the heap holds; README's Limitations say so.
+`job:small_heap_test` at a million rows: a sort runs out at 64 MB and
+completes with spill there; a join runs out at 128 MB and completes with
+spill; a window over every row, a GROUP BY and a DISTINCT run out at 64 MB
+with spill as without; a partitioned window runs out at 96 MB with spill as
+without, since its sixteen bucket writers hold their pages (row groups of
+up to 32 MB, a page and a dictionary of up to 1 MB a column) until each
+bucket closes. That last is held for the user: small row groups for spill
+buckets would bound it, and trade the buckets' encoding for heap.
+
+**W6.** The DAG fuzzer draws a run stopped out of memory in 124 of 2,000
+seeds; 3,000 seeds of the plain and the starved properties green.
+`job:out_of_memory_test` reaches the runner's skip of a task queued before
+the stop and `DataJob.oomHint`. Nothing wrong found.
+
+**W7.** A child JVM held mid-task 0.6 s after its start (load 29), sent
+TERM: exit 143, its spill directory gone, its task `Running` with no
+committed part, the rerun clean. Nothing wrong found.
+
+**Held for the user.** Decision 1 (a)'s sync (its cost, above); decision 2
+(a)'s bounded fold; a spilling join or window's bucket writers' pages;
+`ParquetFooter.readTail`'s single read of a file's last 8 bytes (a
+mislabelled refusal on a short read, on an error path).
+
+**Claude's own calls.** The door routes opens, listings, directories made,
+renames and deletes, not questions about files; reads and writes on its
+channels are their callers', each failure said through `IoDoor.failed`, a
+handler and no call; `ParquetWriter.StagedFile` in place of parquet-mr's
+`LocalOutputFile`, the same stream, rather than an allowlist entry;
+`closeOnDrain` releasing on a failure rather than the window tests closing
+their drains; the loop's job, its 8 KB spill threshold and its serial pool;
+a seed a case (`Props.forEachSeed`), thrown and short by turns; a spill
+directory whose own deletion failed allowed in the loop; the five silent
+writes made warnings by plans/robustness/08's rule rather than failing a
+task or the run; the stop drawn in a tenth of the cases with no fault, from
+a stream of its own; the stop's executor failing every task of its text;
+the SIGTERM and small-heap children run at the default configuration;
+per-operator heaps in the small-heap test, `exclusive`.
+
+**Left undone.** Decisions 1 (a) and 2 (a), held as above. The loop's
+campaign ran once here at its full count (see the round's log); its nightly
+count, 2,500, is set from these measurements.
+
