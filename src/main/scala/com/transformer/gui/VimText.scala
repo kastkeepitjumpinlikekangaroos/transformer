@@ -236,28 +236,45 @@ private[gui] object VimText {
 
   // ---- paragraphs ----
 
-  /** `}`: the empty line after this paragraph, or the end of the text. */
-  def paragraphForward(t: String, pos: Int, count: Int): Int = {
-    var ls = lineStart(t, pos)
-    var k = 0
-    while (k < count) {
-      while (hasNextLine(t, ls) && isEmptyLine(t, ls)) ls = nextLineStart(t, ls)
-      while (hasNextLine(t, ls) && !isEmptyLine(t, ls)) ls = nextLineStart(t, ls)
-      k += 1
+  /** `}`: the `count`-th empty line after a line of text, or the end of the
+    * text when the last count runs out there. None when an earlier count
+    * runs out, as vim fails it. */
+  def paragraphForward(t: String, pos: Int, count: Int): Option[Int] =
+    paragraphLine(t, lineOf(t, pos), count, 1).map { line =>
+      val ls = lineStartOf(t, line)
+      if (line == lineCount(t) - 1 && !isEmptyLine(t, ls)) t.length else ls
     }
-    if (!hasNextLine(t, ls) && !isEmptyLine(t, ls)) t.length else ls
-  }
 
-  /** `{`: the empty line before this paragraph, or the start of the text. */
-  def paragraphBackward(t: String, pos: Int, count: Int): Int = {
-    var ls = lineStart(t, pos)
-    var k = 0
-    while (k < count) {
-      while (ls > 0 && isEmptyLine(t, ls)) ls = prevLineStart(t, ls)
-      while (ls > 0 && !isEmptyLine(t, ls)) ls = prevLineStart(t, ls)
-      k += 1
+  /** `{`: the `count`-th empty line before a line of text, or the start of
+    * the text when the last count runs out there. None when an earlier count
+    * runs out. */
+  def paragraphBackward(t: String, pos: Int, count: Int): Option[Int] =
+    paragraphLine(t, lineOf(t, pos), count, -1).map(lineStartOf(t, _))
+
+  /** vim's findpar: from `line`, `count` times, past a line of text to the
+    * next empty one in direction `dir`, stopping at the first or the last
+    * line on the last count and failing on an earlier one. */
+  private def paragraphLine(t: String, line: Int, count: Int, dir: Int): Option[Int] = {
+    val last = lineCount(t) - 1
+    var curr = line
+    var left = count
+    while (left > 0) {
+      left -= 1
+      var skipped = false
+      var first = true
+      var going = true
+      while (going) {
+        val empty = isEmptyLine(t, lineStartOf(t, curr))
+        if (!empty) skipped = true
+        if (!first && skipped && empty) going = false
+        else if (curr + dir < 0 || curr + dir > last) {
+          if (left > 0) return None
+          going = false
+        } else curr += dir
+        first = false
+      }
     }
-    ls
+    Some(curr)
   }
 
   // ---- characters in a line ----
@@ -336,20 +353,35 @@ private[gui] object VimText {
   }
 
   /** `i(` / `a(` and their kin: the `count`-th pair of brackets around `pos`,
-    * with them or without. When the open bracket ends its line and the close
-    * bracket starts one, the inner span is the lines between, linewise, as in
-    * vim. At the end of the text (an empty editor, or the empty line after a
-    * last line break) the search starts at the last character. */
+    * with them or without; when no pair is around it, Neovim's next pair
+    * after it, across lines, the `count`-th one in. When the open bracket
+    * ends its line and the close bracket starts one, the inner span is the
+    * lines between, linewise; when only the close bracket starts its line,
+    * the inner span stops before that line, as in vim. At the end of the text
+    * (an empty editor, or the empty line after a last line break) the search
+    * starts at the last character. */
   def bracketObject(t: String, pos: Int, open: Char, close: Char, inner: Boolean, count: Int): Option[Span] = {
     val first =
       if (pos < t.length && t.charAt(pos) == open) Some(pos)
       else if (pos < t.length && t.charAt(pos) == close) unmatchedOpenBefore(t, pos, open, close)
       else unmatchedOpenBefore(t, math.min(pos + 1, t.length), open, close)
-    var o = first.getOrElse(return None)
-    var k = 1
-    while (k < count) {
-      o = unmatchedOpenBefore(t, o, open, close).getOrElse(return None)
-      k += 1
+    val o = first match {
+      case Some(around) =>
+        var p = around
+        var k = 1
+        while (k < count) {
+          p = unmatchedOpenBefore(t, p, open, close).getOrElse(return None)
+          k += 1
+        }
+        p
+      case None =>
+        var p = pos
+        var k = 0
+        while (k < count) {
+          p = openAfter(t, p, open, close).getOrElse(return None)
+          k += 1
+        }
+        p
     }
     val c = closeOf(t, o, open, close).getOrElse(return None)
     if (!inner) return Some(Span(o, c + 1, linewise = false))
@@ -357,7 +389,26 @@ private[gui] object VimText {
     val closeLine = lineStart(t, c)
     val closeStartsLine = closeLine > o && (closeLine until c).forall(i => isBlank(t.charAt(i)))
     if (s > o + 1 && closeStartsLine && closeLine > s) Some(Span(s, lineStart(t, closeLine - 1), linewise = true))
+    else if (closeStartsLine) Some(Span(s, math.max(s, closeLine - 1), linewise = false))
     else Some(Span(s, math.max(s, c), linewise = false))
+  }
+
+  /** The first `open` after `pos` that no `close` before it leaves the
+    * cursor's block for (vim's findmatchlimit forward): None at a `close`
+    * that closes a block the cursor is in, or past the end. */
+  private def openAfter(t: String, pos: Int, open: Char, close: Char): Option[Int] = {
+    var depth = 0
+    var q = pos + 1
+    while (q < t.length) {
+      val ch = t.charAt(q)
+      if (ch == close) depth += 1
+      else if (ch == open) {
+        if (depth == 0) return Some(q)
+        depth -= 1
+      }
+      q += 1
+    }
+    None
   }
 
   // ---- quotes ----
@@ -385,79 +436,277 @@ private[gui] object VimText {
 
   // ---- words as objects ----
 
-  /** `iw` / `aw` (and `iW` / `aW`): the word, or run of white space or of
-    * punctuation, under `pos`. The inner form counts white space as a run of
-    * its own; the `a` form takes a word with the white space after it, or
-    * before it when none follows, and on white space, the white space with
-    * the word after it. Stays within the line. */
-  def wordObject(t: String, pos: Int, big: Boolean, inner: Boolean, count: Int): Option[Span] = {
-    val s = lineStart(t, pos)
-    val e = lineEnd(t, pos)
-    if (s == e) return None
-    val p = math.min(math.max(pos, s), e - 1)
-    def cls(i: Int): Int = charClass(t.charAt(i), big)
-    def runEnd(from: Int): Int = {
-      var q = from
-      val c = cls(from)
-      while (q < e && cls(q) == c) q += 1
-      q
+  /** Where a text object leaves the cursor in vim's terms: from `start` to
+    * `end`, `end` included or not. In visual mode `start` is the selection's
+    * new anchor and `end` its cursor. */
+  final case class Reach(start: Int, end: Int, inclusive: Boolean)
+
+  /** `iw` / `aw` (and `iW` / `aW`) as vim's current_word finds them: the
+    * word, or run of white space or of punctuation, under the cursor, and
+    * `count` - 1 more after it, across lines; the `a` form takes the white
+    * space after a word, or before it when none follows (not a line's
+    * indent). In visual mode with a selection wider than a character
+    * (`anchor` not the cursor), the selection grows by `count` objects
+    * instead, toward the cursor's side. Where vim fails it (too few words
+    * before the end of the text), Left of where its search stopped, which is
+    * where vim leaves the cursor. */
+  def wordObject(t: String, cursor: Int, anchor: Option[Int], big: Boolean, inner: Boolean, count: Int): Either[Int, Reach] =
+    new WordWalk(t, cursor, big).current(anchor, include = !inner, count)
+
+  /** vim's cursor movements over words (inc, dec, cls, fwd_word, end_word,
+    * bck_word, bckend_word) on the flat text: a line's `\n` is where vim's
+    * cursor sits past its last character, and the end of the text that of
+    * the last line. */
+  private final class WordWalk(t: String, var cur: Int, big: Boolean) {
+    def col0: Boolean = cur == lineStart(t, cur)
+    def lineEmpty: Boolean = col0 && (cur == t.length || t.charAt(cur) == '\n')
+    def cls(): Int = if (cur >= t.length) 0 else charClass(t.charAt(cur), big)
+
+    /** -1 at the end of the text, 1 onto the next line, 2 onto a line's end,
+      * else 0. */
+    def inc(): Int =
+      if (cur >= t.length) -1
+      else if (t.charAt(cur) == '\n') { cur += 1; 1 }
+      else { cur += 1; if (cur >= t.length || t.charAt(cur) == '\n') 2 else 0 }
+
+    /** -1 at the start of the text, 1 onto the line before's end, else 0. */
+    def dec(): Int =
+      if (cur == 0) -1
+      else if (col0) { cur -= 1; 1 }
+      else { cur -= 1; 0 }
+
+    def incl(): Int = { val r = inc(); if (r >= 1 && !col0) inc() else r }
+    def decl(): Int = { val r = dec(); if (r == 1 && !col0) dec() else r }
+    def oneleft(): Boolean = if (col0) false else { cur -= 1; true }
+
+    def backInLine(): Unit = {
+      val sclass = cls()
+      var going = true
+      while (going && !col0) {
+        val _ = dec()
+        if (cls() != sclass) { val _ = inc(); going = false }
+      }
     }
-    var start = p
-    while (start > s && cls(start - 1) == cls(p)) start -= 1
-    var end = runEnd(p)
-    if (inner) {
-      var k = 1
-      while (k < count && end < e) { end = runEnd(end); k += 1 }
-      Some(Span(start, end, linewise = false))
-    } else if (cls(p) == 0) {
-      var k = 0
-      while (k < count && end < e) {
-        end = runEnd(end)
-        k += 1
-        if (k < count && end < e && cls(end) == 0) end = runEnd(end)
+
+    /** True when the end of the text stopped it. */
+    private def skipChars(cclass: Int, forward: Boolean): Boolean = {
+      while (cls() == cclass) if ((if (forward) inc() else dec()) == -1) return true
+      false
+    }
+
+    def fwdWord(eol: Boolean): Boolean = {
+      val sclass = cls()
+      val lastLine = lineEnd(t, cur) == t.length
+      var i = inc()
+      if (i == -1 || (i >= 1 && lastLine)) return false
+      if (i >= 1 && eol) return true
+      if (sclass != 0) {
+        while (cls() == sclass) {
+          i = inc()
+          if (i == -1 || (i >= 1 && eol)) return true
+        }
       }
-      Some(Span(start, end, linewise = false))
-    } else {
-      var k = 1
-      if (end < e && cls(end) == 0) end = runEnd(end)
-      while (k < count && end < e) {
-        end = runEnd(end)
-        if (end < e && cls(end) == 0) end = runEnd(end)
-        k += 1
+      while (cls() == 0) {
+        if (lineEmpty) return true
+        i = inc()
+        if (i == -1 || (i >= 1 && eol)) return true
       }
-      if (cls(end - 1) != 0) while (start > s && cls(start - 1) == 0) start -= 1
-      Some(Span(start, end, linewise = false))
+      true
+    }
+
+    def endWord(stop: Boolean): Boolean = {
+      val sclass = cls()
+      if (inc() == -1) return false
+      if (cls() == sclass && sclass != 0) {
+        if (skipChars(sclass, forward = true)) return false
+      } else if (!stop || sclass == 0) {
+        while (cls() == 0) {
+          if (lineEmpty) return true
+          if (inc() == -1) return false
+        }
+        if (skipChars(cls(), forward = true)) return false
+      }
+      val _ = dec()
+      true
+    }
+
+    def bckWord(stop: Boolean): Boolean = {
+      val sclass = cls()
+      if (dec() == -1) return false
+      if (!stop || sclass == cls() || sclass == 0) {
+        while (cls() == 0) {
+          if (lineEmpty) return true
+          if (dec() == -1) return true
+        }
+        if (skipChars(cls(), forward = false)) return true
+      }
+      val _ = inc()
+      true
+    }
+
+    def bckendWord(eol: Boolean): Boolean = {
+      val sclass = cls()
+      var i = dec()
+      if (i == -1) return false
+      if (eol && i == 1) return true
+      if (sclass != 0) {
+        while (cls() == sclass) {
+          i = dec()
+          if (i == -1 || (eol && i == 1)) return true
+        }
+      }
+      while (cls() == 0) {
+        if (lineEmpty) return true
+        i = dec()
+        if (i == -1 || (eol && i == 1)) return true
+      }
+      true
+    }
+
+    /** vim's current_word. */
+    def current(anchor0: Option[Int], include: Boolean, count0: Int): Either[Int, Reach] = {
+      var anchor = anchor0
+      var count = count0
+      var start = cur
+      var inclusive = true
+      var includeWhite = false
+      if (anchor.isEmpty || anchor.contains(cur)) {
+        backInLine()
+        start = cur
+        if ((cls() == 0) == include) {
+          if (!endWord(stop = true)) return Left(cur)
+        } else {
+          val _ = fwdWord(eol = true)
+          if (col0) { val _ = decl() } else { val _ = oneleft() }
+          if (include) includeWhite = true
+        }
+        if (anchor.isDefined) anchor = Some(start)
+        count -= 1
+      }
+      while (count > 0) {
+        inclusive = true
+        if (anchor.exists(cur < _)) {
+          if (decl() == -1) return Left(cur)
+          if (include != (cls() != 0)) { if (!bckWord(stop = true)) return Left(cur) }
+          else {
+            if (!bckendWord(eol = true)) return Left(cur)
+            val _ = incl()
+          }
+        } else {
+          if (incl() == -1) return Left(cur)
+          if (include != (cls() == 0)) {
+            if (!fwdWord(eol = true) && count > 1) return Left(cur)
+            if (!oneleft()) inclusive = false
+          } else if (!endWord(stop = true)) return Left(cur)
+        }
+        count -= 1
+      }
+      if (includeWhite && (cls() != 0 || (col0 && !inclusive))) {
+        // No white space after: take the white space before, but not a
+        // line's indent.
+        val end = cur
+        cur = start
+        if (oneleft()) {
+          backInLine()
+          if (cls() == 0 && !col0) { if (anchor.isDefined) anchor = Some(cur) else start = cur }
+        }
+        cur = end
+      }
+      Right(Reach(anchor.getOrElse(start), cur, inclusive))
     }
   }
 
   // ---- paragraphs as objects ----
 
-  /** `ip` / `ap`: the run of lines around `pos` that are all empty or all
-    * not, linewise. The `a` form adds the run after it (or, at the end of the
-    * text, the empty lines before it). */
-  def paragraphObject(t: String, pos: Int, inner: Boolean, count: Int): Span = {
-    def runFrom(ls: Int): Int = {
-      val empty = isEmptyLine(t, ls)
-      var last = ls
-      while (hasNextLine(t, last) && isEmptyLine(t, nextLineStart(t, last)) == empty) last = nextLineStart(t, last)
-      last
+  /** What a paragraph object takes: lines `start` to `end`, whole; and, in
+    * visual mode, whether the selection only grew (its anchor kept). `failed`
+    * where vim fails it, which in visual mode can still move the cursor. */
+  final case class Paragraphs(start: Int, end: Int, grown: Boolean, failed: Boolean)
+
+  /** `ip` / `ap` as vim's current_par finds them, by line: the run of lines
+    * around `line` that are all white (empty or blanks) or all not, `count`
+    * of them; the `a` form takes the white lines after a paragraph (or, with
+    * none after it, those before it). None where vim fails it: too few
+    * paragraphs before the end of the text. In visual mode (`anchor`, the
+    * selection's other line, and whether the mode is by lines) a selection
+    * over more than one line, or a whole-line selection the object would not
+    * grow, grows by `count` runs toward the cursor's side instead. */
+  def paragraphObject(t: String, line: Int, anchor: Option[(Int, Boolean)], inner: Boolean, count: Int): Option[Paragraphs] = {
+    val last = lineCount(t) - 1
+    def white(l: Int): Boolean = { val ls = lineStartOf(t, l); firstNonBlank(t, ls) == lineEnd(t, ls) }
+    def empty(l: Int): Boolean = isEmptyLine(t, lineStartOf(t, l))
+    val include = !inner
+
+    def extend(from: Int, to: Int): Paragraphs = {
+      var startLine = from
+      val dir = if (startLine < to) -1 else 1
+      val edge = if (dir < 0) 0 else last
+      var failed = false
+      var i = count
+      while (i > 0 && !failed) {
+        i -= 1
+        if (startLine == edge) failed = true
+        else {
+          var prevWhite: Option[Boolean] = None
+          var k = 0
+          var going = true
+          while (k < 2 && going) {
+            startLine += dir
+            val isWhite = white(startLine)
+            if (prevWhite.contains(isWhite)) { startLine -= dir; going = false }
+            else {
+              var walking = true
+              while (walking) {
+                if (startLine == edge) walking = false
+                else if (isWhite != white(startLine + dir) || (!isWhite && empty(startLine + (if (dir > 0) 1 else 0)))) walking = false
+                else startLine += dir
+              }
+              if (!include || startLine == edge) going = false
+              prevWhite = Some(isWhite)
+              k += 1
+            }
+          }
+        }
+      }
+      Paragraphs(to, startLine, grown = true, failed = failed)
     }
-    val here = lineStart(t, pos)
-    val empty = isEmptyLine(t, here)
-    var first = here
-    while (first > 0 && isEmptyLine(t, prevLineStart(t, first)) == empty) first = prevLineStart(t, first)
-    var last = runFrom(here)
-    val runs = if (inner) count else count * 2
-    var k = 1
-    while (k < runs && hasNextLine(t, last)) {
-      last = runFrom(nextLineStart(t, last))
-      k += 1
+
+    anchor match {
+      case Some((a, _)) if a != line => return Some(extend(line, a))
+      case _ => ()
     }
-    if (!inner && k < runs && !empty) {
-      // No run after the paragraph: take the empty lines before it instead.
-      while (first > 0 && isEmptyLine(t, prevLineStart(t, first))) first = prevLineStart(t, first)
+    var startLine = line
+    val whiteInFront = white(startLine)
+    var walking = true
+    while (startLine > 0 && walking) {
+      if (whiteInFront) { if (!white(startLine - 1)) walking = false }
+      else if (white(startLine - 1) || empty(startLine)) walking = false
+      if (walking) startLine -= 1
     }
-    Span(first, last, linewise = true)
+    var endLine = startLine
+    while (endLine <= last && white(endLine)) endLine += 1
+    endLine -= 1
+    var i = count
+    if (!include && whiteInFront) i -= 1
+    var doWhite = false
+    var stop = false
+    while (i > 0 && !stop) {
+      i -= 1
+      if (endLine == last) return None
+      if (!include) doWhite = white(endLine + 1)
+      if (include || !doWhite) {
+        endLine += 1
+        while (endLine < last && !white(endLine + 1) && !empty(endLine + 1)) endLine += 1
+      }
+      if (i == 0 && whiteInFront && include) stop = true
+      else if (include || doWhite) while (endLine < last && white(endLine + 1)) endLine += 1
+    }
+    if (!whiteInFront && !white(endLine) && include) while (startLine > 0 && white(startLine - 1)) startLine -= 1
+    anchor match {
+      // A whole-line selection the object would not grow grows instead.
+      case Some((a, true)) if startLine == line => Some(extend(line, a))
+      case _ => Some(Paragraphs(startLine, endLine, grown = false, failed = false))
+    }
   }
 
   // ---- search ----

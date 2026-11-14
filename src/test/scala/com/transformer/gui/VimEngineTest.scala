@@ -418,7 +418,7 @@ class VimEngineTest {
     check("|", "ifoo.bar<C-w><Esc>", "foo|.")
     check("|", "i  foo<C-u>x<Esc>", "  |x")
     check("|", "i<Tab>x<Esc>", "  |x")
-    check("|", "ix<Tab>y<Esc>", "x |y")
+    check("|", "ix<Tab>y<Esc>", "x       |y")
     check("|foo", "yiwA <C-r>\"<Esc>", "foo fo|o")
     check("|a", "A<C-t>b<Esc>", "  a|b")
     check("  |a", "A<C-d><Esc>", "|a")
@@ -509,6 +509,80 @@ class VimEngineTest {
     check("|a b c d e f g h i j k l m n", "2\"a3d2w", "|m n")
     check("|a\nb\nc\nd\ne", "2\"addG\"ap", "c\nd\ne\n|a\nb")
     check("|a\nb\nc\nd\ne", "\"a2\"b2yyG\"bp\"ap", "a\nb\nc\nd\ne\n|a\nb\nc\nd")
+  }
+
+  /** Rings vim's bell, the text and cursor after as `check` has them. */
+  private def checkBell(before: String, keys: String, after: String): Unit = {
+    val (e, b) = setup(before)
+    type_(e, keys)
+    assertEquals(s"'$keys' on '$before'", after, b.shown)
+    assertTrue(s"'$keys' on '$before' rang no bell", e.bells > 0)
+  }
+
+  /** Where the engine answered otherwise than Neovim until the corpus
+    * (src/test/data/vim) showed it (plans/testing/31, W3); each answer is
+    * what `nvim --clean` gives from the same start. */
+  @Test def neovimsAnswersTheEngineMissed(): Unit = {
+    // Neovim's default mappings: `Y` is `y$`, `&` is `:&&` (its flags kept).
+    check("f|oo bar", "Yp", "fooo ba|ro bar")
+    check("a|b\ncd\nef", "2Yp", "ab|b\ncd\ncd\nef")
+    check("|aaa\naaa", ":s/a/b/g<CR>j&", "bbb\n|bbb")
+    // A count from the last line fails, as does a count past the first or
+    // last paragraph, and too few words for `aw`, whose search leaves the
+    // cursor where it stopped.
+    checkBell("a\n|b", "2dd", "a\n|b")
+    checkBell("a\n|b", "2gUU", "a\n|b")
+    checkBell("    1 ab 1|0", "3{", "    1 ab 1|0")
+    checkBell("|a b", "3daw", "a |b")
+    // A line count clamps but from the last line.
+    check("|a\nb\nc", "5+", "a\nb\n|c")
+    check("a\nb\n|c", "5-", "|a\nb\nc")
+    // `:join` on the last line fails, and stops a macro; `:2,2j` joins none.
+    checkBell("a\nb\n|c", ":j<CR>", "a\nb\n|c")
+    check("a\n|b\nc", ":2,2j<CR>", "a\n|b\nc")
+    checkBell("a\n|b", "qa:j<CR>Ax<Esc>q@a", "a\nb|x")
+    // `u` and `<C-r>` with nothing to do ring the bell.
+    checkBell("|abc", "u", "|abc")
+    // A word object in visual line mode makes the selection characterwise;
+    // in visual mode a wider selection grows by one.
+    check("a\n|b c\nd", "VawU", "a\n|B c\nd")
+    check("|ab cd ef", "vlliwd", "| ef")
+    // A bracket object with no pair around the cursor takes the next one.
+    check("|x (y) z", "di(", "x (|) z")
+    check("|x\n\n(y\n)", "di(", "x\n\n|(\n)")
+    // A paragraph object's white lines hold blanks too.
+    check("|ab\n  \ncd", "dap", "|cd")
+    // Enter drops the blanks that would lead the new line (autoindent), and
+    // a new line's indent is spaces (expandtab).
+    check("ab y2| a_b", "i<CR>", "ab y2\n|a_b")
+    check("\ta|b", "ox<Esc>", "\tab\n        |x")
+    // A delete from a line's indent to a line's end takes whole lines.
+    check("|\nab cd\nef", "d2e", "|ef")
+    // An arrow key that cannot move rings the bell and the insert goes on.
+    checkBell("|ab", "3i<Left>x<Esc>", "xx|xab")
+    // `smarttab`: a tab after text reaches the next tabstop, in the indent a
+    // shiftwidth, and <BS> in the indent goes back a shiftwidth; <C-t>
+    // rounds the indent to a shiftwidth and indents an empty line.
+    check("a|b", "i<Tab>x<Esc>", "a       |xb")
+    check("|", "i<Tab><Tab><BS>x<Esc>", "  |x")
+    check("   |ab", "i<C-t><Esc>", "   | ab")
+    check("ab|", "o<C-t>x<Esc>", "ab\n  |x")
+    // Replace mode's <C-w> puts back what it overwrote; a tab overwrites
+    // one character.
+    check("ab |cd ef", "Rxy<C-w>z<Esc>", "ab |zd ef")
+    check("|ab", "R<Tab>x<Esc>", "  |x")
+    // `2O` puts its second line below the first.
+    check("|x", "2Oa<Esc>", "a\n|a\nx")
+    // A visual put with nothing to put still deletes the selection.
+    checkBell("a|,", "vp", "|a")
+    // `gp` of lines at the text's end leaves the cursor on the last line.
+    check("y2 b; |g(a, b)", "Vdgp", "\n|y2 b; g(a, b)")
+    // `.` repeats a `gi` as an `i`.
+    check("ab c|d", "gix<Esc>0.", "|xab cxd")
+    // `w` from the text's last character fails.
+    checkBell("ab c|d", "w", "ab c|d")
+    // Visual `*` and `#` search for the selection.
+    check("a-b  Fo|o", "v#", "a-b  F|oo")
   }
 
   @Test def clipboardRegister(): Unit = {

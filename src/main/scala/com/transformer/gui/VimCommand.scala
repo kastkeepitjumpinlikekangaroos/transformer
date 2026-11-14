@@ -216,7 +216,8 @@ private[gui] object VimParser {
         case Typed('S') => done(Operate(Op.Change, ByLines))
         case Typed('D') => done(Operate(Op.Delete, ByMotion(Motion.LineEnd)))
         case Typed('C') => done(Operate(Op.Change, ByMotion(Motion.LineEnd)))
-        case Typed('Y') => done(Operate(Op.Yank, ByLines))
+        // Neovim's default mapping: `Y` is `y$`.
+        case Typed('Y') => done(Operate(Op.Yank, ByMotion(Motion.LineEnd)))
         case Typed('p') => done(Put(before = false, cursorAfter = false))
         case Typed('P') => done(Put(before = true, cursorAfter = false))
         case Typed('J') => done(Join(spaces = true))

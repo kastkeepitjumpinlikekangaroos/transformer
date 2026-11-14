@@ -538,17 +538,22 @@ messages. Help > Keyboard Shortcuts (⌘/) lists the keys. What vim covers:
   by line (`v V gv`, `o` to the other end), and the command line (`: / ?`).
 - Motions, all with counts: `h j k l`, `w b e ge` and `W B E gE`, `0 ^ $ g_`,
   `gg G`, `f t F T ; ,`, `%`, `{ }`, `H M L`, `+ - _ <CR>`,
-  `<C-d> <C-u> <C-f> <C-b>`, and search `/ ? n N * #`.
+  `<C-d> <C-u> <C-f> <C-b>`, and search `/ ? n N * #` (in visual mode `*` and
+  `#` search for the selected text, as Neovim's default mappings do).
 - The operators `d c y > < g~ gu gU` with any motion, with a text object
   (`iw aw iW aW ip ap`, brackets `i( a( ib i[ i{ iB i<`, quotes `` i" i' i` ``,
-  and their `a` forms), or doubled for whole lines (`dd`, `>>`, `gUU`); and
-  `x X s S D C Y p P gp gP r J gJ ~ <C-a> <C-x>`.
+  and their `a` forms; a bracket object with no pair around the cursor takes
+  the next pair after it, and a word object in visual mode grows a wider
+  selection), or doubled for whole lines (`dd`, `>>`, `gUU`); and
+  `x X s S D C Y p P gp gP r J gJ ~ <C-a> <C-x>` (`Y` yanks to the end of the
+  line, Neovim's `y$`).
 - `u` and `<C-r>` (each change is one undo step, an insert from the command
   that began it to `<Esc>` included), `.`, macros (`q{reg}`, `@{reg}`, `@@`,
   `@:`), and registers: `"a` to `"z` (`"A` to `"Z` append), `"0` to `"9`,
   `"-`, `"_`, and `"+` / `"*` for the system clipboard.
 - Ex commands: `:{n}`, `:s/pat/rep/` with `g` and `i` over `%`, `'<,'>` or a
-  range of lines (`&` repeats it), `:d :y :j :> :<`, and `:w :q :q! :wq :x`
+  range of lines (`&` repeats it with its flags, Neovim's `:&&`),
+  `:d :y :j :> :<`, and `:w :q :q! :wq :x`
   with `ZZ ZQ`. In a task's SQL being edited `:w` saves it and `:q` cancels
   the edit; in a dialog `:w` presses Save (or Create) and `:q` Cancel. `:q`
   refuses to drop changes (E37) without the `!`.
@@ -557,8 +562,15 @@ messages. Help > Keyboard Shortcuts (⌘/) lists the keys. What vim covers:
   makes a search ignore case.
 
 Cursors, counts and indents follow Neovim's defaults (`nostartofline`,
-`autoindent`, `cw` changing to the end of the word) with `shiftwidth=2` and
-`expandtab`, the indent this repo's SQL uses. Not covered: visual block
+`autoindent`, `smarttab`, `cw` changing to the end of the word) with
+`shiftwidth=2` and `expandtab`, the indent this repo's SQL uses: in insert
+mode a tab in a line's indent is two spaces and after text reaches the next
+multiple of eight, `<BS>` in the indent goes back two, and a command Neovim
+fails (a count past the last line, too few words for `3daw`, `:j` on the last
+line) fails here too, rings the bell and stops a macro. The engine is held to
+Neovim's recorded answers to 2,000 generated key sequences
+([docs/testing.md](docs/testing.md#the-vim-corpus)); the cases it still
+answers otherwise are listed in docs/gotchas.md's vim ledger. Not covered: visual block
 mode, marks, folds, the jump list, `<C-e>` / `<C-y>` scrolling, `:set`, and
 plugins.
 

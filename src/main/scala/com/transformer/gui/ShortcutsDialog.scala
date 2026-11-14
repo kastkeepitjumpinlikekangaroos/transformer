@@ -39,7 +39,7 @@ object ShortcutsDialog {
     "VIM: CHANGES" -> Seq(
       "d c y > < g~ gu gU" -> "Operators: with a motion, a text object, or doubled for lines (dd, cc, yy, >>)",
       "iw aw ip ap i( a( i[ i{ i\" i'" -> "Text objects: word, paragraph, brackets, quotes",
-      "x X s S D C Y" -> "Delete, change and yank shorthands",
+      "x X s S D C Y" -> "Delete, change and yank shorthands (Y yanks to the line's end)",
       "p P gp gP" -> "Put after, before; and leave the cursor after it",
       "r J gJ ~" -> "Replace a character, join lines, toggle case",
       "<C-a> <C-x>" -> "Add to, subtract from the number under the cursor",
@@ -48,14 +48,14 @@ object ShortcutsDialog {
       "\"{a-z} \"+ \"0 \"_" -> "Registers: named, the clipboard, the last yank, discard"
     ),
     "VIM: SEARCH AND COMMANDS" -> Seq(
-      "/ ? n N * #" -> "Search (vim's regex; \\c ignores case), next, previous, the word under the cursor",
+      "/ ? n N * #" -> "Search (vim's regex; \\c ignores case), next, previous, the word under the cursor (the selection in visual mode)",
       ":s/a/b/g  :%s  :'<,'>s" -> "Substitute on the line, the file, the selection",
       ":d :y :j :> :<" -> "Delete, yank, join, shift lines",
       ":w  :q  :q!  :wq  ZZ" -> "Save the edit, close it (! drops changes), both"
     ),
     "VIM: INSERT MODE" -> Seq(
       "<C-w> <C-u>" -> "Delete the word, the line, before the cursor",
-      "<C-t> <C-d> <Tab>" -> "Indent, dedent the line; indent to the next 2 columns",
+      "<C-t> <C-d> <Tab>" -> "Indent, dedent the line; 2 columns in the indent, else to the next 8",
       "<C-r>{reg}" -> "Put a register's text"
     ),
     "VIM: ALSO" -> Seq(

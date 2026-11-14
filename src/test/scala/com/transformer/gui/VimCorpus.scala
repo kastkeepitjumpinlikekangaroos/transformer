@@ -179,7 +179,9 @@ object VimCorpus {
         case Some(v: JsonObject) =>
           val text = v.requiredString("text", "register")
           val kind = v.requiredString("type", "register")
-          if (text.isEmpty && kind.isEmpty) (r, None)
+          // An empty clipboard reads as empty whatever its type, as the
+          // engine's clipboard holds text or nothing.
+          if (text.isEmpty && (kind.isEmpty || r == '+' || r == '*')) (r, None)
           else (r, Some((text, kind == "V")))
         case _ => (r, None)
       }

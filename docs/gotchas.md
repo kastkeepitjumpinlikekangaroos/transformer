@@ -3770,6 +3770,44 @@ that was a defect, not a difference of behaviour:
   count before the register, after it, or both now, the counts multiplied
   (`2"a3p` puts six), and of two registers the last (`"a2"b2yy` yanks four
   lines into `b`), as Neovim does (`VimEngineTest.aCountAroundARegister`).
+- **The engine answered otherwise than Neovim in 666 of 2,000 generated
+  cases.** Its reference is Neovim with its defaults (docs/conventions.md),
+  so W3 of plans/testing/31 matched it, and 511 of them agree now
+  (`VimEngineTest.neovimsAnswersTheEngineMissed` holds one of each kind).
+  Where Neovim fails a command the engine now fails it too, rings the bell
+  and stops a macro (decision 3 (a)): a count of lines from the last line
+  (`2dd`, `2gUU`, `2>>`), a count of paragraphs past the first or last
+  (`2{`, `3}`), too few words for `3daw` or paragraphs for `2dip`, `:join`
+  on the last line, `u` and `<C-r>` with nothing to undo or redo, `w` from
+  the text's last character, a visual put with nothing to put (which still
+  deletes the selection, as vim deletes before it puts), and in insert mode
+  an arrow key that cannot move, `<C-r>` of an empty register and `<C-w>` or
+  `<C-u>` at the text's start (the bell only: the insert goes on). Where both
+  acted but differently, the engine now acts as Neovim: `Y` is `y$` and `&`
+  is `:&&` (Neovim's default mappings); visual `*` and `#` search for the
+  selection (the same); a bracket object with no pair around the cursor
+  takes the next one, across lines, and its inner part stops before a close
+  bracket's line; word objects are vim's current_word (across lines, a
+  failed one leaving the cursor where its search stopped, a wider visual
+  selection grown, a visual line selection made characterwise, `VawU`);
+  paragraph objects are vim's current_par (white lines may hold blanks);
+  Enter drops the blanks that would lead the new line, a new line's indent
+  is spaces, and a line holding only its autoindent loses it through
+  `<C-t>`, `<C-d>`, `<BS>` and Enter as it does through `<Esc>`; `smarttab`
+  (a tab after text reaches the next multiple of eight, `<BS>` in an indent
+  goes back a shiftwidth, `<C-t>` and `<C-d>` round the indent); replace
+  mode's `<C-w>` and `<C-u>` put back what they pass over, and a tab
+  overwrites one character; `2O` puts its second line below the first;
+  `.` repeats a `gi` as an `i`; a delete from a line's indent to a line's
+  end takes the lines whole (vim's op_delete: `d2e` from an empty line);
+  `h` and `l` with an operator at the line's edge cover nothing rather than
+  fail (`x` on an empty line rings no bell); deleting nothing writes no
+  register; a count of lines past the last or first line stops there
+  (`5+`, `5$`); `gp` of lines at the end stays on the last line; `<C-f>`
+  and `<C-b>` scroll the view a page as vim's onepage does and fail at its
+  ends; and after any command but a motion, the column `j` and `k` aim for
+  is where the cursor is. The other 155 cite the vim ledger's `vim-held`
+  row below, held for the user.
 
 ## What the plan round trip held out (2026-11-13, held for the user)
 
@@ -4309,7 +4347,7 @@ citation outlives its reason.
 
 | id | rule | stated in | decided in |
 |---|---|---|---|
-| `vim-unexamined` | Not decided yet: a case on which the engine answered otherwise than Neovim when the corpus was first recorded, 666 of its 2,000, before [plans/testing/31](../plans/testing/31-gui-under-test.md)'s W3 examined each and matched Neovim or decided otherwise. | [plans/testing/31](../plans/testing/31-gui-under-test.md), W2 | Pending, plans/testing/31 W3 |
+| `vim-held` | Held for the user: a case the engine still answers otherwise than Neovim, 155 of the corpus's 2,000 after [plans/testing/31](../plans/testing/31-gui-under-test.md)'s W3 matched Neovim on the rest. Among them: `%` as vim's own, where Neovim's default plugin matchit rings no bell when nothing matches and moves an operator otherwise; keys README does not list (a sentence motion `(`, a normal-mode `U`) that a command which failed left to run as commands; a buffer every line was deleted from, which vim marks empty; page scrolling after another move; replace mode's `<C-t>` and `<C-d>`; visual `*` and `#` over a selection that ends on a line break; and kinds not yet examined. Each is a defect to fix or a choice to make. | [plans/testing/31](../plans/testing/31-gui-under-test.md), W3 | Held for the user (plans/testing/31) |
 
 ## Answers that differ from other engines by design
 

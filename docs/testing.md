@@ -1500,10 +1500,13 @@ W2), as IdeaVim replays its tests in Neovim:
   test's undeclared outputs (`neovim-differences.txt`) as well as the first
   sixty to its failure.
 
-Recorded first with NVIM v0.11.4: 666 of the 2,000 cases differed. With the
+Recorded first with NVIM v0.11.4: 666 of the 2,000 cases differed. W3
+matched Neovim on 511 of them (docs/gotchas.md, "Defects in the vim
+engine"); 155 cite the ledger's `vim-held` row, held for the user. With the
 two defects of W1 reverse-applied the replay fails 53 cases (23 throw
 `StringIndexOutOfBoundsException`, 30 read the `"` after a count as no
-command), so it would have found both.
+command), so it would have found both. The hand cases follow Neovim too,
+`neovimsAnswersTheEngineMissed` one of each kind W3 matched.
 
 ## Semantics tables
 

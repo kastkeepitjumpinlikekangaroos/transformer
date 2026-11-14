@@ -96,6 +96,12 @@ final class VimEngine(buffer: VimBuffer) {
   private var lastMacro: Option[Char] = None
   private var replayDepth: Int = 0
   private var _failed: Boolean = false
+  /** The operator's exclusive motion ended in column 0 and took whole lines
+    * (vim's end_adjusted), which puts the cursor of a delete on the first
+    * non-blank. */
+  private var endAdjusted: Boolean = false
+  /** The command put the cursor at the column j and k aim for, which stays. */
+  private var wantKept: Boolean = false
   /** How often vim would have rung its bell so far ([[bells]]). */
   private var bellCount: Int = 0
 
@@ -422,6 +428,7 @@ final class VimEngine(buffer: VimBuffer) {
 
   private def run(cmd: Cmd): Unit = {
     failed = false
+    endAdjusted = false
     val changing = changes(cmd.action)
     if (changing && !buffer.editable) {
       if (isVisual) leaveVisual()
@@ -434,7 +441,17 @@ final class VimEngine(buffer: VimBuffer) {
       beginChange()
     }
     val visualSpan = if (isVisual) Some(currentVisualSpan()) else None
+    wantKept = false
     execute(cmd)
+    // The column j and k aim for is where any command but a motion (which
+    // sets it itself) left the cursor, as vim's curswant, but after a delete
+    // or shift of whole lines, which kept it.
+    cmd.action match {
+      case Move(_) | Scroll(_, _) | StartVisual(_) | Record(_) | CmdLine(_) => ()
+      case _ =>
+        if (!wantKept && insert.isEmpty && _mode != VimMode.CommandLine)
+          want = cursorColumn(t, if (isVisual) cursor else onChar(t, cursor))
+    }
     if (changing && insert.isEmpty) {
       endChange()
       // An operator waiting on a search is recorded once the search runs.
@@ -455,7 +472,7 @@ final class VimEngine(buffer: VimBuffer) {
       openCmdline(if (forward) '/' else '?', Some(cmd))
     case Operate(op, target) =>
       operatorRange(op, target, cmd) match {
-        case Some((r, start)) => applyOp(op, r, cmd, levels = 1, start)
+        case Some((r, start)) => applyOp(op, if (op == Op.Delete) deletedWhole(r) else r, cmd, levels = 1, start)
         case None => failed = true
       }
     case InsertAt(how) => startInsert(cmd, how)
@@ -498,7 +515,8 @@ final class VimEngine(buffer: VimBuffer) {
     case ForceQuit => ex("q!")
     case RepeatSubstitute =>
       lastSubstitute match {
-        case Some(s) => substitute(lineOf(t, cursor), lineOf(t, cursor), s.copy(global = false))
+        // Neovim's default mapping: `&` is `:&&`, its flags kept.
+        case Some(s) => substitute(lineOf(t, cursor), lineOf(t, cursor), s)
         case None => setError("E35: No previous regular expression"); failed = true
       }
     case VisualOperate(op, linewise) =>
@@ -553,14 +571,18 @@ final class VimEngine(buffer: VimBuffer) {
     val pos = cursor
     val line = lineOf(t, pos)
     m match {
+      // At the line's edge `h` and `l` fail, but an operator's covers
+      // nothing and does not ring the bell (vim's nv_left, nv_right).
       case Motion.Left =>
         val s = lineStart(t, pos)
-        if (pos <= s) None else Some(Landing(math.max(s, pos - n), Kind.Exclusive))
+        if (pos <= s) { if (forOperator) Some(Landing(pos, Kind.Exclusive)) else None }
+        else Some(Landing(math.max(s, pos - n), Kind.Exclusive))
       case Motion.Right =>
         val s = lineStart(t, pos)
         val e = lineEnd(t, pos)
         val last = if (forOperator) e else math.max(s, e - 1)
-        if (pos >= last) None else Some(Landing(math.min(last, pos + n), Kind.Exclusive))
+        if (pos >= last) { if (forOperator) Some(Landing(pos, Kind.Exclusive)) else None }
+        else Some(Landing(math.min(last, pos + n), Kind.Exclusive))
       case Motion.LeftWrap =>
         var p = pos
         var k = 0
@@ -590,24 +612,35 @@ final class VimEngine(buffer: VimBuffer) {
         }
       case Motion.LineStart => Some(Landing(lineStart(t, pos), Kind.Exclusive))
       case Motion.FirstNonBlank => Some(Landing(firstNonBlank(t, pos), Kind.Exclusive))
+      // A count past the last line (or the first) stops there, as vim's
+      // cursor_down does; only a move from that line fails.
       case Motion.LineEnd =>
-        if (line + n - 1 > lastLine) None
+        if (n > 1 && line >= lastLine) None
         else {
-          val ls = lineStartOf(t, line + n - 1)
+          val ls = lineStartOf(t, math.min(lastLine, line + n - 1))
           Some(Landing(math.max(ls, lineEnd(t, ls) - 1), Kind.Inclusive, toEol = true))
         }
       case Motion.LastNonBlank =>
-        if (line + n - 1 > lastLine) None
-        else Some(Landing(lastNonBlank(t, lineStartOf(t, line + n - 1)), Kind.Inclusive))
-      case Motion.NextLine => if (line + n > lastLine) None else Some(lineLanding(line + n))
-      case Motion.PrevLine => if (line - n < 0) None else Some(lineLanding(line - n))
-      case Motion.CurrentLine => if (line + n - 1 > lastLine) None else Some(lineLanding(line + n - 1))
+        if (n > 1 && line >= lastLine) None
+        else Some(Landing(lastNonBlank(t, lineStartOf(t, math.min(lastLine, line + n - 1))), Kind.Inclusive))
+      case Motion.NextLine => if (line >= lastLine) None else Some(lineLanding(math.min(lastLine, line + n)))
+      case Motion.PrevLine => if (line <= 0) None else Some(lineLanding(math.max(0, line - n)))
+      case Motion.CurrentLine =>
+        if (n > 1 && line >= lastLine) None else Some(lineLanding(math.min(lastLine, line + n - 1)))
       case Motion.FileStart => Some(columnLanding(math.min(lastLine, count.map(_ - 1).getOrElse(0))))
       case Motion.FileEnd => Some(columnLanding(math.min(lastLine, count.map(_ - 1).getOrElse(lastLine))))
       case Motion.Word(big) =>
+        // vim's fwd_word fails a word that starts at the text's last
+        // character: with no word left it rings the bell, where it stops
+        // (an operator still reads to the end).
+        def atEnd(q: Int): Boolean = q >= t.length - 1 && lineEnd(t, q) == t.length
         var p = pos
         var k = 0
-        while (k < n && p < t.length) { p = wordForward(t, p, big); k += 1 }
+        var ranOut = false
+        while (k < n && p < t.length && !ranOut) {
+          if (!forOperator && atEnd(p)) ranOut = true else { p = wordForward(t, p, big); k += 1 }
+        }
+        if (ranOut) failed = true
         if (p == pos) None
         else if (forOperator && lineOf(t, p) > line && (lineStart(t, p) until p).forall(i => isBlank(t.charAt(i)))) {
           // An operator ends with the last word it moved over, not at the
@@ -645,12 +678,8 @@ final class VimEngine(buffer: VimBuffer) {
             else Some(columnLanding(math.max(0, (pct * lineCount(t) + 99) / 100 - 1)))
           case None => matchPair(t, pos).map(Landing(_, Kind.Inclusive))
         }
-      case Motion.ParagraphForward =>
-        val p = paragraphForward(t, pos, n)
-        if (p == pos) None else Some(Landing(p, Kind.Exclusive))
-      case Motion.ParagraphBack =>
-        val p = paragraphBackward(t, pos, n)
-        if (p == pos) None else Some(Landing(p, Kind.Exclusive))
+      case Motion.ParagraphForward => paragraphForward(t, pos, n).map(Landing(_, Kind.Exclusive))
+      case Motion.ParagraphBack => paragraphBackward(t, pos, n).map(Landing(_, Kind.Exclusive))
       case Motion.ScreenTop | Motion.ScreenMiddle | Motion.ScreenBottom =>
         val (top0, bottom0) = buffer.visibleLines
         val top = math.max(0, math.min(lastLine, top0))
@@ -665,6 +694,18 @@ final class VimEngine(buffer: VimBuffer) {
         lastSearch match {
           case Some((pattern, forward)) => searchFrom(pattern, if (m == Motion.SearchNext) forward else !forward, n)
           case None => setError("E35: No previous regular expression"); None
+        }
+      case Motion.Star(forward) if isVisual =>
+        // Neovim's default mapping: in visual mode `*` and `#` leave the
+        // selection and search for its text, as written (`\V`).
+        val (s0, e0) = selection.getOrElse((pos, pos))
+        val found = t.substring(s0, e0)
+        leaveVisual()
+        if (found.isEmpty) { setError("E35: No previous regular expression"); None }
+        else {
+          val pattern = found.flatMap(c => if ("\\.*[]~^$/?".indexOf(c) >= 0) "\\" + c else if (c == '\n') "\\n" else c.toString)
+          lastSearch = Some((pattern, forward))
+          searchFrom(pattern, forward, n)
         }
       case Motion.Star(forward) =>
         keywordAt(t, pos) match {
@@ -686,13 +727,27 @@ final class VimEngine(buffer: VimBuffer) {
           case None => setError("E35: No previous regular expression"); None
         }
       case Motion.SearchPrompt(_) => None
-      case Motion.Page(down, half) =>
+      case Motion.Page(down, true) =>
         val (top, bottom) = buffer.visibleLines
-        val screen = math.max(1, bottom - top + 1)
-        val lines = if (half) count.getOrElse(math.max(1, screen / 2)) else n * math.max(1, screen - 2)
+        val lines = count.getOrElse(math.max(1, (bottom - top + 1) / 2))
         if ((down && line >= lastLine) || (!down && line <= 0)) None
         else {
           val target = math.max(0, math.min(lastLine, if (down) line + lines else line - lines))
+          Some(Landing(atColumn(t, lineStartOf(t, target), want), Kind.Linewise, vertical = true))
+        }
+      case Motion.Page(down, false) =>
+        // vim's onepage: the view moves a screen less two lines, and fails
+        // once the last line is at its top (a page down) or the first is
+        // (a page up); the cursor stays in the view.
+        val (top0, bottom0) = buffer.visibleLines
+        val screen = math.max(1, bottom0 - top0 + 1)
+        val top = math.max(0, math.min(lastLine, top0))
+        if ((down && top >= lastLine) || (!down && top <= 0)) None
+        else {
+          val step = n * math.max(1, screen - 2)
+          val newTop = if (down) math.min(lastLine, top + step) else math.max(0, top - step)
+          buffer.scrollTo(newTop, VimScroll.Top)
+          val target = math.max(newTop, math.min(line, newTop + screen - 1))
           Some(Landing(atColumn(t, lineStartOf(t, target), want), Kind.Linewise, vertical = true))
         }
     }
@@ -779,9 +834,27 @@ final class VimEngine(buffer: VimBuffer) {
         // An exclusive motion that ends at the start of a line stops at the
         // end of the line before; from the indent of its first line, it takes
         // the lines whole.
-        if ((lineStart(t, s) until s).forall(i => isBlank(t.charAt(i)))) Lines(lineOf(t, s), lineOf(t, e) - 1)
-        else Chars(s, e - 1)
+        if ((lineStart(t, s) until s).forall(i => isBlank(t.charAt(i)))) {
+          endAdjusted = true
+          Lines(lineOf(t, s), lineOf(t, e) - 1)
+        } else Chars(s, e - 1)
       } else Chars(s, e)
+  }
+
+  /** The line a range of characters ends on: past a line break it took,
+    * the next line's start. */
+  private def endLine(s: Int, e: Int): Int = if (t.charAt(e - 1) == '\n') lineOf(t, e) else lineOf(t, e - 1)
+
+  /** vim's op_delete: characters deleted over more than one line, from the
+    * indent of the first to where only blanks are left on the last, are
+    * those lines deleted whole. */
+  private def deletedWhole(r: Range): Range = r match {
+    case Chars(s, e) if e > s && endLine(s, e) > lineOf(t, s) =>
+      var p = e
+      while (p < t.length && isBlank(t.charAt(p))) p += 1
+      val fromIndent = (lineStart(t, s) until s).forall(i => isBlank(t.charAt(i)))
+      if (fromIndent && (p == t.length || t.charAt(p) == '\n')) Lines(lineOf(t, s), endLine(s, e)) else r
+    case _ => r
   }
 
   /** The range an operator covers, and where a yank or a case change
@@ -791,9 +864,19 @@ final class VimEngine(buffer: VimBuffer) {
   private def operatorRange(op: Op, target: Target, cmd: Cmd): Option[(Range, Int)] = target match {
     case Target.ByLines =>
       val first = lineOf(t, cursor)
+      // A count from the last line fails (vim's cursor_down); from above it,
+      // the lines run to the last.
+      if (cmd.n > 1 && first >= lastLine) return None
       val last = math.min(lastLine, first + cmd.n - 1)
       val start = if (op == Op.Yank) cursor else math.min(cursor, firstNonBlank(t, lineStartOf(t, last)))
       Some((Lines(first, last), start))
+    case Target.ByObject(obj) if obj.kind == 'w' || obj.kind == 'W' =>
+      wordObject(t, cursor, None, big = obj.kind == 'W', obj.inner, cmd.n) match {
+        case scala.util.Right(r) => Some((reachRange(r), r.start))
+        case scala.util.Left(stopped) => cursor = stopped; None
+      }
+    case Target.ByObject(obj) if obj.kind == 'p' =>
+      paragraphObject(t, lineOf(t, cursor), None, obj.inner, cmd.n).map(p => (Lines(p.start, p.end), lineStartOf(t, p.start)))
     case Target.ByObject(obj) =>
       objectSpan(obj, cmd.n).map { span =>
         val r = if (span.linewise) Lines(lineOf(t, span.start), lineOf(t, span.end)) else Chars(span.start, span.end)
@@ -814,10 +897,17 @@ final class VimEngine(buffer: VimBuffer) {
       evalMotion(m, cmd.count, forOperator = true).map(l => (rangeFrom(cursor, l), math.min(cursor, l.pos)))
   }
 
+  /** What an operator covers of a word object's reach: through its end, or
+    * up to it as an exclusive motion goes (to the end of the line before
+    * when it ends in column 0, the lines whole from an indent). */
+  private def reachRange(r: Reach): Range =
+    if (r.inclusive) Chars(r.start, if (r.end < t.length && t.charAt(r.end) != '\n') r.end + 1 else r.end)
+    else rangeFrom(r.start, Landing(r.end, Kind.Exclusive))
+
+  /** A bracket or quote object's span ([[VimText]]); the word and
+    * paragraph objects are [[VimText.wordObject]]'s and
+    * [[VimText.paragraphObject]]'s. */
   private def objectSpan(obj: Obj, n: Int): Option[Span] = obj.kind match {
-    case 'w' => wordObject(t, cursor, big = false, obj.inner, n)
-    case 'W' => wordObject(t, cursor, big = true, obj.inner, n)
-    case 'p' => Some(paragraphObject(t, cursor, obj.inner, n))
     case '(' | ')' | 'b' => bracketObject(t, cursor, '(', ')', obj.inner, n)
     case '[' | ']' => bracketObject(t, cursor, '[', ']', obj.inner, n)
     case '{' | '}' | 'B' => bracketObject(t, cursor, '{', '}', obj.inner, n)
@@ -843,6 +933,7 @@ final class VimEngine(buffer: VimBuffer) {
       }
       shiftLines(f, l, levels, right = op == Op.ShiftRight)
       cursor = atColumn(t, lineStartOf(t, f), want)
+      wantKept = true
     case Op.ToggleCase | Op.Lower | Op.Upper =>
       val (s, e) = bounds(r)
       val text = t.substring(s, e)
@@ -874,7 +965,11 @@ final class VimEngine(buffer: VimBuffer) {
 
   private def delete(r: Range, register: Option[Char]): Unit = {
     val (text, linewise) = textOf(r)
-    storeDelete(register, text, linewise)
+    // Deleting nothing leaves the registers as they were (vim's op_delete).
+    r match {
+      case Chars(s, e) if s >= e => cursor = s; return
+      case _ => storeDelete(register, text, linewise)
+    }
     r match {
       case Chars(s, e) =>
         edit(s, e, "")
@@ -882,7 +977,12 @@ final class VimEngine(buffer: VimBuffer) {
       case Lines(f, l) =>
         val (s, e) = lineSpan(f, l)
         edit(s, e, "")
-        cursor = atColumn(t, lineStartOf(t, math.min(f, lastLine)), want)
+        // The column j and k aim for (nvim's nostartofline), but the first
+        // non-blank after a motion that ended in column 0 (vim's
+        // end_adjusted).
+        val ls = lineStartOf(t, math.min(f, lastLine))
+        cursor = if (endAdjusted) firstNonBlank(t, ls) else atColumn(t, ls, want)
+        wantKept = !endAdjusted
         if (l - f + 1 > 2) setMessage(s"${l - f + 1} fewer lines")
     }
   }
@@ -899,7 +999,7 @@ final class VimEngine(buffer: VimBuffer) {
         val indent = indentOf(t, ls)
         edit(ls, lineEnd(t, lineStartOf(t, l)), indent)
         cursor = ls + indent.length
-        if (indent.nonEmpty) autoIndentAt = Some(ls)
+        autoIndentAt = Some(ls)
     }
     insert = Some(new InsertSession(cmd, 1, None))
     setMode(VimMode.Insert)
@@ -999,7 +1099,8 @@ final class VimEngine(buffer: VimBuffer) {
       } else {
         val e = lineEnd(t, cursor)
         edit(e, e, "\n" + content)
-        cursor = if (cursorAfter) math.min(t.length, e + content.length + 2) else firstNonBlank(t, e + 1)
+        // `gp` past the last line stays at the last line's start.
+        cursor = if (cursorAfter) math.min(lineStart(t, t.length), e + content.length + 2) else firstNonBlank(t, e + 1)
       }
     } else {
       val content = reg.text * cmd.n
@@ -1064,6 +1165,7 @@ final class VimEngine(buffer: VimBuffer) {
   private def increment(delta: Long): Unit = {
     val ls = lineStart(t, cursor)
     val le = lineEnd(t, cursor)
+    if (ls == le) return // an empty line holds no number, and vim rings no bell
     var p = cursor
     if (p < le && t.charAt(p).isDigit) { while (p > ls && t.charAt(p - 1).isDigit) p -= 1 }
     else { while (p < le && !t.charAt(p).isDigit) p += 1 }
@@ -1105,8 +1207,32 @@ final class VimEngine(buffer: VimBuffer) {
     VisualSpan(_mode == VimMode.VisualLine, lineOf(t, e) - lineOf(t, s) + 1, if (lineOf(t, e) == lineOf(t, s)) e - s + 1 else column(t, e))
   }
 
-  private def selectObject(obj: Obj, n: Int): Unit = {
-    objectSpan(obj, n) match {
+  /** A text object in visual mode: the selection becomes it (a word object
+    * grows a wider selection, as vim's does), linewise for a paragraph and
+    * characterwise for every other object, whatever the mode was. */
+  private def selectObject(obj: Obj, n: Int): Unit =
+    if (obj.kind == 'w' || obj.kind == 'W') {
+      wordObject(t, cursor, Some(anchor), big = obj.kind == 'W', obj.inner, n) match {
+        case scala.util.Right(r) =>
+          anchor = r.start
+          cursor = r.end
+          _mode = VimMode.Visual
+        case scala.util.Left(stopped) =>
+          cursor = stopped
+          failed = true
+      }
+    } else if (obj.kind == 'p') {
+      paragraphObject(t, lineOf(t, cursor), Some((lineOf(t, anchor), _mode == VimMode.VisualLine)), obj.inner, n) match {
+        case Some(p) if p.grown =>
+          cursor = lineStartOf(t, p.end)
+          if (p.failed) failed = true
+        case Some(p) =>
+          if (lineOf(t, anchor) != p.start) anchor = lineStartOf(t, p.start)
+          cursor = lineStartOf(t, p.end)
+          _mode = VimMode.VisualLine
+        case None => failed = true
+      }
+    } else objectSpan(obj, n) match {
       case Some(span) if span.linewise =>
         anchor = span.start
         cursor = span.end
@@ -1114,13 +1240,18 @@ final class VimEngine(buffer: VimBuffer) {
       case Some(span) if span.end > span.start =>
         anchor = span.start
         cursor = span.end - 1
+        _mode = VimMode.Visual
       case _ => failed = true
     }
-  }
 
   private def visualPut(cmd: Cmd, keep: Boolean): Unit = {
     val reg = readRegister(cmd.register).getOrElse {
+      // vim deletes the selection before it puts, so with nothing to put the
+      // selection is gone, into the registers unless `P` keeps them.
+      val r = visualRange(forceLines = false)
+      cursor = math.min(anchor, cursor)
       leaveVisual()
+      delete(r, if (keep) Some('_') else None)
       setError(s"E353: Nothing in register ${cmd.register.getOrElse('"')}")
       failed = true
       return
@@ -1160,18 +1291,23 @@ final class VimEngine(buffer: VimBuffer) {
     setMode(VimMode.Insert)
   }
 
+  /** The indent autoindent gives a new line after the one holding `pos`:
+    * as wide as that line's (no wider than `pos` is in), in spaces
+    * (`expandtab`). */
+  private def autoIndentFor(pos: Int): String = " " * virtualColumn(t, math.min(firstNonBlank(t, pos), pos))
+
   private def openLine(below: Boolean): Unit = {
-    val indent = indentOf(t, cursor)
+    val indent = autoIndentFor(lineEnd(t, cursor))
     if (below) {
       val e = lineEnd(t, cursor)
       edit(e, e, "\n" + indent)
       cursor = e + 1 + indent.length
-      if (indent.nonEmpty) autoIndentAt = Some(e + 1)
+      autoIndentAt = Some(e + 1)
     } else {
       val s = lineStart(t, cursor)
       edit(s, s, indent + "\n")
       cursor = s + indent.length
-      if (indent.nonEmpty) autoIndentAt = Some(s)
+      autoIndentAt = Some(s)
     }
   }
 
@@ -1181,7 +1317,10 @@ final class VimEngine(buffer: VimBuffer) {
       session.awaitingRegister = false
       key match {
         case Typed(r) =>
-          readRegister(Some(r)).foreach(reg => insertRaw(reg.text))
+          readRegister(Some(r)) match {
+            case Some(reg) => insertRaw(reg.text)
+            case None => bellCount += 1 // an empty register rings the bell
+          }
           session.keys ++= Seq(Ctrl('r'), key)
         case _ => ()
       }
@@ -1190,15 +1329,16 @@ final class VimEngine(buffer: VimBuffer) {
     key match {
       case Esc | Ctrl('[') | Ctrl('c') => leaveInsert()
       case VimKey.Left | VimKey.Right | VimKey.Up | VimKey.Down | Home | VimKey.End | PageUp | PageDown =>
-        moveInInsert(key)
-        // Typing after a move is a change of its own, as in vim.
-        endChange()
-        beginChange()
-        session.keys.clear()
-        session.cmd = Cmd(None, None, InsertAt('i'))
-        session.count = 1
-        session.open = None
-        session.visual = None
+        if (moveInInsert(key)) {
+          // Typing after a move is a change of its own, as in vim.
+          endChange()
+          beginChange()
+          session.keys.clear()
+          session.cmd = Cmd(None, None, InsertAt('i'))
+          session.count = 1
+          session.open = None
+          session.visual = None
+        } else bellCount += 1 // a key that cannot move rings the bell, and the insert goes on
       case Ctrl('r') => session.awaitingRegister = true
       case _ => if (insertEffect(key, session)) session.keys += key
     }
@@ -1214,27 +1354,82 @@ final class VimEngine(buffer: VimBuffer) {
       if (cursor < t.length) edit(cursor, cursor + 1, "")
       true
     case Tab =>
+      // `expandtab` with Neovim's `smarttab`: in a line's indent a tab is a
+      // shiftwidth, after text it reaches the next tabstop.
       val col = virtualColumn(t, cursor)
-      insertRaw(" " * (ShiftWidth - col % ShiftWidth))
+      val width = if (inIndent) ShiftWidth else TabStop
+      typeSpaces(width - col % width, session)
       true
-    case Ctrl('w') => deleteWordBefore(); true
+    case Ctrl('w') | Ctrl('u') if cursor == 0 =>
+      bellCount += 1 // nothing before the text's start to delete
+      true
+    case Ctrl('w') =>
+      if (_mode == VimMode.Replace) replaceBackTo(wordStartBefore(), session) else deleteWordBefore()
+      true
     case Ctrl('u') =>
+      // Back to the first non-blank, else the line's start, else (at it) over
+      // the line break before, as <C-w> goes.
+      val ls = lineStart(t, cursor)
       val first = firstNonBlank(t, cursor)
-      val from = if (cursor > first) first else lineStart(t, cursor)
-      if (from < cursor) edit(from, cursor, "")
-      cursor = from
+      val from = if (cursor > first) first else if (cursor > ls) ls else cursor - 1
+      if (_mode == VimMode.Replace) replaceBackTo(from, session)
+      else {
+        edit(from, cursor, "")
+        cursor = from
+      }
       true
     case Ctrl('t') | Ctrl('d') =>
       // Only the indent changes, so the text after the cursor stays after it.
+      // The indent is rounded to a shiftwidth, and an empty line takes one.
       val line = lineOf(t, cursor)
-      val inIndent = cursor <= firstNonBlank(t, cursor)
+      val inIndentNow = cursor <= firstNonBlank(t, cursor)
       val fromEnd = lineEnd(t, cursor) - cursor
-      shiftLines(line, line, 1, right = key == Ctrl('t'))
       val ls = lineStartOf(t, line)
-      cursor = if (inIndent) firstNonBlank(t, ls) else lineEnd(t, ls) - fromEnd
+      val cols = virtualColumn(t, firstNonBlank(t, ls))
+      val rounded =
+        if (key == Ctrl('t')) (cols / ShiftWidth + 1) * ShiftWidth
+        else math.max(0, ((cols + ShiftWidth - 1) / ShiftWidth - 1) * ShiftWidth)
+      edit(ls, firstNonBlank(t, ls), " " * rounded)
+      cursor = if (inIndentNow) firstNonBlank(t, ls) else lineEnd(t, ls) - fromEnd
+      // A line of autoindent alone stays one, so <Esc> still empties it.
+      if (!autoIndentAt.contains(ls) || firstNonBlank(t, ls) != lineEnd(t, ls)) autoIndentAt = None
       true
     case _ => false
   }
+
+  /** Only blanks come before the cursor on its line. */
+  private def inIndent: Boolean = (lineStart(t, cursor) until cursor).forall(i => isBlank(t.charAt(i)))
+
+  /** Spaces typed: inserted in insert mode, each over a character in
+    * replace mode, as typed characters are. */
+  private def typeSpaces(n: Int, session: InsertSession): Unit = {
+    if (_mode == VimMode.Replace) {
+      // One key overwrites one character, its spaces the rest inserted.
+      typeChar(' ', session)
+      var k = 1
+      while (k < n) { session.replaced += None; edit(cursor, cursor, " "); cursor += 1; k += 1 }
+    } else insertRaw(" " * n)
+  }
+
+  /** Where `<C-w>` deletes back to: over blanks, then over one class of
+    * characters, on this line; at a line's start, its line break. */
+  private def wordStartBefore(): Int = {
+    val ls = lineStart(t, cursor)
+    if (cursor == ls) return math.max(0, cursor - 1)
+    var p = cursor
+    while (p > ls && isBlank(t.charAt(p - 1))) p -= 1
+    if (p > ls) {
+      val c = charClass(t.charAt(p - 1), big = false)
+      while (p > ls && !isBlank(t.charAt(p - 1)) && charClass(t.charAt(p - 1), big = false) == c) p -= 1
+    }
+    p
+  }
+
+  /** Replace mode's `<C-w>` and `<C-u>`: back to `target` a character at a
+    * time as `<BS>` goes, putting back what this insert overwrote and moving
+    * over the rest. */
+  private def replaceBackTo(target: Int, session: InsertSession): Unit =
+    while (cursor > target) backspace(session)
 
   private def typeChar(c: Char, session: InsertSession): Unit = {
     autoIndentAt = None
@@ -1256,12 +1451,22 @@ final class VimEngine(buffer: VimBuffer) {
   }
 
   private def newline(): Unit = {
-    val ls = lineStart(t, cursor)
-    val indent = indentOf(t, cursor).take(cursor - ls)
+    // Nothing typed since the autoindent: the line keeps none of it (vim's
+    // open_line truncates the line at the cursor).
+    val indent = autoIndentFor(cursor)
+    if (autoIndentAt.contains(lineStart(t, cursor))) {
+      var p = cursor
+      while (p > lineStart(t, cursor) && isBlank(t.charAt(p - 1))) p -= 1
+      if (p < cursor) { edit(p, cursor, ""); cursor = p }
+    }
     dropAutoIndent()
+    // Under autoindent the blanks that would lead the new line go.
+    var blanks = cursor
+    while (blanks < lineEnd(t, cursor) && isBlank(t.charAt(blanks))) blanks += 1
+    if (blanks > cursor) edit(cursor, blanks, "")
     edit(cursor, cursor, "\n" + indent)
     cursor += 1 + indent.length
-    autoIndentAt = if (indent.nonEmpty) Some(cursor - indent.length) else None
+    autoIndentAt = Some(cursor - indent.length)
   }
 
   private def dropAutoIndent(): Unit = {
@@ -1276,40 +1481,41 @@ final class VimEngine(buffer: VimBuffer) {
   }
 
   private def backspace(session: InsertSession): Unit = {
-    autoIndentAt = None
+    // A line of autoindent alone stays one through <BS>, as in vim.
+    if (!autoIndentAt.contains(lineStart(t, cursor)) || !inIndent) autoIndentAt = None
     if (_mode == VimMode.Replace) {
       if (session.replaced.nonEmpty) {
         val original = session.replaced.remove(session.replaced.length - 1)
         cursor -= 1
         edit(cursor, cursor + 1, original.map(_.toString).getOrElse(""))
       } else if (cursor > 0) cursor -= 1
+    } else if (cursor > 0 && cursor > lineStart(t, cursor) && inIndent && isBlank(t.charAt(cursor - 1))) {
+      // Neovim's `smarttab`: in the indent, back to the shiftwidth before.
+      val target = ((virtualColumn(t, cursor) - 1) / ShiftWidth) * ShiftWidth
+      val ls = lineStart(t, cursor)
+      var p = cursor
+      while (p > ls && virtualColumn(t, p) > target && isBlank(t.charAt(p - 1))) p -= 1
+      val pad = target - virtualColumn(t, p)
+      edit(p, cursor, " " * pad)
+      cursor = p + pad
     } else if (cursor > 0) {
       edit(cursor - 1, cursor, "")
       cursor -= 1
-    }
+    } else bellCount += 1 // nothing before the text's start to delete
   }
 
   private def deleteWordBefore(): Unit = {
-    val ls = lineStart(t, cursor)
-    if (cursor == ls) {
-      if (cursor > 0) { edit(cursor - 1, cursor, ""); cursor -= 1 }
-      return
-    }
-    var p = cursor
-    while (p > ls && isBlank(t.charAt(p - 1))) p -= 1
-    if (p > ls) {
-      val c = charClass(t.charAt(p - 1), big = false)
-      while (p > ls && !isBlank(t.charAt(p - 1)) && charClass(t.charAt(p - 1), big = false) == c) p -= 1
-    }
+    val p = wordStartBefore()
     edit(p, cursor, "")
     cursor = p
   }
 
-  private def moveInInsert(key: VimKey): Unit = {
-    autoIndentAt = None
+  /** Move the cursor in insert mode; false when the key cannot move it. */
+  private def moveInInsert(key: VimKey): Boolean = {
+    val before = cursor
     key match {
-      case VimKey.Left => if (cursor > lineStart(t, cursor)) cursor -= 1
-      case VimKey.Right => if (cursor < lineEnd(t, cursor)) cursor += 1
+      case VimKey.Left => if (cursor > lineStart(t, cursor)) cursor -= 1 else return false
+      case VimKey.Right => if (cursor < lineEnd(t, cursor)) cursor += 1 else return false
       case VimKey.Up | VimKey.Down | PageUp | PageDown =>
         val line = lineOf(t, cursor)
         val (top, bottom) = buffer.visibleLines
@@ -1319,10 +1525,12 @@ final class VimEngine(buffer: VimBuffer) {
           val col = column(t, cursor)
           val ls = lineStartOf(t, target)
           cursor = math.min(ls + col, lineEnd(t, ls))
-        }
+        } else return false
       case Home => cursor = lineStart(t, cursor)
       case _ => cursor = lineEnd(t, cursor)
     }
+    if (cursor != before) autoIndentAt = None
+    true
   }
 
   private def leaveInsert(): Unit = {
@@ -1331,7 +1539,9 @@ final class VimEngine(buffer: VimBuffer) {
     val typed = session.keys.toVector
     var k = 1
     while (k < session.count) {
-      session.open.foreach(below => openLine(below))
+      // Each copy of an `o` or an `O` goes on a line of its own below the
+      // last, as in vim.
+      session.open.foreach(_ => openLine(below = true))
       replayInsert(typed, session)
       dropAutoIndent()
       k += 1
@@ -1342,8 +1552,14 @@ final class VimEngine(buffer: VimBuffer) {
     _mode = VimMode.Normal
     clearMessage()
     if (cursor > lineStart(t, cursor)) cursor -= 1
+    want = cursorColumn(t, cursor)
     endChange()
-    if (!repeating) lastChange = Some(Repeat(session.cmd, typed, session.visual))
+    // vim repeats a `gi` as an `i`, where the cursor is then.
+    val again = session.cmd.action match {
+      case InsertAt('`') => session.cmd.copy(action = InsertAt('i'))
+      case _ => session.cmd
+    }
+    if (!repeating) lastChange = Some(Repeat(again, typed, session.visual))
   }
 
   /** Type recorded insert-mode keys again: a count's copies, and `.`. */
@@ -1352,7 +1568,10 @@ final class VimEngine(buffer: VimBuffer) {
     while (it.hasNext) it.next() match {
       case Ctrl('r') =>
         if (it.hasNext) it.next() match {
-          case Typed(r) => readRegister(Some(r)).foreach(reg => insertRaw(reg.text))
+          case Typed(r) => readRegister(Some(r)) match {
+            case Some(reg) => insertRaw(reg.text)
+            case None => bellCount += 1
+          }
           case _ => ()
         }
       case key => val _ = insertEffect(key, session)
@@ -1453,7 +1672,14 @@ final class VimEngine(buffer: VimBuffer) {
         val kind = cmdKind
         val search = cmdSearch
         closeCmdline()
-        if (kind == ':') { lastEx = Some(text); ex(text) }
+        if (kind == ':') {
+          lastEx = Some(text)
+          ex(text)
+          // A line number keeps the column j and k aim for; any other ex
+          // command left the cursor where its column is.
+          if (!text.trim.stripPrefix(":").forall(c => c.isDigit || c == '.' || c == '$' || c == '+' || c == '-'))
+            want = cursorColumn(t, cursor)
+        }
         else {
           val forward = kind == '/'
           val pattern = if (text.isEmpty) lastSearch.map(_._1).getOrElse("") else text
@@ -1486,7 +1712,7 @@ final class VimEngine(buffer: VimBuffer) {
   private def ex(input: String): Unit = {
     val line = input.trim.stripPrefix(":")
     if (line.isEmpty) return
-    val (range, rest) = parseRange(line) match {
+    val (range, addresses, rest) = parseRange(line) match {
       case Some(r) => r
       case None => setError(s"E16: Invalid range: $line"); failed = true; return
     }
@@ -1537,8 +1763,19 @@ final class VimEngine(buffer: VimBuffer) {
                 delete(Lines(first, last), register)
                 cursor = firstNonBlank(t, lineStartOf(t, math.min(first, lastLine)))
               case "j" | "join" =>
-                val _ = join(first, math.max(2, last - first + 1), spaces = true)
-                cursor = firstNonBlank(t, lineStartOf(t, first))
+                // vim's ex_join: one line joins the next, none after the
+                // last (it fails), and a range of one line written as two
+                // addresses (`:2,2j`) joins nothing.
+                if (first != last) {
+                  val _ = join(first, last - first + 1, spaces = true)
+                  cursor = firstNonBlank(t, lineStartOf(t, first))
+                } else if (addresses < 2) {
+                  if (first >= lastLine) failed = true
+                  else {
+                    val _ = join(first, 2, spaces = true)
+                    cursor = firstNonBlank(t, lineStartOf(t, first))
+                  }
+                }
               case dir =>
                 shiftLines(first, last, 1, right = dir == ">")
                 cursor = firstNonBlank(t, lineStartOf(t, last))
@@ -1553,11 +1790,12 @@ final class VimEngine(buffer: VimBuffer) {
     }
   }
 
-  /** An ex range at the start of `s`, and the text after it: `%`, or one or
-    * two addresses (`.`, `$`, a number, `'<`, `'>`, each with `+n` or `-n`).
-    * None for an address that names no line. */
-  private def parseRange(s: String): Option[(Option[(Int, Int)], String)] = {
-    if (s.startsWith("%")) return Some((Some((0, lastLine)), s.drop(1)))
+  /** An ex range at the start of `s`, how many addresses wrote it, and the
+    * text after it: `%`, or one or two addresses (`.`, `$`, a number, `'<`,
+    * `'>`, each with `+n` or `-n`). None for an address that names no
+    * line. */
+  private def parseRange(s: String): Option[(Option[(Int, Int)], Int, String)] = {
+    if (s.startsWith("%")) return Some((Some((0, lastLine)), 2, s.drop(1)))
     var i = 0
     def address(): Option[Option[Int]] = {
       val base: Option[Int] =
@@ -1585,13 +1823,13 @@ final class VimEngine(buffer: VimBuffer) {
     }
     val first = address().getOrElse(return None)
     first match {
-      case None => Some((None, s))
+      case None => Some((None, 0, s))
       case Some(f) =>
         if (i < s.length && (s.charAt(i) == ',' || s.charAt(i) == ';')) {
           i += 1
           val second = address().getOrElse(return None)
-          Some((Some((f, second.getOrElse(f))), s.substring(i)))
-        } else Some((Some((f, f)), s.substring(i)))
+          Some((Some((f, second.getOrElse(f))), 2, s.substring(i)))
+        } else Some((Some((f, f)), 1, s.substring(i)))
     }
   }
 
@@ -1712,6 +1950,7 @@ final class VimEngine(buffer: VimBuffer) {
     while (k < n) {
       if (undoStack.isEmpty) {
         if (k == 0) setMessage("Already at oldest change")
+        failed = true
         return
       }
       val e = undoStack.remove(undoStack.length - 1)
@@ -1728,6 +1967,7 @@ final class VimEngine(buffer: VimBuffer) {
     while (k < n) {
       if (redoStack.isEmpty) {
         if (k == 0) setMessage("Already at newest change")
+        failed = true
         return
       }
       val e = redoStack.remove(redoStack.length - 1)

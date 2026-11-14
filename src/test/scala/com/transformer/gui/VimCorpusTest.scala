@@ -77,6 +77,8 @@ class VimCorpusTest {
     assertTrue(s"$file holds no case", cases.nonEmpty)
     val ledger = VimLedger.ids
     val wrong = mutable.ArrayBuffer.empty[String]
+    // Every case the engine answers otherwise, a citation's too.
+    val all = mutable.ArrayBuffer.empty[String]
     var cited = 0
     cases.foreach { c =>
       val got =
@@ -88,6 +90,8 @@ class VimCorpusTest {
         }
       if (got != null) {
         val diff = differences(expected(c), got)
+        if (diff.nonEmpty) all += s"${c.id}${c.decision.map(d => s" [$d]").getOrElse("")}: '${c.keys}' on " +
+          s"'${VimCases.mark(c.before, c.cursor)}': ${diff.mkString("; ")}"
         c.decision match {
           case None =>
             if (diff.nonEmpty)
@@ -101,10 +105,11 @@ class VimCorpusTest {
     }
     println(s"[vim-corpus] $file: ${cases.size} cases, ${cases.size - cited} agreeing with Neovim, " +
       s"$cited by a decision of the ledger")
-    // Every difference, for a person to read: the failure shows the first.
+    // Every difference, a cited one too, for a person to read; the failure
+    // shows the first of those that are wrong.
     Option(System.getenv("TEST_UNDECLARED_OUTPUTS_DIR")).foreach { out =>
       Files.write(Paths.get(out).resolve(file.stripSuffix(".txt") + "-differences.txt"),
-        wrong.mkString("", "\n", "\n").getBytes(StandardCharsets.UTF_8))
+        all.mkString("", "\n", "\n").getBytes(StandardCharsets.UTF_8))
     }
     if (wrong.nonEmpty)
       fail(s"${wrong.size} of ${cases.size} cases of $file:\n  " + wrong.take(60).mkString("\n  ") +
@@ -162,7 +167,11 @@ object VimCorpusTest {
       if (line > top + WindowLines - 1) top = line - WindowLines + 1
     }
     def visibleLines: (Int, Int) = (top, top + WindowLines - 1)
-    def scrollTo(line: Int, where: VimScroll): Unit = ()
+    def scrollTo(line: Int, where: VimScroll): Unit = top = where match {
+      case VimScroll.Top => line
+      case VimScroll.Center => math.max(0, line - WindowLines / 2)
+      case VimScroll.Bottom => math.max(0, line - WindowLines + 1)
+    }
     def clipboard: Option[String] = clip
     def setClipboard(s: String): Unit = clip = Some(s)
     def write(): Option[String] = Some("E32: No file name")

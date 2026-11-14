@@ -42,7 +42,9 @@ Neovim waits a second before drawing a mode over a message. None changes
 what a key does: recorded with `debug` and `errorbells` on and off over 400
 cases, and with `showmode` on and off over all 2,000, every text, cursor,
 mode and register was the same. A clipboard provider of the script's own
-stands for the system's, one store for `"+` and `"*` as on macOS. Registers recorded into by `q` are not read back: Neovim and the
+stands for the system's, one store for `"+` and `"*` as on macOS; an empty
+one is recorded as empty whatever type Neovim gives it, since the engine's
+clipboard holds text or nothing. Registers recorded into by `q` are not read back: Neovim and the
 engine write a macro's keys down differently, and what playing one does is
 held instead.
 
