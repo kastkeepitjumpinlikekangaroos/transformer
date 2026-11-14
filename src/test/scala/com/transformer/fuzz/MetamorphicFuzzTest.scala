@@ -218,11 +218,11 @@ class MetamorphicFuzzTest {
     // A join on a key is broadcast, or runs in waves where it keeps its build
     // side's unmatched rows; with the sharding gates open (`--config=sharded`)
     // it runs a shard each.
-    val keyed =
+    val keyedPaths =
       if (LogicalPlanCardinality.BroadcastBuildThreshold > 1000L)
         Seq("INNER broadcast", "LEFT broadcast", "RIGHT broadcast", "FULL in waves")
       else Seq("INNER per-shard", "LEFT per-shard", "RIGHT per-shard", "FULL per-shard")
-    (keyed ++ Seq("INNER pairing", "FULL pairing", "INNER grace hash", "FULL grace hash"))
+    (keyedPaths ++ Seq("INNER pairing", "FULL pairing", "INNER grace hash", "FULL grace hash"))
       .foreach(p => assertTrue(s"a join $p is rare: $report", paths(p) >= PivotJoinFloor))
   }
 
