@@ -89,6 +89,12 @@ object IoDoor {
     case _ => e
   }
 
+  /** The [[FileFailure]] among `t` and its causes, outermost first: what a
+    * library that wraps the failed write it met in words of its own, naming
+    * no file, met. */
+  def fileFailureIn(t: Throwable): Option[FileFailure] =
+    Iterator.iterate(t)(_.getCause).takeWhile(_ != null).take(20).collectFirst { case f: FileFailure => f }
+
   /** Why the JDK's `e` says an operation failed, in words. */
   def reasonOf(e: IOException): String = e match {
     case _: NoSuchFileException => "no such file or directory"

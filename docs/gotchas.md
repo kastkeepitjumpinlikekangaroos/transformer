@@ -3576,6 +3576,16 @@ the engine where the machine fails it: a file operation, the heap, a signal.
   the file door's (`cannot read <file>: permission denied`) or the record
   reader's. Found by the Nth-operation loop at the open of a record as the
   checks read it. `FileFailureTest.aRecordTheClosingChecksCannotReadIsSaidUnreadable`.
+- **A parquet write that failed said parquet-mr's words.** parquet-mr's file
+  writer wraps a failed write it meets in words of its own, `can not write
+  PageHeader(type:DICTIONARY_PAGE, ...)` or `can not write ColumnIndex(...)`,
+  naming no file, so a full disk under
+  a spilled window's bucket or a task's part said that. The writer throws the
+  door's failure parquet-mr wrapped now (`ParquetWriter.toFile`,
+  `IoDoor.fileFailureIn`): `cannot write <staged file>: no space left on
+  device`. Found by the Nth-operation loop at a window's bucket write.
+  `ParquetRoundtripTest.aWriteThatFailsNamesTheStagedFile` fails every write
+  a file takes in turn.
 
 ## What the engine-against-engine checks could not see (2026-11-14)
 

@@ -201,6 +201,43 @@ class ParquetRoundtripTest {
     assertEquals(rows, back.map(r => schema.fieldNames.map(r)))
   }
 
+  /** Each write a parquet file's writer makes that fails says the staged
+    * file, as the file door says a failure (plans/testing/26): parquet-mr
+    * wraps the failed write it meets in words of its own, `can not write
+    * PageHeader(...)`, naming no file. Every write the file takes fails in
+    * turn (`transformer.fault=io`), and leaves no file. */
+  @Test def aWriteThatFailsNamesTheStagedFile(): Unit = {
+    // Row groups of a few rows, each column's dictionary page and data page
+    // behind a header: a header's write that fills the 4 KB buffer meets the
+    // failure inside parquet-mr's own page writer, which wraps it.
+    val schema = Schema(Vector(Field("k", DataType.IntType), Field("s", DataType.StringType),
+      Field("t", DataType.StringType)))
+    val dir = Files.createTempDirectory("pq-write-fails-")
+    def write(): Unit = {
+      val batches = (0 until 40).iterator.map(b => makeBatch(schema,
+        (0 until 50).map(i => Seq(b * 50 + i, s"value ${(b * 50 + i) % 7}", s"t${i % 3}"))))
+      val _ = TParquetWriter.writeAll(dir.resolve("t.parquet"), schema, batches, Map("parquet_row_group_size" -> "1024"))
+    }
+    Faults.arm(Faults.Arming(Faults.Io, Int.MaxValue, Faults.Action.Throw))
+    val total = try { write(); Faults.reached } finally Faults.disarm()
+    Files.delete(dir.resolve("t.parquet"))
+    val staged = (java.util.regex.Pattern.quote(dir.resolve(".t.parquet.").toString) + """\d+\.tmp\.parquet""").r
+    var writes = 0
+    (1 to total).foreach { n =>
+      Faults.arm(Faults.Arming(Faults.Io, n, Faults.Action.Throw))
+      try {
+        val e = assertThrows(classOf[Exception], () => write())
+        if (Faults.ioHit.exists(_.op == IoDoor.Op.Write)) {
+          writes += 1
+          val m = s"cannot write ($staged): no space left on device".r
+          assertTrue(s"the write at operation $n: ${e.getMessage}", m.matches(e.getMessage))
+        }
+      } finally Faults.disarm()
+      assertEquals(s"after the failed operation $n", Nil, filesIn(dir))
+    }
+    assertTrue(s"no write among $total operations", writes > 1)
+  }
+
   @Test def aSlicedWriteThatFailsLeavesNoFile(): Unit = {
     // A value no DECIMAL(5,2) holds without rounding, in a slice while others
     // encode, and an input that throws partway: either fails the write with

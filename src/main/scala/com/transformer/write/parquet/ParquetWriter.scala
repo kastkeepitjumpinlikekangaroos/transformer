@@ -86,7 +86,7 @@ final class ParquetWriter(target: Path, schema: Schema, options: Map[String, Str
   private val file: ParquetFileWriter = {
     val f = new ParquetFileWriter(new ParquetWriter.StagedFile(tmp), messageType, ParquetFileWriter.Mode.CREATE, rowGroupSize,
       org.apache.parquet.hadoop.ParquetWriter.MAX_PADDING_SIZE_DEFAULT, null, props)
-    try f.start() catch { case e: Throwable => try f.close() catch { case _: Throwable => () }; throw e }
+    try ParquetWriter.toFile(f.start()) catch { case e: Throwable => try f.close() catch { case _: Throwable => () }; throw e }
     f
   }
   LeakAudit.opened(this, s"the parquet file '$tmp', being written")
@@ -111,7 +111,7 @@ final class ParquetWriter(target: Path, schema: Schema, options: Map[String, Str
     if (group != null) {
       val g = group
       group = null
-      g.appendTo(file)
+      ParquetWriter.toFile(g.appendTo(file))
     }
 
   /** Write every batch of `batches` a slice at a time. A slice ends after
@@ -219,7 +219,7 @@ final class ParquetWriter(target: Path, schema: Schema, options: Map[String, Str
       while (i < groups.length) {
         val g = groups(i)
         i += 1
-        g.appendTo(file)
+        ParquetWriter.toFile(g.appendTo(file))
       }
     } finally {
       while (i < groups.length) {
@@ -236,7 +236,7 @@ final class ParquetWriter(target: Path, schema: Schema, options: Map[String, Str
     * ([[ParquetWriter.orderEncodings]]). Returns the rows written. */
   def finish(): Long = {
     endGroup()
-    file.end(new java.util.HashMap[String, String]())
+    ParquetWriter.toFile(file.end(new java.util.HashMap[String, String]()))
     ended = true
     LeakAudit.closed(this)
     ParquetWriter.orderEncodings(tmp)
@@ -317,6 +317,12 @@ object ParquetWriter {
     c.set("fs.defaultFS", "file:///")
     c
   }
+
+  /** `body`, a call into parquet-mr's file writer, a failed write it met
+    * thrown as the door said it: parquet-mr wraps one in words of its own
+    * (`can not write PageHeader(...)`), naming no file. */
+  private[parquet] def toFile[A](body: => A): A =
+    try body catch { case e: IOException => throw IoDoor.fileFailureIn(e).getOrElse(e) }
 
   /** The staged file parquet-mr's file writer writes, opened through the
     * door ([[IoDoor]]): the stream parquet-mr's own `LocalOutputFile` makes, a
