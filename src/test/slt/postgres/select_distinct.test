@@ -1,0 +1,190 @@
+# From PostgreSQL's regression suite (https://github.com/postgres/postgres):
+# src/test/regress/sql/select_distinct.sql at REL_18_6, commit
+# 724edf9bde9d356724ad384a2e196edc3c9f80f7, with every answer from
+# src/test/regress/expected/select_distinct.out at that commit, never the
+# engine's. Portions Copyright (c) 1996-2026, PostgreSQL Global Development
+# Group; Portions Copyright (c) 1994, The Regents of the University of
+# California. Distributed under the PostgreSQL License, a permissive license
+# whose text travels with every copy: it is COPYRIGHT beside this file.
+#
+# SELECT DISTINCT over onek and tenk1, Postgres's tables of 1,000 and 10,000
+# rows: over one key and three, a key written twice, a WHERE that keeps one
+# value or none, and constants beside a key, each record naming the line of
+# select_distinct.sql it comes from (plans/testing/34, W3).
+#
+# A statement is as Postgres wrote it but where a rewrite cannot change what
+# it means, which its record says: ORDER BY x USING < as ASC, and a subquery
+# in FROM as a WITH. onek and tenk1 are test_setup.sql's, loaded with COPY
+# from data/onek.data and data/tenk.data as test_setup.sql loads them. A
+# result in no fixed order is compared as rowsort. 9 of the file's 101
+# statements are here, the 9 queries answered as Postgres answers them.
+#
+# Left out (92 statements), by what they need:
+#   40  planner settings, ANALYZE and an index, which change no answer
+#   17  a table of generate_series, a set-returning function: its CREATE,
+#       INSERT and DROP, and the queries over it (EXCEPT among them)
+#   15  EXPLAIN, whose answer is Postgres's plan
+#   12  IS [NOT] DISTINCT FROM, which the engine refuses
+#    5  the table those read, made and filled for them alone
+#    2  a PL/pgSQL function
+#    1  a table's inheritance children (person*)
+
+# test_setup.sql:118-142: onek and tenk1 as test_setup.sql creates them, int4
+# written INT and name STRING, loaded with COPY from data/onek.data and
+# data/tenk.data, Postgres's files of their rows, as test_setup.sql loads them.
+statement ok
+CREATE TABLE onek (
+    unique1     INT,
+    unique2     INT,
+    two         INT,
+    four        INT,
+    ten         INT,
+    twenty      INT,
+    hundred     INT,
+    thousand    INT,
+    twothousand INT,
+    fivethous   INT,
+    tenthous    INT,
+    odd         INT,
+    even        INT,
+    stringu1    STRING,
+    stringu2    STRING,
+    string4     STRING
+)
+
+statement ok
+COPY onek FROM 'data/onek.data'
+
+statement ok
+CREATE TABLE tenk1 (
+    unique1     INT,
+    unique2     INT,
+    two         INT,
+    four        INT,
+    ten         INT,
+    twenty      INT,
+    hundred     INT,
+    thousand    INT,
+    twothousand INT,
+    fivethous   INT,
+    tenthous    INT,
+    odd         INT,
+    even        INT,
+    stringu1    STRING,
+    stringu2    STRING,
+    string4     STRING
+)
+
+statement ok
+COPY tenk1 FROM 'data/tenk.data'
+
+# select_distinct.sql:8
+query INT nosort
+SELECT DISTINCT two FROM onek ORDER BY 1
+----
+0
+1
+
+# select_distinct.sql:13
+query INT nosort
+SELECT DISTINCT ten FROM onek ORDER BY 1
+----
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+
+# select_distinct.sql:18
+query STRING nosort
+SELECT DISTINCT string4 FROM onek ORDER BY 1
+----
+AAAAxx
+HHHHxx
+OOOOxx
+VVVVxx
+
+# select_distinct.sql:24: ORDER BY x USING < as ASC, the order of <, which puts
+# NULLs where USING < does (last); no key here is NULL.
+query INT,STRING,INT nosort
+SELECT DISTINCT two, string4, ten
+   FROM onek
+   ORDER BY two ASC, string4 ASC, ten ASC
+----
+0	AAAAxx	0
+0	AAAAxx	2
+0	AAAAxx	4
+0	AAAAxx	6
+0	AAAAxx	8
+0	HHHHxx	0
+0	HHHHxx	2
+0	HHHHxx	4
+0	HHHHxx	6
+0	HHHHxx	8
+0	OOOOxx	0
+0	OOOOxx	2
+0	OOOOxx	4
+0	OOOOxx	6
+0	OOOOxx	8
+0	VVVVxx	0
+0	VVVVxx	2
+0	VVVVxx	4
+0	VVVVxx	6
+0	VVVVxx	8
+1	AAAAxx	1
+1	AAAAxx	3
+1	AAAAxx	5
+1	AAAAxx	7
+1	AAAAxx	9
+1	HHHHxx	1
+1	HHHHxx	3
+1	HHHHxx	5
+1	HHHHxx	7
+1	HHHHxx	9
+1	OOOOxx	1
+1	OOOOxx	3
+1	OOOOxx	5
+1	OOOOxx	7
+1	OOOOxx	9
+1	VVVVxx	1
+1	VVVVxx	3
+1	VVVVxx	5
+1	VVVVxx	7
+1	VVVVxx	9
+
+# select_distinct.sql:45: the subquery in FROM as a WITH.
+query BIGINT
+WITH ss AS (SELECT DISTINCT two, four, two FROM tenk1) SELECT count(*) FROM ss
+----
+4
+
+# select_distinct.sql:129
+query INT rowsort
+SELECT DISTINCT four FROM tenk1
+----
+0
+1
+2
+3
+
+# select_distinct.sql:167
+query INT rowsort
+SELECT DISTINCT four FROM tenk1 WHERE four = 0
+----
+0
+
+# select_distinct.sql:174
+query INT rowsort
+SELECT DISTINCT four FROM tenk1 WHERE four = 0 AND two <> 0
+----
+
+# select_distinct.sql:181
+query INT,INT,INT,INT rowsort
+SELECT DISTINCT four,1,2,3 FROM tenk1 WHERE four = 0
+----
+0	1	2	3

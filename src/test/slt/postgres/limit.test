@@ -1,0 +1,167 @@
+# From PostgreSQL's regression suite (https://github.com/postgres/postgres):
+# src/test/regress/sql/limit.sql at REL_18_6, commit
+# 724edf9bde9d356724ad384a2e196edc3c9f80f7, with every answer from
+# src/test/regress/expected/limit.out at that commit, never the engine's.
+# Portions Copyright (c) 1996-2026, PostgreSQL Global Development Group;
+# Portions Copyright (c) 1994, The Regents of the University of California.
+# Distributed under the PostgreSQL License, a permissive license whose text
+# travels with every copy: it is COPYRIGHT beside this file.
+#
+# LIMIT, OFFSET and FETCH FIRST over onek, Postgres's 1,000-row table: a LIMIT
+# past the rows a WHERE keeps, an OFFSET past them all, OFFSET without LIMIT
+# and each order of the two, each record naming the line of limit.sql it
+# comes from (plans/testing/34, W3). 10 of the file's 85 statements are here,
+# the 10 queries answered as Postgres answers them. onek is test_setup.sql's,
+# loaded with COPY from data/onek.data as test_setup.sql loads it.
+#
+# Left out (75 statements), by what they need:
+#   39  a cursor: DECLARE, FETCH, BEGIN and ROLLBACK
+#   11  a view whose definition Postgres prints (\d+)
+#    7  EXPLAIN, whose answer is Postgres's plan
+#    5  FETCH FIRST ... WITH TIES
+#    5  a sequence
+#    4  a set-returning function in the SELECT list
+#    2  a LIMIT or OFFSET that is an expression
+#    1  a subquery as a value
+#    1  tenk1, which this port does not load
+
+# test_setup.sql:118-142: onek as test_setup.sql creates it, int4 written INT
+# and name STRING, loaded with COPY from data/onek.data, Postgres's file of
+# its 1,000 rows, as test_setup.sql loads it.
+statement ok
+CREATE TABLE onek (
+    unique1     INT,
+    unique2     INT,
+    two         INT,
+    four        INT,
+    ten         INT,
+    twenty      INT,
+    hundred     INT,
+    thousand    INT,
+    twothousand INT,
+    fivethous   INT,
+    tenthous    INT,
+    odd         INT,
+    even        INT,
+    stringu1    STRING,
+    stringu2    STRING,
+    string4     STRING
+)
+
+statement ok
+COPY onek FROM 'data/onek.data'
+
+# limit.sql:6
+query STRING,INT,INT,STRING nosort
+SELECT ''::text AS two, unique1, unique2, stringu1
+        FROM onek WHERE unique1 > 50
+        ORDER BY unique1 LIMIT 2
+----
+(empty)	51	76	ZBAAAA
+(empty)	52	985	ACAAAA
+
+# limit.sql:9
+query STRING,INT,INT,STRING nosort
+SELECT ''::text AS five, unique1, unique2, stringu1
+        FROM onek WHERE unique1 > 60
+        ORDER BY unique1 LIMIT 5
+----
+(empty)	61	560	JCAAAA
+(empty)	62	633	KCAAAA
+(empty)	63	296	LCAAAA
+(empty)	64	479	MCAAAA
+(empty)	65	64	NCAAAA
+
+# limit.sql:12
+query STRING,INT,INT,STRING nosort
+SELECT ''::text AS two, unique1, unique2, stringu1
+        FROM onek WHERE unique1 > 60 AND unique1 < 63
+        ORDER BY unique1 LIMIT 5
+----
+(empty)	61	560	JCAAAA
+(empty)	62	633	KCAAAA
+
+# limit.sql:15
+query STRING,INT,INT,STRING nosort
+SELECT ''::text AS three, unique1, unique2, stringu1
+        FROM onek WHERE unique1 > 100
+        ORDER BY unique1 LIMIT 3 OFFSET 20
+----
+(empty)	121	700	REAAAA
+(empty)	122	519	SEAAAA
+(empty)	123	777	TEAAAA
+
+# limit.sql:18
+query STRING,INT,INT,STRING nosort
+SELECT ''::text AS zero, unique1, unique2, stringu1
+        FROM onek WHERE unique1 < 50
+        ORDER BY unique1 DESC LIMIT 8 OFFSET 99
+----
+
+# limit.sql:21
+query STRING,INT,INT,STRING nosort
+SELECT ''::text AS eleven, unique1, unique2, stringu1
+        FROM onek WHERE unique1 < 50
+        ORDER BY unique1 DESC LIMIT 20 OFFSET 39
+----
+(empty)	10	520	KAAAAA
+(empty)	9	49	JAAAAA
+(empty)	8	653	IAAAAA
+(empty)	7	647	HAAAAA
+(empty)	6	978	GAAAAA
+(empty)	5	541	FAAAAA
+(empty)	4	833	EAAAAA
+(empty)	3	431	DAAAAA
+(empty)	2	326	CAAAAA
+(empty)	1	214	BAAAAA
+(empty)	0	998	AAAAAA
+
+# limit.sql:24
+query STRING,INT,INT,STRING nosort
+SELECT ''::text AS ten, unique1, unique2, stringu1
+        FROM onek
+        ORDER BY unique1 OFFSET 990
+----
+(empty)	990	369	CMAAAA
+(empty)	991	426	DMAAAA
+(empty)	992	363	EMAAAA
+(empty)	993	661	FMAAAA
+(empty)	994	695	GMAAAA
+(empty)	995	144	HMAAAA
+(empty)	996	258	IMAAAA
+(empty)	997	21	JMAAAA
+(empty)	998	549	KMAAAA
+(empty)	999	152	LMAAAA
+
+# limit.sql:27
+query STRING,INT,INT,STRING nosort
+SELECT ''::text AS five, unique1, unique2, stringu1
+        FROM onek
+        ORDER BY unique1 OFFSET 990 LIMIT 5
+----
+(empty)	990	369	CMAAAA
+(empty)	991	426	DMAAAA
+(empty)	992	363	EMAAAA
+(empty)	993	661	FMAAAA
+(empty)	994	695	GMAAAA
+
+# limit.sql:30
+query STRING,INT,INT,STRING nosort
+SELECT ''::text AS five, unique1, unique2, stringu1
+        FROM onek
+        ORDER BY unique1 LIMIT 5 OFFSET 900
+----
+(empty)	900	913	QIAAAA
+(empty)	901	931	RIAAAA
+(empty)	902	702	SIAAAA
+(empty)	903	641	TIAAAA
+(empty)	904	793	UIAAAA
+
+# limit.sql:172: FETCH FIRST n ROWS ONLY, a LIMIT.
+query INT nosort
+SELECT  thousand
+        FROM onek WHERE thousand < 5
+        ORDER BY thousand FETCH FIRST 2 ROW ONLY
+----
+0
+0
