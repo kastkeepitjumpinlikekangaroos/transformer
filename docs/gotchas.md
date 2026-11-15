@@ -4397,6 +4397,17 @@ read it back (`fuzz:print_read_back_fuzz_test`):
   table lines up by those. CSV, TSV, JSON and JSON Lines write every character
   as it is, as data. `print_read_back_fuzz_test` holds a table and Markdown to
   one display width a line and to none of these characters raw.
+- **A backslash just before a doubled quote ends a string literal — held.**
+  README has a `\` escape nothing and a doubled quote inside a literal be one
+  quote, so `'a\''b'` is `a\'b` and `'C:\'''` is `C:\'`. JSqlParser's lexer
+  reads the quote after a backslash as the literal's end and the next as
+  another literal's start, so the engine refuses both
+  (`SELECT 'a\''b' AS v`: `Encountered unexpected token: "AS"`, the second
+  literal read as an alias). `'a\'` alone is `a\`, as README says. How a
+  script is cut into statements is the same either way (the characters inside
+  quotes are the same), and `slt:statement_split_test` holds the cut to that
+  lexer. Held for the user: the engine would have to read string literals
+  ahead of JSqlParser.
 
 ## Keys the vim engine answers otherwise than Neovim
 

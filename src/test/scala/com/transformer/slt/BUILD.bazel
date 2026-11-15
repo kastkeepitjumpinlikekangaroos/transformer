@@ -50,6 +50,29 @@ scala_junit_test(
     ],
 )
 
+# `transformer query` cuts a script into statements where the parser would
+# (plans/testing/32, W3): every query of the corpora splits to itself, two of
+# them joined by a `;` to the two, and a comment, a string or a quoted name
+# holding `;`, `--` or `/*` drawn into one splits as JSqlParser reads the whole
+# text. A target of its own, beside slt_test, whose shards are near their
+# timeout. Part of `bazel test //...`.
+scala_junit_test(
+    name = "statement_split_test",
+    srcs = ["StatementSplitTest.scala"],
+    data = [
+        "//:docs/gotchas.md",
+        "//src/test/slt:scripts",
+    ],
+    suffixes = ["Test"],
+    deps = [
+        ":slt",
+        "//src/main/scala/com/transformer/cli",
+        "//src/test/scala/com/transformer/fuzz",
+        "@maven//:com_github_jsqlparser_jsqlparser",
+        "@maven//:junit_junit",
+    ],
+)
+
 # Every script under src/test/slt, each query under the baseline and the
 # logical optimizer's passes run otherwise than together (Modes.Passes,
 # plans/testing/29, W7): JoinOrder alone, which filter pushdown, always before
