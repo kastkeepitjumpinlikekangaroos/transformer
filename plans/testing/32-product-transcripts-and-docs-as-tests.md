@@ -1,7 +1,16 @@
 # Plan 32: the product as a process, and the docs as tests
 
-> Status: **not started** · from the 2026-11-09 test survey, category 10 of 11
-> (what a user types and what the docs say) · Effort: 5-7 days · Risk: low
+> Status: **done** 2026-11-15 on `testing-round-4` (fe854a9, 2d7940f,
+> 17827ed, 2419f03, 87c4ecc, 76f62b3, 5fa9379 and the ledger; decisions 1
+> (a), 2 (a) and 3 (a) taken as recommended while the user was away
+> (2026-11-10), not yet confirmed; a column's name breaking a table's header
+> found and fixed; six transcripts of 66 commands, every format read back,
+> every slt query cut as the lexer reads it, the shell on a capable terminal
+> and on a pseudo-terminal, 33 stated answers and 57 blocks of README and the
+> site held, every claim true; held: a backslash before a doubled quote in a
+> string literal, and CLAUDE.md's step 3; see Outcome) · from the 2026-11-09
+> test survey, category 10 of 11 (what a user types and what the docs say) ·
+> Effort: 5-7 days · Risk: low
 > (tests and a doc convention; small CLI fixes they call for) · Depends on:
 > [24](24-text-the-engine-reads.md) for the encoding rule its transcripts
 > pin; [20](20-opt-in-checks-run-and-are-recorded.md) makes the examples
@@ -162,6 +171,16 @@ or held.
    - (a) Shown escaped, as ISO controls are **(recommended)**: a value should
      not be able to reflow or reorder the table around it.
    - (b) Passed through.
+
+   **(a) taken as recommended while the user was away (2026-11-10), not yet
+   confirmed** (17827ed): a table, line mode and Markdown show U+2028,
+   U+2029 and Unicode's bidirectional controls (the marks U+061C, U+200E and
+   U+200F, the embeddings and overrides U+202A to U+202E, the isolates U+2066
+   to U+2069) as escapes (`\u202e`), as they show ISO controls
+   (`ResultPrinter.escaped`). Line mode shares the one function, so it
+   escapes them too (Claude's call: the decision named table and Markdown).
+   Other invisible characters (a zero-width joiner, U+FEFF, a no-break space)
+   show as they are. README's "Output" and docs/gotchas.md name the set.
 2. **How README states an answer.**
    - (a) A small convention in "SQL features": an expression and its answer
      written one way on one line (an expression in backticks, the word
@@ -170,9 +189,17 @@ or held.
      run.
    - (b) Move the stated answers into fenced `sql` blocks with result blocks.
    - (c) Leave the prose free, and hold only the fenced blocks.
+
+   **(a) taken as recommended while the user was away (2026-11-10), not yet
+   confirmed** (76f62b3): 33 pairs, `sql/plan:stated_answers_test`.
 3. **A SQL argument beginning with `--`** (finding 6). (a) Document it and
    accept `--` alone as "what follows is SQL", the usual convention
-   **(recommended)**; (b) document it only.
+   **(recommended)**; (b) document it only. **(a) taken as recommended while
+   the user was away (2026-11-10), not yet confirmed** (2d7940f): the command
+   line already took `--` (a3424bc, with a `CliTest` case), which the survey
+   missed; README's options table and the usage text now say so, and the
+   usage error for an argument holding white space says to put `--` before
+   it.
 
 ## Decisions already made
 
@@ -250,3 +277,215 @@ Report: the transcripts written and the test's time, every README block and
 stated answer with its outcome (ran, parsed only, wrong and fixed, wrong and
 held), the formats' read-back tallies, and coverage of cli/ before and after.
 ```
+
+## Outcome
+
+Done 2026-11-15 on `testing-round-4`, base 75ebf68, by the thirteenth agent
+of round 4 (the user away; decisions as recorded above).
+
+**Commits.** fe854a9 (a defect W1's transcript found), 2d7940f (W1 and
+decision 3 (a)), 17827ed (decision 1 (a) and W2), 2419f03 (W3), 87c4ecc
+(W4), 76f62b3 (W6 and decision 2 (a)), 5fa9379 (W5), then this record and
+the ledger.
+
+**Found and fixed.** A table's header and line mode printed a column's name
+as it is, so a CSV header holding a line break split the header across two
+lines and a tab misaligned it (Markdown escaped it). A name shows as a value
+does now (fe854a9); `ResultPrinterTest.aColumnsNameIsShownAsAValueIs` fails
+at 75ebf68 (checked in place, the test written and run before the fix).
+
+**W1, transcripts.** `src/test/transcripts/` holds six transcripts, 66
+commands, each run by `cli:transcript_test` as `java -jar` of
+`//:transformer_deploy.jar` in a child JVM: `usage` (9: the usage text on
+standard output when asked for and on standard error after an unknown
+command, an unknown option or a missing value, exit 2; finding 6's case,
+exit 2, and with `--`, exit 0), `query-formats` (19: the seven formats over
+NULL, an empty string, a quote, a comma, a tab, a line break, a carriage
+return, wide and astral characters, a control character, a vertical bar,
+padding, a line separator and a direction override, NaN and the infinities as
+FLOAT and DOUBLE, a negative zero, a DECIMAL(38,3), timestamps before 1970;
+each format's empty result; column names holding a line break and a tab),
+`query-statements` (15: an argument, `--file` and standard input, an error at
+the second statement of three with its line, `--output` and COPY to CSV and
+parquet read back, two queries refused by `--output`, `--max-rows`, views and
+dot commands with `.timer`, a reader closing the output after two lines, exit
+1 and no message), `query-encodings` (7: plan 24's rule at `--file`, standard
+input, `.read` and a job's config and SQL: a byte-order mark skipped, a
+Latin-1 byte refused naming the file or standard input and its offset), `run`
+(10: a job of every outcome and its exit code, a templated output and an
+execution time with an offset, a failed task and its skipped dependent, a
+failed validation, an input no task reads failing to load, a table whose SQL
+does not parse, an unknown template variable, an input with no config, a
+missing job directory) and `jaffle` (6: the example as README and the site
+run it, the site's break-it edit and its revert). The test took 10.6 s at
+three transcripts at a time (load about 3), 17.8 s under `--config=batch1`;
+the children inherit a configuration's `JAVA_TOOL_OPTIONS`, which their own
+zone, locale and encoding flags override, so `zone` runs it unchanged.
+`TransformerMain`, at 0% before, runs in every command. No child reads or
+writes the user's home: each has `-Duser.home` and `HOME` in its scratch
+directory.
+
+**W2.** `fuzz:print_read_back_fuzz_test`, 300 seeds, about 0.5 s; campaign
+`print_read_back` (900,000 a night, about 1,700 seeds a second, 20,000 at
+seed 32000000 green in 12 s). The read-back tallies over the default block:
+every case prints the seven formats, CSV and TSV read back by the engine's
+reader and JSON and JSON Lines by `core/Json` (four read-backs a case, 1,200
+in all), each of the ten types with a value in 10 cases or more (the guard)
+and each of 23 kinds of awkward text in a value 10 times or more and in a
+name. With the escapes of decision 1 left out it fails at seed 0 (a value
+holding U+202E); with ISO controls alone escaped and that check set aside,
+its 300 seeds found nothing else: every format read back what it printed.
+
+**W3.** `slt:statement_split_test`: all 14,331 queries of the 135 slt
+scripts split as JSqlParser's lexer reads them (27 of CockroachDB's are
+`SET ...; SELECT ...`, two statements, and split to their two; none the
+lexer cannot read); two single statements joined by `;`, white space or a
+comment, and a block comment, a line comment or a string named by a quoted
+name holding `;`, `--`, a block comment's opening, a quote or a backslash
+drawn into a query, split as the lexer reads them (2,000 seeds each). About a
+second. With `SqlScript.split` reading block comments as text both drawn
+properties fail (seeds 0 and 11). The oracle is JSqlParser's lexer, the
+reading `SqlParser`'s refusal of text after a `;` makes: a first form held
+the cut to JSqlParser's `parseStatements` and its whole parse, which six of
+DataFusion's queries and every comment between two statements made a poor
+judge of where a statement ends.
+
+**W4.** In-process, `ShellTerminalTest` drives the shell on an
+`ExternalTerminal` of type `xterm-256color` over pipes (completion of a
+table's name, a keyword and a dot command; a statement continued over lines,
+one history entry in the file given; Ctrl-C at the prompt, during a
+statement, and twice while a statement is inside work that asks for no
+stop; a table fitted to 40 columns), eight runs of eight green after each
+test came to wait for the first prompt. What needs a real pseudo-terminal is
+the runner's new `shell` check (`tools/checks/shell_pty.py`, `pty.fork`): the
+system terminal, completion there, the default history file under the scratch
+home, Ctrl-C as SIGINT while typing and during a 625-million-pair nested
+loop, a one-off query's table at 40 columns; three of three cases, 5 s, in
+the ledger.
+
+**W6, stated answers.** 33 pairs in "SQL features", each the engine's
+answer: `SELECT 1 + 1 AS two`, `SELECT COUNT(*) AS n`, `'it''s'`,
+`GREATEST(-0.0, 0.0)`, `LEAST(0.0, -0.0)`, `ROUND(2.5)` (`3.0`: README said
+3, the DOUBLE's value; the pair says what the engine prints), `ROUND(-2.5)`,
+`ROUND(15, -1)`, `ROUND(1.005, 2)`, two `ILIKE`s, `LOWER('ı')`, `UPPER('İ')`,
+four casts to `DECIMAL`, two to `INT`, `CAST(16777217 AS INT) = CAST(16777216
+AS FLOAT)`, `10 / 4`, `7.0 / 0`, `0.0 / 0.0`, `1e308 * 10`, `EXP(1000.0)`,
+`1e-200 * 1e-200`, `-1e-200 * 1e-200` (README's "-0.0 when it is negative",
+in words before), `EXP(-1000.0)`, `1e-200 * 1e-120` (`1.0E-320`, a
+subnormal), `-0.0 = 0.0`, `-0.0 < 0.0`, `9007199254740993 =
+9007199254740992`, `1.0 = 1.00`. None wrong. The survey's "about 85" counted
+every expression a sentence of "SQL features" says something of; the rest
+state a type (`99999999999999999999` is a `DECIMAL(20,0)`, `SUM` over
+integers a `BIGINT`), an error (`x IN ()`, `ROUND(x, 1.5)`), an answer over a
+table (`DENSE_RANK()` over equal keys, `MIN` of two zeros) or an equivalence
+(`NOT a = 1` is `NOT (a = 1)`), and stay prose. "`MIN` gives `-0.0`", an
+aggregate over a column, now reads "is"; `9 < '10'` is false "as text", in
+other engines, and stays as written.
+
+**W5, blocks.** 57 blocks, each with its disposition: README's 36 fenced
+blocks and the site's 21 `<pre>`s. Ran as transcripts: README's quick start
+and query example (its result block held), the site's home-page run, setup
+run, query and break-it run (each line the page shows printed). Parsed by
+`Cli.parse`, not run: 9 blocks of transformer lines (`gui` twice and the
+data viewer's never started; the class-data-sharing example, whose
+`trades.parquet` is not in the repository and whose flags write under
+`$HOME`; Airflow's command twice, its templates rendered; the agent briefs
+twice, with placeholders; metrics on a run). SQL: two run over the
+jaffle-shop job, the chart example in the data viewer's catalog of a run of
+it as `jaffle_out`, the marketing example parsed (its dataset is not in the
+repository). A `config.json` and an `output.json` loaded; the site's two JSON
+and three SQL copies of the example's files are those files' lines (the
+setup page's `stg_orders` leaves two of the file's lines out, without a
+`...`); the site's record excerpt has a record's keys; the two records are
+`record_formats_test`'s. Five Scala blocks compile (`docs:readme_scala`).
+The synopsis, both options tables, the dot commands and the run exit codes
+are the usage text's, `.help`'s and the transcripts'; EXPLAIN's example is
+what EXPLAIN prints; the shell's example runs. Text, each saying why: 10
+(layouts, the grammar, paths of records, an agent prompt, the job-did-not-
+start error, whose job is not in the repository); another program's commands
+never run: 9 (Bazel, git, `java -version`, the examples' launchers,
+polymarket's). Every claim these hold was true at 76f62b3: nothing in README
+or the site changed for W5.
+
+**Every block and its outcome** (lines at 5fa9379; none wrong):
+
+| Block | Outcome |
+|---|---|
+| README.md:45 bash, quick start | `bazel` and `cp` not run; the `run` line ran as jaffle.txt's command (output under its directory); `gui` parsed, never started |
+| README.md:72 job layout | text |
+| README.md:88 sql, orders | ran over the jaffle-shop job |
+| README.md:113 json, an input's config | loaded in a job |
+| README.md:155 sql, a validation | ran over the jaffle-shop job |
+| README.md:171 json, output.json | loaded in a job |
+| README.md:193 synopsis | the usage text's first lines |
+| README.md:225 the job-did-not-start error | text: its job is not in the repository (run.txt's unparsed job prints its like) |
+| README.md:245 bash, query | ran as jaffle.txt's command |
+| README.md:254 its result | the transcript's output, line for line |
+| README.md:363 shell session | its statements ran over the example's orders |
+| README.md:396 bash, class data sharing | parsed only: `trades.parquet` is not in the repository and the flags write under `$HOME` |
+| README.md:412 python, Airflow | its command parsed, the templates rendered |
+| README.md:458 agent brief | its two commands parsed, placeholders filled |
+| README.md:479 bash, gui | parsed only, never started |
+| README.md:648 bash, data viewer | not run: the viewer opens a window |
+| README.md:658 /data/runs layout | text |
+| README.md:740 sql, marketing | parsed only: its dataset is not in the repository |
+| README.md:787 sql, chart | ran in the data viewer's catalog of a run as `jaffle_out` |
+| README.md:835 record paths | text |
+| README.md:843, 974 json, run records | `job:record_formats_test`'s |
+| README.md:1188, 2381, 2451, 2478, 2516 scala | compiled (`docs:readme_scala`) |
+| README.md:1450 the SELECT grammar | text |
+| README.md:2190 EXPLAIN | what EXPLAIN prints over `t(a, s)` and `u(a, x)` |
+| README.md:2294, 2358 bash, the examples' launchers and polymarket | not run (`bazel`, an example's jar, polymarket's data) |
+| README.md:2542 python, a BUILD file | text (Bazel's) |
+| README.md:2561, 2785 bash, `bazel build` and `bazel test` | not run |
+| README.md:2722 bash, metrics | the `run` line parsed |
+| README.md:2856 project layout | text |
+| site/index.html:38 run | ran as jaffle.txt's command; each line shown printed |
+| site/index.html:112 layout, :155 prompt | text |
+| site/index.html:126 sql | the lines of `order_total_balances.sql` |
+| site/index.html:160 record excerpt | a run record's keys |
+| site/index.html:281 gui | parsed only |
+| site/index.html:283 data viewer | not run |
+| site/index.html:285 Airflow | its command parsed |
+| site/setup.html:55, 75, 174 `java -version`, `git clone`, `bazel build` | not run |
+| site/setup.html:92 run, :131 query | ran as jaffle.txt's commands; each line shown printed |
+| site/setup.html:119 output layout | text |
+| site/setup.html:157 gui | parsed only |
+| site/setup.html:195, 215 json | the example's `config.json` and `output.json` |
+| site/setup.html:198, 217 sql | the lines of `stg_orders/main.sql` (two left out) and the validation |
+| site/setup.html:235 break-it output | the transcript's break-it run prints each line |
+| site/setup.html:258 agent brief | its command parsed |
+
+**Coverage of cli/** (JaCoCo 0.8.11's agent through `JAVA_TOOL_OPTIONS`
+over the targets that reach `cli/`, the children of the transcript test and
+`small_heap_test` reached by the same variable, lines): before, at 75ebf68,
+94.6% (1,205 of 1,274): `TransformerMain` 0%, `Shell` 82.9%, `Cli` 92.5%;
+after, see below.
+
+**Held for the user.** A backslash just before a doubled quote ends a string
+literal in JSqlParser's lexer, so `'a\''b'` and `'C:\'''` are refused where
+README's rule (a `\` escapes nothing, a doubled quote is one quote) reads
+`a\'b` and `C:\'` (docs/gotchas.md). The cut into statements is the same
+either way. CLAUDE.md is the user's: its step 3 could name the tests that now
+hold README; the wording suggested:
+
+> README.md and `site/` are partly held by tests: `docs:readme_blocks_test`
+> (every fenced block and `<pre>`: commands are transcripts' or parse, SQL
+> runs, configs load, Scala compiles, option tables are the usage text's),
+> `sql/plan:stated_answers_test` (each `` `expression` gives `answer` `` of
+> "SQL features"), `cli:transcript_test` (what the program prints), besides
+> `function_catalog_test`, `settings_test` and `record_formats_test`. A new
+> block gets its disposition in `ReadmeBlocksTest`; a new flag or message
+> its transcript (`bazel run //src/test/scala/com/transformer/cli:transcripts
+> -- --update`).
+
+**Claude's own calls.** The transcript format (`1>`/`2>` lines, `<U+XXXX>`
+and `<0xHH>`, `file`, `copy`, `replace`, `< file`, `| head -n N`); run's task
+lines compared in the order of their names, milliseconds as `#`, a run with
+no execution time `<now>`; the children inherit a configuration's
+`JAVA_TOOL_OPTIONS` (so `leaks` audits them and `zone` tests the transcripts'
+own flags), the JVM's "Picked up" line and metamorphic's drawn sizes
+filtered; line mode escapes decision 1's set as well; the hint for an
+argument holding white space; W3's oracle is the lexer; the pseudo-terminal
+check is Python's `pty` in `tools/checks`; `site/` no longer inert to the
+runner's `status`.
