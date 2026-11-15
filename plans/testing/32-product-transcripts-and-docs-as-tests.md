@@ -1,14 +1,16 @@
 # Plan 32: the product as a process, and the docs as tests
 
 > Status: **done** 2026-11-15 on `testing-round-4` (fe854a9, 2d7940f,
-> 17827ed, 2419f03, 87c4ecc, 76f62b3, 5fa9379 and the ledger; decisions 1
+> 17827ed, 2419f03, 87c4ecc, 76f62b3, 5fa9379, 1a7ef5d, 970788a and the
+> ledger; decisions 1
 > (a), 2 (a) and 3 (a) taken as recommended while the user was away
 > (2026-11-10), not yet confirmed; a column's name breaking a table's header
 > found and fixed; six transcripts of 66 commands, every format read back,
 > every slt query cut as the lexer reads it, the shell on a capable terminal
 > and on a pseudo-terminal, 33 stated answers and 57 blocks of README and the
 > site held, every claim true; held: a backslash before a doubled quote in a
-> string literal, and CLAUDE.md's step 3; see Outcome) · from the 2026-11-09
+> string literal, the deploy jar's host-name resolution (a dnsjava service
+> its manifest cannot load), and CLAUDE.md's step 3; see Outcome) · from the 2026-11-09
 > test survey, category 10 of 11 (what a user types and what the docs say) ·
 > Effort: 5-7 days · Risk: low
 > (tests and a doc convention; small CLI fixes they call for) · Depends on:
@@ -285,8 +287,10 @@ of round 4 (the user away; decisions as recorded above).
 
 **Commits.** fe854a9 (a defect W1's transcript found), 2d7940f (W1 and
 decision 3 (a)), 17827ed (decision 1 (a) and W2), 2419f03 (W3), 87c4ecc
-(W4), 76f62b3 (W6 and decision 2 (a)), 5fa9379 (W5), then this record and
-the ledger.
+(W4), 76f62b3 (W6 and decision 2 (a)), 5fa9379 (W5), 1a7ef5d (this record,
+first), 970788a (what `--config=hashzero` showed: the example's runs left to
+the default hash; the transcripts binary deletes its scratch), then this
+record's runs and coverage, and the ledger.
 
 **Found and fixed.** A table's header and line mode printed a column's name
 as it is, so a CSV header holding a line break split the header across two
@@ -458,9 +462,45 @@ or the site changed for W5.
 
 **Coverage of cli/** (JaCoCo 0.8.11's agent through `JAVA_TOOL_OPTIONS`
 over the targets that reach `cli/`, the children of the transcript test and
-`small_heap_test` reached by the same variable, lines): before, at 75ebf68,
-94.6% (1,205 of 1,274): `TransformerMain` 0%, `Shell` 82.9%, `Cli` 92.5%;
-after, see below.
+`small_heap_test` reached by the same variable, lines; the agent given
+`sessionid=cov`, below): before, at 75ebf68, 94.6% (1,205 of 1,274):
+`TransformerMain` 0%, `Shell` 82.9%, `Cli` 92.5%, `ResultPrinter` 99.4%;
+after, at 970788a, 96.3% (1,232 of 1,280): `TransformerMain` 68.8% (`gui`,
+which opens a window, is the rest), `Shell` 87.1% (the system terminal and
+its width are the `shell` check's, which runs outside JaCoCo), `Cli` 94.3%,
+`ResultPrinter` 100%, `QuerySession` 97.1%, `SqlScript` 95.9%.
+
+**Runs.** `bazel test //...` through the runner, green: 2d7940f 633 s
+(covering fe854a9, whose change is `ResultPrinter` alone; loads to 103),
+17827ed 509, 87c4ecc 623 (covering 2419f03), 5fa9379 598 (covering 76f62b3),
+970788a 508; 133 targets at the base, 138 now (`transcript_test` 46 s of
+the parallel suite at loads of 50 to 100, 11 s alone; `readme_blocks_test`
+9, `print_read_back_fuzz_test` 8, `statement_split_test` 10,
+`stated_answers_test` 2). jaffle-shop's deploy jar 15/15, Job SUCCEEDED, at
+each. The eleven configurations at 5fa9379 (from 10:20 to 12:50, loads 45 to
+224 from another project's builds): batch2 775 s, sharded 732, zone 824,
+verify 758, leaks 764, chaos (seed 1) 997, metamorphic (seed 1) 702,
+scramble 739, green; batch1 and serial red on `slt_test` alone, 301 of its
+300 s at loads of 110 to 186 (a target this plan does not touch); hashzero
+red: `transcript_test`'s run of the example passed a command's 120 s and
+`readme_blocks_test` ran out of its 300 s, both the example's hash maps under
+every key hash 0 (970788a), and `spill_stress_test` 900 of 900 s. At 970788a,
+loads 12 to 60: hashzero 755 s (`spill_stress_test` 690 of 900), batch1
+530, serial 487 (`slt_test` 161 of 300), and batch2 508, all green.
+metamorphic at the fresh seed 3211150 green (813 s). Campaign
+`print_read_back` at seed 20261115320000, 200,000 seeds, green in 198 s at
+load 180. The `shell` check green at 87c4ecc and 970788a (5 s each).
+
+**Found on the way, held for the user.** The product's deploy jar cannot
+resolve a host name: it holds dnsjava (Hadoop's), whose
+`META-INF/services/java.net.spi.InetAddressResolverProvider` names a class
+the jar keeps only under `META-INF/versions/18/`, and the jar's manifest
+(singlejar's) has no `Multi-Release: true`, so `InetAddress.getLocalHost()`
+in a JVM on `transformer_deploy.jar` throws `ServiceConfigurationError:
+Provider org.xbill.DNS.spi.DnsjavaInetAddressResolverProvider not found`.
+Nothing the transcripts or README run resolves one; JaCoCo's agent does (its
+session id), which is how it showed. A fix is a choice of packaging (the
+manifest line, or the service file left out of the jar), so it is held.
 
 **Held for the user.** A backslash just before a doubled quote ends a string
 literal in JSqlParser's lexer, so `'a\''b'` and `'C:\'''` are refused where
@@ -488,4 +528,6 @@ own flags), the JVM's "Picked up" line and metamorphic's drawn sizes
 filtered; line mode escapes decision 1's set as well; the hint for an
 argument holding white space; W3's oracle is the lexer; the pseudo-terminal
 check is Python's `pty` in `tools/checks`; `site/` no longer inert to the
-runner's `status`.
+runner's `status`; under every key hash 0 the example's transcript left out
+and README's SQL over the example parsed (970788a), as `jaffle_shop_test`
+skips there.
