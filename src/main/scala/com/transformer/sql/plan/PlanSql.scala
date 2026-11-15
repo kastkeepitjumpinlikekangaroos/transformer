@@ -150,7 +150,14 @@ object PlanSql {
     // operands' types call for it, which they do again.
     case CastExpr(c, _: DataType.DecimalType | DataType.BinaryType) => expr(c, scope)
     case CastExpr(c, t) => Fragment(s"CAST(${castOperand(c, scope)} AS ${typeName(t)})", Atomic)
-    // A cast the query wrote, which fits its value to the type.
+    // A cast the query wrote, which fits its value to the type. A number
+    // written in it is the decimal of its digits, so a DOUBLE there (the
+    // binder folds `'2.5'::DOUBLE` into one) is the cast of its text, which
+    // the binder folds into the DOUBLE again.
+    case DecimalCastExpr(LitExpr(v, DataType.DoubleType), t) if v != null &&
+        java.lang.Double.isFinite(v.asInstanceOf[Number].doubleValue) =>
+      Fragment(s"CAST(CAST('${v.asInstanceOf[Number].doubleValue}' AS DOUBLE) AS DECIMAL(${t.precision},${t.scale}))",
+        Atomic)
     case DecimalCastExpr(c, t) =>
       Fragment(s"CAST(${castOperand(c, scope)} AS DECIMAL(${t.precision},${t.scale}))", Atomic)
     case UnaryOpExpr("-", c, _) =>

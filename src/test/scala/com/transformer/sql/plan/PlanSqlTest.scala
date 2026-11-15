@@ -224,6 +224,23 @@ class PlanSqlTest {
     * hoisted set; the printer writes each as a literal of its type, which
     * binds back to it. A negation that would overflow is left to fail on
     * the rows that read it. */
+  /** A number written in a CAST to a DECIMAL is the decimal of its digits,
+    * so the DOUBLE the binder folds `'2.5'::DOUBLE` into, printed bare there,
+    * bound again as a DECIMAL (DuckDB's decimal_try_cast.test, under the
+    * `reprinted` mode, plans/testing/34). */
+  @Test def aDoubleInACastToADecimalStaysADouble(): Unit = {
+    Seq(
+      "SELECT CAST(CAST('2.5' AS DOUBLE) AS DECIMAL(3,1)) AS n",
+      "SELECT CAST('-1e10'::DOUBLE AS DECIMAL(12,0)) AS n",
+      "SELECT CAST(CAST('0.1' AS DOUBLE) AS DECIMAL(4,3)) + m AS n FROM t"
+    ).foreach { sql =>
+      PlanRoundTrip.check(sql, catalog) match {
+        case PlanRoundTrip.Same(printed) => assertSameAnswer(sql, printed, optimize = true)
+        case other => fail(s"$sql\n  did not round trip: $other")
+      }
+    }
+  }
+
   @Test def aNegatedLiteralAndAnInListsCastLiteralsBindAsLiterals(): Unit = {
     def predicate(sql: String): Expr = {
       def find(p: LogicalPlan): Expr = p match {

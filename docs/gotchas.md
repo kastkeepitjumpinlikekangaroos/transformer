@@ -4427,6 +4427,15 @@ Calcite's operator checks against the engine:
   counted every row. Both are refused, in an aggregate and in a window, naming
   what `COUNT(*)` and `COUNT(x)` count (`refused/messages.test`, which fails
   before the fix). CockroachDB's `count(kv.*)` record is held for it.
+- **A DOUBLE in a CAST to a DECIMAL printed as a DECIMAL — fixed.** The binder
+  folds `'100'::DOUBLE` into a DOUBLE literal, and `PlanSql` printed it bare,
+  `CAST(100.0 AS DECIMAL(2,0))`, where a number written in a CAST to a DECIMAL
+  is the decimal of its digits: the printed plan bound to another one, and the
+  `reprinted` mode failed on four records of DuckDB's `decimal_try_cast.test`
+  (the answers alike). Such a DOUBLE prints as the cast of its text,
+  `CAST(CAST('100.0' AS DOUBLE) AS DECIMAL(2,0))`, which the binder folds back
+  (`PlanSqlTest.aDoubleInACastToADecimalStaysADouble`, which fails before the
+  fix).
 
 ## Keys the vim engine answers otherwise than Neovim
 
