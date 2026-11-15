@@ -3970,6 +3970,14 @@ the ledger below, decided before the port. What the scripts leave out:
   converter runs each record in that locale too and holds out any whose
   outcome changes. The recommendation is for the parser to read SQL in a
   locale-independent way (the user's choice how: plans/testing/10's Outcome).
+  DuckDB's scripts and Calcite's operator checks write the keyword in lower
+  case too (8 records of `src/test/slt/duckdb/`, the 6 run all in
+  `test_ilike_escape.test`, and 134 of `semantics/calcite.txt`'s checks, 29 of
+  which the engine answers), and there the runner writes `like`, `ilike`,
+  `rlike` and `similar` upper-case before the engine reads them
+  (`Dialect.upperLikes`, plans/testing/34), which cannot change what a query
+  means, so they run under `zone` as in the default: the parser's defect stays
+  held, and those records do not show it.
 
 ## What the second PostgreSQL port held out (2026-11-02, held for the user)
 

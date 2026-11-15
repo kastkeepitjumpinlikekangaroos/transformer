@@ -278,10 +278,13 @@ navigation hint, not a comprehensive directory listing.
   of every script format: SQLite's as DuckDB extends it, CockroachDB's,
   sqllogictest-rs's and DuckDB's own, whose loops it unrolls (`unroll`) and
   whose `require` and `mode skip` it reads.
-- `src/test/scala/com/transformer/slt/SparkImport.scala` (~810 LOC) — the
-  converter that writes `src/test/slt/spark/` from Spark's golden files: their
-  parse, the rewrites and what the engine lacks (`Rewrite`), the run of each
-  record on the engine, and the rules that put a difference down to the ledger
+- `src/test/scala/com/transformer/slt/SparkImport.scala` (~1140 LOC) — the
+  converter that writes `src/test/slt/spark/` from Spark's golden files (the
+  sixteen of `Sources`): their parse, the rewrites (a temporary view of a
+  VALUES list made a table of Spark's types for it) and what the engine lacks
+  (`Rewrite`), the run of each record on the engine under the baseline and
+  every mode (`Engine.divergence`, which holds a record a mode answers
+  otherwise or fails on), and the rules that put a difference down to the ledger
   (`Rules`); see [extending.md](extending.md), "Importing a Spark test file".
 - `src/test/scala/com/transformer/slt/AgreedCorpus.scala` (~870 LOC) — the
   tool that writes `src/test/slt/agreed/`: each case through `psql`, `duckdb`
