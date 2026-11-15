@@ -1494,7 +1494,9 @@ object LogicalBuilder {
     // and changes nothing, so it is never read.
     val isStarArg = params.size == 1 && params.head.isInstanceOf[net.sf.jsqlparser.statement.select.AllColumns]
     FunctionCatalog.aggregate(upper) match {
-      case Some(e) if e.star && isStarArg => e.aggregate.get(Nil, false)
+      case Some(e) if e.star && isStarArg =>
+        refuseStarForm(upper, params.head, distinct)
+        e.aggregate.get(Nil, false)
       case Some(e) if e.refusedArities.contains(params.size) =>
         throw new IllegalArgumentException(e.refusedArities(params.size))
       case Some(e) if e.arity.admits(params.size) =>
@@ -1504,6 +1506,21 @@ object LogicalBuilder {
         e.aggregate.get(args, distinct)
       case _ => throw new IllegalArgumentException(FunctionCatalog.unsupportedAggregate(f.getName, params.size))
     }
+  }
+
+  /** The star of `COUNT(*)` is `*` alone. A qualified star (`COUNT(t.*)`,
+    * an `AllTableColumns`, which is an `AllColumns`) and `COUNT(DISTINCT *)`
+    * are no argument of README's grammar, and are refused here: read as
+    * `COUNT(*)`, they counted an outer join's padded rows, dropped the
+    * DISTINCT and took a table the query does not have. */
+  private def refuseStarForm(fn: String, star: Expression, distinct: Boolean): Unit = star match {
+    case t: net.sf.jsqlparser.statement.select.AllTableColumns =>
+      throw new IllegalArgumentException(s"$fn($t) is not supported: COUNT(*) counts the rows, COUNT(x) the rows " +
+        "where x is not NULL")
+    case _ if distinct =>
+      throw new IllegalArgumentException(s"$fn(DISTINCT *) is not supported: COUNT(*) counts the rows, " +
+        "COUNT(DISTINCT x) the values of x that are not NULL, each once")
+    case _ => ()
   }
 
   /** `e`, an argument of the aggregate `fn`, of the kind `kind` says: a number
@@ -1646,8 +1663,10 @@ object LogicalBuilder {
         val offset = Option(ae.getOffset).map(extractNonNegativeInt(s"$fnName offset")).getOrElse(1)
         e.offset.get(arg, offset, default)
       case Some(e) =>
-        if (e.star && isStarArg) WindowFnAgg(e.aggregate.get(Nil, false))
-        else {
+        if (e.star && isStarArg) {
+          refuseStarForm(fnName, ae.getExpression, ae.isDistinct)
+          WindowFnAgg(e.aggregate.get(Nil, false))
+        } else {
           val arg = argExpr.getOrElse(throw new IllegalArgumentException(
             e.refusedArities.getOrElse(0, FunctionCatalog.requiresArgument(fnName))))
           val bound = aggregateArgument(fnName, e.paramsAt(1).head, binder(arg))

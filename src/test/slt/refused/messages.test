@@ -164,6 +164,30 @@ SELECT a, COUNT() OVER (ORDER BY a) FROM t
 ----
 COUNT() needs an argument
 
+# COUNT's star is `*` alone: a qualified star and DISTINCT * read as COUNT(*),
+# the table's padded rows counted and the DISTINCT dropped, and a table the
+# query does not have was not noticed (DuckDB's count_qualified_star.test,
+# plans/testing/34).
+statement error
+SELECT COUNT(t.*) FROM t
+----
+COUNT(t.*) is not supported: COUNT(*) counts the rows, COUNT(x) the rows where x is not NULL
+
+statement error
+SELECT COUNT(nothing.*) FROM t
+----
+COUNT(nothing.*) is not supported
+
+statement error
+SELECT a, COUNT(t.*) OVER (ORDER BY a) FROM t
+----
+COUNT(t.*) is not supported
+
+statement error
+SELECT COUNT(DISTINCT *) FROM t
+----
+COUNT(DISTINCT *) is not supported: COUNT(*) counts the rows, COUNT(DISTINCT x) the values of x that are not NULL, each once
+
 statement error
 SELECT LOG(b) FROM t
 ----

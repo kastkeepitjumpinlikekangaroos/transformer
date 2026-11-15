@@ -4409,6 +4409,25 @@ read it back (`fuzz:print_read_back_fuzz_test`):
   lexer. Held for the user: the engine would have to read string literals
   ahead of JSqlParser.
 
+## What the outside corpora of 2026-11-15 found
+
+[plans/testing/34](../plans/testing/34-more-outside-corpora.md) ran DuckDB's
+own scripts, Spark's golden files, PostgreSQL's remaining regression files and
+Calcite's operator checks against the engine:
+
+- **`COUNT(t.*)` and `COUNT(DISTINCT *)` read as `COUNT(*)` — fixed.** README's
+  grammar gives `COUNT(*)`, `COUNT(col)` and `COUNT(DISTINCT col)`, and the
+  binder refuses a star anywhere else ("only COUNT(*) and the SELECT list take
+  one"), but a qualified star is an `AllColumns` in JSqlParser's tree, so
+  `COUNT(t.*)` took the star's branch: it counted an outer join's padded rows,
+  where PostgreSQL and DuckDB count only the rows `t` gave (DuckDB's
+  `count_qualified_star.test`: `COUNT(b.*)` over a `LEFT JOIN` 1 for 0), and
+  took a table the query does not have (`COUNT(zz.*)`); and `COUNT(DISTINCT
+  *)`, which neither PostgreSQL nor DuckDB reads, dropped its `DISTINCT` and
+  counted every row. Both are refused, in an aggregate and in a window, naming
+  what `COUNT(*)` and `COUNT(x)` count (`refused/messages.test`, which fails
+  before the fix). CockroachDB's `count(kv.*)` record is held for it.
+
 ## Keys the vim engine answers otherwise than Neovim
 
 The SQL editor's vim engine takes Neovim, with its defaults and

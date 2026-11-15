@@ -1197,10 +1197,10 @@ counting them by kind
 `case_sensitive_names`, `typing`, `limit`, `float`, `distinct`,
 `vectorize_window`, `int_size`, `edge`, `inner-join`, `where`, `zero`,
 `vectorize_agg`, `overflow`, `values`, `conditional`, `sqllite` and `and_or`.
-Of their 3,464 records, 1,196 run with CockroachDB's answers under every mode;
+Of their 3,464 records, 1,195 run with CockroachDB's answers under every mode;
 217 are skipped by 19 rules of the ledger, each followed by its twin but under a
-refusal (51 twins); 2,022 are held for CockroachDB by what they need (a clause
-or construct the engine refuses 715, what a held statement makes 346, a
+refusal (51 twins); 2,023 are held for CockroachDB by what they need (a clause
+or construct the engine refuses 716, what a held statement makes 346, a
 statement the runner does not carry out 332, a function the engine has not 266,
 syntax the parser does not read 165, a type the engine has not 100, a value or
 type the dialect reads otherwise 75, an error the runner does not raise, a

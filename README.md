@@ -1651,7 +1651,9 @@ order. `*_SAMP` returns NULL when fewer than two non-NULL inputs are present. `S
 statistics take a number, and `MIN`, `MAX` and `COUNT` any type (see the
 argument types below). `COUNT()` with no argument is an error naming
 `COUNT(*)`, which counts the rows (SQLite and DuckDB read it as that, Postgres
-refuses it). `SUM` is a `BIGINT` over integers, a `DOUBLE` over floats, and over a `DECIMAL(p,s)` an exact
+refuses it), and so are `COUNT(t.*)` and `COUNT(DISTINCT *)`, whose meanings
+engines do not share: `COUNT(*)` counts the rows, and `COUNT(DISTINCT x)` the
+values of `x`. `SUM` is a `BIGINT` over integers, a `DOUBLE` over floats, and over a `DECIMAL(p,s)` an exact
 `DECIMAL(38,s)`. `AVG` is a `DOUBLE`, but over a `DECIMAL(p,s)` an exact
 `DECIMAL(p+4,s+4)` (past 38 digits it gives way on scale, as arithmetic does,
 to at least four fractional digits, so the mean of values past about 10^34

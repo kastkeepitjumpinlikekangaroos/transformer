@@ -7,13 +7,13 @@
 # NOTICE says whose they are.
 # transformer: an unconstrained DECIMAL is DECIMAL(38,10)
 #
-# 666 records: 315 run as CockroachDB answers them; 30 skipped by a rule of the
+# 666 records: 314 run as CockroachDB answers them; 30 skipped by a rule of the
 # ledger in docs/gotchas.md (refused-subquery 15, refused-implicit-number 5,
 # no-array 2, no-bytes 2, no-interval 2, refused-decimal-beside-float 2,
 # no-json 1, refused-text-comparison 1), each skip whose rule is no refusal
-# followed by its twin, the engine's own answer (7); 318 held for CockroachDB,
+# followed by its twin, the engine's own answer (7); 319 held for CockroachDB,
 # `onlyif cockroachdb # needs ...`, by what they need: a clause or construct
-# the engine refuses 155, a function the engine has not 112, what a held
+# the engine refuses 156, a function the engine has not 112, what a held
 # statement makes 29, a type the engine has not 8, a statement the runner does
 # not carry out 6, syntax the parser does not read 5, a value or type the
 # dialect reads otherwise 2, an error the runner does not raise 1; 3 held as
@@ -611,6 +611,7 @@ SELECT count(*), count(k), count(kv.v) FROM kv
 count  count  count
 6      6      5
 
+onlyif cockroachdb # needs COUNT(kv.*), a qualified star, which the engine refuses (plans/testing/34)
 query I
 SELECT count(kv.*) FROM kv
 ----
