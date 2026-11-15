@@ -1528,8 +1528,8 @@ the three. `TOP` cannot be combined with `OFFSET`, as in T-SQL, and the
 limits the whole union like `LIMIT`; a `TOP` belongs to the arm it is written in.
 
 Without a `FROM`, a `SELECT` reads a single row that has no columns, so its
-expressions are evaluated once: `SELECT 1 + 1 AS two` returns one row,
-`SELECT COUNT(*) AS n` returns 1, and `WHERE`, `LIMIT` and `UNION` apply as they
+expressions are evaluated once: `SELECT 1 + 1 AS two` gives `2`, one row,
+`SELECT COUNT(*) AS n` gives `1`, and `WHERE`, `LIMIT` and `UNION` apply as they
 do anywhere else. No column name resolves there, and `SELECT *` is an error.
 
 A `HAVING` with no `GROUP BY` makes the query an aggregate over a single group,
@@ -1609,7 +1609,7 @@ left side of an operator, and a string literal where an alias goes (both
 below).
 
 **Literals and names mean what SQL writes.** A string literal is its value, so
-a doubled quote inside one is one quote: `'it''s'` is `it's`, SQL's only way to
+a doubled quote inside one is one quote: `'it''s'` gives `it's`, SQL's only way to
 write a quote (a `\` escapes nothing). A name in double quotes or backquotes is
 the name between them, so `"order date"`, `"select"` or `` `x y` `` names what
 a bare word cannot, and `AS "Total"` names its column `Total`. Quotes do not
@@ -1716,8 +1716,9 @@ scale, `SUBSTRING`'s position and length and `RAND`'s seed an `INT` or a
 `BIGINT` (see the argument types below). NULL propagates through
 every function but the flow ones, a NULL scale, position, length or seed
 included; `GREATEST`/`LEAST` skip NULLs and return NULL only when every
-argument is NULL, and of two equal zeros `GREATEST` gives `0.0` and `LEAST`
-`-0.0` in either order, as `MAX` and `MIN` do. `SIGN` is -1, 0 or 1, and of
+argument is NULL, and of two equal zeros, in either order,
+`GREATEST(-0.0, 0.0)` gives `0.0` and `LEAST(0.0, -0.0)` gives `-0.0`, as `MAX`
+and `MIN` do. `SIGN` is -1, 0 or 1, and of
 `NaN`, which is none of them, an error. `MOD(a, b)` is `a % b`, typed the same way.
 A math function of a number outside its domain is NULL, as a division by zero
 is, since no number answers it: a square root of less than zero, a logarithm
@@ -1730,16 +1731,17 @@ Postgres, DuckDB and SQLite: `POWER(1, y)` is 1 for every `y`, and so is
 as engines disagree on its base (e in MySQL and Spark, 10 in Postgres and
 SQLite): write `LN(x)` or `LOG10(x)`. `ROUND`,
 `TRUNC`, `FLOOR` and `CEIL` are exact: `ROUND` rounds half away from zero
-(`ROUND(2.5)` is 3 and `ROUND(-2.5)` is -3), `TRUNC` toward zero, `FLOOR`
-down and `CEIL` up, each at `scale` places (0 by default), a negative scale
-rounding to tens, hundreds, ... An `INT` or `BIGINT` keeps its type and every
-digit (`ROUND(15, -1)` is the `INT` 20, and an answer past the type is the
+(`ROUND(2.5)` gives `3.0` and `ROUND(-2.5)` gives `-3.0`), `TRUNC` toward
+zero, `FLOOR` down and `CEIL` up, each at `scale` places (0 by default), a
+negative scale rounding to tens, hundreds, ... An `INT` or `BIGINT` keeps its
+type and every
+digit (`ROUND(15, -1)` gives `20`, an `INT`, and an answer past the type is the
 integer overflow error); a `DECIMAL(p,s)` stays a `DECIMAL`, with the scale the
 query writes (`ROUND(price, 2)` over a `DECIMAL(10,3)` is a `DECIMAL(10,2)`,
 one more integer digit kept for a carry, a negative one such as `-1` keeping
 none past the point, and a scale that is not written as a
 number keeps `s`); a `FLOAT` or `DOUBLE` is a `DOUBLE`, rounded as the decimal
-it prints as, so `ROUND(1.005, 2)` is 1.01 whatever the binary fraction
+it prints as, so `ROUND(1.005, 2)` gives `1.01` whatever the binary fraction
 nearest 1.005 would give, and `NaN` and the infinities are their own answer.
 Each of these used to compute in `DOUBLE`: `ROUND` of a `DECIMAL` 1.005 was 1.0,
 and `FLOOR` of a `BIGINT` past 2^53 lost its last digit. `LENGTH` and
@@ -1763,8 +1765,8 @@ dot.
 `s ILIKE p`, `UPPER(s) LIKE UPPER(p)` and `LOWER(s) LIKE LOWER(p)` then pair
 characters one with one and match alike, but for the few letters whose capital
 and small forms are not one pair: `ILIKE` takes a letter as the small form of
-its capital, so `'ı' ILIKE 'i'` and `'İ' ILIKE 'i'` are both true, where
-`LOWER('ı')` is `ı` and `UPPER('İ')` is `İ`.
+its capital, so `'ı' ILIKE 'i'` gives `true` and `'İ' ILIKE 'i'` gives `true`,
+where `LOWER('ı')` gives `ı` and `UPPER('İ')` gives `İ`.
 
 `CURRENT_DATE` and `CURRENT_TIMESTAMP` take every spelling other engines accept
 (`current_date`, `CURRENT_DATE()`, DB2's `CURRENT DATE`). Both read the wall
@@ -1825,24 +1827,27 @@ false.
 A number casts to a `DECIMAL(p,s)` rounded half up to its scale, and one whose
 integer part has more digits than the type holds is an error naming it
 (`Decimal overflow: 123.45 does not fit decimal(4,2)`), never a NULL or a
-rounded answer: `CAST(2.675 AS DECIMAL(5,2))` is 2.68 and `CAST(-0.005 AS
-DECIMAL(3,2))` is -0.01. A number written in the query is the decimal it is
-written as, every digit of it, as it is beside a `DECIMAL` (below), and a
+rounded answer: `CAST(2.675 AS DECIMAL(5,2))` gives `2.68` and
+`CAST(-0.005 AS DECIMAL(3,2))` gives `-0.01`. A number written in the query
+is the decimal it is written as, every digit of it, as it is beside a
+`DECIMAL` (below), and a
 `FLOAT` or `DOUBLE` value the decimal it prints as; NaN and the infinities,
 which have none, are errors. Text is read by the grammar CSV reads a decimal by
-(see [CSV](#csv)) and then rounded, so `CAST('-1.5e2' AS DECIMAL(5,1))` is
--150.0, and text that is no number or is too long for the type is an error
-naming it (`Cannot cast '1e9' to decimal(5,1)`), before the query runs when it
+(see [CSV](#csv)) and then rounded, so
+`CAST('-1.5e2' AS DECIMAL(5,1))` gives `-150.0`, and text that is no number or
+is too long for the type is an error naming it
+(`Cannot cast '1e9' to decimal(5,1)`), before the query runs when it
 is a string literal. Its value is judged by its digits and its exponent before
 any power of ten is computed, so text of any exponent or length is read at
-once: `'1e100000000'` is that error and `'1e-300000000'` is `0.00` in a
-`DECIMAL(10,2)` (both took longer than anyone waited, from a literal and from
+once: `'1e100000000'` is that error in a `DECIMAL(10,2)`, and
+`CAST('1e-300000000' AS DECIMAL(10,2))` gives `0.00` (both took longer than
+anyone waited, from a literal and from
 a column). The cast says the type of what it gives, so it chooses a
 decimal result's type: `CAST(price AS DECIMAL(12,2)) * qty` is typed from
 `DECIMAL(12,2)` by the rules below.
 
 A number casts to an `INT` or `BIGINT` as its integer part, a fraction
-truncated toward zero (`CAST(2.7 AS INT)` is 2 and `CAST(-2.7 AS INT)` is -2,
+truncated toward zero (`CAST(2.7 AS INT)` gives `2` and `CAST(-2.7 AS INT)` gives `-2`,
 as in Spark), and one outside the type, or NaN or an infinity, which have no
 integer, is an error rather than the type's limit or 0. A `DOUBLE` casts to
 the nearest `FLOAT`, and one a `FLOAT` cannot hold, past its range or so small
@@ -1889,8 +1894,9 @@ seconds or milliseconds would be a guess.
 literal.** Wherever values meet — a comparison, `BETWEEN`, an `IN` list, a
 `CASE` switch, arithmetic — numbers widen to the widest among them, but an
 `INT` or `BIGINT` beside a `FLOAT` meets it as a `DOUBLE`: a `FLOAT` holds no
-odd integer past 16777216, so `CAST(16777217 AS INT) = CAST(16777216 AS FLOAT)`
-is false, and `int_col * float_col` and `float_col * 2` are `DOUBLE`s. A
+odd integer past 16777216, so
+`CAST(16777217 AS INT) = CAST(16777216 AS FLOAT)` gives `false`, and
+`int_col * float_col` and `float_col * 2` are `DOUBLE`s. A
 `DOUBLE` holds every `INT`, and a `BIGINT` to 2^53, past which it holds no odd
 integer either, as in every engine. A `DECIMAL`
 is the widest: an integer meets one exactly, a number written in the query as
@@ -1974,7 +1980,7 @@ as the decimal of its digits as written, so `price * 1.1` is exact (`1.1` is a
 `DECIMAL(2,1)`, and `1.10` a `DECIMAL(3,2)`, as standard SQL types them). So is
 arithmetic on such numbers alone: `price * (1 + 0.05)`
 computes `1 + 0.05` in `DECIMAL`, though on its own it is a `DOUBLE`, while
-arithmetic on integers alone keeps an integer's answer (`10 / 4` is 2 there as
+arithmetic on integers alone keeps an integer's answer (`10 / 4` gives `2` there as
 anywhere). Past 38 digits a type gives way on its scale, down to six
 digits, and keeps its integer part. A result is rounded half up to its type's
 scale, and one whose integer part is too long for the type is an error naming
@@ -1994,12 +2000,15 @@ Java's `int` does; `SUM` over integers is exact the same way (see Aggregates).
 An `INT` result that needs more room takes a `CAST(x AS BIGINT)` on an
 operand. Division by zero and `%` by zero are NULL, and a remainder never
 overflows. Division and `%` by zero are NULL for a `FLOAT` and a `DOUBLE`
-too, either zero (`7.0 / 0` and `0.0 / 0.0`), as Spark has it; they were
-IEEE's infinity and NaN. Past their range floats still overflow to an
-infinity (`1e308 * 10`, `EXP(1000.0)`), and a result too small for them is 0,
-or -0.0 when it is negative (`1e-200 * 1e-200`, `EXP(-1000.0)`), where
+too, either zero (`7.0 / 0` gives `NULL`, and `0.0 / 0.0` gives `NULL`), as
+Spark has it; they were IEEE's infinity and NaN. Past their range floats still
+overflow to an infinity (`1e308 * 10` gives `Infinity`, and
+`EXP(1000.0)` gives `Infinity`), and a result too small for them is 0, or
+-0.0 when it is negative (`1e-200 * 1e-200` gives `0.0`,
+`-1e-200 * 1e-200` gives `-0.0` and `EXP(-1000.0)` gives `0.0`), where
 Postgres raises an error at either end; Java, Spark, DuckDB and SQLite give
-the same 0. A subnormal result, between, is kept (`1e-200 * 1e-120`). A
+the same 0. A subnormal result, between, is kept
+(`1e-200 * 1e-120` gives `1.0E-320`). A
 number written in the query, or text cast, that a float cannot hold is still
 an error (`1e400`, `'1e-400'`).
 
@@ -2075,15 +2084,16 @@ checks.
 
 **`NaN` and `-0.0`:** a `FLOAT` or `DOUBLE` has one equality and one order, as
 in Postgres and Spark: `NaN` equals `NaN` and sorts above every other number,
-the infinities included, and `-0.0` equals `0.0` and ties it. So `NaN = NaN`,
-`NaN IN (NaN)` and `-0.0 = 0.0` are TRUE and `-0.0 < 0.0` is FALSE, and every
-operator that matches, groups or orders values follows the same rule: a join
+the infinities included, and `-0.0` equals `0.0` and ties it. So `NaN = NaN`
+and `NaN IN (NaN)` are TRUE, `-0.0 = 0.0` gives `true`, and
+`-0.0 < 0.0` gives `false`, and every operator that matches, groups or orders
+values follows the same rule: a join
 on `a = b` pairs the rows `WHERE a = b` keeps, whichever join runs it, and
 `GROUP BY`, `DISTINCT`, `UNION`, `COUNT(DISTINCT …)` and `PARTITION BY` put all
 the `NaN`s in one group and both zeros in another (read back as `0.0`), and
 `RANK` / `DENSE_RANK` give them one rank. `MAX` over a column containing `NaN`
 is `NaN` and `MIN` over one the smallest other value; of two equal zeros `MIN`
-gives `-0.0` and `MAX` `0.0` whatever order they come in. None of this depends
+is `-0.0` and `MAX` `0.0` whatever order they come in. None of this depends
 on row order, partitions or spill. It used to be three rules: `=` called `NaN`
 unequal to itself and the zeros equal, the keys went by bit pattern (`NaN`
 matched `NaN` in a hash join, the zeros did not match) and the sort ordered
@@ -2091,9 +2101,9 @@ matched `NaN` in a hash join, the zeros did not match) and the sort ordered
 answered differently.
 
 **Integers, decimals and byte arrays compare exactly.** Two integers compare as
-64-bit integers, so `9007199254740993 = 9007199254740992` is FALSE, though a
+64-bit integers, so `9007199254740993 = 9007199254740992` gives `false`, though a
 `DOUBLE` cannot tell the two apart. A `DECIMAL` compares by value at full
-precision, and its scale is only how it is written: `1.0 = 1.00` is TRUE, and
+precision, and its scale is only how it is written: `1.0 = 1.00` gives `true`, and
 `GROUP BY`, `DISTINCT`, `UNION`, `COUNT(DISTINCT …)`, `PARTITION BY` and join
 keys all treat the two as one value. A column built in memory need not hold
 every value at its declared scale, so a grouping

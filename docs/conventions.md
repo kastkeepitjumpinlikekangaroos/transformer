@@ -229,6 +229,12 @@ specific traps.
   `Analyzer.condition`, never an implicit cast to one, and a function declares
   what each of its arguments must be beside its arity (its `FunctionCatalog`
   entry), so nothing is read as the type a function wanted.
+- **README states an answer one way.** In "SQL features" an answer is
+  `` `expression` gives `answer` `` on one line, the answer as `transformer
+  query --format csv` prints it (`NULL` for NULL), and
+  `sql/plan:stated_answers_test` runs it; an answer written in words, or across
+  a line break, goes unchecked, and the test refuses a "gives" after a code span
+  that is no such pair (decision 2 (a) of plans/testing/32).
 - **A rule change regenerates its semantics tables in the same commit.** The
   tables under `src/test/semantics/` ([testing.md](testing.md#semantics-tables))
   list every case of the typing rules and functions; a commit that changes one
