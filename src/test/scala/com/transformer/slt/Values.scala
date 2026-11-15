@@ -32,7 +32,8 @@ import java.security.MessageDigest
   * A column of CockroachDB's or sqllogictest-rs's letters ([[Column.Letter]])
   * prints the value as that engine's runner prints a value of the type
   * ([[upstream]]), and [[checkRows]] compares a result with such a record's
-  * block as that runner does, a number at the expected value's precision.
+  * block as that runner does, a number at the expected value's precision;
+  * [[checkDuckDb]] compares one with a block of DuckDB's.
   */
 object Values {
 
@@ -208,6 +209,9 @@ object Values {
     *     TIMESTAMP `2006-01-02T15:04:05.500`.
     *   - RisingWave (Postgres's text): a decimal at its scale, `t` and `f`, a
     *     DATE `2006-01-02`, a TIMESTAMP `2006-01-02 15:04:05.5`.
+    *   - DuckDB: a float as Python's `repr` ([[duckDbFloat]]), a decimal at
+    *     its scale, `true` and `false`, the empty string `(empty)`, a DATE
+    *     `2006-01-02`, a TIMESTAMP `2006-01-02 15:04:05.5`.
     *
     * NULL is `NULL` in each. */
   def upstream(v: Any, format: Format): String =
@@ -230,6 +234,14 @@ object Values {
         case i: java.time.Instant => dataFusionTime(i)
         case other => exact(other)
       }
+      case Format.DuckDb => v match {
+        case s: String => if (s.isEmpty) "(empty)" else s
+        case d: java.lang.Double => duckDbFloat(d.doubleValue, java.lang.Double.toString(d.doubleValue))
+        case f: java.lang.Float => duckDbFloat(f.doubleValue, java.lang.Float.toString(f.floatValue))
+        case d: JBigDecimal => d.toPlainString
+        case i: java.time.Instant => goTime(i)
+        case other => exact(other)
+      }
       case _ => v match {
         case s: String => if (s.isEmpty) "(empty)" else s
         case b: java.lang.Boolean => if (b.booleanValue) "t" else "f"
@@ -237,6 +249,148 @@ object Values {
         case i: java.time.Instant => goTime(i)
         case other => exact(other)
       }
+    }
+
+  /** A float as DuckDB prints one (Python's `repr`): the shortest digits that
+    * read back as the value (`shortest`, Java's text of it), `.0` after a
+    * whole number, in `%e` form with two digits of exponent at least
+    * (`1e+20`, `1.5e-07`) when the exponent is below -4 or at least 16, and
+    * `inf`, `-inf` and `nan`. */
+  def duckDbFloat(d: Double, shortest: String): String =
+    if (java.lang.Double.isNaN(d)) "nan"
+    else if (d.isInfinite) { if (d > 0) "inf" else "-inf" }
+    else if (d == 0.0) { if (1.0 / d < 0) "-0.0" else "0.0" }
+    else {
+      val digits = new JBigDecimal(shortest).stripTrailingZeros
+      val exp = digits.precision - digits.scale - 1
+      if (exp < -4 || exp >= 16) {
+        val ds = digits.unscaledValue.abs.toString
+        val mant = if (ds.length == 1) ds else s"${ds.head}.${ds.tail}"
+        (if (d < 0) "-" else "") + mant + "e" + (if (exp < 0) "-" else "+") + f"${math.abs(exp)}%02d"
+      } else {
+        val plain = digits.toPlainString
+        if (plain.contains('.')) plain else plain + ".0"
+      }
+    }
+
+  /** What a result says that `expected`, a DuckDB query's block, does not, or
+    * None; `types` are the result's column types and `ordered` says an ORDER
+    * BY orders it. Compared as DuckDB's runner compares (`TestResultHelper`),
+    * but for an integer, which DuckDB takes as the written number rounded:
+    *
+    *   - The block is a row a line, its values between tabs, where the query
+    *     has more than one column and the block a line for each row, or every
+    *     line holds a tab; else a value a line.
+    *   - A value matches where the engine prints it as written ([[upstream]]),
+    *     or where it is the written value of the result column's type: an
+    *     integer equal to the written number; a DECIMAL equal to it rounded
+    *     half away from zero to the column's scale, as DuckDB casts it to the
+    *     column's type; a FLOAT or DOUBLE within 1% of it, DuckDB's own rule
+    *     ([[floatSame]]); a BOOLEAN as `true`, `false`, `1` or `0`.
+    *   - `rowsort` sorts the rows on both sides, and `valuesort` the values,
+    *     each value by the number it is where it is one, since the engine
+    *     need not print a number as DuckDB does; a result no ORDER BY orders
+    *     compares as a multiset, as every other engine's does. */
+  def checkDuckDb(expected: Seq[String], sort: SortMode, ordered: Boolean, types: Seq[DataType],
+      rows: Seq[Array[Any]]): Option[String] = {
+    val n = types.length
+    val printed = rows.toVector.map(r => (0 until n).toVector.map(c => upstream(r(c), Format.DuckDb)))
+    val rowWise = (n > 1 && expected.length == rows.length) || (expected.nonEmpty && expected.forall(_.contains('\t')))
+    val wanted: Vector[Vector[String]] =
+      if (rowWise) expected.toVector.map(_.split("\t", -1).toVector.filter(_.nonEmpty))
+      else if (n == 0 || expected.length % n != 0)
+        return Some(s"the block's ${expected.length} values are no whole number of rows of $n")
+      else expected.toVector.grouped(n).toVector
+    wanted.indices.find(k => wanted(k).length != n).foreach { k =>
+      return Some(s"line ${k + 1} of the block holds ${wanted(k).length} values; the query has $n columns")
+    }
+    def line(row: Vector[String]): String = row.mkString("\t")
+    if (wanted.length != printed.length) return Runner.diff(wanted.map(line), printed.map(line))
+    val mode = if (sort == SortMode.NoSort && !ordered) SortMode.RowSort else sort
+    val (want, got, colOf) = mode match {
+      case SortMode.ValueSort =>
+        (wanted.flatten.sortWith((a, b) => duckDbOrder(a, b) < 0).map(Vector(_)),
+          printed.flatten.sortWith((a, b) => duckDbOrder(a, b) < 0).map(Vector(_)), (_: Int) => Option.empty[DataType])
+      case SortMode.RowSort =>
+        def rowOrder(a: Vector[String], b: Vector[String]): Boolean =
+          a.indices.iterator.map(c => duckDbOrder(a(c), b(c))).find(_ != 0).exists(_ < 0)
+        (wanted.sortWith(rowOrder), printed.sortWith(rowOrder), (c: Int) => Some(types(c)))
+      case SortMode.NoSort => (wanted, printed, (c: Int) => Some(types(c)))
+    }
+    want.indices.find(k => want(k).indices.exists(c => !duckDbSame(want(k)(c), got(k)(c), colOf(c)))).flatMap { k =>
+      Runner.diff(want.drop(k).map(line), got.drop(k).map(line)).map(d => s"from row ${k + 1}: $d")
+    }
+  }
+
+  /** `N values hashing to H` for a result as DuckDB hashes it: its values as
+    * DuckDB prints them, the rows sorted under `rowsort` and the values under
+    * `valuesort`, each comparison by UTF-8 bytes. */
+  def duckDbHash(sort: SortMode, n: Int, rows: Seq[Array[Any]]): String =
+    hashLine(arrange(rows.toVector.map(r => (0 until n).toVector.map(c => upstream(r(c), Format.DuckDb))), sort))
+
+  private def decimalText(s: String): Option[JBigDecimal] =
+    try Some(new JBigDecimal(s.trim)) catch { case _: NumberFormatException => None }
+
+  /** A value as a number for sorting: a number's value, `true` 1 and `false`
+    * 0, an infinity or NaN (highest) as DuckDB and Java spell them. */
+  private def sortNumber(s: String): Option[Double] = s.trim.toLowerCase(java.util.Locale.ROOT) match {
+    case "nan" => Some(Double.NaN)
+    case "inf" | "infinity" | "+inf" => Some(Double.PositiveInfinity)
+    case "-inf" | "-infinity" => Some(Double.NegativeInfinity)
+    case "true" => Some(1.0)
+    case "false" => Some(0.0)
+    case t => decimalText(t).map(_.doubleValue)
+  }
+
+  /** The order [[checkDuckDb]] sorts values in on both sides: NULL first,
+    * then numbers by value, then text by UTF-8 bytes. */
+  private def duckDbOrder(a: String, b: String): Int =
+    if (a == b) 0
+    else if (a == "NULL") -1
+    else if (b == "NULL") 1
+    else (sortNumber(a), sortNumber(b)) match {
+      case (Some(x), Some(y)) => java.lang.Double.compare(x, y)
+      case (Some(_), None) => -1
+      case (None, Some(_)) => 1
+      case _ => strcmp(a, b)
+    }
+
+  /** Whether the engine's printed `got` is DuckDB's written `want` in a
+    * column of type `t` ([[checkDuckDb]]); with no type, under `valuesort`,
+    * as any number. */
+  private def duckDbSame(want: String, got: String, t: Option[DataType]): Boolean =
+    want == got || want != "NULL" && got != "NULL" && (t match {
+      case Some(DataType.IntType | DataType.LongType) | None if decimalText(want).isDefined && decimalText(got).isDefined =>
+        decimalText(want).get.compareTo(decimalText(got).get) == 0 ||
+          t.isEmpty && floatSame(want, got)
+      case Some(DataType.DecimalType(_, s)) =>
+        (decimalText(want), decimalText(got)) match {
+          case (Some(w), Some(g)) => w.setScale(s, RoundingMode.HALF_UP).compareTo(g) == 0
+          case _ => false
+        }
+      case Some(DataType.DoubleType | DataType.FloatType) => floatSame(want, got)
+      case Some(DataType.BooleanType) =>
+        def bool(s: String) = s.toLowerCase(java.util.Locale.ROOT) match {
+          case "true" | "1" => Some(true)
+          case "false" | "0" => Some(false)
+          case _ => None
+        }
+        bool(want).isDefined && bool(want) == bool(got)
+      case _ => false
+    })
+
+  /** Whether two floats' texts are one value as DuckDB's runner compares
+    * them (`ApproxEqual`): NaN is NaN, an infinity only itself, and two
+    * finite values are one where they differ by at most 1% of the engine's
+    * value and 1e-8. DuckDB's own answers hold no more than that, so a block
+    * may give `42.12345` for a value that is 42.1235. */
+  private def floatSame(want: String, got: String): Boolean =
+    (sortNumber(want), sortNumber(got)) match {
+      case (Some(w), Some(g)) =>
+        if (w.isNaN || g.isNaN) w.isNaN && g.isNaN
+        else if (w.isInfinite || g.isInfinite) w == g
+        else math.abs(w - g) <= math.abs(g) * 0.01 + 0.00000001
+      case _ => false
     }
 
   /** A float as Go's `%v` prints it (`strconv`'s shortest `%g`): the

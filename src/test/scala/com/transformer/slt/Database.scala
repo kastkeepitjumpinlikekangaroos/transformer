@@ -707,13 +707,14 @@ object Dialect {
 
   /** The dialect a script under `src/test/slt` is read in, by its directory:
     * `sqlite/` SQLite's corpus, `cockroach/` CockroachDB's logic tests,
-    * `datafusion/` DataFusion's, `tpch/` RisingWave's TPC-H, and every other
-    * this repo's own. */
+    * `datafusion/` DataFusion's, `tpch/` RisingWave's TPC-H, `duckdb/`
+    * DuckDB's own scripts, and every other this repo's own. */
   def forPath(name: String): Dialect = name.takeWhile(_ != '/') match {
     case "sqlite" => Sqlite
     case "cockroach" => Cockroach()
     case "datafusion" => DataFusion()
     case "tpch" => RisingWave()
+    case "duckdb" => DuckDb
     case _ => Transformer
   }
 
@@ -1076,6 +1077,124 @@ object Dialect {
 
     def store(v: Any, from: DataType, to: DataType): Any = Transformer.store(v, from, to)
   }
+
+  /** DuckDB's own scripts (`test/sql/`), read as DuckDB stores their values:
+    * `INTEGER`, `INT`, `INT4` and `SIGNED` an INT, `BIGINT`, `INT8` and `LONG`
+    * a BIGINT, `DOUBLE` and `FLOAT8` a DOUBLE, `FLOAT`, `FLOAT4` and `REAL` a
+    * FLOAT, `VARCHAR`, `TEXT`, `STRING`, `CHAR` and `BPCHAR` a STRING,
+    * `BOOLEAN`, `BOOL` and `LOGICAL` a BOOLEAN, `DATE`, `TIMESTAMP` and
+    * `DATETIME`, `DECIMAL(p,s)` as written and an unconstrained `DECIMAL` or
+    * `NUMERIC` DuckDB's `DECIMAL(18,3)`. A column of a type the engine has not
+    * is left out of its table: `TINYINT`, `SMALLINT`, `HUGEINT` and the
+    * unsigned integers, whose ranges are not the engine's, `INTERVAL`,
+    * `TIME`, `TIMESTAMPTZ`, `BLOB`, `UUID`, `BIT`, a list, a struct or a map.
+    * In a cast, each of DuckDB's names for a type the engine has is
+    * rewritten as the engine's name for it (`::DECIMAL` as `DECIMAL(18,3)`,
+    * `::FLOAT8` as `DOUBLE`). A value stored in a column of another type is
+    * cast as DuckDB casts it: text read as the column's type, a number
+    * rounded to a DECIMAL column's scale half away from zero and to an
+    * integer the same way, a DOUBLE half to even; one past the column's type
+    * fails. A setting that changes no answer (threads, memory, the
+    * optimizer, verification, external sorting, a window's algorithm) and a
+    * `CHECKPOINT` are set aside. */
+  case object DuckDb extends Dialect {
+    override def format: Script.Format = Script.Format.DuckDb
+
+    /** DuckDB's `DECIMAL` with no precision. */
+    val Unconstrained: DataType.DecimalType = DataType.DecimalType(18, 3)
+
+    def columnType(name: String): DataType = engineType(normalized(name)).getOrElse(
+      throw new Database.Unsupported(s"the column type '$name'"))
+
+    private def engineType(upper: String): Option[DataType] = upper match {
+      case "INTEGER" | "INT" | "INT4" | "SIGNED" => Some(DataType.IntType)
+      case "BIGINT" | "INT8" | "LONG" => Some(DataType.LongType)
+      case "DOUBLE" | "FLOAT8" | "DOUBLE PRECISION" => Some(DataType.DoubleType)
+      case "FLOAT" | "FLOAT4" | "REAL" => Some(DataType.FloatType)
+      case "VARCHAR" | "TEXT" | "STRING" | "CHAR" | "BPCHAR" => Some(DataType.StringType)
+      case u if u.matches("(VARCHAR|CHAR|BPCHAR)\\(\\d+\\)") => Some(DataType.StringType)
+      case "BOOLEAN" | "BOOL" | "LOGICAL" => Some(DataType.BooleanType)
+      case "DATE" => Some(DataType.DateType)
+      case "TIMESTAMP" | "DATETIME" | "TIMESTAMP_US" => Some(DataType.TimestampType)
+      case u => decimalType(u, Some(Unconstrained)).filter {
+        case DataType.DecimalType(p, s) => p >= 1 && p <= 38 && s <= p
+        case _ => true
+      }
+    }
+
+    override def lacks(name: String): Option[String] = {
+      val u = normalized(name)
+      val base = u.takeWhile(c => c != '(' && c != '[')
+      if (u.contains("[") || Set("STRUCT", "MAP", "UNION", "LIST", "ENUM")(base)) Some(base)
+      else base match {
+        case "TINYINT" | "INT1" | "SMALLINT" | "INT2" | "SHORT" | "HUGEINT" | "INT128" | "UTINYINT" | "USMALLINT" |
+            "UINTEGER" | "UBIGINT" | "UHUGEINT" | "VARINT" | "BIGNUM" | "INTERVAL" | "TIME" | "TIMETZ" |
+            "TIME WITH TIME ZONE" | "TIMESTAMPTZ" | "TIMESTAMP WITH TIME ZONE" | "TIMESTAMP_S" | "TIMESTAMP_MS" |
+            "TIMESTAMP_NS" | "BLOB" | "BYTEA" | "BINARY" | "VARBINARY" | "UUID" | "BIT" | "BITSTRING" | "JSON" |
+            "VARIANT" | "GEOMETRY" => Some(base)
+        case _ => None
+      }
+    }
+
+    override def prepare(sql: String): String =
+      renameCastTypes(sql, upper => scala.util.Try(engineType(upper)).toOption.flatten.map(Script.typeName))
+
+    override def setsAside(t: Vector[Token]): Boolean = {
+      val words = t.map(_.text.toLowerCase(Locale.ROOT))
+      words.headOption match {
+        case Some("set") | Some("reset") | Some("pragma") =>
+          // `SET x = v`, `SET x TO v`, `PRAGMA x = v`, `PRAGMA x`; `SET GLOBAL x`.
+          words.drop(1).find(w => w != "global" && w != "session" && w != "local").exists(DuckDbSettings)
+        case Some("checkpoint") | Some("force") => true
+        case _ => false
+      }
+    }
+
+    def store(v: Any, from: DataType, to: DataType): Any = (v, to) match {
+      case (s: String, DataType.StringType) => s
+      case (s: String, DataType.IntType | DataType.LongType | _: DataType.DecimalType) =>
+        val n = try new java.math.BigDecimal(s.trim)
+          catch { case _: NumberFormatException => throw new IllegalArgumentException(s"could not convert '$s' to ${Script.typeName(to)}") }
+        store(n, DataType.DecimalType(38, 0), to)
+      case (s: String, DataType.DoubleType | DataType.FloatType) =>
+        val d = s.trim.toLowerCase(Locale.ROOT) match {
+          case "inf" | "infinity" | "+inf" | "+infinity" => Double.PositiveInfinity
+          case "-inf" | "-infinity" => Double.NegativeInfinity
+          case "nan" => Double.NaN
+          case t => try t.toDouble catch { case _: NumberFormatException => throw new IllegalArgumentException(s"could not convert '$s' to ${Script.typeName(to)}") }
+        }
+        Transformer.store(java.lang.Double.valueOf(d), DataType.DoubleType, to)
+      case (s: String, DataType.BooleanType) => s.trim.toLowerCase(Locale.ROOT) match {
+        case "true" | "t" | "1" | "yes" | "y" | "on" => java.lang.Boolean.TRUE
+        case "false" | "f" | "0" | "no" | "n" | "off" => java.lang.Boolean.FALSE
+        case _ => throw new IllegalArgumentException(s"could not convert '$s' to BOOLEAN")
+      }
+      case (s: String, DataType.TimestampType) => cockroachTimestamp(s)
+      case (n: Lexer.NumberText, DataType.IntType | DataType.LongType | _: DataType.DecimalType) =>
+        store(n.decimal, from, to)
+      case (d: java.lang.Double, DataType.IntType | DataType.LongType) if !d.isNaN && !d.isInfinite =>
+        store(new java.math.BigDecimal(math.rint(d.doubleValue)), from, to)
+      case (f: java.lang.Float, DataType.IntType | DataType.LongType) if !f.isNaN && !f.isInfinite =>
+        store(new java.math.BigDecimal(math.rint(f.doubleValue)), from, to)
+      case (n: java.math.BigDecimal, DataType.IntType | DataType.LongType) =>
+        Transformer.store(n.setScale(0, java.math.RoundingMode.HALF_UP), from, to)
+      case (n: java.math.BigDecimal, d: DataType.DecimalType) =>
+        Transformer.store(n.setScale(d.scale, java.math.RoundingMode.HALF_UP), from, to)
+      case (n: java.lang.Number, d: DataType.DecimalType) if decimalOf(n).isDefined =>
+        store(decimalOf(n).get, from, d)
+      case _ => Transformer.store(v, from, to)
+    }
+  }
+
+  /** The DuckDB settings [[DuckDb.setsAside]] sets aside: none changes an
+    * answer. */
+  private val DuckDbSettings = Set("threads", "debug_force_external", "verify_parallelism", "disable_verify_parallelism",
+    "memory_limit", "max_memory", "disabled_optimizers", "enable_optimizer", "disable_optimizer", "debug_verify_serializer",
+    "wal_autocheckpoint", "enable_verification", "disable_verification", "verify_external", "disable_checkpoint_on_shutdown",
+    "temp_directory", "max_temp_directory_size", "perfect_ht_threshold", "debug_window_mode", "enable_progress_bar",
+    "disable_progress_bar", "preserve_insertion_order", "enable_profiling", "disable_profiling", "profiling_mode",
+    "profiling_renderer_settings", "explain_output", "checkpoint_threshold", "force_compression",
+    "enable_object_cache", "partitioned_write_flush_threshold", "verify_serializer", "debug_asof_iejoin")
 
   private def integral(n: java.lang.Number): Boolean = n match {
     case _: java.lang.Integer | _: java.lang.Long => true

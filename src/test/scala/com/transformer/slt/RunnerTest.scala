@@ -10,7 +10,8 @@ import java.nio.file.Paths
   * condition on transformer cites a rule, a skipped record still runs once and
   * must still diverge as its rule says, and a twin runs like any record; and
   * CockroachDB's and DataFusion's formats and dialects, each directive read or
-  * refused by name, each result compared as that engine's runner compares it. */
+  * refused by name, each result compared as that engine's runner compares it,
+  * and DuckDB's loops, requirements and skipped stretches. */
 class RunnerTest {
 
   private val ledger = Ledger.parse("ledger.md", Seq(
@@ -343,5 +344,143 @@ class RunnerTest {
     assertEquals(sized, sized.forScript("statement ok\nSELECT 1\n"))
     assertEquals(Dialect.Cockroach(Some(com.transformer.core.DataType.DecimalType(20, 4))),
       sized.forScript("# transformer: an unconstrained DECIMAL is DECIMAL(20,4)\n"))
+  }
+
+  // ---- DuckDB's scripts ------------------------------------------------------------
+
+  @Test def duckDbsRecordsAreReadAndAnUnknownLineFailsByName(): Unit = {
+    val recs = Script.parse("d.test", Seq(
+      "# name: test/sql/x.test", "",
+      "require 64bit", "",
+      "statement ok con1", "CREATE TABLE t (a INTEGER)", "",
+      "statement error", "SELECT x FROM t", "----", "Binder Error: Referenced column \"x\" not found", "",
+      "statement maybe", "SELECT 1", "----", "<REGEX>:.*whatever.*", "",
+      "query II rowsort", "SELECT 1, 2", "----", "1\t2", "",
+      "query I nosort label1", "SELECT 1", "",
+      "query I con2 label2", "SELECT 1", "----", "1 values hashing to 0123456789abcdef0123456789ABCDEF", "",
+      "mode skip", "", "mode unskip", "",
+      "restart", "", "set seed 0.5", "").mkString("\n"), ledger, Script.Format.DuckDb)
+    assertEquals(Script.Require(3, "64bit"), recs(0))
+    val err = recs(2).asInstanceOf[Script.Statement]
+    // DuckDB's message is read and never compared.
+    assertTrue(err.expectError && err.errorText.isEmpty && err.errorPattern.isEmpty)
+    assertTrue(recs(3).asInstanceOf[Script.Statement].maybe)
+    val q = recs(4).asInstanceOf[Script.Query]
+    assertEquals((Script.SortMode.RowSort, None, Script.Expected.Rows(Vector("1\t2"))), (q.sort, q.label, q.expected))
+    // A word that is no sort mode names a connection; the next is a label.
+    assertEquals((Script.SortMode.NoSort, Some("label1")), (recs(5).asInstanceOf[Script.Query].sort, recs(5).asInstanceOf[Script.Query].label))
+    assertEquals(Script.Expected.Hash(1, "0123456789abcdef0123456789abcdef"), recs(6).asInstanceOf[Script.Query].expected)
+    assertEquals(Seq(Script.SkipMode(31, on = true), Script.SkipMode(33, on = false)), recs.slice(7, 9))
+    assertEquals(9, recs.length)
+    assertTrue(assertThrows(classOf[Script.ParseError], () => {
+      Script.parse("d.test", "load {TEST_DIR}/x.db\n", ledger, Script.Format.DuckDb); ()
+    }).getMessage.contains("unknown record type 'load'"))
+    assertTrue(assertThrows(classOf[Script.ParseError], () => {
+      Script.parse("d.test", "query X\nSELECT 1\n", ledger, Script.Format.DuckDb); ()
+    }).getMessage.contains("unknown column type 'X'"))
+  }
+
+  @Test def duckDbsLoopsRepeatTheirRecordsWithTheVariableReplaced(): Unit = {
+    val recs = Script.parse("d.test", Seq(
+      "loop i 0 2", "",
+      "foreach t integer DECIMAL(4,1)", "",
+      "query I", "SELECT {i}::{t}", "----", "${i}", "",
+      "endloop", "",
+      "endloop", "",
+      "foreach a,b 1,2 3,4", "",
+      "query II", "SELECT {a}, {b}", "----", "{a}\t{b}", "",
+      "endloop", "",
+      "query I", "SELECT 9", "----", "9").mkString("\n"), ledger, Script.Format.DuckDb)
+    val queries = recs.collect { case q: Script.Query => q }
+    assertEquals(Seq("SELECT 0::integer", "SELECT 0::DECIMAL(4,1)", "SELECT 1::integer", "SELECT 1::DECIMAL(4,1)",
+      "SELECT 1, 2", "SELECT 3, 4", "SELECT 9"), queries.map(_.sql))
+    // Each copy keeps the line it came from, and says a loop made it.
+    assertEquals(Seq(5, 5, 5, 5, 16, 16, 23), queries.map(_.line))
+    assertEquals(Seq(true, true, true, true, true, true, false), queries.map(_.looped))
+    assertEquals(Script.Expected.Rows(Vector("3\t4")), queries(5).expected)
+    def error(text: String): String =
+      assertThrows(classOf[Script.ParseError], () => { Script.parse("d.test", text, ledger, Script.Format.DuckDb); () }).getMessage
+    assertTrue(error("loop i 0 2\n\nquery I\nSELECT 1\n"), error("loop i 0 2\n\nquery I\nSELECT 1\n").contains("d.test:1: a loop with no endloop"))
+    assertTrue(error("endloop\n").contains("an endloop with no loop open"))
+    assertTrue(error("foreach t <alltypes>\n\nendloop\n").contains("a foreach list the runner does not know: <alltypes>"))
+    assertEquals(12, Script.parse("d.test", "foreach t <numeric>\n\nstatement ok\nSELECT 1::{t}\n\nendloop\n", ledger,
+      Script.Format.DuckDb).length.toLong)
+  }
+
+  @Test def duckDbsErrorPassesOnAnyCleanRefusalAndMaybeEitherWay(): Unit = {
+    val r = runAs(Dialect.DuckDb,
+      "statement ok", "CREATE TABLE t (a INTEGER)", "",
+      "statement ok", "INSERT INTO t VALUES (1), (2)", "",
+      // DuckDB's words are not the engine's, and are not compared.
+      "statement error", "SELECT b FROM t", "----", "Binder Error: Referenced column \"b\" not found", "",
+      "statement error", "SELECT 2147483647::INTEGER + a FROM t", "----", "Overflow in addition", "",
+      "statement maybe", "SELECT 2147483647::INTEGER + a FROM t", "----", "Overflow", "",
+      "statement maybe", "SELECT a FROM t", "")
+    assertEquals("", problems(r))
+    val wrong = runAs(Dialect.DuckDb, "statement error", "SELECT 1", "----", "an error")
+    assertTrue(problems(wrong), problems(wrong).contains("the query succeeded; it should fail"))
+  }
+
+  @Test def duckDbsRowsCompareAsItsRunnerComparesThem(): Unit = {
+    val r = runAs(Dialect.DuckDb,
+      "statement ok", "CREATE TABLE d (x DECIMAL(4,2), f DOUBLE, s VARCHAR, b BOOLEAN)", "",
+      // Text is cast as DuckDB casts it where it is stored.
+      "statement ok", "INSERT INTO d VALUES ('0.1', '1.5', 'a', 'true'), (2, 3.0, '', false)", "",
+      // A DECIMAL as the written value cast to its type, a value a line.
+      "query I", "SELECT x FROM d ORDER BY x", "----", "0.1", "2", "",
+      // A row a line; `(empty)` the empty string; a boolean as 1 or true.
+      "query III rowsort", "SELECT s, b, x FROM d", "----", "(empty)\t0\t2.00", "a\ttrue\t0.10", "",
+      // A float within 1% of the engine's value, DuckDB's own rule.
+      "query R", "SELECT f / 9 FROM d WHERE x > 1", "----", "0.333", "",
+      "query T valuesort", "SELECT s FROM d", "----", "(empty)", "a", "",
+      // A float printed as DuckDB prints one.
+      "query I", "SELECT 1e20::DOUBLE", "----", "1 values hashing to " + Values.hash(Seq("1e+20")), "",
+      // A labelled query is held to its label's other results alone.
+      "query I nosort l", "SELECT 1", "----", "anything", "",
+      "query I nosort l", "SELECT 1")
+    assertEquals("", problems(r))
+    val wrong = runAs(Dialect.DuckDb,
+      "query R", "SELECT 1.0 / 3", "----", "0.35", "",
+      "query I", "SELECT 7 / 2", "----", "3.5", "",
+      "query I nosort l", "SELECT 1", "", "query I nosort l", "SELECT 2")
+    assertTrue(problems(wrong), problems(wrong).contains("expected [0.35] got [0.3333333333333333]"))
+    assertTrue(problems(wrong), problems(wrong).contains("expected [3.5] got [3]"))
+    assertTrue(problems(wrong), problems(wrong).contains("label l returned another result"))
+    assertEquals("1e+20", Values.duckDbFloat(1e20, java.lang.Double.toString(1e20)))
+    assertEquals("1.5e-07", Values.duckDbFloat(1.5e-7, java.lang.Double.toString(1.5e-7)))
+    assertEquals("1000000000000000.0", Values.duckDbFloat(1e15, java.lang.Double.toString(1e15)))
+  }
+
+  @Test def duckDbsRequireAndModeSkipLeaveRecordsUnrun(): Unit = {
+    val r = runAs(Dialect.DuckDb,
+      "require 64bit", "",
+      "query I", "SELECT 1", "----", "1", "",
+      "mode skip", "",
+      "query I", "SELECT 1", "----", "2", "",
+      "mode unskip", "",
+      "require tpch", "",
+      "query I", "SELECT 1", "----", "3")
+    assertEquals("", problems(r))
+    assertEquals(Seq(Passed, Skipped("DuckDB's 'mode skip'", None), Skipped("DuckDB's 'require tpch'", None)),
+      r.results.map(_.outcome))
+  }
+
+  @Test def duckDbsTablesDropATypeTheEngineHasNotAndItsSettingsAreSetAside(): Unit = {
+    val r = runAs(Dialect.DuckDb,
+      "statement ok", "PRAGMA enable_verification", "",
+      "statement ok", "SET threads = 4", "",
+      "statement ok", "CREATE TABLE t (i TINYINT, d DECIMAL, n INTEGER)", "",
+      "statement ok", "INSERT INTO t VALUES (1, 1.2345, 2.5)", "",
+      // An unconstrained DECIMAL is DuckDB's DECIMAL(18,3), in a column and
+      // a cast; a number stored in an integer column rounds half away from 0.
+      "query II", "SELECT d, n FROM t", "----", "1.235\t3", "",
+      "query I", "SELECT '1.5'::DECIMAL + 1", "----", "2.500", "",
+      "statement error", "SELECT i FROM t", "----", "")
+    assertEquals("", problems(r))
+    val held = runAs(Dialect.DuckDb,
+      // A held error record and a record a loop repeated are not run.
+      "onlyif duckdb # needs TINYINT", "statement error", "SELECT 300::TINYINT", "----", "out of range", "",
+      "loop i 0 2", "", "onlyif duckdb # needs a function", "query I", "SELECT {i}", "----", "0", "", "endloop")
+    assertEquals(Seq.fill(3)(Skipped("held for duckdb", None)), held.results.map(_.outcome))
   }
 }

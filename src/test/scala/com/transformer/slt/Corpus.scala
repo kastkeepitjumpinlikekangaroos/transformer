@@ -14,7 +14,7 @@ import scala.jdk.CollectionConverters._
   *
   * {{{
   *   bazel run //src/test/scala/com/transformer/slt:corpus -- \
-  *     <dir-or-file>... [--decimal p,s] [--dialect sqlite|transformer|cockroach|datafusion|risingwave] \
+  *     <dir-or-file>... [--decimal p,s] [--dialect sqlite|transformer|cockroach|datafusion|risingwave|duckdb] \
   *     [--modes all|none|<name>,...] \
   *     [--threads N] [--report <file> [--list-refusals]] [--memory]
   *   bazel run //src/test/scala/com/transformer/slt:corpus -- \
@@ -66,6 +66,7 @@ object Corpus {
             case "cockroach" => Dialect.Cockroach(decimal)
             case "datafusion" => Dialect.DataFusion(decimal)
             case "risingwave" => Dialect.RisingWave(decimal)
+            case "duckdb" => Dialect.DuckDb
             case other => throw new IllegalArgumentException(s"unknown dialect $other")
           }
         case "--modes" =>
@@ -219,12 +220,14 @@ object Corpus {
 
   /** Whether `f`, a file under a directory given, is a script of `dialect`:
     * a `.test` file, and in an upstream checkout of CockroachDB's logic tests
-    * any file without a dot, in DataFusion's an `.slt` file. */
+    * any file without a dot, in DataFusion's an `.slt` file, in DuckDB's a
+    * `.test_slow` file too. */
   private def isScript(f: Path, dialect: Dialect): Boolean = {
     val name = f.getFileName.toString
     name.endsWith(".test") || (dialect.format match {
       case Script.Format.Cockroach => !name.contains('.')
       case Script.Format.DataFusion | Script.Format.RisingWave => name.endsWith(".slt")
+      case Script.Format.DuckDb => name.endsWith(".test_slow")
       case Script.Format.Sqlite => false
     })
   }

@@ -64,9 +64,11 @@ import java.util.Locale
   * [[Format.Cockroach]] and [[Format.DataFusion]] say: an expected error is a regular
   * expression on the record's own line, a result is a row a line with its
   * values separated by spaces, the column letters are their own, and a few
-  * more lines are read and set aside. A line either reader does not know
-  * fails the parse, naming it, so a file of a later version that writes
-  * something new breaks loudly.
+  * more lines are read and set aside. DuckDB's own scripts differ as
+  * [[Format.DuckDb]] says: an error's `----` block is DuckDB's message, and
+  * loops, requirements and skipped stretches are read. A line any reader
+  * does not know fails the parse, naming it, so a file of a later version
+  * that writes something new breaks loudly.
   */
 object Script {
 
@@ -131,6 +133,38 @@ object Script {
       * printed as Postgres prints them: RisingWave's TPC-H answers. */
     case object RisingWave extends Format { def upstream: Option[String] = Some("risingwave") }
 
+    /** DuckDB's own format (`test/sqlite/sqllogic_parser.cpp` and
+      * `sqllogic_test_runner.cpp`), SQLite's as DuckDB extends it:
+      *
+      *   - `statement ok`, `statement error` and `statement maybe`, each with
+      *     an optional connection name, which changes nothing here. An
+      *     error's `----` block is DuckDB's message, text it must contain or
+      *     a `<REGEX>:` pattern; it is read and never compared
+      *     (plans/testing/34, decision 2): the record passes when the engine
+      *     refuses too, cleanly, in its own words. `statement maybe` passes
+      *     whether the statement runs or fails cleanly.
+      *   - `query <letters> [nosort | rowsort | sort | valuesort | <connection>]
+      *     [<label>]`: the letters `T`, `I` and `R` count the result's
+      *     columns, and DuckDB checks no type by them; a word that is no sort
+      *     mode names a connection. The result is a row a line with its
+      *     values between tabs, or a value a line, as DuckDB's runner tells
+      *     the two apart ([[Values.checkDuckDb]]), or `N values hashing to
+      *     <md5>`; DuckDB compares nothing of a query with a label but that
+      *     its result is every other query's of the label.
+      *   - `loop <var> <from> <to>` and `foreach <var> <value>...` up to their
+      *     `endloop` repeat the records between for each value of the
+      *     variable, `${var}` replaced in each line ([[unroll]]); a `foreach`
+      *     value `<signed>`, `<unsigned>`, `<integral>` or `<numeric>` stands
+      *     for DuckDB's list of those types.
+      *   - `require <what>` leaves every record after it unrun unless the
+      *     engine is what it asks for ([[met]]), and `mode skip` the records up
+      *     to `mode unskip`.
+      *   - `restart` and `reconnect` change nothing here, the tables being
+      *     held in memory, and `set` (the runner's seed or a variable) is set
+      *     aside.
+      */
+    case object DuckDb extends Format { def upstream: Option[String] = Some("duckdb") }
+
     /** Whether `f` is one of sqllogictest-rs's two. */
     def isRs(f: Format): Boolean = f == DataFusion || f == RisingWave
   }
@@ -188,25 +222,47 @@ object Script {
       format.upstream.exists(u => conditions.exists(c => !c.skip && c.engine.equalsIgnoreCase(u)))
   }
 
-  /** `errorText` is text the message must contain (DuckDB's `----` block);
-    * `errorPattern` a regular expression the message must hold a match of
-    * (CockroachDB's and sqllogictest-rs's error line). */
+  /** `errorText` is text the message must contain (this repo's own scripts
+    * and the ports, in the engine's words); `errorPattern` a regular
+    * expression the message must hold a match of (CockroachDB's and
+    * sqllogictest-rs's error line). `maybe` is DuckDB's `statement maybe`,
+    * which may run or fail cleanly, and `looped` says the record is one of
+    * the copies a DuckDB `loop` or `foreach` made of it. */
   final case class Statement(line: Int, conditions: Seq[Condition], sql: String, expectError: Boolean,
-      errorText: Option[String], errorPattern: Option[String] = None) extends Record
+      errorText: Option[String], errorPattern: Option[String] = None, maybe: Boolean = false,
+      looped: Boolean = false) extends Record
 
   /** `sqlEnd` and `end` are the 0-based indices of the line after the SQL
     * and of the line after the record, which [[Runner.complete]] rewrites
     * between. `colNames` says the expected block's first line names the
     * result's columns, and `partialSort` lists the 1-based columns a
     * CockroachDB result is already ordered by, its rows sorted only within
-    * runs that agree on them. */
+    * runs that agree on them. `looped` is as for a [[Statement]]. */
   final case class Query(line: Int, conditions: Seq[Condition], sql: String, columns: Seq[Column],
       sort: SortMode, label: Option[String], expected: Expected, sqlEnd: Int, end: Int,
-      colNames: Boolean = false, partialSort: Seq[Int] = Nil) extends Record
+      colNames: Boolean = false, partialSort: Seq[Int] = Nil, looped: Boolean = false) extends Record
 
   final case class HashThreshold(line: Int, n: Int) extends Record { def conditions: Seq[Condition] = Nil }
 
   final case class Halt(line: Int, conditions: Seq[Condition]) extends Record
+
+  /** DuckDB's `require <what>`: the records after it run only on an engine
+    * that is what it asks for ([[met]]). */
+  final case class Require(line: Int, what: String) extends Record { def conditions: Seq[Condition] = Nil }
+
+  /** DuckDB's `mode skip` (`on`) and `mode unskip`: the records between are
+    * not run. */
+  final case class SkipMode(line: Int, on: Boolean) extends Record { def conditions: Seq[Condition] = Nil }
+
+  /** Whether the engine is what a DuckDB `require` asks for: a 64-bit build
+    * not on Windows, which reloads nothing, forces no storage and verifies
+    * no plan another way (none of which changes a query's answer here). An
+    * extension (`tpch`, `parquet`, `json`, ...), a vector size, a machine's
+    * memory or disk, and a build option are not; `core_functions`, the
+    * functions every DuckDB build has, stands for the engine's own. */
+  def met(what: String): Boolean =
+    Set("64bit", "notwindows", "skip_reload", "noforcestorage", "no_force_storage", "no_alternative_verify",
+      "core_functions")(what.trim.toLowerCase(Locale.ROOT))
 
   /** What a query's `----` block says. */
   sealed trait Expected
@@ -263,7 +319,14 @@ object Script {
 
   private def read(file: String, text: String, ledger: Ledger, format: Format,
       include: String => String): Vector[Record] = {
-    val lines = text.split("\n", -1).map(l => if (l.endsWith("\r")) l.dropRight(1) else l)
+    val source = text.split("\n", -1).map(l => if (l.endsWith("\r")) l.dropRight(1) else l).toVector
+    val unrolled =
+      if (format == Format.DuckDb) unroll(file, source)
+      else source.zipWithIndex.map { case (l, k) => Line(l, k + 1, looped = false) }
+    val lines = unrolled.map(_.text).toArray
+    // The line of the script an unrolled line came from, 1-based.
+    def lineNo(k: Int): Int = unrolled.lift(k).map(_.number).getOrElse(source.length)
+    def looped(k: Int): Boolean = unrolled.lift(k).exists(_.looped)
     val out = Vector.newBuilder[Record]
     var i = 0
     val upstreamFormat = format != Format.Sqlite
@@ -289,17 +352,17 @@ object Script {
         val builder = Vector.newBuilder[Condition]
         var tokens = tokenize(raw)
         while (tokens.headOption.exists(t => t == "skipif" || t == "onlyif")) {
-          if (tokens.length < 2) throw new ParseError(file, i + 1, s"'${tokens.head}' names no engine")
+          if (tokens.length < 2) throw new ParseError(file, lineNo(i), s"'${tokens.head}' names no engine")
           if (format == Format.Cockroach && tokens(1) == "config" && tokens.length < 3)
-            throw new ParseError(file, i + 1, s"'${tokens.head} config' names no configuration")
+            throw new ParseError(file, lineNo(i), s"'${tokens.head} config' names no configuration")
           val onThisEngine = tokens(1).equalsIgnoreCase(EngineName)
           builder += Condition(tokens.head == "skipif", tokens(1),
-            if (onThisEngine) Some(ruleId(file, i + 1, lines(i), tokens, ledger)) else None)
+            if (onThisEngine) Some(ruleId(file, lineNo(i), lines(i), tokens, ledger)) else None)
           i += 1
-          if (i >= lines.length) throw new ParseError(file, i, "a condition with no record after it")
+          if (i >= lines.length) throw new ParseError(file, lineNo(i - 1), "a condition with no record after it")
           tokens = tokenize(lines(i))
         }
-        val start = i + 1
+        val start = lineNo(i)
         val conditions = builder.result()
         if (conditions.count(_.onThisEngine) > 1)
           throw new ParseError(file, start, s"a record takes one condition on $EngineName")
@@ -309,6 +372,65 @@ object Script {
         def noConditions(what: String): Unit =
           if (conditions.nonEmpty) throw new ParseError(file, start, s"$what takes no condition")
         tokens.headOption match {
+          case Some("statement") if format == Format.DuckDb =>
+            val kind = tokens.lift(1).getOrElse("")
+            if (!Set("ok", "error", "maybe")(kind))
+              throw new ParseError(file, start, s"statement takes ok, error or maybe, not ${if (kind.isEmpty) "nothing" else kind}")
+            if (tokens.length > 3)
+              throw new ParseError(file, start, s"statement takes one connection's name at most, not '${tokens.drop(2).mkString(" ")}'")
+            val (sqlLines, after) = block(i + 1)
+            if (sqlLines.isEmpty) throw new ParseError(file, start, "a statement with no SQL")
+            var next = after
+            // DuckDB's message for the error, read and not compared.
+            if (next < lines.length && lines(next) == "----") {
+              if (kind == "ok") throw new ParseError(file, start, "only a statement error or maybe takes a ---- block")
+              next = results(next + 1)._2
+            }
+            out += Statement(start, conditions, sqlLines.mkString("\n"), expectError = kind == "error", errorText = None,
+              maybe = kind == "maybe", looped = looped(i))
+            i = next
+          case Some("query") if format == Format.DuckDb =>
+            if (tokens.length < 2) throw new ParseError(file, start, "a query names no columns")
+            if (tokens.length > 4) throw new ParseError(file, start, s"unknown query option '${tokens(4)}'")
+            val columns = parseColumns(file, start, tokens(1), format)
+            // A word that is no sort mode names a connection, as DuckDB's
+            // runner reads it.
+            val sort = tokens.lift(2) match {
+              case Some("rowsort") | Some("sort") => SortMode.RowSort
+              case Some("valuesort") => SortMode.ValueSort
+              case _ => SortMode.NoSort
+            }
+            val (sqlLines, after) = block(i + 1)
+            if (sqlLines.isEmpty) throw new ParseError(file, start, "a query with no SQL")
+            var next = after
+            var expected: Expected = Expected.Unchecked
+            if (next < lines.length && lines(next) == "----") {
+              val (vals, end) = results(next + 1)
+              expected = vals match {
+                case Seq(HashLine(n, h)) => Expected.Hash(n.toInt, h.toLowerCase(Locale.ROOT))
+                case _ => Expected.Rows(vals)
+              }
+              next = end
+            }
+            out += Query(start, conditions, sqlLines.mkString("\n"), columns, sort, tokens.lift(3), expected, after, next,
+              looped = looped(i))
+            i = next
+          case Some("require") if format == Format.DuckDb =>
+            noConditions("a require")
+            if (tokens.length < 2) throw new ParseError(file, start, "require names nothing")
+            out += Require(start, tokens.drop(1).mkString(" "))
+            i += 1
+          case Some("mode") if format == Format.DuckDb =>
+            noConditions("a mode")
+            tokens.lift(1) match {
+              case Some("skip") => out += SkipMode(start, on = true)
+              case Some("unskip") => out += SkipMode(start, on = false)
+              case other => throw new ParseError(file, start, s"unknown mode '${other.getOrElse("")}'")
+            }
+            i += 1
+          case Some("restart") | Some("reconnect") | Some("set") if format == Format.DuckDb =>
+            noConditions(s"a ${tokens.head}")
+            i += 1
           case Some("statement") | Some("query") if upstreamFormat && tokens.lift(1).contains("error") =>
             val pattern = lines(i).trim match {
               case ErrorLine(p) => Option(p).map(_.trim).filter(_.nonEmpty)
@@ -463,17 +585,111 @@ object Script {
   private def tokenize(line: String): Vector[String] =
     line.trim.split("\\s+").toVector.takeWhile(t => !t.startsWith("#")).filter(_.nonEmpty)
 
-  /** CockroachDB's column letters, and sqllogictest-rs's. */
+  /** CockroachDB's column letters, sqllogictest-rs's and DuckDB's. */
   private val CockroachLetters = "TIFRBO_"
   private val RsLetters = "IRTBDP?"
+  private val DuckDbLetters = "TIR"
+
+  /** A line of a script after DuckDB's loops are unrolled ([[unroll]]): its
+    * text, the line of the script it came from (1-based), and whether a loop
+    * made it. */
+  private final case class Line(text: String, number: Int, looped: Boolean)
+
+  /** The words that open a DuckDB loop; `endloop` closes it. */
+  private val LoopWords = Set("loop", "foreach", "concurrentloop", "concurrentforeach")
+
+  /** DuckDB's commands of one line, after which a loop may open or close. */
+  private val OneLineCommands = Set("require", "mode", "halt", "hash-threshold", "restart", "reconnect", "set",
+    "endloop") ++ LoopWords
+
+  /** The lists of types a DuckDB `foreach` value stands for. */
+  private val TypeLists: Map[String, Vector[String]] = {
+    val signed = Vector("tinyint", "smallint", "integer", "bigint", "hugeint")
+    val unsigned = Vector("utinyint", "usmallint", "uinteger", "ubigint", "uhugeint")
+    Map("<signed>" -> signed, "<unsigned>" -> unsigned, "<integral>" -> (signed ++ unsigned),
+      "<numeric>" -> (signed ++ unsigned ++ Vector("float", "double")))
+  }
+
+  /** A DuckDB script's lines with each loop unrolled: `loop <var> <from>
+    * <to>` (each whole number from `from` up to `to`, not including it) or
+    * `foreach <var> <value>...` (each value, a list of types for each type)
+    * up to its `endloop`, the lines between once for each value, with
+    * `{var}` and `${var}` replaced by it in each and a blank line between
+    * copies; `foreach a,b 1,2 3,4` sets two variables a value. A loop opens
+    * and closes where a record may start: at the start of the script, after
+    * a blank line, or after another command of one line. */
+  private def unroll(file: String, source: Vector[String]): Vector[Line] = {
+    sealed trait Node
+    final case class Text(text: String, number: Int) extends Node
+    final case class Loop(variable: String, values: Vector[String], body: Vector[Node], number: Int) extends Node
+    var i = 0
+    def nodes(openedAt: Option[Int]): Vector[Node] = {
+      val out = Vector.newBuilder[Node]
+      var atStart = true
+      while (i < source.length) {
+        val raw = source(i)
+        val tokens = tokenize(raw)
+        if (raw.trim.isEmpty) { out += Text(raw, i + 1); atStart = true; i += 1 }
+        else if (tokens.isEmpty) { out += Text(raw, i + 1); i += 1 }
+        else if (atStart && tokens.head == "endloop") {
+          if (openedAt.isEmpty) throw new ParseError(file, i + 1, "an endloop with no loop open")
+          i += 1
+          return out.result()
+        } else if (atStart && LoopWords(tokens.head)) {
+          val line = i + 1
+          val variable = tokens.lift(1).getOrElse(throw new ParseError(file, line, s"${tokens.head} names no variable"))
+          val values =
+            if (tokens.head.endsWith("loop")) (tokens.lift(2).flatMap(_.toIntOption), tokens.lift(3).flatMap(_.toIntOption)) match {
+              case (Some(from), Some(to)) if tokens.length == 4 => (from until to).map(_.toString).toVector
+              case _ => throw new ParseError(file, line, s"a ${tokens.head} reads '${tokens.head} <var> <from> <to>'")
+            }
+            else {
+              if (tokens.length < 3) throw new ParseError(file, line, s"a ${tokens.head} of $variable names no value")
+              tokens.drop(2).flatMap { v =>
+                if (v.startsWith("<") && v.endsWith(">"))
+                  TypeLists.getOrElse(v, throw new ParseError(file, line, s"a foreach list the runner does not know: $v"))
+                else Vector(v)
+              }
+            }
+          i += 1
+          out += Loop(variable, values, nodes(Some(line)), line)
+          atStart = true
+        } else {
+          out += Text(raw, i + 1)
+          atStart = OneLineCommands(tokens.head)
+          i += 1
+        }
+      }
+      openedAt.foreach(l => throw new ParseError(file, l, "a loop with no endloop"))
+      out.result()
+    }
+    def emit(ns: Vector[Node], vars: Map[String, String], looped: Boolean): Vector[Line] = ns.flatMap {
+      case Text(t, n) => Vector(Line(substitute(t, vars), n, looped))
+      case Loop(v, values, body, n) =>
+        val names = v.split(",").toVector
+        values.flatMap { value =>
+          val written = substitute(value, vars)
+          val parts = if (names.length == 1) Vector(written) else written.split(",", -1).toVector
+          if (parts.length != names.length)
+            throw new ParseError(file, n, s"the value $value gives ${parts.length} values for ${names.length} variables")
+          Line("", n, looped) +: emit(body, vars ++ names.zip(parts), looped = true) :+ Line("", n, looped)
+        }
+    }
+    emit(nodes(None), Map.empty, looped = false)
+  }
+
+  /** `text` with each loop variable's `{name}` and `${name}` replaced. */
+  private def substitute(text: String, vars: Map[String, String]): String =
+    if (vars.isEmpty || !text.contains("{")) text
+    else vars.foldLeft(text) { case (t, (k, v)) => t.replace("${" + k + "}", v).replace("{" + k + "}", v) }
 
   /** `III` (SQLite's letters) or `INT,R,DECIMAL(9,2)` (a column each), or a
-    * word of CockroachDB's or sqllogictest-rs's letters. */
+    * word of CockroachDB's, sqllogictest-rs's or DuckDB's letters. */
   def parseColumns(file: String, line: Int, token: String, format: Format = Format.Sqlite): Vector[Column] =
     format match {
       case Format.Sqlite => sqliteColumns(file, line, token)
       case f =>
-        val letters = if (f == Format.Cockroach) CockroachLetters else RsLetters
+        val letters = if (f == Format.Cockroach) CockroachLetters else if (f == Format.DuckDb) DuckDbLetters else RsLetters
         token.toVector.map { c =>
           if (!letters.contains(c)) throw new ParseError(file, line, s"unknown column type '$c' in '$token'")
           Column.Letter(c)

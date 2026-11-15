@@ -64,16 +64,30 @@ final class Runner(dialect: Dialect, ledger: Ledger, modes: Seq[Mode] = Modes.Ve
     val labels = mutable.HashMap.empty[String, String]
     val results = Vector.newBuilder[RecordResult]
     var stoppedAt: Option[String] = None
+    // A DuckDB `require` the engine does not meet, which leaves every record
+    // after it unrun, and whether a `mode skip` is in force.
+    var unmet: Option[String] = None
+    var skipping = false
     try {
       val it = records.iterator
       while (stoppedAt.isEmpty && it.hasNext) {
         val rec = it.next()
-        rec.skipRule match {
+        rec match {
+          case Require(_, what) if unmet.isEmpty && !Script.met(what) => unmet = Some(what)
+          case SkipMode(_, on) => skipping = on
+          case _ => ()
+        }
+        if (unmet.isDefined || skipping) rec match {
+          case _: Statement | _: Query =>
+            results += RecordResult(rec, Skipped(unmet.map(w => s"DuckDB's 'require $w'").getOrElse("DuckDB's 'mode skip'"), None))
+          case _ => ()
+        }
+        else rec.skipRule match {
           case Some(id) => results += RecordResult(rec, checkSkip(rec, rule(id), db, views))
           case None if rec.heldFor(format) => results += RecordResult(rec, checkHeld(rec, db, views))
           case None if !rec.runs => results += RecordResult(rec, Skipped("its conditions exclude this engine", None))
           case None => rec match {
-            case HashThreshold(_, _) => ()
+            case HashThreshold(_, _) | Require(_, _) | SkipMode(_, _) => ()
             case Halt(_, _) => stoppedAt = Some("halt")
             case s: Statement =>
               val outcome = statement(s, db, views)
@@ -168,6 +182,19 @@ final class Runner(dialect: Dialect, ledger: Ledger, modes: Seq[Mode] = Modes.Ve
   private def statement(s: Statement, db: Database, views: Modes.Views): Outcome = {
     val isQuery = startsQuery(s.sql)
     if (s.expectError && isQuery) return expectedError(s, db, views)
+    // DuckDB's `statement maybe`: it may run, or fail cleanly.
+    if (s.maybe) {
+      val outcome =
+        try {
+          statements(s.sql).foreach(one => db.execute(dialect.prepare(one), sql => baselineRows(sql, db, views)))
+          Passed
+        } catch {
+          case u: Database.Unsupported => Failed(s"${u.getMessage}: hold the record for its engine")
+          case NonFatal(e) if clean(e, running = true) => Passed
+          case NonFatal(e) => Failed("an internal error: " + describe(e))
+        }
+      return outcome
+    }
     try {
       statements(s.sql).foreach(one => db.execute(dialect.prepare(one), sql => baselineRows(sql, db, views)))
       if (s.expectError) Failed("the statement succeeded; it should fail")
@@ -303,6 +330,15 @@ final class Runner(dialect: Dialect, ledger: Ledger, modes: Seq[Mode] = Modes.Ve
     val held = Skipped(s"held for ${format.upstream.getOrElse("its engine")}", None)
     val written = Script.sqlOf(rec).getOrElse("")
     if (!startsQuery(written) || dialect.unreadable(written) || Lexer.keepsUnorderedRows(written)) return held
+    // A DuckDB error passes on any refusal (decision 2 of plans/testing/34),
+    // so one held because the engine refuses it for what it lacks would read
+    // as stale; and a record a loop repeated may pass on some copies and not
+    // on others. Neither is run to check its hold.
+    if (format == Script.Format.DuckDb && (rec match {
+      case s: Statement => s.expectError || s.looped
+      case q: Query => q.looped
+      case _ => false
+    })) return held
     val sql = dialect.prepare(written)
     val base =
       try Right(run(sql, db, views, Modes.Baseline))
@@ -389,8 +425,9 @@ final class Runner(dialect: Dialect, ledger: Ledger, modes: Seq[Mode] = Modes.Ve
       case ((Column.Exact(t), f), i) if f.dataType != t =>
         Some(s"column ${i + 1} (${f.name}) is ${typeName(f.dataType)}; the record says ${typeName(t)}")
       // CockroachDB's and sqllogictest-rs's runners check a letter against
-      // each value, so a column of NULLs takes any letter.
-      case ((Column.Letter(c), f), i) if rows.exists(r => r(i) != null) =>
+      // each value, so a column of NULLs takes any letter; DuckDB's checks
+      // none.
+      case ((Column.Letter(c), f), i) if format != Script.Format.DuckDb && rows.exists(r => r(i) != null) =>
         Values.letterProblem(c, f.dataType).map(p => s"column ${i + 1} (${f.name}) $p")
       case _ => None
     })
@@ -419,6 +456,14 @@ final class Runner(dialect: Dialect, ledger: Ledger, modes: Seq[Mode] = Modes.Ve
 
   /** What the record's `----` block says that the result does not, or None. */
   private def answerProblem(q: Query, schema: Schema, rows: Vector[Array[Any]]): Option[String] = q.expected match {
+    // DuckDB compares nothing of a labelled query but its label's result,
+    // or a hash its block gives.
+    case Expected.Hash(n, md5) if format == Script.Format.DuckDb =>
+      val got = Values.duckDbHash(q.sort, q.columns.length, rows)
+      if (got == s"$n values hashing to $md5") None else Some(s"expected $n values hashing to $md5, got $got")
+    case _ if format == Script.Format.DuckDb && q.label.isDefined => None
+    case Expected.Rows(lines) if format == Script.Format.DuckDb =>
+      Values.checkDuckDb(lines, q.sort, Lexer.ordersResult(q.sql), schema.fields.map(_.dataType), rows)
     case Expected.Rows(lines) =>
       // A result no ORDER BY orders comes in the order the plan leaves it in,
       // which the other engine's need not share: it compares as a multiset.
