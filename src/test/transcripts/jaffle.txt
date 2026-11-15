@@ -1,0 +1,144 @@
+# The jaffle-shop example as README and the site run it, in a copy of
+# examples/jaffle_shop/job. An output README and the site write under /tmp is
+# written under this transcript's directory. docs:readme_blocks_test holds
+# README's and the site's commands and what they show to these.
+
+copy examples/jaffle_shop/job examples/jaffle_shop/job
+
+# The site's home page: no --output, so the job writes to <jobDir>/output, and
+# no execution time, so it runs at the time it starts.
+$ transformer run examples/jaffle_shop/job
+1> Job:            $SCRATCH/examples/jaffle_shop/job
+1> Execution time: <now>
+1> Inputs:         6
+1> Tables:         15
+1>
+1>   Succeeded        customer_orders_summary      rows=935  # ms
+1>   Succeeded        customers                    rows=935  # ms
+1>   Succeeded        locations                    rows=6  # ms
+1>   Succeeded        order_items                  rows=90900  # ms
+1>   Succeeded        order_items_summary          rows=61465  # ms
+1>   Succeeded        order_supplies_summary       rows=10  # ms
+1>   Succeeded        orders                       rows=61948  # ms
+1>   Succeeded        products                     rows=10  # ms
+1>   Succeeded        stg_customers                rows=935  # ms
+1>   Succeeded        stg_locations                rows=6  # ms
+1>   Succeeded        stg_order_items              rows=90900  # ms
+1>   Succeeded        stg_orders                   rows=61948  # ms
+1>   Succeeded        stg_products                 rows=10  # ms
+1>   Succeeded        stg_supplies                 rows=65  # ms
+1>   Succeeded        supplies                     rows=65  # ms
+1>
+1> Job SUCCEEDED (15 Succeeded)
+exit 0
+
+# README's quick start and the site's setup page.
+$ transformer run examples/jaffle_shop/job --output tmp/jaffle-out --execution-time 2026-01-01T00:00:00Z
+1> Job:            $SCRATCH/examples/jaffle_shop/job
+1> Execution time: 2026-01-01T00:00:00Z
+1> Inputs:         6
+1> Tables:         15
+1>
+1>   Succeeded        customer_orders_summary      rows=935  # ms
+1>   Succeeded        customers                    rows=935  # ms
+1>   Succeeded        locations                    rows=6  # ms
+1>   Succeeded        order_items                  rows=90900  # ms
+1>   Succeeded        order_items_summary          rows=61465  # ms
+1>   Succeeded        order_supplies_summary       rows=10  # ms
+1>   Succeeded        orders                       rows=61948  # ms
+1>   Succeeded        products                     rows=10  # ms
+1>   Succeeded        stg_customers                rows=935  # ms
+1>   Succeeded        stg_locations                rows=6  # ms
+1>   Succeeded        stg_order_items              rows=90900  # ms
+1>   Succeeded        stg_orders                   rows=61948  # ms
+1>   Succeeded        stg_products                 rows=10  # ms
+1>   Succeeded        stg_supplies                 rows=65  # ms
+1>   Succeeded        supplies                     rows=65  # ms
+1>
+1> Job SUCCEEDED (15 Succeeded)
+exit 0
+
+$ transformer query --job examples/jaffle_shop/job --job-output tmp/jaffle-out "SELECT customer_type, COUNT(*) AS customers, ROUND(AVG(lifetime_spend), 2) AS avg_spend
+     FROM customers GROUP BY customer_type ORDER BY customer_type"
+1> ┌───────────────┬───────────┬───────────┐
+1> │ customer_type │ customers │ avg_spend │
+1> │ STRING        │    BIGINT │    DOUBLE │
+1> ├───────────────┼───────────┼───────────┤
+1> │ new           │         6 │     18.91 │
+1> │ returning     │       929 │    722.62 │
+1> └───────────────┴───────────┴───────────┘
+1> 2 rows
+exit 0
+
+# README's "Querying files".
+$ transformer query \
+    --table orders=examples/jaffle_shop/job/data/raw_orders.csv \
+    --table stores=examples/jaffle_shop/job/data/raw_stores.csv \
+    "SELECT s.name, COUNT(*) AS orders, SUM(o.order_total) AS revenue
+     FROM orders o JOIN stores s ON o.store_id = s.id
+     GROUP BY s.name ORDER BY revenue DESC"
+1> ┌──────────────┬────────┬──────────┐
+1> │ name         │ orders │  revenue │
+1> │ STRING       │ BIGINT │   BIGINT │
+1> ├──────────────┼────────┼──────────┤
+1> │ Philadelphia │  39931 │ 45096965 │
+1> │ Brooklyn     │  22017 │ 22045572 │
+1> └──────────────┴────────┴──────────┘
+1> 2 rows
+exit 0
+
+# The setup page's "Break it on purpose", then its revert.
+replace examples/jaffle_shop/job/tables/customers/main.sql "'returning'" "'repeat'"
+
+$ transformer run examples/jaffle_shop/job --output tmp/jaffle-out --execution-time 2026-01-01T00:00:00Z
+1> Job:            $SCRATCH/examples/jaffle_shop/job
+1> Execution time: 2026-01-01T00:00:00Z
+1> Inputs:         6
+1> Tables:         15
+1>
+1>   Succeeded        customer_orders_summary      rows=935  # ms
+1>   ValidationFailed customers                    rows=935  # ms
+1>     validation 'customer_type_accepted_values' returned 929 row(s)
+1>   Succeeded        locations                    rows=6  # ms
+1>   Succeeded        order_items                  rows=90900  # ms
+1>   Succeeded        order_items_summary          rows=61465  # ms
+1>   Succeeded        order_supplies_summary       rows=10  # ms
+1>   Succeeded        orders                       rows=61948  # ms
+1>   Succeeded        products                     rows=10  # ms
+1>   Succeeded        stg_customers                rows=935  # ms
+1>   Succeeded        stg_locations                rows=6  # ms
+1>   Succeeded        stg_order_items              rows=90900  # ms
+1>   Succeeded        stg_orders                   rows=61948  # ms
+1>   Succeeded        stg_products                 rows=10  # ms
+1>   Succeeded        stg_supplies                 rows=65  # ms
+1>   Succeeded        supplies                     rows=65  # ms
+1>
+1> Job FAILED (1 ValidationFailed, 14 Succeeded)
+exit 1
+
+replace examples/jaffle_shop/job/tables/customers/main.sql "'repeat'" "'returning'"
+
+$ transformer run examples/jaffle_shop/job --output tmp/jaffle-out --execution-time 2026-01-01T00:00:00Z
+1> Job:            $SCRATCH/examples/jaffle_shop/job
+1> Execution time: 2026-01-01T00:00:00Z
+1> Inputs:         6
+1> Tables:         15
+1>
+1>   Succeeded        customer_orders_summary      rows=935  # ms
+1>   Succeeded        customers                    rows=935  # ms
+1>   Succeeded        locations                    rows=6  # ms
+1>   Succeeded        order_items                  rows=90900  # ms
+1>   Succeeded        order_items_summary          rows=61465  # ms
+1>   Succeeded        order_supplies_summary       rows=10  # ms
+1>   Succeeded        orders                       rows=61948  # ms
+1>   Succeeded        products                     rows=10  # ms
+1>   Succeeded        stg_customers                rows=935  # ms
+1>   Succeeded        stg_locations                rows=6  # ms
+1>   Succeeded        stg_order_items              rows=90900  # ms
+1>   Succeeded        stg_orders                   rows=61948  # ms
+1>   Succeeded        stg_products                 rows=10  # ms
+1>   Succeeded        stg_supplies                 rows=65  # ms
+1>   Succeeded        supplies                     rows=65  # ms
+1>
+1> Job SUCCEEDED (15 Succeeded)
+exit 0

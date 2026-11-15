@@ -1,0 +1,195 @@
+# transformer run over a job of each outcome, and the exit code README's
+# "Command line" and "Scheduling" promise for each: 0 when every task
+# succeeded and every validation passed, 1 when a task failed, failed a
+# validation or was skipped, or the job could not be loaded or did not start.
+# A task line comes as the task finishes, in parallel; the transcript orders
+# them by name, and writes their milliseconds #.
+
+# ok: every task succeeds. Its output is templated, and its execution time
+# has an offset, which the run reads as the instant it is.
+file ok/data/events.csv
+| id,kind,amount
+| 1,click,3
+| 2,view,
+| 3,click,4
+
+file ok/inputs/events/config.json
+| {"path": "data/events.csv"}
+
+file ok/tables/clicks/main.sql
+| SELECT id, amount FROM events WHERE kind = 'click'
+
+file ok/tables/total/main.sql
+| SELECT SUM(amount) AS total, '{{ iso_date }}' AS day FROM clicks
+
+# failing: a task fails on its data, the task after it is skipped, and a
+# task beside it still runs.
+file failing/data/events.csv
+| id,kind
+| 1,click
+| 2,7
+
+file failing/inputs/events/config.json
+| {"path": "data/events.csv"}
+
+file failing/tables/fine/main.sql
+| SELECT id FROM events
+
+file failing/tables/numbers/main.sql
+| SELECT CAST(kind AS INT) AS n FROM events
+
+file failing/tables/after_numbers/main.sql
+| SELECT n + 1 AS m FROM numbers
+
+# checked: a validation returns rows; its table is still written, and the
+# table after it is skipped.
+file checked/data/events.csv
+| id
+| 1
+| 2
+| 3
+
+file checked/inputs/events/config.json
+| {"path": "data/events.csv"}
+
+file checked/tables/ids/main.sql
+| SELECT id FROM events
+
+file checked/tables/ids/validations/small_ids.sql
+| SELECT id FROM ids WHERE id > 1
+
+file checked/tables/after_ids/main.sql
+| SELECT COUNT(*) AS n FROM ids
+
+# unread: an input fails to load and no task reads it: a warning, which
+# never fails a run.
+file unread/data/events.csv
+| id
+| 1
+
+file unread/inputs/events/config.json
+| {"path": "data/events.csv"}
+
+file unread/inputs/gone/config.json
+| {"path": "data/gone.csv"}
+
+file unread/tables/ids/main.sql
+| SELECT id FROM events
+
+# unparsed: a table's SQL does not parse, so the job does not start.
+file unparsed/data/events.csv
+| id
+| 1
+
+file unparsed/inputs/events/config.json
+| {"path": "data/events.csv"}
+
+file unparsed/tables/first/main.sql
+| SELECT id FROM events
+
+file unparsed/tables/second/main.sql
+| SELEC id
+| FROM first
+
+# noconfig: an input directory holds no .json, so the job does not load.
+file noconfig/inputs/events/readme.txt
+| no config here
+
+file noconfig/tables/ids/main.sql
+| SELECT 1 AS one
+
+$ transformer run ok --output 'out/day={{ today }}' --execution-time 2026-01-02T03:04:05+01:00
+1> Job:            $SCRATCH/ok
+1> Execution time: 2026-01-02T02:04:05Z
+1> Inputs:         1
+1> Tables:         2
+1>
+1>   Succeeded        clicks                       rows=2  # ms
+1>   Succeeded        total                        rows=1  # ms
+1>
+1> Job SUCCEEDED (2 Succeeded)
+exit 0
+
+$ transformer query --job ok --job-output 'out/day={{ today }}' --execution-time 2026-01-02T03:04:05+01:00 --format csv "SELECT * FROM total"
+1> total,day
+1> 7,2026-01-02
+exit 0
+
+$ transformer run failing --output out-failing --execution-time 2026-01-01T00:00:00Z
+1> Job:            $SCRATCH/failing
+1> Execution time: 2026-01-01T00:00:00Z
+1> Inputs:         1
+1> Tables:         3
+1>
+1>   Skipped          after_numbers                rows=0  # ms
+1>     upstream failed: numbers
+1>   Succeeded        fine                         rows=2  # ms
+1>   Failed           numbers                      rows=0  # ms
+1>     Cannot cast 'click' to int
+1>
+1> Job FAILED (1 Failed, 1 Skipped, 1 Succeeded)
+exit 1
+
+$ transformer run checked --output out-checked --execution-time 2026-01-01T00:00:00Z
+1> Job:            $SCRATCH/checked
+1> Execution time: 2026-01-01T00:00:00Z
+1> Inputs:         1
+1> Tables:         2
+1>
+1>   Skipped          after_ids                    rows=0  # ms
+1>     upstream validation failed: ids
+1>   ValidationFailed ids                          rows=3  # ms
+1>     validation 'small_ids' returned 2 row(s)
+1>
+1> Job FAILED (1 Skipped, 1 ValidationFailed)
+exit 1
+
+$ transformer query --table ids=out-checked/ids --format csv "SELECT * FROM ids ORDER BY id"
+1> id
+1> 1
+1> 2
+1> 3
+exit 0
+
+$ transformer run unread --output out-unread --execution-time 2026-01-01T00:00:00Z
+1> Job:            $SCRATCH/unread
+1> Execution time: 2026-01-01T00:00:00Z
+1> Inputs:         2
+1> Tables:         1
+1>
+1>   Succeeded        ids                          rows=1  # ms
+1>
+1> warning: failed to load input 'gone', which no task reads: No CSV files matched '$SCRATCH/unread/data/gone.csv'
+1> Job SUCCEEDED (1 Succeeded)
+exit 0
+
+$ transformer run unparsed --output out-unparsed --execution-time 2026-01-01T00:00:00Z
+1> Job:            $SCRATCH/unparsed
+1> Execution time: 2026-01-01T00:00:00Z
+1> Inputs:         1
+1> Tables:         2
+1>
+1>
+1> Job FAILED (did not start)
+2> Error: The job did not start: the SQL of 1 task cannot be read:
+2>   task 'second' (its main SQL, $SCRATCH/unparsed/tables/second/main.sql): SQL parse error: Encountered unexpected token: "SELEC" <S_IDENTIFIER> at line 1, column 1.
+exit 1
+
+$ transformer run ok --output 'out/{{ nope }}' --execution-time 2026-01-01T00:00:00Z
+1> Job:            $SCRATCH/ok
+1> Execution time: 2026-01-01T00:00:00Z
+1> Inputs:         1
+1> Tables:         2
+1>
+1>
+1> Job FAILED (did not start)
+2> Error: Unknown template variable '{{ nope }}'. Known variables: [current_day, current_day_pad, current_dow, current_doy, current_hour, current_hour_pad, current_minute, current_minute_pad, current_month, current_month_pad, current_quarter, current_second, current_second_pad, current_week, current_week_pad, current_year, day, epoch_millis, epoch_seconds, hour, iso_date, iso_datetime, iso_timestamp, minute, month, second, today, tomorrow, year, year_month, yesterday]
+exit 1
+
+$ transformer run noconfig --execution-time 2026-01-01T00:00:00Z
+2> Could not load job noconfig: Input 'events' has no .json config file in $SCRATCH/noconfig/inputs/events
+exit 1
+
+$ transformer run nowhere --execution-time 2026-01-01T00:00:00Z
+2> Job directory not found: nowhere
+exit 1

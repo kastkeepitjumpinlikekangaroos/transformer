@@ -46,6 +46,8 @@ scala_binary(
     # Scale the heap to the machine, as the GUI launcher does. `java -jar
     # transformer_deploy.jar` bypasses this; pass -Xmx explicitly there.
     jvm_flags = ["-XX:MaxRAMPercentage=75.0"],
+    # The transcripts run its deploy jar as a user starts it.
+    visibility = ["//src/test/scala/com/transformer/cli:__pkg__"],
     deps = [
         "//src/main/scala/com/transformer/cli:main",
         # JavaFX classes live in the platform classifier jars; ship mac and

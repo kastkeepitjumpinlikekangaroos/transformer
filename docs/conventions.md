@@ -174,6 +174,11 @@ specific traps.
   `GuiApp`, everything else to `Cli`, then calls `System.exit`. A new
   subcommand goes into `Cli.parse` and gets its own test, not a branch in
   `main`.
+- **What the program prints is held by a transcript.** A new flag, command,
+  output format or message lands with a command in a transcript under
+  `src/test/transcripts/` that shows it, written by `--update` and read before
+  it is committed (docs/testing.md, "Transcripts"); a change to what the
+  program prints changes its transcripts in the same commit.
 - **`site/` is user documentation.** Its commands, CLI output samples and
   benchmark numbers make the same claims as README. Update both together, and
   quote output and timings from a real run (with machine and date) rather than

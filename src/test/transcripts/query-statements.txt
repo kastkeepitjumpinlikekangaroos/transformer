@@ -1,0 +1,195 @@
+# Where transformer query's statements come from and where its results go
+# (README, "Querying files"): an argument, --file, standard input; an error at
+# the second statement of three; --output and COPY to CSV and parquet, each
+# read back; --max-rows; views and dot commands; and a statement whose output
+# closes, as `head` closes it. Messages go to standard error, results to
+# standard output.
+
+file data.csv
+| id,name,amount
+| 1,ada,10.5
+| 2,brian,
+| 3,chen,7.25
+| 4,dana,100
+| 5,eve,0.5
+| 6,femi,3
+| 7,gus,2.75
+| 8,hana,12
+| 9,ivo,1
+| 10,jo,8
+
+file three.sql
+| SELECT COUNT(*) AS n FROM d;
+| -- The second statement reads a column d does not have.
+| SELECT nope
+| FROM d;
+| SELECT 3 AS never;
+
+file two.sql
+| SELECT MIN(id) AS lo FROM d;
+| SELECT MAX(id) AS hi FROM d
+
+file copy.sql
+| COPY (SELECT id, name FROM d WHERE id <= 3 ORDER BY id) TO 'copied.csv';
+| COPY (SELECT id, amount FROM d WHERE amount > 5 ORDER BY id) TO 'copied.parquet' (compression 'gzip');
+| COPY d TO 'whole.csv' (delimiter '|', header false)
+
+file views.sql
+| CREATE VIEW big AS SELECT id, name FROM d WHERE amount > 5;
+| .tables
+| .schema big
+| .mode csv
+| SELECT COUNT(*) AS n FROM big;
+| DROP VIEW big;
+| .tables
+| .timer on
+| SELECT 1 AS one;
+| .maxrows
+| .help
+
+$ transformer query "SELECT 'an argument' AS source"
+1> ┌─────────────┐
+1> │ source      │
+1> │ STRING      │
+1> ├─────────────┤
+1> │ an argument │
+1> └─────────────┘
+1> 1 row
+exit 0
+
+$ transformer query --table d=data.csv -f three.sql
+1> ┌────────┐
+1> │      n │
+1> │ BIGINT │
+1> ├────────┤
+1> │     10 │
+1> └────────┘
+1> 1 row
+2> Error in the statement on line 3: Unknown column 'nope'. Available: [d.id, d.name, d.amount]
+exit 1
+
+$ transformer query --table d=data.csv --format csv < two.sql
+1> lo
+1> 1
+1> hi
+1> 10
+exit 0
+
+$ transformer query --table d=data.csv --output out.csv "SELECT id, name FROM d WHERE id > 8 ORDER BY id"
+2> Wrote 2 rows to out.csv
+exit 0
+
+$ transformer query --table o=out.csv --format csv "SELECT * FROM o"
+1> id,name
+1> 9,ivo
+1> 10,jo
+exit 0
+
+$ transformer query --table d=data.csv --output out.parquet "SELECT id, amount FROM d WHERE amount IS NULL"
+2> Wrote 1 row to out.parquet
+exit 0
+
+$ transformer query --table o=out.parquet "SELECT * FROM o"
+1> ┌─────┬────────┐
+1> │  id │ amount │
+1> │ INT │ DOUBLE │
+1> ├─────┼────────┤
+1> │   2 │   NULL │
+1> └─────┴────────┘
+1> 1 row
+exit 0
+
+$ transformer query --table d=data.csv --output two.csv -f two.sql
+2> Error: --output writes the result of one query, and the script holds 2; write each result with COPY (query) TO 'file' instead
+exit 1
+
+$ transformer query --output out.csv
+2> Error: --output writes the result of one query, and the script holds 0; write each result with COPY (query) TO 'file' instead
+exit 1
+
+$ transformer query --table d=data.csv -f copy.sql
+2> Wrote 3 rows to copied.csv
+2> Wrote 5 rows to copied.parquet
+2> Wrote 10 rows to whole.csv
+exit 0
+
+$ transformer query --table c=copied.csv --table p=copied.parquet --table w=whole.csv --option w.delimiter='|' --option w.header=false --format csv "SELECT 'csv' AS f, COUNT(*) AS n FROM c UNION ALL SELECT 'parquet', COUNT(*) FROM p UNION ALL SELECT 'whole', COUNT(*) FROM w"
+1> f,n
+1> csv,3
+1> parquet,5
+1> whole,10
+exit 0
+
+$ transformer query --table d=data.csv --max-rows 4 "SELECT id, name FROM d ORDER BY id"
+1> ┌─────┬────────┐
+1> │  id │ name   │
+1> │ INT │ STRING │
+1> ├─────┼────────┤
+1> │   1 │ ada    │
+1> │   2 │ brian  │
+1> │   … │ …      │
+1> │   9 │ ivo    │
+1> │  10 │ jo     │
+1> └─────┴────────┘
+1> 10 rows (4 shown)
+exit 0
+
+$ transformer query --table d=data.csv --max-rows 0 --format markdown "SELECT id, name FROM d WHERE id < 3 ORDER BY id"
+1> |  id | name  |
+1> | --: | ----- |
+1> |   1 | ada   |
+1> |   2 | brian |
+exit 0
+
+$ transformer query --table d=data.csv -f views.sql
+1> ┌────────┬────────┬─────────────────────────────────────────┐
+1> │ name   │ kind   │ source                                  │
+1> │ STRING │ STRING │ STRING                                  │
+1> ├────────┼────────┼─────────────────────────────────────────┤
+1> │ d      │ table  │ data.csv                                │
+1> │ big    │ view   │ SELECT id, name FROM d WHERE amount > 5 │
+1> └────────┴────────┴─────────────────────────────────────────┘
+1> 2 rows
+1>
+1> ┌─────────────┬─────────────┐
+1> │ column_name │ column_type │
+1> │ STRING      │ STRING      │
+1> ├─────────────┼─────────────┤
+1> │ id          │ INT         │
+1> │ name        │ STRING      │
+1> └─────────────┴─────────────┘
+1> 2 rows
+1> n
+1> 5
+1> name,kind,source
+1> d,table,data.csv
+1> one
+1> 1
+1> 40
+1>   .tables                           List the tables and views SQL can read
+1>   .schema [name]                    List the columns of a table or view, or of every one
+1>   .table name path [key=value ...]  Name a file, glob or directory for SQL to read, as --table does; format=parquet and an input's options
+1>   .mode [format]                    Print results as table, line, csv, tsv, json, jsonl or markdown
+1>   .maxrows [n]                      Rows a table shows, the first and last ones; 0 shows every row
+1>   .timer [on|off]                   Print how long each statement takes
+1>   .spill [on|off]                   Let sorts, aggregates and joins spill to disk past their memory threshold, as --spill does
+1>   .read file                        Run the statements in a file
+1>   .help                             List these commands
+1>   .quit                             Leave the shell (.exit and Ctrl-D too)
+1>
+1> Statements end with ;. A query (SELECT, WITH, EXPLAIN) prints its rows. Besides queries:
+1>   CREATE [OR REPLACE] VIEW name [(column, ...)] AS query
+1>   DROP VIEW [IF EXISTS] name
+1>   COPY (query) TO 'file' [(option value, ...)]   and   COPY name TO 'file' [(...)]
+1>     write one .csv or .parquet file; options: FORMAT, and output.json's options for the format;
+1>     with (FORMAT parquet, PER_PARTITION_OUTPUT true), a new or empty directory of a parquet file a partition
+1> Ctrl-C stops a running statement, and clears a line being typed.
+2> Run time: # s
+exit 0
+
+# A reader that closes its end after two lines stops the statement, which
+# exits 1 without a message (100,000 rows, more than a pipe holds).
+$ transformer query --table d=data.csv --format csv "SELECT a.id, 'a padded text, longer than a pipe' AS pad FROM d a, d b, d c, d e, d f" | head -n 2
+1> id,pad
+1> 1,"a padded text, longer than a pipe"
+exit 1

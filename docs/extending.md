@@ -630,8 +630,12 @@ in the inspector's header (`InspectorPane.renderHeader`).
 
 The command line lives in `src/main/scala/com/transformer/cli/` (architecture
 §11). Each addition below lands with a case in `cli_test`, a line in
-`Cli.Usage` or `QuerySession.Help` where it is a flag or a command, and the
-README's [Querying files](../README.md#querying-files-transformer-query).
+`Cli.Usage` or `QuerySession.Help` where it is a flag or a command, the
+README's [Querying files](../README.md#querying-files-transformer-query) (a
+row of its options table for a flag), and a command in a transcript under
+`src/test/transcripts/` that runs it as the program, its output written by
+`bazel run //src/test/scala/com/transformer/cli:transcripts -- --update` and
+read before it is committed (docs/testing.md, "Transcripts").
 
 - **An output format**: a case object of `OutputFormat` (its `name`, and
   `setApart` when a result after another wants a blank line), in

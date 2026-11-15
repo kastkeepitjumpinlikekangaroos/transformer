@@ -1,4 +1,4 @@
-load("@rules_scala//scala:scala.bzl", "scala_junit_test")
+load("@rules_scala//scala:scala.bzl", "scala_binary", "scala_junit_test", "scala_library")
 
 # The `transformer` command line: `run` and `query` parsed and run headless,
 # and `query`'s parts (the script reader, the result printer, the session's
@@ -19,6 +19,54 @@ scala_junit_test(
         "@maven//:junit_junit",
         "@maven//:org_jline_jline",
     ],
+)
+
+# The transcripts' format and runner: a working directory's files, then
+# commands, each run as `java -jar` of the deploy jar in a child JVM, with what
+# it prints on standard output and standard error and its exit code
+# (docs/testing.md, "Transcripts").
+scala_library(
+    name = "transcript",
+    testonly = True,
+    srcs = [
+        "Transcript.scala",
+        "Transcripts.scala",
+    ],
+    visibility = ["//src/test/scala/com/transformer/docs:__pkg__"],
+)
+
+# What the transcripts' runner needs: the program as a user runs it, the
+# transcripts, and the repository's files a transcript copies.
+_TRANSCRIPT_DATA = [
+    "//:transformer_deploy.jar",
+    "//examples/jaffle_shop:jaffle_job_data",
+    "//src/test/transcripts",
+]
+
+# Every transcript under src/test/transcripts is what the program prints, line
+# for line; the format reads back what it writes; a command's words are a
+# shell's.
+scala_junit_test(
+    name = "transcript_test",
+    size = "medium",
+    srcs = ["TranscriptTest.scala"],
+    data = _TRANSCRIPT_DATA,
+    suffixes = ["Test"],
+    deps = [
+        ":transcript",
+        "@maven//:junit_junit",
+    ],
+)
+
+# `bazel run //src/test/scala/com/transformer/cli:transcripts -- --update
+# [name...]` writes the transcripts again from what the program prints; without
+# --update it prints each one's differences.
+scala_binary(
+    name = "transcripts",
+    testonly = True,
+    data = _TRANSCRIPT_DATA,
+    main_class = "com.transformer.cli.Transcripts",
+    deps = [":transcript"],
 )
 
 # This package's sources, in which the refusal ledger's test looks for the

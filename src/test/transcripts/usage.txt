@@ -1,0 +1,379 @@
+# The usage text: on standard output, exit 0, when asked for; on standard
+# error after what is wrong, exit 2, for a usage error (README, "Command
+# line"). The messages of every usage error are cli_test's (CliTest).
+
+$ transformer
+1> Usage:
+1>   transformer run <jobDir> [--output <dir>] [--execution-time <instant>]
+1>   transformer query [<sql>] [--table <name>=<path>]... [options]
+1>   transformer gui [jobDir]
+1>   transformer help
+1>
+1> run    Load the job directory and run every task. Exits 0 when all tasks
+1>        succeed, 1 when any task fails, fails a validation, or is skipped.
+1>          --output <dir>             Where outputs and job.json go. Templated,
+1>                                     e.g. /data/out/day={{ today }}.
+1>                                     Default: <jobDir>/output
+1>          --execution-time <instant> ISO-8601 instant the templates resolve
+1>                                     against, e.g. 2026-01-01T00:00:00Z.
+1>                                     Default: now
+1> query  Run SQL over files: the statements in <sql>, in --file, or on
+1>        standard input; with none of them on a terminal, open a shell.
+1>        Exits 0 when every statement runs, 1 at the first that fails.
+1>          --table <name>=<path>      A file, glob or directory SQL reads as
+1>                                     <name>: CSV or Parquet by extension, or a
+1>                                     job's output directory. Repeatable.
+1>          --option <name>.<key>=<v>  A read option of table <name>, as an
+1>                                     input's config.json takes it, or
+1>                                     format=csv|parquet. Repeatable.
+1>          --job <jobDir>             Read the job's inputs and the tables of
+1>                                     its last run by name.
+1>          --job-output <dir>         Where that job writes. Default:
+1>                                     <jobDir>/output
+1>          --execution-time <instant> The instant the job's templates resolve
+1>                                     against. Default: now
+1>          -f, --file <file>          Run the statements in <file>.
+1>          --format <format>          table (default), line, csv, tsv, json,
+1>                                     jsonl or markdown.
+1>          --max-rows <n>             Rows a table shows, the first and last
+1>                                     ones; 0 shows every row. Default: 40
+1>          --output <file>            Write the query's result to <file>
+1>                                     (.csv or .parquet) instead of printing it.
+1>          --spill                    Let sorts, aggregates and joins spill to
+1>                                     disk past their memory threshold.
+1>          --                         Read what follows as the SQL, even SQL
+1>                                     that begins with - or a -- comment.
+1> gui    Open the desktop GUI, optionally on a job directory.
+exit 0
+
+$ transformer help
+1> Usage:
+1>   transformer run <jobDir> [--output <dir>] [--execution-time <instant>]
+1>   transformer query [<sql>] [--table <name>=<path>]... [options]
+1>   transformer gui [jobDir]
+1>   transformer help
+1>
+1> run    Load the job directory and run every task. Exits 0 when all tasks
+1>        succeed, 1 when any task fails, fails a validation, or is skipped.
+1>          --output <dir>             Where outputs and job.json go. Templated,
+1>                                     e.g. /data/out/day={{ today }}.
+1>                                     Default: <jobDir>/output
+1>          --execution-time <instant> ISO-8601 instant the templates resolve
+1>                                     against, e.g. 2026-01-01T00:00:00Z.
+1>                                     Default: now
+1> query  Run SQL over files: the statements in <sql>, in --file, or on
+1>        standard input; with none of them on a terminal, open a shell.
+1>        Exits 0 when every statement runs, 1 at the first that fails.
+1>          --table <name>=<path>      A file, glob or directory SQL reads as
+1>                                     <name>: CSV or Parquet by extension, or a
+1>                                     job's output directory. Repeatable.
+1>          --option <name>.<key>=<v>  A read option of table <name>, as an
+1>                                     input's config.json takes it, or
+1>                                     format=csv|parquet. Repeatable.
+1>          --job <jobDir>             Read the job's inputs and the tables of
+1>                                     its last run by name.
+1>          --job-output <dir>         Where that job writes. Default:
+1>                                     <jobDir>/output
+1>          --execution-time <instant> The instant the job's templates resolve
+1>                                     against. Default: now
+1>          -f, --file <file>          Run the statements in <file>.
+1>          --format <format>          table (default), line, csv, tsv, json,
+1>                                     jsonl or markdown.
+1>          --max-rows <n>             Rows a table shows, the first and last
+1>                                     ones; 0 shows every row. Default: 40
+1>          --output <file>            Write the query's result to <file>
+1>                                     (.csv or .parquet) instead of printing it.
+1>          --spill                    Let sorts, aggregates and joins spill to
+1>                                     disk past their memory threshold.
+1>          --                         Read what follows as the SQL, even SQL
+1>                                     that begins with - or a -- comment.
+1> gui    Open the desktop GUI, optionally on a job directory.
+exit 0
+
+$ transformer query --format csv -h
+1> Usage:
+1>   transformer run <jobDir> [--output <dir>] [--execution-time <instant>]
+1>   transformer query [<sql>] [--table <name>=<path>]... [options]
+1>   transformer gui [jobDir]
+1>   transformer help
+1>
+1> run    Load the job directory and run every task. Exits 0 when all tasks
+1>        succeed, 1 when any task fails, fails a validation, or is skipped.
+1>          --output <dir>             Where outputs and job.json go. Templated,
+1>                                     e.g. /data/out/day={{ today }}.
+1>                                     Default: <jobDir>/output
+1>          --execution-time <instant> ISO-8601 instant the templates resolve
+1>                                     against, e.g. 2026-01-01T00:00:00Z.
+1>                                     Default: now
+1> query  Run SQL over files: the statements in <sql>, in --file, or on
+1>        standard input; with none of them on a terminal, open a shell.
+1>        Exits 0 when every statement runs, 1 at the first that fails.
+1>          --table <name>=<path>      A file, glob or directory SQL reads as
+1>                                     <name>: CSV or Parquet by extension, or a
+1>                                     job's output directory. Repeatable.
+1>          --option <name>.<key>=<v>  A read option of table <name>, as an
+1>                                     input's config.json takes it, or
+1>                                     format=csv|parquet. Repeatable.
+1>          --job <jobDir>             Read the job's inputs and the tables of
+1>                                     its last run by name.
+1>          --job-output <dir>         Where that job writes. Default:
+1>                                     <jobDir>/output
+1>          --execution-time <instant> The instant the job's templates resolve
+1>                                     against. Default: now
+1>          -f, --file <file>          Run the statements in <file>.
+1>          --format <format>          table (default), line, csv, tsv, json,
+1>                                     jsonl or markdown.
+1>          --max-rows <n>             Rows a table shows, the first and last
+1>                                     ones; 0 shows every row. Default: 40
+1>          --output <file>            Write the query's result to <file>
+1>                                     (.csv or .parquet) instead of printing it.
+1>          --spill                    Let sorts, aggregates and joins spill to
+1>                                     disk past their memory threshold.
+1>          --                         Read what follows as the SQL, even SQL
+1>                                     that begins with - or a -- comment.
+1> gui    Open the desktop GUI, optionally on a job directory.
+exit 0
+
+$ transformer launch
+2> transformer: unknown command 'launch'
+2>
+2> Usage:
+2>   transformer run <jobDir> [--output <dir>] [--execution-time <instant>]
+2>   transformer query [<sql>] [--table <name>=<path>]... [options]
+2>   transformer gui [jobDir]
+2>   transformer help
+2>
+2> run    Load the job directory and run every task. Exits 0 when all tasks
+2>        succeed, 1 when any task fails, fails a validation, or is skipped.
+2>          --output <dir>             Where outputs and job.json go. Templated,
+2>                                     e.g. /data/out/day={{ today }}.
+2>                                     Default: <jobDir>/output
+2>          --execution-time <instant> ISO-8601 instant the templates resolve
+2>                                     against, e.g. 2026-01-01T00:00:00Z.
+2>                                     Default: now
+2> query  Run SQL over files: the statements in <sql>, in --file, or on
+2>        standard input; with none of them on a terminal, open a shell.
+2>        Exits 0 when every statement runs, 1 at the first that fails.
+2>          --table <name>=<path>      A file, glob or directory SQL reads as
+2>                                     <name>: CSV or Parquet by extension, or a
+2>                                     job's output directory. Repeatable.
+2>          --option <name>.<key>=<v>  A read option of table <name>, as an
+2>                                     input's config.json takes it, or
+2>                                     format=csv|parquet. Repeatable.
+2>          --job <jobDir>             Read the job's inputs and the tables of
+2>                                     its last run by name.
+2>          --job-output <dir>         Where that job writes. Default:
+2>                                     <jobDir>/output
+2>          --execution-time <instant> The instant the job's templates resolve
+2>                                     against. Default: now
+2>          -f, --file <file>          Run the statements in <file>.
+2>          --format <format>          table (default), line, csv, tsv, json,
+2>                                     jsonl or markdown.
+2>          --max-rows <n>             Rows a table shows, the first and last
+2>                                     ones; 0 shows every row. Default: 40
+2>          --output <file>            Write the query's result to <file>
+2>                                     (.csv or .parquet) instead of printing it.
+2>          --spill                    Let sorts, aggregates and joins spill to
+2>                                     disk past their memory threshold.
+2>          --                         Read what follows as the SQL, even SQL
+2>                                     that begins with - or a -- comment.
+2> gui    Open the desktop GUI, optionally on a job directory.
+exit 2
+
+$ transformer run job --verbose
+2> transformer: unknown option '--verbose'
+2>
+2> Usage:
+2>   transformer run <jobDir> [--output <dir>] [--execution-time <instant>]
+2>   transformer query [<sql>] [--table <name>=<path>]... [options]
+2>   transformer gui [jobDir]
+2>   transformer help
+2>
+2> run    Load the job directory and run every task. Exits 0 when all tasks
+2>        succeed, 1 when any task fails, fails a validation, or is skipped.
+2>          --output <dir>             Where outputs and job.json go. Templated,
+2>                                     e.g. /data/out/day={{ today }}.
+2>                                     Default: <jobDir>/output
+2>          --execution-time <instant> ISO-8601 instant the templates resolve
+2>                                     against, e.g. 2026-01-01T00:00:00Z.
+2>                                     Default: now
+2> query  Run SQL over files: the statements in <sql>, in --file, or on
+2>        standard input; with none of them on a terminal, open a shell.
+2>        Exits 0 when every statement runs, 1 at the first that fails.
+2>          --table <name>=<path>      A file, glob or directory SQL reads as
+2>                                     <name>: CSV or Parquet by extension, or a
+2>                                     job's output directory. Repeatable.
+2>          --option <name>.<key>=<v>  A read option of table <name>, as an
+2>                                     input's config.json takes it, or
+2>                                     format=csv|parquet. Repeatable.
+2>          --job <jobDir>             Read the job's inputs and the tables of
+2>                                     its last run by name.
+2>          --job-output <dir>         Where that job writes. Default:
+2>                                     <jobDir>/output
+2>          --execution-time <instant> The instant the job's templates resolve
+2>                                     against. Default: now
+2>          -f, --file <file>          Run the statements in <file>.
+2>          --format <format>          table (default), line, csv, tsv, json,
+2>                                     jsonl or markdown.
+2>          --max-rows <n>             Rows a table shows, the first and last
+2>                                     ones; 0 shows every row. Default: 40
+2>          --output <file>            Write the query's result to <file>
+2>                                     (.csv or .parquet) instead of printing it.
+2>          --spill                    Let sorts, aggregates and joins spill to
+2>                                     disk past their memory threshold.
+2>          --                         Read what follows as the SQL, even SQL
+2>                                     that begins with - or a -- comment.
+2> gui    Open the desktop GUI, optionally on a job directory.
+exit 2
+
+$ transformer query --table
+2> transformer: --table needs a value
+2>
+2> Usage:
+2>   transformer run <jobDir> [--output <dir>] [--execution-time <instant>]
+2>   transformer query [<sql>] [--table <name>=<path>]... [options]
+2>   transformer gui [jobDir]
+2>   transformer help
+2>
+2> run    Load the job directory and run every task. Exits 0 when all tasks
+2>        succeed, 1 when any task fails, fails a validation, or is skipped.
+2>          --output <dir>             Where outputs and job.json go. Templated,
+2>                                     e.g. /data/out/day={{ today }}.
+2>                                     Default: <jobDir>/output
+2>          --execution-time <instant> ISO-8601 instant the templates resolve
+2>                                     against, e.g. 2026-01-01T00:00:00Z.
+2>                                     Default: now
+2> query  Run SQL over files: the statements in <sql>, in --file, or on
+2>        standard input; with none of them on a terminal, open a shell.
+2>        Exits 0 when every statement runs, 1 at the first that fails.
+2>          --table <name>=<path>      A file, glob or directory SQL reads as
+2>                                     <name>: CSV or Parquet by extension, or a
+2>                                     job's output directory. Repeatable.
+2>          --option <name>.<key>=<v>  A read option of table <name>, as an
+2>                                     input's config.json takes it, or
+2>                                     format=csv|parquet. Repeatable.
+2>          --job <jobDir>             Read the job's inputs and the tables of
+2>                                     its last run by name.
+2>          --job-output <dir>         Where that job writes. Default:
+2>                                     <jobDir>/output
+2>          --execution-time <instant> The instant the job's templates resolve
+2>                                     against. Default: now
+2>          -f, --file <file>          Run the statements in <file>.
+2>          --format <format>          table (default), line, csv, tsv, json,
+2>                                     jsonl or markdown.
+2>          --max-rows <n>             Rows a table shows, the first and last
+2>                                     ones; 0 shows every row. Default: 40
+2>          --output <file>            Write the query's result to <file>
+2>                                     (.csv or .parquet) instead of printing it.
+2>          --spill                    Let sorts, aggregates and joins spill to
+2>                                     disk past their memory threshold.
+2>          --                         Read what follows as the SQL, even SQL
+2>                                     that begins with - or a -- comment.
+2> gui    Open the desktop GUI, optionally on a job directory.
+exit 2
+
+# A SQL argument that begins with -- reads as an option, as any argument
+# that begins with - does; -- alone says that what follows is the SQL.
+$ transformer query "-- a note
+SELECT 7 AS seven"
+2> transformer: unknown option '-- a note ...'; to give SQL that begins with -, put -- before it
+2>
+2> Usage:
+2>   transformer run <jobDir> [--output <dir>] [--execution-time <instant>]
+2>   transformer query [<sql>] [--table <name>=<path>]... [options]
+2>   transformer gui [jobDir]
+2>   transformer help
+2>
+2> run    Load the job directory and run every task. Exits 0 when all tasks
+2>        succeed, 1 when any task fails, fails a validation, or is skipped.
+2>          --output <dir>             Where outputs and job.json go. Templated,
+2>                                     e.g. /data/out/day={{ today }}.
+2>                                     Default: <jobDir>/output
+2>          --execution-time <instant> ISO-8601 instant the templates resolve
+2>                                     against, e.g. 2026-01-01T00:00:00Z.
+2>                                     Default: now
+2> query  Run SQL over files: the statements in <sql>, in --file, or on
+2>        standard input; with none of them on a terminal, open a shell.
+2>        Exits 0 when every statement runs, 1 at the first that fails.
+2>          --table <name>=<path>      A file, glob or directory SQL reads as
+2>                                     <name>: CSV or Parquet by extension, or a
+2>                                     job's output directory. Repeatable.
+2>          --option <name>.<key>=<v>  A read option of table <name>, as an
+2>                                     input's config.json takes it, or
+2>                                     format=csv|parquet. Repeatable.
+2>          --job <jobDir>             Read the job's inputs and the tables of
+2>                                     its last run by name.
+2>          --job-output <dir>         Where that job writes. Default:
+2>                                     <jobDir>/output
+2>          --execution-time <instant> The instant the job's templates resolve
+2>                                     against. Default: now
+2>          -f, --file <file>          Run the statements in <file>.
+2>          --format <format>          table (default), line, csv, tsv, json,
+2>                                     jsonl or markdown.
+2>          --max-rows <n>             Rows a table shows, the first and last
+2>                                     ones; 0 shows every row. Default: 40
+2>          --output <file>            Write the query's result to <file>
+2>                                     (.csv or .parquet) instead of printing it.
+2>          --spill                    Let sorts, aggregates and joins spill to
+2>                                     disk past their memory threshold.
+2>          --                         Read what follows as the SQL, even SQL
+2>                                     that begins with - or a -- comment.
+2> gui    Open the desktop GUI, optionally on a job directory.
+exit 2
+
+$ transformer query -- "-- a note
+SELECT 7 AS seven"
+1> ┌───────┐
+1> │ seven │
+1> │   INT │
+1> ├───────┤
+1> │     7 │
+1> └───────┘
+1> 1 row
+exit 0
+
+$ transformer query -- "SELECT 1" --format csv
+2> transformer: unexpected argument '--format'; query takes one SQL argument, in quotes
+2>
+2> Usage:
+2>   transformer run <jobDir> [--output <dir>] [--execution-time <instant>]
+2>   transformer query [<sql>] [--table <name>=<path>]... [options]
+2>   transformer gui [jobDir]
+2>   transformer help
+2>
+2> run    Load the job directory and run every task. Exits 0 when all tasks
+2>        succeed, 1 when any task fails, fails a validation, or is skipped.
+2>          --output <dir>             Where outputs and job.json go. Templated,
+2>                                     e.g. /data/out/day={{ today }}.
+2>                                     Default: <jobDir>/output
+2>          --execution-time <instant> ISO-8601 instant the templates resolve
+2>                                     against, e.g. 2026-01-01T00:00:00Z.
+2>                                     Default: now
+2> query  Run SQL over files: the statements in <sql>, in --file, or on
+2>        standard input; with none of them on a terminal, open a shell.
+2>        Exits 0 when every statement runs, 1 at the first that fails.
+2>          --table <name>=<path>      A file, glob or directory SQL reads as
+2>                                     <name>: CSV or Parquet by extension, or a
+2>                                     job's output directory. Repeatable.
+2>          --option <name>.<key>=<v>  A read option of table <name>, as an
+2>                                     input's config.json takes it, or
+2>                                     format=csv|parquet. Repeatable.
+2>          --job <jobDir>             Read the job's inputs and the tables of
+2>                                     its last run by name.
+2>          --job-output <dir>         Where that job writes. Default:
+2>                                     <jobDir>/output
+2>          --execution-time <instant> The instant the job's templates resolve
+2>                                     against. Default: now
+2>          -f, --file <file>          Run the statements in <file>.
+2>          --format <format>          table (default), line, csv, tsv, json,
+2>                                     jsonl or markdown.
+2>          --max-rows <n>             Rows a table shows, the first and last
+2>                                     ones; 0 shows every row. Default: 40
+2>          --output <file>            Write the query's result to <file>
+2>                                     (.csv or .parquet) instead of printing it.
+2>          --spill                    Let sorts, aggregates and joins spill to
+2>                                     disk past their memory threshold.
+2>          --                         Read what follows as the SQL, even SQL
+2>                                     that begins with - or a -- comment.
+2> gui    Open the desktop GUI, optionally on a job directory.
+exit 2

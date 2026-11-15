@@ -273,6 +273,7 @@ java -jar transformer.jar query \
 | `--max-rows <n>` | The rows a table shows, the first and last ones; 0 shows every row. Default: 40. |
 | `--output <file>` | Write the query's result to `<file>` (`.csv` or `.parquet`) instead of printing it. |
 | `--spill` | Let sorts, aggregates, `DISTINCT`, windows and joins spill to disk past their memory threshold, as a table's `"spill": "true"` does ([Limitations](#limitations)). |
+| `--` | Read what follows as the SQL. An argument that begins with `-` is read as an option, SQL that begins with a `--` comment or a sign among them, so put `--` before such SQL: `transformer query -- "-- totals by store ..."`. |
 
 - **Tables.** A table reads as a job's input does: CSV or Parquet by its path's
   extension, a directory whose files are all `.parquet` as Parquet, and CSV by

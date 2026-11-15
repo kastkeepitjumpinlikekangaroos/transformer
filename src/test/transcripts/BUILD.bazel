@@ -1,0 +1,12 @@
+# Transcripts of the program as a user starts it: a working directory's files,
+# then commands, each with what it prints on standard output and standard
+# error and its exit code. Held by
+# //src/test/scala/com/transformer/cli:transcript_test, which runs each command
+# as `java -jar` of the deploy jar, and written again by
+#   bazel run //src/test/scala/com/transformer/cli:transcripts -- --update
+# See docs/testing.md, "Transcripts".
+filegroup(
+    name = "transcripts",
+    srcs = glob(["*.txt"]),
+    visibility = ["//visibility:public"],
+)

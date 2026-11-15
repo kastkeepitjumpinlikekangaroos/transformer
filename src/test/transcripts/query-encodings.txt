@@ -1,0 +1,76 @@
+# A script, a job's SQL and its config files are UTF-8 text (plans/testing/24,
+# decision 2 (a)): a byte-order mark is skipped, and a byte that is not UTF-8
+# is refused, naming the file or standard input and the byte's offset, with
+# exit 1 and no stack trace.
+
+file latin1.sql
+| SELECT 'caf<0xE9>' AS s
+\ no newline at the end
+
+file bom.sql
+| <U+FEFF>SELECT 'caf<U+00E9>' AS s
+\ no newline at the end
+
+file reads.sql
+| SELECT 1 AS before;
+| .read latin1.sql
+| SELECT 2 AS never;
+
+file job/inputs/t/config.json
+| <U+FEFF>{"path": "t.csv"}
+
+file job/t.csv
+| a
+| 1
+
+file job/tables/out/main.sql
+| <U+FEFF>SELECT a FROM t
+
+file latin1job/inputs/t/config.json
+| {"path": "t.csv", "options": {"delimiter": "<0xA7>"}}
+
+file latin1job/t.csv
+| a
+| 1
+
+file latin1job/tables/out/main.sql
+| SELECT a FROM t
+
+$ transformer query --format csv -f bom.sql
+1> s
+1> café
+exit 0
+
+$ transformer query -f latin1.sql
+2> Error: latin1.sql is not UTF-8 text: the byte at offset 11, 0xE9, is no part of a UTF-8 character; save the file as UTF-8
+exit 1
+
+$ transformer query --format csv < bom.sql
+1> s
+1> café
+exit 0
+
+$ transformer query < latin1.sql
+2> Error: standard input is not UTF-8 text: the byte at offset 11, 0xE9, is no part of a UTF-8 character; save the file as UTF-8
+exit 1
+
+$ transformer query --format csv -f reads.sql
+1> before
+1> 1
+2> Error in the command on line 2: latin1.sql is not UTF-8 text: the byte at offset 11, 0xE9, is no part of a UTF-8 character; save the file as UTF-8
+exit 1
+
+$ transformer run job --output out --execution-time 2026-01-01T00:00:00Z
+1> Job:            $SCRATCH/job
+1> Execution time: 2026-01-01T00:00:00Z
+1> Inputs:         1
+1> Tables:         1
+1>
+1>   Succeeded        out                          rows=1  # ms
+1>
+1> Job SUCCEEDED (1 Succeeded)
+exit 0
+
+$ transformer run latin1job --output out2 --execution-time 2026-01-01T00:00:00Z
+2> Could not load job latin1job: input 't' (config.json): $SCRATCH/latin1job/inputs/t/config.json is not UTF-8 text: the byte at offset 44, 0xA7, is no part of a UTF-8 character; save the file as UTF-8
+exit 1

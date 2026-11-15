@@ -209,6 +209,11 @@ class CliTest {
     assertEquals(Left("--output needs a value"), parse("query", "--output"))
     assertEquals(Left("--spill given twice"), parse("query", "--spill", "--spill"))
     assertEquals(Left("unknown option '--verbose'"), parse("query", "--verbose"))
+    // SQL that begins with -- reads as an option; the message says to put -- before it.
+    assertEquals(Left("unknown option '-- note ...'; to give SQL that begins with -, put -- before it"),
+      parse("query", "-- note\nSELECT 1"))
+    assertEquals(Left("unknown option '-1 AS x'; to give SQL that begins with -, put -- before it"),
+      parse("query", "-1 AS x"))
   }
 
   @Test def aQueryOverAFilePrintsATable(): Unit = {

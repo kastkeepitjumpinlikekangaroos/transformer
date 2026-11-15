@@ -96,6 +96,8 @@ object Cli {
       |                                    (.csv or .parquet) instead of printing it.
       |         --spill                    Let sorts, aggregates and joins spill to
       |                                    disk past their memory threshold.
+      |         --                         Read what follows as the SQL, even SQL
+      |                                    that begins with - or a -- comment.
       |gui    Open the desktop GUI, optionally on a job directory.
       |""".stripMargin
 
@@ -249,7 +251,7 @@ object Cli {
             case Nil => rest = Nil; Left(s"$name needs a value")
             case value :: more => rest = more; flag(name, value)
           }
-        case name :: _ if name.startsWith("-") => rest = Nil; Left(s"unknown option '$name'")
+        case name :: _ if name.startsWith("-") => rest = Nil; Left(unknownOption(name))
         case value :: more => rest = more; positional(value)
         case Nil => Right(())
       }
@@ -271,6 +273,17 @@ object Cli {
       spill = spill
     ))
   }
+
+  /** What an argument of `query` that begins with `-` and is no option is
+    * called: one holding white space is SQL that begins with a sign or a
+    * `--` comment, which `--` puts after it. */
+  private def unknownOption(arg: String): String =
+    if (!arg.exists(_.isWhitespace)) s"unknown option '$arg'"
+    else {
+      val lines = arg.linesIterator.toVector
+      val shown = if (lines.size > 1) lines.head + " ..." else arg
+      s"unknown option '$shown'; to give SQL that begins with -, put -- before it"
+    }
 
   /** Run `transformer query`: name its tables and job, then run its SQL, the
     * argument's, the file's, or, when standard input is no terminal, what it
