@@ -327,7 +327,8 @@ java -jar transformer.jar query \
     part file, nor a directory it made. CSV is written as one file only.
 - **Output.** A table heads each column with its name and type, puts numbers
   on the right, shows each value as the CSV writer writes it (NULL as `NULL`, a
-  control character as an escape) and cuts one longer than 40 columns short.
+  control character as an escape, in a column's name too) and cuts one longer
+  than 40 columns short.
   Past `--max-rows` it shows the first and the last rows and says how many it
   left out, and on a terminal the columns in the middle give way to its width.
   `EXPLAIN`'s plan prints as its lines. Every other format prints every row in

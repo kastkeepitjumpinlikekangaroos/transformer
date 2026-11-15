@@ -112,8 +112,9 @@ object ResultPrinter {
   /** Row `row` of `v` as the CSV writer writes it, or null for NULL. */
   private[cli] def text(v: ColumnVector, row: Int): String = if (v.isNull(row)) null else CsvValues.format(v, row)
 
-  /** `s` as a table, a line or a Markdown cell shows it: NULL for null, and a
-    * control character escaped, so a value holds one line. */
+  /** `s`, a value or a column's name, as a table, a line or a Markdown cell
+    * shows it: NULL for null, and a control character escaped, so a value
+    * holds one line. */
   private[cli] def shown(s: String): String = {
     if (s == null) return "NULL"
     if (!s.exists(c => Character.isISOControl(c))) return s
@@ -205,7 +206,8 @@ object ResultPrinter {
       total: Long, width: Option[Int], unicode: Boolean): Vector[String] = {
     val g = if (unicode) Unicode else Ascii
     def cut(s: String): String = fit(s, MaxCellWidth, g.ellipsis)
-    val names = columns.map(c => cut(c.name))
+    // A name, which a CSV header can give any characters, shows as a value does.
+    val names = columns.map(c => cut(shown(c.name)))
     val types = columns.map(c => cut(c.typeName))
     val rows = (head ++ tail).map(_.map(cut))
     val n = columns.size
@@ -293,7 +295,7 @@ object ResultPrinter {
   // ---------------------------------------------------------------------------
 
   private def line(out: PrintStream, schema: Schema, batches: Iterator[ColumnarBatch]): Unit = {
-    val names = schema.fieldNames
+    val names = schema.fieldNames.map(shown)
     val w = names.map(displayWidth).foldLeft(0)(math.max)
     var first = true
     batches.foreach { b =>

@@ -133,6 +133,25 @@ class ResultPrinterTest {
     assertEquals("plain", ResultPrinter.shown("plain"))
   }
 
+  /** A column's name, which a CSV header can give any characters, is shown
+    * as a value is: a line break or a tab in it escaped, so the table's
+    * header stays one line and its columns line up, and line mode's names
+    * one line each. Both printed the name as it is. */
+  @Test def aColumnsNameIsShownAsAValueIs(): Unit = {
+    val fields = Seq("a\nb" -> DataType.IntType, "c\td" -> DataType.IntType)
+    assertEquals(lines(
+      "+------+------+",
+      "| a\\nb | c\\td |",
+      "|  INT |  INT |",
+      "+------+------+",
+      "|    1 |    2 |",
+      "+------+------+",
+      "1 row"), printed(fields, Seq(Seq(1, 2)), OutputFormat.Table))
+    assertEquals(lines("a\\nb = 1", "c\\td = 2"), printed(fields, Seq(Seq(1, 2)), OutputFormat.Line))
+    assertEquals(lines("| a\\nb | c\\td |", "| ---: | ---: |", "|    1 |    2 |"),
+      printed(fields, Seq(Seq(1, 2)), OutputFormat.Markdown))
+  }
+
   // ---- the other formats ---------------------------------------------------------------
 
   private val typed = Seq("s" -> DataType.StringType, "i" -> DataType.IntType, "d" -> DataType.DoubleType,
