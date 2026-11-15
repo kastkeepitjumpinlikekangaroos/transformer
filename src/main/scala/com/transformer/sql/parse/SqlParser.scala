@@ -30,7 +30,8 @@ object SqlParser {
 
   /** Parse one statement, refusing text the statement JSqlParser returns
     * would leave out: a second statement after `;`
-    * ([[refuseTextAfterTheStatement]]), and a repeated `ORDER BY`, `LIMIT`,
+    * ([[refuseTextAfterTheStatement]]), a `//` it reads as a comment
+    * ([[refuseSlashComments]]), and a repeated `ORDER BY`, `LIMIT`,
     * `OFFSET` or `FETCH` ([[refuseLostTailClauses]]); and refusing a
     * statement too deep to walk: parentheses that do not balance or nest past
     * the limit, before JSqlParser sees them ([[refuseUnbalancedParentheses]]),
@@ -44,6 +45,7 @@ object SqlParser {
     // were left out of the count.
     val s = sql.stripTrailing()
     if (s.isBlank) throw new IllegalArgumentException("Empty SQL statement")
+    refuseSlashComments(s)
     refuseUnbalancedParentheses(s)
     val statement =
       try CCJSqlParserUtil.parse(s)
@@ -325,6 +327,31 @@ object SqlParser {
       TailClauses.foreach { case (kind, clause) =>
         if (written.getOrElse(kind, 0) > k.getOrElse(kind, 0)) throw writtenTwice(clause)
       }
+    }
+  }
+
+  /** A `//` the lexer reads as a comment to the end of its line, refused:
+    * JSqlParser takes one and standard SQL has none, and DuckDB divides by
+    * it, so `SELECT 7 // 2 AS a` answered 7 under the name `7`. A `//` in a
+    * string, a quoted name or another comment is that text. Text the lexer
+    * cannot read is left to the parser to report. */
+  private def refuseSlashComments(sql: String): Unit = {
+    val lexer = CCJSqlParserUtil.newParser(sql)
+    var t: Token = null
+    try t = lexer.getNextToken()
+    catch { case NonFatal(_) => return }
+    while (t != null) {
+      var comment = t.specialToken
+      while (comment != null) {
+        if (comment.image.startsWith("//")) throw new IllegalArgumentException(
+          s"SQL parse error: '//' at line ${comment.beginLine}, column ${comment.beginColumn} is not supported: the " +
+            "parser reads it as a comment to the end of its line, where DuckDB divides by it; write a comment as -- " +
+            "or /* */")
+        comment = comment.specialToken
+      }
+      t =
+        if (t.kind == CCJSqlParserConstants.EOF) null
+        else try lexer.getNextToken() catch { case NonFatal(_) => null }
     }
   }
 

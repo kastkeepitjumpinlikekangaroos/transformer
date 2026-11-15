@@ -164,6 +164,30 @@ SELECT a, COUNT() OVER (ORDER BY a) FROM t
 ----
 COUNT() needs an argument
 
+# JSqlParser's lexer reads `//` as a comment to the end of its line, which
+# standard SQL has not: `SELECT 7 // 2 AS a` answered 7 under the name `7`,
+# where DuckDB divides (its sparse_clustered_aggregation.test,
+# plans/testing/34).
+statement error
+SELECT 7 // 2 AS a
+----
+SQL parse error: '//' at line 1, column 10 is not supported: the parser reads it as a comment to the end of its line, where DuckDB divides by it; write a comment as -- or /* */
+
+statement error
+SELECT a, b // 2
+FROM t
+----
+'//' at line 1, column 13 is not supported
+
+statement ok
+CREATE VIEW v AS SELECT a /* // */ AS a, '//' AS s FROM t -- a comment // and more
+
+query IT rowsort
+SELECT a, s FROM v
+----
+1	//
+2	//
+
 # COUNT's star is `*` alone: a qualified star and DISTINCT * read as COUNT(*),
 # the table's padded rows counted and the DISTINCT dropped, and a table the
 # query does not have was not noticed (DuckDB's count_qualified_star.test,

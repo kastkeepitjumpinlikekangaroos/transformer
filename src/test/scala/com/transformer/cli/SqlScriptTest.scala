@@ -26,6 +26,9 @@ class SqlScriptTest {
     assertEquals(Seq("SELECT 'a;b' AS \"x;y\", `p;q` FROM t"), texts("SELECT 'a;b' AS \"x;y\", `p;q` FROM t;"))
     assertEquals(Seq("SELECT 'it''s; here' AS s"), texts("SELECT 'it''s; here' AS s;"))
     assertEquals(Seq("SELECT 1 -- a; comment\n+ 1", "SELECT 2 /* ; */"), texts("SELECT 1 -- a; comment\n+ 1;\nSELECT 2 /* ; */"))
+    // JSqlParser's lexer reads `//` as a comment to the end of the line too,
+    // which the engine refuses (plans/testing/34): a `;` after it ends nothing.
+    assertEquals(Seq("SELECT 7 // 2;\nSELECT 1", "SELECT '//' AS s"), texts("SELECT 7 // 2;\nSELECT 1;\nSELECT '//' AS s;"))
   }
 
   @Test def eachPieceKnowsTheLineItStartsOn(): Unit = {

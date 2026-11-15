@@ -4427,6 +4427,15 @@ Calcite's operator checks against the engine:
   counted every row. Both are refused, in an aggregate and in a window, naming
   what `COUNT(*)` and `COUNT(x)` count (`refused/messages.test`, which fails
   before the fix). CockroachDB's `count(kv.*)` record is held for it.
+- **`//` read as a comment — fixed.** JSqlParser's lexer reads `//` as a
+  comment to the end of its line, which standard SQL has not and README did
+  not say, so `SELECT 7 // 2 AS a` answered 7 under the name `7` and dropped
+  the alias, where DuckDB divides (`(i//64)%2` in its
+  `sparse_clustered_aggregation.test`) and Postgres has no such operator. A
+  `//` outside a string, a quoted name and a comment is refused, naming its
+  line and column (`SqlParser.refuseSlashComments`; `refused/messages.test`,
+  which fails before the fix), and `transformer query` reads one as the lexer
+  does when it cuts a script into statements, so a `;` after it ends nothing.
 - **A DOUBLE in a CAST to a DECIMAL printed as a DECIMAL — fixed.** The binder
   folds `'100'::DOUBLE` into a DOUBLE literal, and `PlanSql` printed it bare,
   `CAST(100.0 AS DECIMAL(2,0))`, where a number written in a CAST to a DECIMAL

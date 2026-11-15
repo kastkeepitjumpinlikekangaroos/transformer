@@ -48,7 +48,9 @@ object SqlScript {
         pieces += Piece(text.substring(i, end).trim, line, dot = true)
         i = end
         start = end
-      } else if (c == '-' && i + 1 < n && text.charAt(i + 1) == '-') {
+      } else if ((c == '-' || c == '/') && i + 1 < n && text.charAt(i + 1) == c) {
+        // `--`, and `//`, which JSqlParser's lexer reads as a comment too
+        // (and the engine refuses), each to the end of its line.
         while (i < n && text.charAt(i) != '\n') i += 1
       } else if (c == '/' && i + 1 < n && text.charAt(i + 1) == '*') {
         val close = text.indexOf("*/", i + 2)

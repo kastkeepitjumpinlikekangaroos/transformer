@@ -1603,7 +1603,8 @@ parameter, an array, `EXCEPT` and `INTERSECT`, a `VALUES` list and the rest.
 The complete list, with the reason for each, is
 [`UnsupportedClauses.scala`](src/main/scala/com/transformer/sql/plan/UnsupportedClauses.scala).
 Text the parser accepts and then leaves out of what the binder sees is refused
-too: a statement after `;`, a clause written twice, a join's missing or extra
+too: a `//`, which it reads as a comment to the end of the line (a comment is
+`--` or `/* */`; DuckDB divides by `//`), a statement after `;`, a clause written twice, a join's missing or extra
 `ON`, a CTE name defined twice (all above), a `NOT` the parser hangs on the
 left side of an operator, and a string literal where an alias goes (both
 below).
