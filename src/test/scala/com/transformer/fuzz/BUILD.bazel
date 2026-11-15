@@ -525,6 +525,28 @@ scala_junit_test(
     ],
 )
 
+# What `transformer query` prints, read back (plans/testing/32, W2): a DataGen
+# table with awkward strings and names in every format, CSV and TSV read by the
+# engine's CSV reader, JSON and JSON Lines by its JSON parser, a table and
+# Markdown lined up by display width with no line or direction control shown
+# as it is. Default budget part of `bazel test //...`.
+_PRINT_READ_BACK_DEPS = [
+    ":fuzz",
+    "//src/main/scala/com/transformer/cli",
+    "//src/main/scala/com/transformer/core",
+    "//src/main/scala/com/transformer/read/csv",
+    "@maven//:junit_junit",
+    # JLine's display widths, by which the printer lines a table up.
+    "@maven//:org_jline_jline",
+]
+
+scala_junit_test(
+    name = "print_read_back_fuzz_test",
+    srcs = ["PrintReadBackFuzzTest.scala"],
+    suffixes = ["Test"],
+    deps = _PRINT_READ_BACK_DEPS,
+)
+
 # Long-campaign variants. Tagged `fuzz` so the default `bazel test //...`
 # (--test_tag_filters=-perf,-fuzz) skips them; run on demand with a large budget,
 # e.g.:
@@ -892,6 +914,14 @@ scala_junit_test(
         "//src/main/scala/com/transformer/job",
         "@maven//:junit_junit",
     ],
+)
+
+scala_junit_test(
+    name = "print_read_back_fuzz_campaign",
+    srcs = ["PrintReadBackFuzzTest.scala"],
+    suffixes = ["Test"],
+    tags = ["fuzz"],
+    deps = _PRINT_READ_BACK_DEPS,
 )
 
 # This package's sources, in which the refusal ledger's test looks for the

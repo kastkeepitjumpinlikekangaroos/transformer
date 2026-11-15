@@ -133,6 +133,29 @@ class ResultPrinterTest {
     assertEquals("plain", ResultPrinter.shown("plain"))
   }
 
+  /** A line or paragraph separator and each bidirectional control show as
+    * an escape too, as a control character does (decision 1 (a)): raw, the
+    * separator could break the table's line and an override reverse the
+    * cells after it on a terminal. A character beside them, a zero-width
+    * joiner or a no-break space, shows as it is. */
+  @Test def aLineOrDirectionControlShowsAsAnEscape(): Unit = {
+    val escapes = Seq(0x2028, 0x2029, 0x61c, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067,
+      0x2068, 0x2069)
+    escapes.foreach { c =>
+      assertEquals("a\\u%04xb".formatLocal(java.util.Locale.ROOT, c), ResultPrinter.shown("a" + chars(c) + "b"))
+    }
+    assertEquals("a" + chars(0x200d) + "b" + chars(0xa0), ResultPrinter.shown("a" + chars(0x200d) + "b" + chars(0xa0)))
+    assertEquals(lines(
+      "+-----------------+",
+      "| s               |",
+      "| STRING          |",
+      "+-----------------+",
+      "| a\\u202eb\\u2028c |",
+      "+-----------------+",
+      "1 row"), printed(Seq("s" -> DataType.StringType), Seq(Seq("a" + chars(0x202e) + "b" + chars(0x2028) + "c")),
+      OutputFormat.Table))
+  }
+
   /** A column's name, which a CSV header can give any characters, is shown
     * as a value is: a line break or a tab in it escaped, so the table's
     * header stays one line and its columns line up, and line mode's names

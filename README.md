@@ -329,7 +329,12 @@ java -jar transformer.jar query \
 - **Output.** A table heads each column with its name and type, puts numbers
   on the right, shows each value as the CSV writer writes it (NULL as `NULL`, a
   control character as an escape, in a column's name too) and cuts one longer
-  than 40 columns short.
+  than 40 columns short. A line or paragraph separator (U+2028, U+2029) and
+  each bidirectional control, the marks (U+061C, U+200E, U+200F), the
+  embeddings and overrides (U+202A to U+202E) and the isolates (U+2066 to
+  U+2069), show as an escape too (`\u202e`): raw, one could break the table's
+  line or reverse the cells after it on a terminal. `line` and `markdown` show
+  a value the same way.
   Past `--max-rows` it shows the first and the last rows and says how many it
   left out, and on a terminal the columns in the middle give way to its width.
   `EXPLAIN`'s plan prints as its lines. Every other format prints every row in

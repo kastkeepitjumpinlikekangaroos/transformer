@@ -113,21 +113,33 @@ object ResultPrinter {
   private[cli] def text(v: ColumnVector, row: Int): String = if (v.isNull(row)) null else CsvValues.format(v, row)
 
   /** `s`, a value or a column's name, as a table, a line or a Markdown cell
-    * shows it: NULL for null, and a control character escaped, so a value
-    * holds one line. */
+    * shows it: NULL for null, and each character [[escaped]] written as an
+    * escape, so a value holds one line and changes the order of nothing
+    * around it. */
   private[cli] def shown(s: String): String = {
     if (s == null) return "NULL"
-    if (!s.exists(c => Character.isISOControl(c))) return s
+    if (!s.exists(escaped)) return s
     val sb = new java.lang.StringBuilder(s.length + 8)
     s.foreach {
       case '\n' => sb.append('\\').append('n')
       case '\r' => sb.append('\\').append('r')
       case '\t' => sb.append('\\').append('t')
-      case c if Character.isISOControl(c) => sb.append('\\').append('u').append("%04x".formatLocal(Locale.ROOT, c.toInt))
+      case c if escaped(c) => sb.append('\\').append('u').append("%04x".formatLocal(Locale.ROOT, c.toInt))
       case c => sb.append(c)
     }
     sb.toString
   }
+
+  /** Whether a table, a line and a Markdown cell show `c` as an escape: an
+    * ISO control character; a line or paragraph separator (U+2028, U+2029),
+    * which a terminal or an editor may break a line at; and each of
+    * Unicode's bidirectional controls, which reorder the text after them on
+    * a terminal, the table's bars included: the marks (U+061C, U+200E,
+    * U+200F), the embeddings and overrides (U+202A to U+202E) and the
+    * isolates (U+2066 to U+2069) (plans/testing/32, decision 1 (a)). */
+  private[cli] def escaped(c: Char): Boolean =
+    Character.isISOControl(c) || c == 0x2028 || c == 0x2029 || c == 0x61c || c == 0x200e || c == 0x200f ||
+      (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069)
 
   // ---------------------------------------------------------------------------
   // table

@@ -4369,6 +4369,35 @@ session from a real run and its windows on a headless platform:
   `checkLive`, a session fed each generated run's callbacks and held to a
   reopen of its output).
 
+## What the program's transcripts and its docs found (2026-11-15)
+
+[plans/testing/32](../plans/testing/32-product-transcripts-and-docs-as-tests.md)
+ran the program as a user starts it, a child JVM a command, and held what it
+prints (`cli:transcript_test`), printed every format of a generated table and
+read it back (`fuzz:print_read_back_fuzz_test`):
+
+- **A column's name broke a table's header — fixed.** A CSV header can give a
+  column any characters. A table's header and line mode printed a name as it
+  is, so a name holding a line break split the header across two lines and a
+  tab misaligned it; Markdown escaped it. A name now shows as a value does
+  (`ResultPrinterTest.aColumnsNameIsShownAsAValueIs`, which fails before the
+  fix).
+- **What a table shows as an escape.** A table, line mode and Markdown show a
+  value, and a column's name, as the CSV writer writes it, but for the
+  characters `ResultPrinter.escaped` names, which each print as an escape
+  (`\n`, `\r`, `\t`, else `\u` and four hex digits): the ISO control
+  characters; the line and paragraph separators U+2028 and U+2029, which a
+  terminal or an editor may break a line at; and Unicode's bidirectional
+  controls, the marks U+061C, U+200E and U+200F, the embeddings and overrides
+  U+202A to U+202E and the isolates U+2066 to U+2069, each of which reorders
+  the text after it on a terminal, the table's bars included (decision 1 (a),
+  taken while the user was away, 2026-11-10, not yet confirmed). Other
+  invisible characters (a zero-width joiner, U+FEFF, a no-break space) show as
+  they are: they take the columns JLine's width table gives them, and the
+  table lines up by those. CSV, TSV, JSON and JSON Lines write every character
+  as it is, as data. `print_read_back_fuzz_test` holds a table and Markdown to
+  one display width a line and to none of these characters raw.
+
 ## Keys the vim engine answers otherwise than Neovim
 
 The SQL editor's vim engine takes Neovim, with its defaults and

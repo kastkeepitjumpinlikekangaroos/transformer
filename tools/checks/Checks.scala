@@ -68,7 +68,8 @@ object Catalog {
   /** Every campaign target of the fuzz package, at a nightly count that
     * takes it about ten minutes alone on an 8-core machine (measured
     * 2026-11-10 at a tenth of the count or so, docs/testing.md "The opt-in
-    * checks"); `expr_parity` stops short of a day's block. */
+    * checks"); `expr_parity` and `print_read_back` stop short of a day's
+    * block. */
   val Campaigns: Vector[Check.Campaign] = Vector(
     campaign("expr_parity", "ExprParityFuzzTest", nightly = 900000),
     campaign("sort_parity", "SortParityFuzzTest", nightly = 120000),
@@ -90,7 +91,8 @@ object Catalog {
     campaign("sharded_dag_scheduler", "DagSchedulerFuzzTest", nightly = 24000),
     campaign("starved_dag_scheduler", "DagSchedulerFuzzTest", nightly = 24000),
     campaign("dag_crash", "DagCrashFuzzTest", nightly = 1300),
-    campaign("io_fault_loop", "IoFaultLoopFuzzTest", nightly = 2500))
+    campaign("io_fault_loop", "IoFaultLoopFuzzTest", nightly = 2500),
+    campaign("print_read_back", "PrintReadBackFuzzTest", nightly = 900000))
 
   private def campaign(name: String, cls: String, nightly: Int, timeoutSeconds: Int = 3600): Check.Campaign =
     Check.Campaign(name, s"$FuzzPackage:${name}_fuzz_campaign", s"com.transformer.fuzz.$cls#fuzz.*", nightly, timeoutSeconds)
