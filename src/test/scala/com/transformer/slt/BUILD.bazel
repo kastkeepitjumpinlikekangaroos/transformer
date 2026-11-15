@@ -27,19 +27,24 @@ scala_library(
     ],
 )
 
-# Every script under src/test/slt, each a JUnit case, each query under every
-# verification mode, each skipped record once in the baseline to check that
-# it still diverges as the rule its skip cites in docs/gotchas.md's ledger
-# says. Ten shards split the scripts between ten JVMs, a script a shard in
-# turn: at four, the slowest shard took from 110 to 173 s of its 300 in the
-# parallel suite on a quiet machine, 41 s alone (plans/testing/20, W5); eight
-# until plans/testing/27 added three modes, a fifth more runs a query. Part of
+# Every script under src/test/slt (but duckdb/, slt_duckdb_test's), each a
+# JUnit case, each query under every verification mode, each skipped record
+# once in the baseline to check that it still diverges as the rule its skip
+# cites in docs/gotchas.md's ledger says. Twelve shards split the scripts
+# between twelve JVMs, a script a shard in turn, in the order of their paths:
+# at four, the slowest shard took from 110 to 173 s of its 300 in the parallel
+# suite on a quiet machine, 41 s alone (plans/testing/20, W5); eight until
+# plans/testing/27 added three modes, a fifth more runs a query; ten until
+# plans/testing/34's scripts moved tpch.test (131 s under --config=batch1),
+# postgres/window.test and agreed/datetime.test into one shard, 258 s under
+# batch1 at a load of 55 and past its timeout under serial at 140, where at
+# twelve the slowest of the same run's scripts sum to 162 s. Part of
 # `bazel test //...`.
 scala_junit_test(
     name = "slt_test",
     srcs = ["SltTest.scala"],
     suffixes = ["Test"],
-    shard_count = 10,
+    shard_count = 12,
     data = [
         "//:docs/gotchas.md",
         "//src/test/slt:scripts",
