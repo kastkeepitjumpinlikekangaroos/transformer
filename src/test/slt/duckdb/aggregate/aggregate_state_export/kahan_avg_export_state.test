@@ -1,0 +1,39 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/aggregate/aggregate_state_export/kahan_avg_export_state.test at
+# tag v2.0.0, commit d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there
+# but for this header and the condition lines added before records, and the
+# twins after some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 3 records: 0 run as DuckDB answers them (0 queries, 0 errors both raise, 0
+# statements that make, fill or set); 1 skipped by a rule of the ledger in
+# docs/gotchas.md (refused-subquery 1); 2 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a clause or construct the engine refuses 2.
+
+# name: test/sql/aggregate/aggregate_state_export/kahan_avg_export_state.test
+# description: Test kahan avg export state
+# group: [aggregate_state_export]
+
+# Test that Kahan avg preserves precision in exported states combine operations, should fail if we miss the `err` value in the state export
+onlyif duckdb # needs a array
+statement ok
+CREATE TABLE kahan_context1 AS
+SELECT unnest([9007199254740992.0, 1.0, 1.0, 1.0, 1.0]) as val;
+
+onlyif duckdb # needs a array
+statement ok
+CREATE TABLE kahan_context2 AS
+SELECT unnest([9007199254740990.0, 2.0, 2.0, 2.0, 2.0]) as val;
+
+skipif transformer refused-subquery
+query R
+  SELECT
+      finalize(combine(
+          (SELECT favg(val) EXPORT_STATE FROM kahan_context1),
+          (SELECT favg(val) EXPORT_STATE FROM kahan_context2)
+      )) -
+      (SELECT favg(val) FROM (
+          SELECT val FROM kahan_context1 UNION ALL SELECT val FROM kahan_context2
+      ));
+----
+0

@@ -1,0 +1,207 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/aggregate/group/group_by_limits.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 40 records: 8 run as DuckDB answers them (2 queries, 0 errors both raise, 6
+# statements that make, fill or set); 32 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a clause or construct the engine refuses 16,
+# a type the engine has not 8, what a held statement makes 8.
+
+# name: test/sql/aggregate/group/group_by_limits.test
+# description: Test aggregates on numeric limits
+# group: [group]
+
+# TINYINT limits
+onlyif duckdb # needs a table of a type the engine has not
+statement ok
+CREATE TABLE t(t_k0 TINYINT);
+
+onlyif duckdb # needs what the engine refuses: no such table: t
+statement ok
+INSERT INTO t VALUES (-128), (127);
+
+onlyif duckdb # needs what a held statement makes
+query II
+SELECT t_k0, COUNT(*) FROM t GROUP BY t_k0 ORDER BY 1;
+----
+-128	 1
+127	1
+
+onlyif duckdb # needs what the engine refuses: no such table: t
+statement ok
+DROP TABLE t;
+
+# SMALLINT limits
+onlyif duckdb # needs a table of a type the engine has not
+statement ok
+CREATE TABLE t(t_k0 SMALLINT);
+
+onlyif duckdb # needs what the engine refuses: no such table: t
+statement ok
+INSERT INTO t VALUES (-32768), (32767);
+
+onlyif duckdb # needs what a held statement makes
+query II
+SELECT t_k0, COUNT(*) FROM t GROUP BY t_k0 ORDER BY 1;
+----
+-32768	 1
+32767	1
+
+onlyif duckdb # needs what the engine refuses: no such table: t
+statement ok
+DROP TABLE t;
+
+# INTEGER limits
+statement ok
+CREATE TABLE t(t_k0 INTEGER);
+
+statement ok
+INSERT INTO t VALUES (-2147483648), (2147483647);
+
+query II
+SELECT t_k0, COUNT(*) FROM t GROUP BY t_k0 ORDER BY 1;
+----
+-2147483648	 1
+2147483647	1
+
+statement ok
+DROP TABLE t;
+
+# BIGINT limits
+statement ok
+CREATE TABLE t(t_k0 BIGINT);
+
+statement ok
+INSERT INTO t VALUES (-9223372036854775808), (9223372036854775807);
+
+query II
+SELECT t_k0, COUNT(*) FROM t GROUP BY t_k0 ORDER BY 1;
+----
+-9223372036854775808	 1
+9223372036854775807	1
+
+statement ok
+DROP TABLE t;
+
+# HUGEINT limits
+onlyif duckdb # needs a table of a type the engine has not
+statement ok
+CREATE TABLE t(t_k0 HUGEINT);
+
+onlyif duckdb # needs what the engine refuses: no such table: t
+statement ok
+INSERT INTO t VALUES (-170141183460469231731687303715884105728), (170141183460469231731687303715884105727);
+
+onlyif duckdb # needs what a held statement makes
+query II
+SELECT t_k0, COUNT(*) FROM t GROUP BY t_k0 ORDER BY 1;
+----
+-170141183460469231731687303715884105728	 1
+170141183460469231731687303715884105727	1
+
+onlyif duckdb # needs what the engine refuses: no such table: t
+statement ok
+DROP TABLE t;
+
+# UTINYINT limits
+onlyif duckdb # needs a table of a type the engine has not
+statement ok
+CREATE TABLE t(t_k0 UTINYINT);
+
+onlyif duckdb # needs what the engine refuses: no such table: t
+statement ok
+INSERT INTO t VALUES (0), (255);
+
+onlyif duckdb # needs what a held statement makes
+query II
+SELECT t_k0, COUNT(*) FROM t GROUP BY t_k0 ORDER BY 1;
+----
+0	 1
+255	1
+
+onlyif duckdb # needs what the engine refuses: no such table: t
+statement ok
+DROP TABLE t;
+
+# USMALLINT limits
+onlyif duckdb # needs a table of a type the engine has not
+statement ok
+CREATE TABLE t(t_k0 USMALLINT);
+
+onlyif duckdb # needs what the engine refuses: no such table: t
+statement ok
+INSERT INTO t VALUES (0), (65535);
+
+onlyif duckdb # needs what a held statement makes
+query II
+SELECT t_k0, COUNT(*) FROM t GROUP BY t_k0 ORDER BY 1;
+----
+0	 1
+65535	1
+
+onlyif duckdb # needs what the engine refuses: no such table: t
+statement ok
+DROP TABLE t;
+
+# UINTEGER limits
+onlyif duckdb # needs a table of a type the engine has not
+statement ok
+CREATE TABLE t(t_k0 UINTEGER);
+
+onlyif duckdb # needs what the engine refuses: no such table: t
+statement ok
+INSERT INTO t VALUES (0), (4294967295);
+
+onlyif duckdb # needs what a held statement makes
+query II
+SELECT t_k0, COUNT(*) FROM t GROUP BY t_k0 ORDER BY 1;
+----
+0	 1
+4294967295	1
+
+onlyif duckdb # needs what the engine refuses: no such table: t
+statement ok
+DROP TABLE t;
+
+# UBIGINT limits
+onlyif duckdb # needs a table of a type the engine has not
+statement ok
+CREATE TABLE t(t_k0 UBIGINT);
+
+onlyif duckdb # needs what the engine refuses: no such table: t
+statement ok
+INSERT INTO t VALUES (0), (18446744073709551615);
+
+onlyif duckdb # needs what a held statement makes
+query II
+SELECT t_k0, COUNT(*) FROM t GROUP BY t_k0 ORDER BY 1;
+----
+0	 1
+18446744073709551615	1
+
+onlyif duckdb # needs what the engine refuses: no such table: t
+statement ok
+DROP TABLE t;
+
+# UHUGEINT limits
+onlyif duckdb # needs a table of a type the engine has not
+statement ok
+CREATE TABLE t(t_k0 UHUGEINT);
+
+onlyif duckdb # needs what the engine refuses: no such table: t
+statement ok
+INSERT INTO t VALUES (0), ('340282366920938463463374607431768211455'::UHUGEINT);
+
+onlyif duckdb # needs what a held statement makes
+query II
+SELECT t_k0, COUNT(*) FROM t GROUP BY t_k0 ORDER BY 1;
+----
+0	 1
+340282366920938463463374607431768211455	1
+
+onlyif duckdb # needs what the engine refuses: no such table: t
+statement ok
+DROP TABLE t;

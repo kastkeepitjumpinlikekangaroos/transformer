@@ -1,0 +1,31 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/aggregate/distinct/issue21002.test_slow (renamed, as a slow test
+# of DuckDB's) at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 3 records: 1 run as DuckDB answers them (0 queries, 0 errors both raise, 1
+# statement that make, fill or set); 1 skipped by a rule of the ledger in
+# docs/gotchas.md (refused-subquery 1); 1 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a clause or construct the engine refuses 1.
+
+# name: test/sql/aggregate/distinct/issue21002.test_slow
+# description: Issue #21002: Out Of Memory Error for "select distinct .. limit"
+# group: [distinct]
+
+require noforcestorage
+
+statement ok
+PRAGMA memory_limit='1GB'
+
+onlyif duckdb # needs a table function in FROM
+statement ok
+CREATE TABLE abc AS SELECT md5(random()::VARCHAR) AS n FROM range(100000000)
+
+skipif transformer refused-subquery
+query I
+SELECT COUNT(*) FROM (SELECT DISTINCT n FROM abc LIMIT 10)
+----
+10

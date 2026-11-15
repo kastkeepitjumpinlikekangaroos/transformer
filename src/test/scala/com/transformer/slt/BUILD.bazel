@@ -50,6 +50,27 @@ scala_junit_test(
     ],
 )
 
+# DuckDB's own scripts under src/test/slt/duckdb (plans/testing/34, W2), each
+# a JUnit case run as slt_test runs its scripts, under every verification
+# mode: a target of their own (SltTest.OwnTargets), as slt_test's shards are
+# past half their timeout under --config=serial. 202 scripts in 9 s on four
+# threads at a low load. Part of `bazel test //...`.
+scala_junit_test(
+    name = "slt_duckdb_test",
+    srcs = ["SltTest.scala"],
+    suffixes = ["Test"],
+    shard_count = 2,
+    jvm_flags = ["-Dslt.only=duckdb/"],
+    data = [
+        "//:docs/gotchas.md",
+        "//src/test/slt:scripts",
+    ],
+    deps = [
+        ":slt",
+        "@maven//:junit_junit",
+    ],
+)
+
 # `transformer query` cuts a script into statements where the parser would
 # (plans/testing/32, W3): every query of the corpora splits to itself, two of
 # them joined by a `;` to the two, and a comment, a string or a quoted name

@@ -26,7 +26,8 @@ import scala.jdk.CollectionConverters._
   * says other than Postgres printed fails the script.
   *
   * Set `SLT_FILTER` to a substring of a script's path to run only those
-  * scripts.
+  * scripts. A directory of [[SltTest.OwnTargets]] runs in its own target,
+  * which names it in the system property `slt.only`.
   */
 @RunWith(classOf[Parameterized])
 class SltTest(name: String, path: Path) {
@@ -81,6 +82,13 @@ object SltTest {
     * otherwise. */
   private val Root: Path = Paths.get("src/test/slt")
 
+  /** The directories whose scripts run in a target of their own, given them
+    * by the system property `slt.only` (a comma-separated list of path
+    * prefixes), and not in `slt_test`, whose shards are past half their
+    * timeout under the `serial` configuration: DuckDB's own scripts
+    * (`slt_duckdb_test`, plans/testing/34). */
+  val OwnTargets: Seq[String] = Seq("duckdb/")
+
   /** The ledger every script's conditions on transformer cite. */
   private lazy val ledger: Ledger = Ledger.load(Ledger.DefaultPath)
 
@@ -88,13 +96,18 @@ object SltTest {
   def scripts(): java.util.Collection[Array[AnyRef]] = {
     require(Files.isDirectory(Root), s"no scripts at ${Root.toAbsolutePath}")
     val filter = Option(System.getenv("SLT_FILTER")).filter(_.nonEmpty)
+    val only = Option(System.getProperty("slt.only")).filter(_.nonEmpty).map(_.split(",").toSeq)
+    def here(name: String): Boolean = only match {
+      case Some(prefixes) => prefixes.exists(name.startsWith)
+      case None => !OwnTargets.exists(name.startsWith)
+    }
     val walk = Files.walk(Root)
     val files =
       try walk.iterator.asScala.filter(_.toString.endsWith(".test")).toVector.sortBy(_.toString)
       finally walk.close()
     files
       .map(p => Root.relativize(p).toString.replace('\\', '/') -> p)
-      .filter { case (n, _) => filter.forall(n.contains) }
+      .filter { case (n, _) => here(n) && filter.forall(n.contains) }
       .map { case (n, p) => Array[AnyRef](n, p) }
       .asJava
   }

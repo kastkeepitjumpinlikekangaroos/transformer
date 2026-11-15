@@ -1,0 +1,116 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/overflow/test_overflow.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 18 records: 8 run as DuckDB answers them (2 queries, 2 errors both raise, 4
+# statements that make, fill or set); 10 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a type the engine has not 10.
+
+# name: test/sql/overflow/test_overflow.test
+# description: Test handling of overflows in basic types
+# group: [overflow]
+
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER);
+
+# insert too large value for domain should cause error
+statement error
+INSERT INTO test VALUES (-1099511627776, 3)
+----
+Conversion Error
+
+statement ok
+INSERT INTO test VALUES (11, 22), (12, 21), (14, 22)
+
+# Casting NULL should still work though
+query I
+SELECT ALL CAST ( - SUM ( DISTINCT - CAST ( NULL AS INTEGER ) ) AS INTEGER ) FROM test
+----
+NULL
+
+# proper upcasting of integer columns in AVG
+query IR
+SELECT b, AVG(a) FROM test GROUP BY b ORDER BY b;
+----
+21	12.000000
+22	12.500000
+
+# cast overflows
+onlyif duckdb # needs the type TINYINT
+statement error
+SELECT cast(200 AS TINYINT)
+----
+Conversion Error
+
+onlyif duckdb # needs the type TINYINT
+statement error
+SELECT cast(-129 AS TINYINT)
+----
+Conversion Error
+
+# addition overflow
+onlyif duckdb # needs the type TINYINT
+statement error
+SELECT cast(100 AS TINYINT) + cast(100 AS TINYINT)
+----
+Out of Range Error: Overflow
+
+# also with tables
+statement ok
+CREATE TABLE test2 (a INTEGER, b TINYINT);
+
+statement ok
+INSERT INTO test2 VALUES (200, 60), (12, 60), (14, 60)
+
+onlyif duckdb # needs the type TINYINT
+statement error
+SELECT cast(a AS TINYINT) FROM test2
+----
+Conversion Error
+
+onlyif duckdb # needs a column the engine leaves out, or a name DuckDB resolves and the engine does not
+query I
+SELECT SUM(b) FROM test2
+----
+180
+
+# subtraction
+onlyif duckdb # needs the type TINYINT
+statement error
+SELECT 100::TINYINT - -50::TINYINT
+----
+Out of Range Error: Overflow
+
+onlyif duckdb # needs the type TINYINT
+statement error
+SELECT 100::TINYINT * 2::TINYINT
+----
+Out of Range Error: Overflow
+
+# tables
+onlyif duckdb # needs the type TINYINT
+statement error
+SELECT 100::TINYINT + b::TINYINT FROM test2
+----
+Out of Range Error: Overflow
+
+onlyif duckdb # needs the type TINYINT
+statement error
+SELECT 100::TINYINT - -b::TINYINT FROM test2
+----
+Out of Range Error: Overflow
+
+onlyif duckdb # needs the type TINYINT
+statement error
+SELECT 100::TINYINT * b::TINYINT FROM test2
+----
+Out of Range Error: Overflow
+
+# more complex expressions
+statement error
+SELECT a + b FROM (SELECT cast(100 AS TINYINT) AS a, cast(100 AS TINYINT) AS b) tbl1
+----
+Out of Range Error: Overflow

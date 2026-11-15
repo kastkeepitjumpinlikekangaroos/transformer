@@ -1,0 +1,49 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/window/test_partition_flushing.test_slow (renamed, as a slow test
+# of DuckDB's) at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 4 records: 2 run as DuckDB answers them (0 queries, 0 errors both raise, 2
+# statements that make, fill or set); 1 skipped by a rule of the ledger in
+# docs/gotchas.md (refused-subquery 1); 1 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a clause or construct the engine refuses 1.
+
+# name: test/sql/window/test_partition_flushing.test_slow
+# description: Test chunk flushing under multithreaded partitioning
+# group: [window]
+
+statement ok
+CREATE  TABLE "data" ("Store" INTEGER, "Dept" INTEGER, "Date" DATE, "Weekly_Sales" DOUBLE, "IsHoliday" BOOLEAN);
+
+onlyif duckdb # needs a table function in FROM
+statement ok
+insert into data select * from read_csv_auto('test/sql/window/walmart.csv.gz');
+
+statement ok
+PRAGMA threads=4
+
+skipif transformer refused-subquery
+query II
+SELECT "Store", "Weekly_Sales"
+FROM (
+	SELECT "Store", "Date", "Weekly_Sales", ROW_NUMBER() OVER (
+		PARTITION BY "Store" ORDER BY "Date" DESC, "Dept"
+		) r
+	FROM data) w
+WHERE r = 1
+ORDER BY 1
+----
+1	27390.810000
+2	41615.240000
+3	11351.240000
+4	57046.290000
+5	12774.470000
+6	30579.350000
+7	10983.790000
+8	21737.930000
+9	20194.310000
+10	58409.830000
+11	23746.390000

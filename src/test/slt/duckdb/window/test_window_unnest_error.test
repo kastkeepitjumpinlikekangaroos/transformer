@@ -1,0 +1,69 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/window/test_window_unnest_error.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 8 records: 3 run as DuckDB answers them (0 queries, 2 errors both raise, 1
+# statement that make, fill or set); 5 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a clause or construct the engine refuses 5.
+
+# name: test/sql/window/test_window_unnest_error.test
+# description: Test window functions with UNNEST expressions
+# group: [window]
+
+statement ok
+CREATE TABLE tbl AS SELECT 42 AS i;
+
+# START_EXPR
+statement error
+SELECT SUM(i) OVER (ROWS BETWEEN UNNEST([1]) PRECEDING AND 1 FOLLOWING) FROM tbl;
+----
+UNNEST not supported here
+
+# END_EXPR
+statement error
+SELECT SUM(i) OVER (ROWS BETWEEN 1 PRECEDING AND UNNEST([1]) FOLLOWING) FROM tbl;
+----
+UNNEST not supported here
+
+# OFFSET_EXPR
+onlyif duckdb # needs VALUES in FROM
+statement error
+SELECT lead(c0, UNNEST([1])) OVER (ROWS BETWEEN 2 PRECEDING AND 4 PRECEDING)
+FROM (VALUES (1, 2)) a(c0);
+----
+UNNEST not supported here
+
+# FILTER_EXPR
+onlyif duckdb # needs FILTER (WHERE ...)
+statement error
+SELECT x, count(x) FILTER (WHERE x % 2 = UNNEST([2])) OVER (ORDER BY x ROWS BETWEEN 2 PRECEDING AND 2 FOLLOWING)
+FROM generate_series(0, 10) tbl(x);
+----
+UNNEST not supported here
+
+# DEFAULT_EXPR
+onlyif duckdb # needs VALUES in FROM
+statement error
+SELECT lead(c0, 0, UNNEST([1])) OVER (ROWS BETWEEN 2 PRECEDING AND 4 PRECEDING)
+FROM (VALUES (1, 2)) a(c0);
+----
+UNNEST not supported here
+
+# We allow UNNEST in subqueries.
+
+onlyif duckdb # needs what the engine refuses: PRECEDING offset must be a non-negative integer literal
+query I
+SELECT SUM(i) OVER (ROWS BETWEEN (SELECT UNNEST([1])) PRECEDING AND 1 FOLLOWING) FROM tbl;
+----
+42
+
+onlyif duckdb # needs VALUES in FROM
+query I
+SELECT lead(c0, (SELECT UNNEST([0])), (SELECT UNNEST([1]))) OVER (ROWS BETWEEN 2 PRECEDING AND 4 PRECEDING)
+FROM (VALUES (1, 2)) a(c0);
+----
+1
+

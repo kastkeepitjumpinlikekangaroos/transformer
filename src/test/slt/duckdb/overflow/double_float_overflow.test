@@ -1,0 +1,66 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/overflow/double_float_overflow.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 8 records: 7 run as DuckDB answers them (7 queries, 0 errors both raise, 0
+# statements that make, fill or set); 1 skipped by a rule of the ledger in
+# docs/gotchas.md (double-literal 1), each skip whose rule is no refusal
+# followed by its twin, the engine's own answer (1).
+
+# name: test/sql/overflow/double_float_overflow.test
+# description: Test handling of overflow doubles and floats;
+# group: [overflow]
+
+# this is tested extra because floats and doubles can represent inf and nan as well. And we 
+# want to make sure we still catch overflows for these functions
+
+query I
+SELECT 1e308::DOUBLE + 1e308::DOUBLE;
+----
+inf
+
+query I
+SELECT 0::DOUBLE - 1e308::DOUBLE - 1e308::DOUBLE;
+----
+-inf
+
+query I
+SELECT 1e308::DOUBLE * 1e308::DOUBLE;
+----
+inf
+
+query I
+SELECT 1e308::DOUBLE * 1e308::DOUBLE;
+----
+inf
+
+query I
+SELECT 1e308::DOUBLE / 0.1;
+----
+inf
+
+query I
+SELECT 2e38::FLOAT + 2e38::FLOAT;
+----
+inf
+
+query I
+SELECT 2e38::FLOAT * 2e38::FLOAT;
+----
+inf
+
+skipif transformer double-literal
+query I
+SELECT 2e38::FLOAT / 0.1;
+----
+inf
+
+onlyif transformer double-literal
+query R rowsort
+SELECT 2e38::FLOAT / 0.1;
+----
+1.9999999360571385e+39
+

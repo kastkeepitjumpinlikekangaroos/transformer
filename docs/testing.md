@@ -189,7 +189,8 @@ discovery rule).
 | `slt/statement_split_test` | `transformer query` cuts a script into statements where JSqlParser's lexer finds a `;` outside its quotes and comments with a token after it (plans/testing/32, W3; finding 5): every query of the slt corpora (14,331 of 135 scripts, 27 of them CockroachDB's `SET ...; SELECT ...`, which split to their two) splits as the lexer reads it; two single statements joined by a `;`, white space or a comment split to the two (2,000 seeds); and a query with a block comment, a line comment, or a string named by a quoted name, holding `;`, `--`, a block comment's opening, a quote or a backslash, drawn in at a boundary between its words, splits as the lexer reads it (2,000 seeds, nine in ten read by the lexer or the test fails). With `SqlScript.split`'s block comments read as text, both drawn properties fail at once (seeds 0 and 11). The lexer's place for a token is `absoluteBegin`, counted from 1 in UTF-16 units |
 | `slt/slt_passes_test` | Every script under `src/test/slt` under the baseline and the logical optimizer's passes run otherwise than together (`Modes.Passes`, plans/testing/29, W7): `join-order-only` (`JoinOrder` alone, whose remap of a `LogicalFilter` meets, with filter pushdown always before it, only a predicate above an outer join), and `no-filter-pushdown`, `no-join-order` and `no-projection-pushdown`, the three passes with each left out in turn, each run printing what the baseline printed (a refusal by the nested-loop guard of a join a partial optimizer left as written is no failure, as in `slt_test`'s partial modes); a target of its own, as `slt_test` was past half its timeout under load; four shards (26 to 28 s a shard at a load of 15, 134 scripts); with `JoinOrder` leaving a `LogicalFilter`'s columns where they were when it moves the tables under it, `join/order.test` (a cross product written first, under a WHERE reading the table it moves; plans/testing/29) fails `join-order-only` on two queries, where `slt_test`'s modes pass it, filter pushdown having moved the WHERE into the joins first; without the script the corpus passes that defect in every mode |
 | `slt/kernel_reach_test` | The slt corpus reaches every kernel family of `sql/plan/Kernels` (plans/testing/27, W2): the agreed scripts and this repo's own scripts of types, NULLs and conditionals (13 scripts) run in the baseline and the `literals-as-columns` mode alone, each passing, and each family's batches counted, the thinnest the hoisted IN set at 145 (floor 10); `slt_test` runs its scripts a shard at a time, whose scripts need not reach every family |
-| `slt/slt_test` | Every sqllogictest script under `src/test/slt` as a JUnit case ([SQL logic tests](#sql-logic-tests)), each query run under the baseline and seventeen verification modes (one-row batches, four partitions, empty partitions between, batches holding values at their types' edges under their NULL bits and past their rows with NULL bits past the rows in every other batch (`scrambled`, plans/testing/27), spill alone and over three partitions, metrics (each query's drained operators held to its rows by their names, `oracle/Counters`, plans/testing/29, W6), parquet files read back through pushdown, each table's columns reversed with NULL columns between, the logical optimizer off, each of its two pushdown passes alone (and in `slt_passes_test` `JoinOrder` alone and each of the three passes left out, plans/testing/29, W7), the query's plan printed as SQL by `PlanSql` and run in its place, which must bind back to the same plan, the optimized plan printed and run with the optimizer off, the plan with up to three subexpressions rewritten in forms that cannot change their values, printed and run, its rows compared as a multiset, and the plan with each literal a column of its value, `CASE WHEN TRUE THEN lit END`, which no kernel takes for a constant, run as it is (`literals-as-columns`, plans/testing/27, W2), its rows compared as a multiset, and the plan with each expression of a SELECT list that is no column or literal read a row at a time through a window's `LAG` at offset 0, which `WindowExec` evaluates with `Expr.eval`, run as it is (`row-path`, W3), its rows compared as a multiset) and held to the script's result: this repo's own scripts, one per area of SQL semantics (three-valued logic, integer overflow, float equality, decimals, ORDER BY, GROUP BY, window frames, CASE typing, joins, UNION, CTEs, and the binder's refusals with their words), golden plans under `plan/` (`EXPLAIN` records, run in the baseline alone), ports of PostgreSQL's `window`, `numeric`, `float8`, `case`, `boolean`, `select_having`, `select_implicit`, `int4`, `int8`, `numerology`, `expressions`, `select`, `float4`, `strings` and `date` regression tests under `postgres/` with Postgres's answers, each block of which is also derived again from Postgres's output beside it (`PgExpected`) and fails its script where it differs, Spark's SQL query tests under `spark/` with Spark's ANSI answers, CockroachDB's logic tests under `cockroach/` and DataFusion's sqllogictest files under `datafusion/` with each engine's answers, read in its format and dialect, eleven TPC-H queries under `tpch/` with RisingWave's answers, queries the fuzz generators drew under `agreed/` with the answers PostgreSQL and DuckDB agree on, and slices of SQLite's corpus under `sqlite/`. A record the engine answers otherwise by design carries `skipif transformer <id>`, the id of its rule in the [ledger](gotchas.md#answers-that-differ-from-other-engines-by-design), and still runs once, in the baseline, failing its script when it no longer diverges as the rule says; a skip whose rule is no refusal is followed by its twin, the engine's own answer under `onlyif transformer <id>`. Set `SLT_FILTER` to run some scripts. It found `GROUP BY ()` failing every spill. |
+| `slt/slt_test` | Every sqllogictest script under `src/test/slt` (but `duckdb/`, which `slt_duckdb_test` runs) as a JUnit case ([SQL logic tests](#sql-logic-tests)), each query run under the baseline and seventeen verification modes (one-row batches, four partitions, empty partitions between, batches holding values at their types' edges under their NULL bits and past their rows with NULL bits past the rows in every other batch (`scrambled`, plans/testing/27), spill alone and over three partitions, metrics (each query's drained operators held to its rows by their names, `oracle/Counters`, plans/testing/29, W6), parquet files read back through pushdown, each table's columns reversed with NULL columns between, the logical optimizer off, each of its two pushdown passes alone (and in `slt_passes_test` `JoinOrder` alone and each of the three passes left out, plans/testing/29, W7), the query's plan printed as SQL by `PlanSql` and run in its place, which must bind back to the same plan, the optimized plan printed and run with the optimizer off, the plan with up to three subexpressions rewritten in forms that cannot change their values, printed and run, its rows compared as a multiset, and the plan with each literal a column of its value, `CASE WHEN TRUE THEN lit END`, which no kernel takes for a constant, run as it is (`literals-as-columns`, plans/testing/27, W2), its rows compared as a multiset, and the plan with each expression of a SELECT list that is no column or literal read a row at a time through a window's `LAG` at offset 0, which `WindowExec` evaluates with `Expr.eval`, run as it is (`row-path`, W3), its rows compared as a multiset) and held to the script's result: this repo's own scripts, one per area of SQL semantics (three-valued logic, integer overflow, float equality, decimals, ORDER BY, GROUP BY, window frames, CASE typing, joins, UNION, CTEs, and the binder's refusals with their words), golden plans under `plan/` (`EXPLAIN` records, run in the baseline alone), ports of PostgreSQL's `window`, `numeric`, `float8`, `case`, `boolean`, `select_having`, `select_implicit`, `int4`, `int8`, `numerology`, `expressions`, `select`, `float4`, `strings` and `date` regression tests under `postgres/` with Postgres's answers, each block of which is also derived again from Postgres's output beside it (`PgExpected`) and fails its script where it differs, Spark's SQL query tests under `spark/` with Spark's ANSI answers, CockroachDB's logic tests under `cockroach/` and DataFusion's sqllogictest files under `datafusion/` with each engine's answers, read in its format and dialect, eleven TPC-H queries under `tpch/` with RisingWave's answers, queries the fuzz generators drew under `agreed/` with the answers PostgreSQL and DuckDB agree on, and slices of SQLite's corpus under `sqlite/`. A record the engine answers otherwise by design carries `skipif transformer <id>`, the id of its rule in the [ledger](gotchas.md#answers-that-differ-from-other-engines-by-design), and still runs once, in the baseline, failing its script when it no longer diverges as the rule says; a skip whose rule is no refusal is followed by its twin, the engine's own answer under `onlyif transformer <id>`. Set `SLT_FILTER` to run some scripts. It found `GROUP BY ()` failing every spill. |
+| `slt/slt_duckdb_test` | DuckDB's own scripts under `src/test/slt/duckdb/` ([SQL logic tests](#sql-logic-tests), "DuckDB's own scripts"; plans/testing/34, W2), each a JUnit case run as `slt_test` runs its scripts, under the baseline and every verification mode, in DuckDB's format and dialect: 202 files of `types/decimal`, `overflow`, `function/numeric`, `function/string`, `aggregate` and `window`, each record run with DuckDB's answer, skipped by a ledger rule with its twin, or held for DuckDB by what it needs or as a finding. A target of its own (`SltTest.OwnTargets`, the system property `slt.only`), as `slt_test`'s shards are past half their timeout under `serial`; two shards, 27 and 32 s in the slt package's parallel run at a load of 3 to 11. `slt_test` and `slt_passes_test` leave `duckdb/` to it. |
 | `slt/agreed_corpus_test` | The agreed corpus keeps its quotas ([SQL logic tests](#sql-logic-tests), "The agreed corpus"): each feature of `fuzz/AgreedGen.Feature` has scripts under `src/test/slt/agreed/`, named by the `# feature:` line each carries, holding at least its quota of records the engine runs with the references' answer (a query, or an error all three raise; not a skip, its twin or a statement that makes a table), and each script's header gives its seeds, the tool's commit, both references' versions and the normalization rules in force. A script cut to 218 of `window`'s 600 records fails it. ~0.7 s (plans/testing/14, W6) |
 | `slt/ledger_test` | The ledger of the engine's answers that differ from other engines' by design, the table under "Answers that differ from other engines by design" in `docs/gotchas.md`, which `slt_test` reads: a row it cannot read (a cell too many or too few, an id that is not lower-case words joined by `-`, a `refused-` rule with no refusal text or another rule with one, an id given twice) fails naming its line; against every script, each rule is cited by a skip or pinned, each row's pin script is one of this repo's own holding an `onlyif transformer <id>` record that is no twin, or, for a rule about files (`refused-parquet-...`, `csv-...`), a fixture manifest under `src/test/data` holding a file read or refused `by-design <id>`, and a port (`sqlite/`, `postgres/`, `spark/`, `cockroach/`, `datafusion/`, `tpch/`) holds the engine's answers only as the twins of its skips. Prints each script's skips by rule. |
 | `slt/pg_expected_test` | The checker that holds each Postgres port to Postgres's output (`PgExpected`, [SQL logic tests](#sql-logic-tests)): a copy of `postgres/boolean.test` with one answer edited fails naming the record's line, its source line and both values; one with a query made a `statement error` fails as an error Postgres never raised, one with a `statement error` made a query as a query Postgres refused, one with a row dropped from a rowsort block as a row count; a `.sql` file is cut as psql cuts it (two statements on a line, a `;` in a string, a dollar quote, an E string's `\'`, parentheses, a meta-command, `COPY ... FROM stdin` rows, `standard_conforming_strings` off) with the lines psql echoes; psql's aligned output is read (a cell over two lines, a last column's `+` that is a value's, `NOTICE`, `ERROR`, `\pset null`); and each value prints as each kind of column prints it. |
@@ -1235,6 +1236,61 @@ DataFusion reads an unconstrained `DECIMAL` as `DECIMAL(38,10)`, which each
 header says too, and an unsigned 64-bit column as the `DECIMAL(20,0)` that
 holds each of its values.
 
+**DuckDB's own scripts** (`src/test/slt/duckdb/`,
+[plans/testing/34](../plans/testing/34-more-outside-corpora.md), W2) are files
+of DuckDB's `test/sql/` at tag v2.0.0, commit `d54cbbe`, under the MIT License
+(`duckdb/LICENSE`, `duckdb/NOTICE`), from the six directories decision 1 (a)
+names, in their own directories here, a slow test of DuckDB's
+(`<name>.test_slow`) as `<name>_slow.test`, vendored as CockroachDB's are: as
+they are, with the lines that say what the engine does with each record, under
+a header counting them by kind. Read in DuckDB's format (above), they run in a
+target of their own, `slt_duckdb_test`, under every mode. Of the 456 files of
+the six directories the runner reads (30 more hold `load`, `unzip`,
+`include`, `test-env` or a `foreach` list it does not know, and are left out),
+202 hold at least one record the engine runs with DuckDB's answer or skips by
+a rule, and are here, 0.95 MB of the 1 MB the plan allowed; the 254 others hold
+only records held for DuckDB (1.6 MB in all, measured before vendoring). Of
+the 202 files' 3,841 records, counted as written (a loop's record once, a twin
+not at all):
+
+| directory | files | records | queries run | errors both raise | statements run | skipped by a rule | held for DuckDB | findings |
+|---|---|---|---|---|---|---|---|---|
+| `types/decimal` | 21 | 444 | 170 | 116 | 17 | 6 (1.4%) | 132 | 3 |
+| `overflow` | 6 | 156 | 31 | 29 | 17 | 2 (1.3%) | 76 | 1 |
+| `function/numeric` | 16 | 338 | 100 | 19 | 39 | 50 (14.8%) | 130 | 0 |
+| `function/string` | 22 | 508 | 212 | 16 | 45 | 5 (1.0%) | 223 | 7 |
+| `aggregate` | 90 | 1,513 | 201 | 63 | 313 | 81 (5.4%) | 854 | 1 |
+| `window` | 47 | 882 | 86 | 33 | 188 | 49 (5.6%) | 526 | 0 |
+
+The 193 skips are by nine rules the user decided (`refused-subquery` 134,
+`cast-truncates` 28, DuckDB rounding a fraction it casts to an integer,
+`math-domain-null` 17, where DuckDB raises an error or gives NaN or an
+infinity, `decimal-result-type` 5, a DECIMAL overflow DuckDB raises where the
+engine's result type gives way on its scale, `div-zero-null` 2,
+`double-literal` 2, `nulls-sort-low` 2, `refused-implicit-text` 2,
+`refused-except-intersect` 1), each skip whose rule is no refusal followed by
+its twin (56). The held records need, in all: a clause or construct the engine
+refuses 707 (a table function such as `range()`, `QUALIFY`, a subquery in
+`FROM`, `VALUES` in `FROM`, `FILTER`, a named `WINDOW`, `DISTINCT ON`, an
+array, a struct), syntax the parser does not read 353 (DuckDB's `::` after a
+parenthesis, `GROUPS` and `EXCLUDE` frames, its lambdas and its `//`), a
+function the engine has not 390, what a held statement makes 158, a type the
+engine has not 193 (`TINYINT`, `SMALLINT`, `HUGEINT`, the unsigned integers,
+`INTERVAL`, `BLOB`), a statement the runner does not carry out 55 (`PRAGMA`,
+`SET` of a setting that changes an answer, `CREATE MACRO`, `CREATE SEQUENCE`,
+`PREPARE`), and DuckDB's `EXPLAIN` or the order its plan gives rows a window
+does not order 79; 6 more differ by a rule but sit in a loop whose copies each
+answer their own way. An error DuckDB raises passes on any clean refusal of the
+engine's (decision 2 (a)), so an error the engine refuses only for what it lacks
+(a function, a construct, syntax, a type) is held as needing it, not counted as
+one both raise. 12 records are held as findings for the user
+([gotchas](gotchas.md#what-duckdbs-scripts-held-out-2026-11-15-held-for-the-user)).
+The files run in 9 s on four threads, every mode, at a low load, and
+`slt_duckdb_test`'s two shards take 27 and 32 s in the package's parallel run. Their audit found three defects of the engine's,
+each fixed in a commit of its own (`COUNT(t.*)` read as `COUNT(*)`, `//` read as
+a comment, a DOUBLE in a CAST to a DECIMAL printed as a DECIMAL; gotchas,
+"What the outside corpora of 2026-11-15 found").
+
 **TPC-H with answers** (`src/test/slt/tpch/`): RisingWave's tiny TPC-H tables
 (`create_tables.slt.part` and eight `insert_*.slt.part` files of its
 `e2e_test/tpch/`, about scale factor 0.001, 1.2 MB, included as they are) and,
@@ -1390,41 +1446,41 @@ script, as `FrontendFuzzTest`'s known defects fail it once they stop
 reproducing: `line 58: skipped as bool-text, but the engine now gives the
 record's answer, compared as BOOLEAN; remove the skip`. The corpus binary runs
 the same check and reports stale skips in a section of their own, and its
-report tallies the skips by rule. The scripts hold 1,720 skips:
+report tallies the skips by rule. The scripts hold 1,913 skips:
 
 | rule | skips | where |
 |---|---|---|
-| `refused-subquery` | 655 | `sqlite/`: `select1` 85, `evidence/in1` 74, `index/between_10_0` 40, `index/commute_10_0` 20, `index/in_10_0` 15, `index/view_10_1` 13, `evidence/in2` 1; `cockroach/`: `aggregate` 15, `inner-join` 14, `union` 11, `window` 11, `join` 10, `select` 8, `limit` 5, `distsql_agg` 4, `order_by` 4, `distinct` 3, `typing` 3, `postgresjoin` 2, and 1 each in `case_sensitive_names`, `sqllite`, `where` and `with`; `datafusion/` 313 |
-| `refused-except-intersect` | 168 | `sqlite/select4` 114, `cockroach/union` 33; `datafusion/` 21 |
+| `refused-subquery` | 789 | `sqlite/`: `select1` 85, `evidence/in1` 74, `index/between_10_0` 40, `index/commute_10_0` 20, `index/in_10_0` 15, `index/view_10_1` 13, `evidence/in2` 1; `cockroach/`: `aggregate` 15, `inner-join` 14, `union` 11, `window` 11, `join` 10, `select` 8, `limit` 5, `distsql_agg` 4, `order_by` 4, `distinct` 3, `typing` 3, `postgresjoin` 2, and 1 each in `case_sensitive_names`, `sqllite`, `where` and `with`; `datafusion/` 313; `duckdb/` 134 |
+| `refused-except-intersect` | 169 | `sqlite/select4` 114, `cockroach/union` 33; `datafusion/` 21; `duckdb/` 1 |
 | `refused-text-comparison` | 166 | `spark/type_coercion/`: `binary_comparison` 72, `in` 31, `decimal_precision` 24, `promote_strings` 22, `implicit_casts` 8, `boolean_equality` 4; `cockroach/`: `decimal` 3, `aggregate` 1; `datafusion/` 1 |
 | `refused-decimal-beside-float` | 98 | `spark/type_coercion/`: `decimal_precision` 80, `case_when`, `division`, `if` and `union` 4 each; `cockroach/aggregate` 2 |
 | `date-text-iso` | 84 | `postgres/date` |
-| `decimal-result-type` | 55 | `agreed/`: `decimal` 48, `order_limit` 2, `cte_union_distinct` 1; `postgres/numeric` 1, `tpch/tpch` 1; `datafusion/` 2 |
+| `decimal-result-type` | 60 | `agreed/`: `decimal` 48, `order_limit` 2, `cte_union_distinct` 1; `postgres/numeric` 1, `tpch/tpch` 1; `datafusion/` 2; `duckdb/` 5 |
+| `math-domain-null` | 52 | `postgres/`: `numeric` 18, `float8` 4; `datafusion/` 13; `duckdb/` 17 |
 | `refused-text-branch` | 51 | `spark/type_coercion/`: `case_when`, `if` and `union` 16 each; `cockroach/window` 2; `datafusion/` 1 |
 | `refused-text-arithmetic` | 48 | `sqlite/index/random_10_0` 15; `spark/type_coercion/`: `decimal_precision` 20, `division` 10, `promote_strings` 2; `datafusion/` 1 |
+| `cast-truncates` | 39 | `postgres/`: `numeric` 3, `float8` 2, `int4` 2, `int8` 2, `numerology` 2; `duckdb/` 28 |
 | `bigint-decimal` | 35 | `spark/type_coercion/`: `decimal_precision` 27, `case_when`, `division`, `if` and `union` 2 each |
-| `math-domain-null` | 35 | `postgres/`: `numeric` 18, `float8` 4; `datafusion/` 13 |
-| `div-zero-null` | 30 | `postgres/`: `int8` 4, `float8` 2, `numeric` 2, `case` 1, `float4` 1; `spark/decimal_arithmetic` 2; `datafusion/` 18 |
+| `div-zero-null` | 32 | `postgres/`: `int8` 4, `float8` 2, `numeric` 2, `case` 1, `float4` 1; `spark/decimal_arithmetic` 2; `datafusion/` 18; `duckdb/` 2 |
 | `int-text` | 28 | `postgres/`: `int4` 14, `int8` 14 |
 | `bool-text` | 26 | `postgres/boolean` 12; `spark/type_coercion/`: `promote_strings` 12, `in` 2 |
 | `refused-date-beside-timestamp` | 24 | `spark/type_coercion/`: `in` 4, `case_when`, `if` and `union` 2 each; `cockroach/`: `datetime` 11, `timestamp` 3 |
-| `nulls-sort-low` | 22 | `postgres/select`; `datafusion/` 13 |
+| `nulls-sort-low` | 24 | `postgres/select`; `datafusion/` 13; `duckdb/` 2 |
 | `no-timestamptz` | 20 | `cockroach/datetime`; `datafusion/` 1 |
 | `text-literal-typed` | 19 | `spark/type_coercion/`: `promote_strings` 16, `implicit_casts` 3 |
 | `window-constant-key` | 16 | `spark/type_coercion/window_frame` 15, `postgres/window` 1 |
+| `refused-implicit-text` | 16 | `spark/type_coercion/implicit_casts`; `datafusion/` 2; `duckdb/` 2 |
 | `division-keeps-type` | 15 | `spark/type_coercion/`: `promote_strings` 6, `division` 5, `implicit_casts` 1; `cockroach/typing` 3 |
 | `refused-implicit-number` | 15 | `spark/type_coercion/promote_strings` 7, `cockroach/aggregate` 5; `datafusion/` 3 |
 | `refused-parenthesized-join` | 15 | `cockroach/`: `join` 10, `postgresjoin` 2; `sqlite/random/aggregates_0` 1; `datafusion/` 2 |
-| `refused-implicit-text` | 14 | `spark/type_coercion/implicit_casts`; `datafusion/` 2 |
-| `cast-truncates` | 11 | `postgres/`: `numeric` 3, `float8` 2, `int4` 2, `int8` 2, `numerology` 2 |
 | `refused-hex-literal` | 11 | `postgres/numerology` 9, `sqlite/evidence/in1` 2 |
 | `double-text` | 10 | `postgres/`: `float4` 6, `float8` 4 |
 | `no-interval` | 10 | `cockroach/`: `datetime` 6, `aggregate` 2, `typing` 1, `window` 1 |
 | `refused-empty-in` | 9 | `sqlite/evidence/in2`; `datafusion/` 1 |
 | `names-ignore-case` | 5 | `cockroach/case_sensitive_names`; `datafusion/` 1 |
 | `no-bytes` | 5 | `cockroach/`: `vectorize_agg` 3, `aggregate` 2 |
+| `double-literal` | 5 | `postgres/numeric` 2, `spark/decimal_arithmetic` 1; `duckdb/` 2 |
 | `double-range` | 4 | `postgres/`: `float8` 3, `numeric` 1 |
-| `double-literal` | 3 | `postgres/numeric` 2, `spark/decimal_arithmetic` 1 |
 | `double-precision` | 3 | `postgres/numeric` 2, `agreed/outer_join` 1 |
 | `no-time` | 3 | `cockroach/datetime` |
 | `avg-sum-int` | 2 | `cockroach/window` |

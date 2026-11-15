@@ -1,0 +1,15 @@
+DuckDB's own tests
+
+The scripts under this directory are files of DuckDB's test/sql/ at tag
+v2.0.0, commit d54cbbe3df17e8e5ce68312f483b4155836112aa
+(https://github.com/duckdb/duckdb), from its six directories types/decimal,
+overflow, function/numeric, function/string, aggregate and window, in the same
+directories here, each as it is there but for its header and the condition
+lines added before its records (`skipif transformer <id>`, `onlyif duckdb #
+...`) and the twins after some of them; a slow test of DuckDB's,
+<name>.test_slow, is <name>_slow.test. A file is here where it runs at least
+one of DuckDB's answers, a query, an error both engines raise or a skip by a
+rule of the ledger in docs/gotchas.md (plans/testing/34, W2).
+
+Copyright 2018-2026 Stichting DuckDB Foundation, under the MIT License, whose
+text (DuckDB's LICENSE at the tag) is LICENSE beside this file.

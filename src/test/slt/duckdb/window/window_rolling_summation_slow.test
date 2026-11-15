@@ -1,0 +1,47 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/window/window_rolling_summation.test_slow (renamed, as a slow test
+# of DuckDB's) at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 2 records: 0 run as DuckDB answers them (0 queries, 0 errors both raise, 0
+# statements that make, fill or set); 1 skipped by a rule of the ledger in
+# docs/gotchas.md (refused-subquery 1); 1 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a clause or construct the engine refuses 1.
+
+# name: test/sql/window/window_rolling_summation.test_slow
+# description: Rolling summation (issue #965)
+# group: [window]
+
+onlyif duckdb # needs a table function in FROM
+statement ok
+create table temp as select * from range(0, 10000) temp(x);
+
+skipif transformer refused-subquery
+query TTTTT
+SELECT *,
+       expected=x_roll
+FROM
+  (SELECT x,
+          rowid,
+          CASE WHEN x=0 THEN 0
+          ELSE x*2-1
+          END AS expected,
+          SUM(x) OVER (ORDER BY rowid ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS x_roll
+   FROM temp) t1(x)
+WHERE x BETWEEN 892 AND 902
+ORDER BY x;
+----
+892	892	1783	1783	1
+893	893	1785	1785	1
+894	894	1787	1787	1
+895	895	1789	1789	1
+896	896	1791	1791	1
+897	897	1793	1793	1
+898	898	1795	1795	1
+899	899	1797	1797	1
+900	900	1799	1799	1
+901	901	1801	1801	1
+902	902	1803	1803	1

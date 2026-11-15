@@ -1,0 +1,75 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/function/numeric/decimal_mod.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 8 records: 4 run as DuckDB answers them (4 queries, 0 errors both raise, 0
+# statements that make, fill or set); 2 skipped by a rule of the ledger in
+# docs/gotchas.md (div-zero-null 1, double-literal 1), each skip whose rule
+# is no refusal followed by its twin, the engine's own answer (2); 2 held for
+# DuckDB, `onlyif duckdb # needs ...`, by what they need: a function the
+# engine has not 2.
+
+# name: test/sql/function/numeric/decimal_mod.test
+# description: Test decimal modulo
+# group: [numeric]
+
+query II
+SELECT 10 % 2.4, -10 % 2.4
+----
+0.4	-0.4
+
+query II
+SELECT 10.0 % 2.4, -10.0 % 2.4
+----
+0.4	-0.4
+
+# large decimals
+skipif transformer double-literal
+query I
+SELECT 12345678901111111 % 2.0;
+----
+1
+
+onlyif transformer double-literal
+query R rowsort
+SELECT 12345678901111111 % 2.0;
+----
+0.0
+
+query I
+select 12345678901234567890 % 123;
+----
+78
+
+# if the required width exceeds the maximum decimal width we fallback to double
+query I
+SELECT 10000000000000000000000000000000000001::DECIMAL(38,0) % 0.00000000000000000000000000000000004
+----
+0.0
+
+onlyif duckdb # needs the function typeof
+query II
+SELECT typeof(10.0 % 2.0), typeof(10.0 % 2.0 % 2.0 % 2.0)
+----
+DECIMAL(3,1)	DECIMAL(3,1)
+
+skipif transformer div-zero-null
+statement error
+SELECT 10.0 % 0.0
+----
+<REGEX>:.*Division by zero.*
+
+onlyif transformer div-zero-null
+query R rowsort
+SELECT 10.0 % 0.0
+----
+NULL
+
+onlyif duckdb # needs the function try
+query I
+SELECT TRY(10.0 % 0.0)
+----
+NULL

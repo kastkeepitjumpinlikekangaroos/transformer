@@ -1,0 +1,225 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/aggregate/aggregates/test_avg.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 32 records: 11 run as DuckDB answers them (4 queries, 3 errors both raise,
+# 4 statements that make, fill or set); 21 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: what a held statement makes 7, a clause or
+# construct the engine refuses 5, a type the engine has not 5, a function the
+# engine has not 2, a statement the runner does not carry out 1, syntax the
+# parser does not read 1.
+
+# name: test/sql/aggregate/aggregates/test_avg.test
+# description: Test AVG operator
+# group: [aggregates]
+
+# scalar average
+query RR
+SELECT AVG(3), AVG(NULL)
+----
+3
+NULL
+
+onlyif duckdb # needs the type SMALLINT
+query RR
+SELECT AVG(3::SMALLINT), AVG(NULL::SMALLINT)
+----
+3
+NULL
+
+query RR
+SELECT AVG(3::DOUBLE), AVG(NULL::DOUBLE)
+----
+3
+NULL
+
+# test average on sequence
+onlyif duckdb # needs a statement the runner does not carry out (CREATE SEQUENCE)
+statement ok
+CREATE SEQUENCE seq;
+
+onlyif duckdb # needs the function nextval
+query R
+SELECT AVG(nextval('seq'))
+----
+1
+
+onlyif duckdb # needs the function nextval
+query R
+SELECT AVG(nextval('seq'))
+----
+2
+
+statement ok
+CREATE TABLE integers(i INTEGER);
+
+statement ok
+INSERT INTO integers VALUES (1), (2), (3)
+
+query RRRR
+SELECT AVG(i), AVG(1), AVG(DISTINCT i), AVG(NULL) FROM integers
+----
+2
+1
+2
+NULL
+
+query R
+SELECT AVG(i) FROM integers WHERE i > 100
+----
+NULL
+
+# Intervals
+onlyif duckdb # needs a table of a type the engine has not
+statement ok
+CREATE TABLE intervals(itvl INTERVAL)
+
+onlyif duckdb # needs what the engine refuses: no such table: intervals
+statement ok
+INSERT INTO intervals VALUES 
+	('1 day'), 
+	('30 days'), 
+	('30 days'), 
+	('30 days'), 
+	('30 days')
+
+onlyif duckdb # needs what a held statement makes
+query II
+SELECT AVG(itvl), AVG(DISTINCT itvl) FROM intervals
+----
+24 days 04:48:00	15 days 12:00:00
+
+# The only test of AVG(INTERVAL) in the PG test suite...
+onlyif duckdb # needs a table of a type the engine has not
+statement ok
+CREATE TABLE interval_tbl (f1 interval);
+
+onlyif duckdb # needs what the engine refuses: no such table: interval_tbl
+statement ok
+INSERT INTO interval_tbl (f1) VALUES 
+	('@ 1 minute'),
+	('@ 5 hour'),
+	('@ 10 day'),
+	('@ 34 year'),
+	('@ 3 months'),
+	('@ 14 seconds ago'),
+	('1 day 2 hours 3 minutes 4 seconds'),
+	('6 years'),
+	('5 months'),
+	('5 months 12 hours');
+
+onlyif duckdb # needs what a held statement makes
+query I
+select avg(f1) from interval_tbl;
+----
+4 years 1 month 10 days 04:18:23
+
+# invalid use of average
+statement error
+SELECT AVG()
+----
+
+statement error
+SELECT AVG(1, 2, 3)
+----
+
+statement error
+SELECT AVG(AVG(1))
+----
+
+# empty average
+statement ok
+CREATE TABLE vals(i INTEGER, j DOUBLE, k HUGEINT);
+
+statement ok
+INSERT INTO vals VALUES (NULL, NULL, NULL)
+
+onlyif duckdb # needs a column the engine leaves out, or a name DuckDB resolves and the engine does not
+query III
+SELECT AVG(i), AVG(j), AVG(k) FROM vals;
+----
+NULL	NULL	NULL
+
+# Temporal values
+onlyif duckdb # needs a table function in FROM
+statement ok
+CREATE OR REPLACE TABLE timestamps AS 
+	SELECT range AS ts
+	FROM range('2024-11-01'::DATE, '2024-12-01'::DATE, INTERVAL 1 DAY)
+
+onlyif duckdb # needs what a held statement makes
+query I
+SELECT AVG(ts::DATE) 
+FROM timestamps
+----
+2024-11-15 12:00:00
+
+onlyif duckdb # needs what a held statement makes
+query I
+SELECT AVG(ts) 
+FROM timestamps
+----
+2024-11-15 12:00:00
+
+onlyif duckdb # needs what a held statement makes
+query I
+SELECT AVG(ts::TIMESTAMPTZ) 
+FROM timestamps
+----
+2024-11-15 12:00:00+00
+
+onlyif duckdb # needs a table function in FROM
+statement ok
+CREATE OR REPLACE TABLE times AS 
+	SELECT range AS ts
+	FROM range('2024-11-01'::DATE, '2024-11-02'::DATE, INTERVAL 7 MINUTES)
+
+onlyif duckdb # needs what a held statement makes
+query I
+SELECT AVG(ts::TIME) 
+FROM times
+----
+11:57:30
+
+# TIMETZ - just average the normalised times
+onlyif duckdb # needs a table of a type the engine has not
+statement ok
+CREATE TABLE timetzs (ttz TIMETZ);
+
+onlyif duckdb # needs what the engine refuses: no such table: timetzs
+statement ok
+INSERT INTO timetzs VALUES
+	(NULL),
+	('00:00:00+1559'),
+	('00:00:00+1558'),
+	('02:30:00'),
+	('02:30:00+04'),
+	('02:30:00+04:30'),
+	('02:30:00+04:30:45'),
+	('16:15:03.123456'),
+	('02:30:00+1200'),
+	('02:30:00-1200'),
+	('24:00:00-1558'),
+	('24:00:00-1559'),
+;
+
+onlyif duckdb # needs what a held statement makes
+query I
+SELECT AVG(ttz) FROM timetzs;
+----
+14:44:56.193041+00
+
+# Exported empty states use the specialized finalizers
+onlyif duckdb # needs syntax the parser does not read
+query IIIII
+SELECT
+	FINALIZE(AVG(NULL::SMALLINT) EXPORT_STATE) IS NULL,
+	FINALIZE(AVG(NULL::DOUBLE) EXPORT_STATE) IS NULL,
+	FINALIZE(AVG(NULL::TIMESTAMP) EXPORT_STATE) IS NULL,
+	FINALIZE(AVG(NULL::INTERVAL) EXPORT_STATE) IS NULL,
+	FINALIZE(AVG(NULL::TIMETZ) EXPORT_STATE) IS NULL;
+----
+1	1	1	1	1

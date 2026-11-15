@@ -1,0 +1,262 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/types/decimal/decimal_try_cast.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 46 records: 23 run as DuckDB answers them (0 queries, 23 errors both raise,
+# 0 statements that make, fill or set); 23 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a clause or construct the engine refuses 23.
+
+# name: test/sql/types/decimal/decimal_try_cast.test
+# description: Test try_cast for decimal
+# group: [decimal]
+
+# smallint
+statement error
+SELECT CAST(1000 AS DECIMAL(3,0))
+----
+<REGEX>:Conversion Error.*Could not cast value.*
+
+statement error
+SELECT CAST(100 AS DECIMAL(2,0))
+----
+<REGEX>:Conversion Error.*Could not cast value.*
+
+statement error
+SELECT CAST('100' AS DECIMAL(2,0))
+----
+<REGEX>:Conversion Error.*Could not convert string.*
+
+statement error
+SELECT CAST('100'::DOUBLE AS DECIMAL(2,0))
+----
+<REGEX>:Conversion Error.*Could not cast value.*
+
+statement error
+SELECT CAST(100::DECIMAL(3,0) AS DECIMAL(2,0))
+----
+<REGEX>:Conversion Error.*Casting value.*failed.*
+
+statement error
+SELECT CAST(10000::DECIMAL(5,0) AS DECIMAL(2,0))
+----
+<REGEX>:Conversion Error.*Casting value.*failed.*
+
+statement error
+SELECT CAST(1000000000::DECIMAL(10,0) AS DECIMAL(2,0))
+----
+<REGEX>:Conversion Error.*Casting value.*failed.*
+
+statement error
+SELECT CAST(1000000000::DECIMAL(20,0) AS DECIMAL(2,0))
+----
+<REGEX>:Conversion Error.*Casting value.*failed.*
+
+onlyif duckdb # needs TRY_CAST
+query I
+SELECT TRY_CAST(1000 AS DECIMAL(3,0))
+----
+NULL
+
+onlyif duckdb # needs TRY_CAST
+query I
+SELECT TRY_CAST(100 AS DECIMAL(2,0))
+----
+NULL
+
+onlyif duckdb # needs TRY_CAST
+query I
+SELECT TRY_CAST('100' AS DECIMAL(2,0))
+----
+NULL
+
+onlyif duckdb # needs TRY_CAST
+query I
+SELECT TRY_CAST('100'::DOUBLE AS DECIMAL(2,0))
+----
+NULL
+
+onlyif duckdb # needs TRY_CAST
+query I
+SELECT TRY_CAST(100::DECIMAL(3,0) AS DECIMAL(2,0))
+----
+NULL
+
+onlyif duckdb # needs TRY_CAST
+query I
+SELECT TRY_CAST(10000::DECIMAL(5,0) AS DECIMAL(2,0))
+----
+NULL
+
+onlyif duckdb # needs TRY_CAST
+query I
+SELECT TRY_CAST(1000000000::DECIMAL(10,0) AS DECIMAL(2,0))
+----
+NULL
+
+onlyif duckdb # needs TRY_CAST
+query I
+SELECT TRY_CAST(1000000000::DECIMAL(20,0) AS DECIMAL(2,0))
+----
+NULL
+
+# integer
+statement error
+SELECT CAST(1000000 AS DECIMAL(5,0))
+----
+<REGEX>:Conversion Error.*Could not cast value.*
+
+statement error
+SELECT CAST('100000' AS DECIMAL(5,0))
+----
+<REGEX>:Conversion Error.*Could not convert string.*
+
+statement error
+SELECT CAST('100000'::DOUBLE AS DECIMAL(5,0))
+----
+<REGEX>:Conversion Error.*Could not cast value.*
+
+statement error
+SELECT CAST(100000::DECIMAL(6,0) AS DECIMAL(5,0))
+----
+<REGEX>:Conversion Error.*Casting value.*failed.*
+
+statement error
+SELECT CAST(1000000000::DECIMAL(10,0) AS DECIMAL(2,0))
+----
+<REGEX>:Conversion Error.*Casting value.*failed.*
+
+statement error
+SELECT CAST(1000000000::DECIMAL(20,0) AS DECIMAL(5,0))
+----
+<REGEX>:Conversion Error.*Casting value.*failed.*
+
+onlyif duckdb # needs TRY_CAST
+query I
+SELECT TRY_CAST(1000000 AS DECIMAL(5,0))
+----
+NULL
+
+onlyif duckdb # needs TRY_CAST
+query I
+SELECT TRY_CAST('100000' AS DECIMAL(5,0))
+----
+NULL
+
+onlyif duckdb # needs TRY_CAST
+query I
+SELECT TRY_CAST('100000'::DOUBLE AS DECIMAL(5,0))
+----
+NULL
+
+onlyif duckdb # needs TRY_CAST
+query I
+SELECT TRY_CAST(100000::DECIMAL(6,0) AS DECIMAL(5,0))
+----
+NULL
+
+onlyif duckdb # needs TRY_CAST
+query I
+SELECT TRY_CAST(1000000000::DECIMAL(10,0) AS DECIMAL(2,0))
+----
+NULL
+
+onlyif duckdb # needs TRY_CAST
+query I
+SELECT TRY_CAST(1000000000::DECIMAL(20,0) AS DECIMAL(5,0))
+----
+NULL
+
+# bigint
+statement error
+SELECT CAST(10000000000 AS DECIMAL(10,0))
+----
+
+statement error
+SELECT CAST('10000000000' AS DECIMAL(10,0))
+----
+
+statement error
+SELECT CAST('10000000000'::DOUBLE AS DECIMAL(10,0))
+----
+
+statement error
+SELECT CAST(10000000000::DECIMAL(11,0) AS DECIMAL(10,0))
+----
+
+statement error
+SELECT CAST(10000000000::DECIMAL(20,0) AS DECIMAL(10,0))
+----
+
+onlyif duckdb # needs TRY_CAST
+query I
+SELECT TRY_CAST(10000000000 AS DECIMAL(10,0))
+----
+NULL
+
+onlyif duckdb # needs TRY_CAST
+query I
+SELECT TRY_CAST('10000000000' AS DECIMAL(10,0))
+----
+NULL
+
+onlyif duckdb # needs TRY_CAST
+query I
+SELECT TRY_CAST('10000000000'::DOUBLE AS DECIMAL(10,0))
+----
+NULL
+
+onlyif duckdb # needs TRY_CAST
+query I
+SELECT TRY_CAST(10000000000::DECIMAL(11,0) AS DECIMAL(10,0))
+----
+NULL
+
+onlyif duckdb # needs TRY_CAST
+query I
+SELECT TRY_CAST(10000000000::DECIMAL(20,0) AS DECIMAL(10,0))
+----
+NULL
+
+# hugeint
+statement error
+SELECT CAST(100000000000000000000 AS DECIMAL(20,0))
+----
+
+statement error
+SELECT CAST('100000000000000000000' AS DECIMAL(20,0))
+----
+
+statement error
+SELECT CAST('100000000000000000000'::DOUBLE AS DECIMAL(20,0))
+----
+
+statement error
+SELECT CAST(100000000000000000000::DECIMAL(20,0) AS DECIMAL(20,0))
+----
+
+onlyif duckdb # needs TRY_CAST
+query I
+SELECT TRY_CAST(100000000000000000000 AS DECIMAL(20,0))
+----
+NULL
+
+onlyif duckdb # needs TRY_CAST
+query I
+SELECT TRY_CAST('100000000000000000000' AS DECIMAL(20,0))
+----
+NULL
+
+onlyif duckdb # needs TRY_CAST
+query I
+SELECT TRY_CAST('100000000000000000000'::DOUBLE AS DECIMAL(20,0))
+----
+NULL
+
+onlyif duckdb # needs TRY_CAST
+query I
+SELECT TRY_CAST(100000000000000000000::DECIMAL(25,0) AS DECIMAL(20,0))
+----
+NULL

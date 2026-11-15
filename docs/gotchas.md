@@ -4446,6 +4446,36 @@ Calcite's operator checks against the engine:
   (`PlanSqlTest.aDoubleInACastToADecimalStaysADouble`, which fails before the
   fix).
 
+## What DuckDB's scripts held out (2026-11-15, held for the user)
+
+[plans/testing/34](../plans/testing/34-more-outside-corpora.md) vendored
+DuckDB's scripts of six directories under `src/test/slt/duckdb/`. Twelve of
+their records answer otherwise than DuckDB with no rule of the ledger saying
+why, and are held, `onlyif duckdb # held: ...`, each still run once to check
+that it differs; none is settled by changing the engine (decision 4):
+
+- **K1. A FLOAT times an INT is a DOUBLE** (1, `overflow/test_numeric_overflow.test`):
+  `SELECT 2e38::REAL*2` is DuckDB's FLOAT `inf`, past a FLOAT's range, and here
+  the DOUBLE 3.999999872114277E38: an INT or BIGINT beside a FLOAT meets it as a
+  DOUBLE (plans/testing/10's decision 2, taken while the user was away and not
+  confirmed, so no ledger rule cites it).
+- **K2. A DECIMAL with no integer digits as text** (1,
+  `types/decimal/test_decimal.test`): `'0.1'::DECIMAL(3, 3)::VARCHAR` is
+  DuckDB's `.100` and the engine's `0.100`, as Postgres writes it.
+- **K3. A DECIMAL's text whose exponent is far below its scale** (2,
+  `types/decimal/decimal_exponent.test`): `'1e-9999999999'::DECIMAL` is refused
+  by DuckDB and rounds to `0.000` here, the text read by its digits and
+  exponent (plans/testing/24) and rounded to the type's scale as any other.
+- **K4. `CONCAT()` of no argument** (1, `function/string/test_concat.test`):
+  the empty string here, refused by DuckDB and by Postgres; Spark gives the
+  empty string too.
+- **K5. `CORR` of one row** (1, `aggregate/aggregates/test_corr.test`):
+  `corr(1,1)` is NULL here and DuckDB's NaN.
+- **D3 of plans/testing/12, `CONCAT` of a NULL** (6,
+  `function/string/test_concat.test` and `test_concat_function.test`): NULL
+  here, where DuckDB skips the argument (`CONCAT('hello', ' ', NULL)` is
+  `hello `), as the agreed corpus's references and DataFusion do.
+
 ## Keys the vim engine answers otherwise than Neovim
 
 The SQL editor's vim engine takes Neovim, with its defaults and

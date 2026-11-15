@@ -1,0 +1,28 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/function/string/suffix_large_string.test_slow (renamed, as a slow
+# test of DuckDB's) at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 2 records: 2 run as DuckDB answers them (2 queries, 0 errors both raise, 0
+# statements that make, fill or set).
+
+# name: test/sql/function/string/suffix_large_string.test_slow
+# group: [string]
+
+mode skip Test allocates 9GB and takes ~40 seconds on a release build
+
+# suffixes of 2^31 bytes or more used to overflow the comparison index
+query I
+SELECT suffix(repeat('a', 2147483648), repeat('b', 2147483648))
+----
+false
+
+query I
+SELECT suffix(repeat('a', 2147483648), repeat('a', 2147483648))
+----
+true
+
+mode unskip

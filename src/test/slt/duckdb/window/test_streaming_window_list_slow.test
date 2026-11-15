@@ -1,0 +1,32 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/window/test_streaming_window_list.test_slow (renamed, as a slow
+# test of DuckDB's) at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 2 records: 0 run as DuckDB answers them (0 queries, 0 errors both raise, 0
+# statements that make, fill or set); 1 skipped by a rule of the ledger in
+# docs/gotchas.md (refused-subquery 1); 1 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a clause or construct the engine refuses 1.
+
+# name: test/sql/window/test_streaming_window_list.test_slow
+# description: Streaming window with LIST aggregate
+# group: [window]
+
+onlyif duckdb # needs a table function in FROM
+statement ok
+select
+   list(row_number) over(rows between unbounded preceding and current row)
+from generate_series(5000) t(row_number);
+
+skipif transformer refused-subquery
+query IIII
+SELECT COUNT(*), SUM(LENGTH(list_aggr)), MIN(LENGTH(list_aggr)), MAX(LENGTH(list_aggr)) FROM (
+select
+   list(row_number) over(rows between unbounded preceding and current row)
+from generate_series(5000) t(row_number)
+) t(list_aggr)
+----
+5001	12507501	1	5001

@@ -1,0 +1,77 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/function/string/test_concat_function.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 10 records: 5 run as DuckDB answers them (3 queries, 0 errors both raise, 2
+# statements that make, fill or set); 5 held as findings for the user
+# (finding D3 of plans/testing/12 5), listed in plans/testing/34.
+
+# name: test/sql/function/string/test_concat_function.test
+# description: CONCAT test
+# group: [string]
+
+statement ok
+CREATE TABLE strings(a STRING, b STRING)
+
+statement ok
+INSERT INTO strings VALUES ('Hello', 'World'), ('HuLlD', NULL), ('MotörHead','RÄcks')
+
+query T
+select CONCAT(a, 'SUFFIX') FROM strings
+----
+HelloSUFFIX
+HuLlDSUFFIX
+MotörHeadSUFFIX
+
+onlyif duckdb # held: finding D3 of plans/testing/12, CONCAT of a NULL is NULL here, where DuckDB skips it
+query T
+select CONCAT('PREFIX', b) FROM strings
+----
+PREFIXWorld
+PREFIX
+PREFIXRÄcks
+
+onlyif duckdb # held: finding D3 of plans/testing/12, CONCAT of a NULL is NULL here, where DuckDB skips it
+query T
+select CONCAT(a, b) FROM strings
+----
+HelloWorld
+HuLlD
+MotörHeadRÄcks
+
+onlyif duckdb # held: finding D3 of plans/testing/12, CONCAT of a NULL is NULL here, where DuckDB skips it
+query T
+select CONCAT(a, b, 'SUFFIX') FROM strings
+----
+HelloWorldSUFFIX
+HuLlDSUFFIX
+MotörHeadRÄcksSUFFIX
+
+onlyif duckdb # held: finding D3 of plans/testing/12, CONCAT of a NULL is NULL here, where DuckDB skips it
+query T
+select CONCAT(a, b, a) FROM strings
+----
+HelloWorldHello
+HuLlDHuLlD
+MotörHeadRÄcksMotörHead
+
+query T
+select CONCAT('1', '2', '3', '4', '5', '6', '7', '8', '9', '0')
+----
+1234567890
+
+# concat a long string
+query TT
+select '1234567890' || '1234567890', '1234567890' || NULL
+----
+12345678901234567890	NULL
+
+onlyif duckdb # held: finding D3 of plans/testing/12, CONCAT of a NULL is NULL here, where DuckDB skips it
+query TT
+select CONCAT('1234567890', '1234567890'), CONCAT('1234567890', NULL)
+----
+12345678901234567890	1234567890
+

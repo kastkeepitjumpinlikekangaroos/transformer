@@ -31,8 +31,10 @@ import scala.jdk.CollectionConverters._
   * `--memory` prints the heap a script left live, after a collection, to
   * find a leak across scripts. `--keep-going` carries on past a statement
   * that fails, and `--problems <file>` writes each record that did not pass,
-  * with the engine's own answer, a JSON line each: how a file of CockroachDB's
-  * or DataFusion's is vendored. `--decimal p,s` (before `--dialect`) is the
+  * with the engine's own answer, a JSON line each (and each error of a DuckDB
+  * script that passed, with the engine's refusal, since DuckDB's words are not
+  * compared): how a file of CockroachDB's, DataFusion's or DuckDB's is
+  * vendored. `--decimal p,s` (before `--dialect`) is the
   * unconstrained DECIMAL of a script whose header does not say, for an audit
   * of a corpus as its upstream holds it.
   * `--complete` rewrites each script with the engine's results in its `----`
@@ -136,7 +138,8 @@ object Corpus {
             val seen = ProblemLog.seen.get
             w.synchronized {
               r.results.foreach { case RecordResult(rec, o) =>
-                if (o match { case _: Failed | _: Refused | _: Diverged | _: Stale => true; case _ => false })
+                val problem = o match { case _: Failed | _: Refused | _: Diverged | _: Stale => true; case _ => false }
+                if (problem || passedOnAnyRefusal(rec, o, dialect.format))
                   w.println(ProblemLog.json(r.file, rec, o, Option(seen.get(rec)), dialect.format))
               }
               w.flush()
@@ -160,6 +163,16 @@ object Corpus {
     report.foreach(p => writeReport(p, results, listRefusals))
     problemLog.foreach(_.close())
   }
+
+  /** Whether `rec` is an error of a DuckDB script that passed: DuckDB's words
+    * are not compared, so any clean refusal passes it, and `--problems`
+    * writes it with the engine's refusal, for the vendoring to hold one the
+    * engine refuses for what it lacks (a function, a construct, syntax). */
+  private def passedOnAnyRefusal(rec: Script.Record, o: Outcome, format: Script.Format): Boolean =
+    format == Script.Format.DuckDb && o == Passed && (rec match {
+      case s: Script.Statement => s.expectError
+      case _ => false
+    })
 
   /** The runner's audit for `--problems`: what the engine did with each
     * record, kept per thread's script, and `--keep-going`. */
@@ -188,8 +201,9 @@ object Corpus {
     }
 
     /** One problem record as a JSON line: where it is, what went wrong, its
-      * SQL, and the engine's own answer to it in the baseline (its error, or
-      * its column names, types and rows as the format prints them). */
+      * SQL, whether a DuckDB loop repeated it, and the engine's own answer to
+      * it in the baseline (its error, or its column names, types and rows as
+      * the format prints them). */
     def json(file: String, rec: Script.Record, o: Outcome,
         seen: Option[Either[Throwable, (com.transformer.core.Schema, Vector[Array[Any]])]], format: Script.Format): String = {
       val (kind, detail) = o match {
@@ -197,12 +211,14 @@ object Corpus {
         case Refused(m) => ("refused", m)
         case Diverged(m, d) => ("diverged", s"$m: $d")
         case Stale(_, d) => ("stale", d)
+        case Passed => ("passed", "")
         case other => ("other", other.toString)
       }
       val sql = Script.sqlOf(rec).getOrElse("")
-      val (stmt, expectError) = rec match {
-        case s: Script.Statement => (true, s.expectError)
-        case _ => (false, false)
+      val (stmt, expectError, looped) = rec match {
+        case s: Script.Statement => (true, s.expectError, s.looped)
+        case q: Script.Query => (false, false, q.looped)
+        case _ => (false, false, false)
       }
       val engine = seen match {
         case None => "null"
@@ -214,7 +230,7 @@ object Corpus {
           s"{\"names\":$names,\"types\":$types,\"rows\":$printed}"
       }
       s"{\"file\":${str(file)},\"line\":${rec.line},\"kind\":\"$kind\",\"detail\":${str(detail)},\"sql\":${str(sql)}," +
-        s"\"statement\":$stmt,\"expectError\":$expectError,\"engine\":$engine}"
+        s"\"statement\":$stmt,\"expectError\":$expectError,\"looped\":$looped,\"engine\":$engine}"
     }
   }
 

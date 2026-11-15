@@ -1,0 +1,224 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/types/decimal/test_decimal.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 35 records: 22 run as DuckDB answers them (17 queries, 5 errors both raise,
+# 0 statements that make, fill or set); 12 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: syntax the parser does not read 6, a clause
+# or construct the engine refuses 4, a function the engine has not 1, a type
+# the engine has not 1; 1 held as findings for the user (finding K2 1),
+# listed in plans/testing/34.
+
+# name: test/sql/types/decimal/test_decimal.test
+# description: Test basic decimals
+# group: [decimal]
+
+# default decimal type is (18,3)
+onlyif duckdb # needs the function typeof
+query I
+SELECT typeof('0.1'::DECIMAL);
+----
+DECIMAL(18,3)
+
+# test basic string conversions
+query II
+SELECT '0.1'::DECIMAL::VARCHAR, '922337203685478.758'::DECIMAL::VARCHAR;
+----
+0.100	922337203685478.758
+
+# negative values
+query II
+SELECT '-0.1'::DECIMAL::VARCHAR, '-922337203685478.758'::DECIMAL::VARCHAR;
+----
+-0.100	-922337203685478.758
+
+# some more difficult string conversions
+onlyif duckdb # needs what the engine refuses: Cannot cast '   7   ' to decimal(18,3)
+query III
+SELECT '   7   '::DECIMAL::VARCHAR, '9.'::DECIMAL::VARCHAR, '.1'::DECIMAL::VARCHAR;
+----
+7.000	9.000	0.100
+
+# trailing decimals get truncated
+query II
+SELECT '0.123456789'::DECIMAL::VARCHAR, '-0.123456789'::DECIMAL::VARCHAR;
+----
+0.123	-0.123
+
+# overflow in conversion
+statement error
+SELECT '9223372036854788.758'::DECIMAL;
+----
+<REGEX>:Conversion Error.*Could not convert string.*
+
+# trailing decimals with scale=0
+query I
+SELECT '0.1'::DECIMAL(3, 0)::VARCHAR;
+----
+0
+
+# default scale is 0
+query I
+SELECT '123.4'::DECIMAL(9)::VARCHAR;
+----
+123
+
+# scale = width also works
+onlyif duckdb # held: finding K2, DuckDB writes a DECIMAL with no integer digits without its 0 (.100) as text, where the engine writes 0.100
+query II
+SELECT '0.1'::DECIMAL(3, 3)::VARCHAR, '-0.1'::DECIMAL(3, 3)::VARCHAR;
+----
+.100	-.100
+
+# any value >= 1 becomes out of range, though
+statement error
+SELECT '1'::DECIMAL(3, 3)::VARCHAR;
+----
+<REGEX>:Conversion Error.*Could not convert string.*
+
+statement error
+SELECT '-1'::DECIMAL(3, 3)::VARCHAR;
+----
+<REGEX>:Conversion Error.*Could not convert string.*
+
+# repeat the same cast many times
+query I
+select '0.1'::decimal::decimal::decimal;
+----
+0.1
+
+# string casts of various decimal sizes
+query I
+select '123.4'::DECIMAL(4,1)::VARCHAR
+----
+123.4
+
+query I
+select '2.001'::DECIMAL(4,3)::VARCHAR
+----
+2.001
+
+query I
+select '123456.789'::DECIMAL(9,3)::VARCHAR
+----
+123456.789
+
+query I
+select '123456789'::DECIMAL(9,0)::VARCHAR
+----
+123456789
+
+query I
+select '123456789'::DECIMAL(18,3)::VARCHAR
+----
+123456789.000
+
+query I
+select '1701411834604692317316873037.1588410572'::DECIMAL(38,10)::VARCHAR
+----
+1701411834604692317316873037.1588410572
+
+query I
+select '0'::DECIMAL(38,10)::VARCHAR
+----
+0.0000000000
+
+query I
+select '0.00003'::DECIMAL(38,10)::VARCHAR
+----
+0.0000300000
+
+# Downcasting should round
+query I
+select CAST(33.846 AS DECIMAL(5,0)) d0;
+----
+34
+
+query I
+select CAST(-33.846 AS DECIMAL(5,0)) d0;
+----
+-34
+
+query I
+SELECT CAST(1234567890.1235 AS DECIMAL (13, 3));
+----
+1234567890.124
+
+# various error conditions
+# scale must be bigger than or equal to width
+statement error
+SELECT '0.1'::DECIMAL(3, 4);
+----
+<REGEX>:Binder Error.* DECIMAL type scale cannot be greater than width.*
+
+# cannot have string variable as scale
+onlyif duckdb # needs a type argument in a CAST, such as VARCHAR2(5)
+statement error
+SELECT '0.1'::DECIMAL('hello');
+----
+<REGEX>:Binder Error.*does not accept type parameters \(VARCHAR\).*
+
+# ...or negative numbers - these do not fit the UTINYINT width parameter, so no definition matches
+onlyif duckdb # needs syntax the parser does not read
+statement error
+SELECT '0.1'::DECIMAL((-17));
+----
+<REGEX>:Binder Error.*does not accept type parameters \(INTEGER\).*
+
+# width/scale out of range
+statement error
+SELECT '0.1'::DECIMAL(40);
+----
+<REGEX>:Binder Error.*DECIMAL type width must be between 1 and 38.*
+
+onlyif duckdb # needs syntax the parser does not read
+statement error
+SELECT '0.1'::DECIMAL(1, 2, 3);
+----
+<REGEX>:Binder Error.*does not accept type parameters \(INTEGER, INTEGER, INTEGER\).*
+
+onlyif duckdb # needs the type INTEGER
+statement error
+SELECT '1'::INTEGER(1000);
+----
+<REGEX>:Parser Error.*syntax error.*
+
+# non-integral type parameters
+onlyif duckdb # needs syntax the parser does not read
+statement error
+SELECT 1::DECIMAL(3.2);
+----
+<REGEX>:Binder Error.*does not accept type parameters \(DECIMAL\(2,1\)\).*
+
+onlyif duckdb # needs syntax the parser does not read
+statement error
+SELECT 1::DECIMAL(3.0);
+----
+<REGEX>:Binder Error.*does not accept type parameters \(DECIMAL\(2,1\)\).*
+
+onlyif duckdb # needs a type argument in a CAST, such as VARCHAR2(5)
+statement error
+SELECT 1::DECIMAL('32');
+----
+<REGEX>:Binder Error.*does not accept type parameters \(VARCHAR\).*
+
+onlyif duckdb # needs syntax the parser does not read
+statement error
+SELECT 1::DECIMAL(18, 2.5);
+----
+<REGEX>:Binder Error.*does not accept type parameters \(INTEGER, DECIMAL\(2,1\)\).*
+
+onlyif duckdb # needs a type argument in a CAST, such as VARCHAR2(5)
+statement error
+SELECT 1::DECIMAL(18, '2');
+----
+<REGEX>:Binder Error.*does not accept type parameters \(INTEGER, VARCHAR\).*
+
+onlyif duckdb # needs syntax the parser does not read
+statement error
+SELECT 1::DECIMAL(TRUE);
+----
+<REGEX>:Binder Error.*does not accept type parameters \(BOOLEAN\).*

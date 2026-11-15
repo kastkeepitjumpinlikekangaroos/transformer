@@ -1,0 +1,45 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/window/test_window_segment_tree_error.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 4 records: 3 run as DuckDB answers them (0 queries, 2 errors both raise, 1
+# statement that make, fill or set); 1 skipped by a rule of the ledger in
+# docs/gotchas.md (refused-subquery 1).
+
+# name: test/sql/window/test_window_segment_tree_error.test
+# description: An aggregate that throws while the segment tree is built in parallel fails the query
+# group: [window]
+
+statement ok
+SET threads=8;
+
+loop i 0 5
+
+statement error
+SELECT max(x) FROM (
+  SELECT sum(CASE WHEN i IN (5, 6) THEN 170141183460469231731687303715884105727::HUGEINT ELSE 0 END)
+         OVER (ORDER BY i ROWS BETWEEN 100 PRECEDING AND CURRENT ROW) x
+  FROM range(100000) r(i));
+----
+Overflow in HUGEINT addition
+
+statement error
+SELECT max(x) FROM (
+  SELECT avg(CASE WHEN i IN (5, 6) THEN INTERVAL '178000000 years' ELSE INTERVAL 0 days END)
+         OVER (ORDER BY i ROWS BETWEEN 100 PRECEDING AND CURRENT ROW) x
+  FROM range(100000) r(i));
+----
+Overflow
+
+endloop
+
+skipif transformer refused-subquery
+query I
+SELECT max(x) FROM (
+  SELECT sum(i) OVER (ORDER BY i ROWS BETWEEN 100 PRECEDING AND CURRENT ROW) x
+  FROM range(100000) r(i));
+----
+10094849

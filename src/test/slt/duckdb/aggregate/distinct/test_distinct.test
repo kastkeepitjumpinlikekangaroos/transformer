@@ -1,0 +1,79 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/aggregate/distinct/test_distinct.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 11 records: 9 run as DuckDB answers them (7 queries, 0 errors both raise, 2
+# statements that make, fill or set); 2 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a clause or construct the engine refuses 1,
+# what a held statement makes 1.
+
+# name: test/sql/aggregate/distinct/test_distinct.test
+# description: Test DISTINCT keyword
+# group: [distinct]
+
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO test VALUES (11, 22), (13, 22), (11, 21), (11, 22)
+
+query II
+SELECT DISTINCT a, b FROM test ORDER BY a, b
+----
+11	21
+11	22
+13	22
+
+query II
+SELECT DISTINCT test.a, b FROM test ORDER BY a, b
+----
+11	21
+11	22
+13	22
+
+query I
+SELECT DISTINCT a FROM test ORDER BY a
+----
+11
+13
+
+query I
+SELECT DISTINCT b FROM test ORDER BY b
+----
+21
+22
+
+query IR
+SELECT DISTINCT a, SUM(B) FROM test GROUP BY a ORDER BY a
+----
+11	65.000000
+13	22.000000
+
+query I
+SELECT DISTINCT MAX(b) FROM test GROUP BY a
+----
+22
+
+query I
+SELECT DISTINCT CASE WHEN a > 11 THEN 11 ELSE a END FROM test
+----
+11
+
+# Distinct LIST<VARCHAR> with NULL in a subsequent position (Issue #3056)
+onlyif duckdb # needs VALUES in FROM
+statement ok
+CREATE TABLE issue3056 AS (SELECT * FROM (VALUES
+	(['TGTA']),
+	(['CGGT']),
+	(['CCTC']),
+	(['TCTA']),
+	(['AGGG']),
+	(NULL))
+tbl(genes));
+
+onlyif duckdb # needs what a held statement makes
+statement ok
+SELECT DISTINCT genes FROM issue3056;

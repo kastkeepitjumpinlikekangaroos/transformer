@@ -1,0 +1,46 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/aggregate/aggregates/mode_tpch.test_slow (renamed, as a slow test
+# of DuckDB's) at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 5 records: 5 run as DuckDB answers them (4 queries, 0 errors both raise, 1
+# statement that make, fill or set).
+
+# name: test/sql/aggregate/aggregates/mode_tpch.test_slow
+# description: Test mode function with large data sets
+# group: [aggregates]
+
+require tpch
+
+statement ok
+CALL dbgen(sf=1);
+
+# Break ties by comment value.
+query II
+select l_returnflag, mode(l_comment ORDER BY l_comment) from lineitem where l_returnflag <> 'N' group by l_returnflag order by l_returnflag;
+----
+A	 furiously
+R	 carefully
+
+# run a windowed mode
+query I
+SELECT avg(strlen(padded_mode)) FROM
+(SELECT mode(l_comment) OVER (ORDER BY rowid ROWS BETWEEN 5 PRECEDING AND 5 FOLLOWING) AS padded_mode FROM lineitem)
+----
+26.4927
+
+# mode on nested types
+query III
+SELECT mode(l_shipdate), mode([l_shipdate]), mode({'i': l_shipdate}) from lineitem;
+----
+1997-06-01	[1997-06-01]	{'i': 1997-06-01}
+
+query IIII
+SELECT l_returnflag, mode(l_shipdate), mode([l_shipdate]), mode({'i': l_shipdate}) from lineitem group by l_returnflag order by l_returnflag
+----
+A	1995-03-24	[1995-03-24]	{'i': 1995-03-24}
+N	1997-06-01	[1997-06-01]	{'i': 1997-06-01}
+R	1994-08-23	[1994-08-23]	{'i': 1994-08-23}

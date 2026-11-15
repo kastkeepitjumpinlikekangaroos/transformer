@@ -1,0 +1,28 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/aggregate/aggregate_state_export/state_export_parquet.test at tag
+# v2.0.0, commit d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but
+# for this header and the condition lines added before records, and the twins
+# after some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 3 records: 3 run as DuckDB answers them (2 queries, 0 errors both raise, 1
+# statement that make, fill or set).
+
+# name: test/sql/aggregate/aggregate_state_export/state_export_parquet.test
+# description: Test state export to Parquet
+# group: [aggregate_state_export]
+
+require parquet
+
+statement ok
+COPY (SELECT SUM(42) EXPORT_STATE AS state) TO '{TEST_DIR}/exported_state.parquet';
+
+query I
+SELECT to_aggregate_state(state, 'sum', ['INTEGER']) FROM '{TEST_DIR}/exported_state.parquet'
+----
+42
+
+query I
+SELECT finalize(to_aggregate_state(state, 'sum', ['INTEGER'])) FROM '{TEST_DIR}/exported_state.parquet'
+----
+42

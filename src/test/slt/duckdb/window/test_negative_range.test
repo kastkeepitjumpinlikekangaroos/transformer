@@ -1,0 +1,70 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/window/test_negative_range.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 10 records: 10 run as DuckDB answers them (0 queries, 8 errors both raise,
+# 2 statements that make, fill or set).
+
+# name: test/sql/window/test_negative_range.test
+# description: Check that negative ranges trigger errors
+# group: [window]
+
+statement ok
+CREATE OR REPLACE TABLE issue10855(i INTEGER, v FLOAT);
+
+statement ok
+INSERT INTO issue10855 VALUES (0, 1), (1, 2), (2, 3),;
+
+# Ascending
+statement error
+SELECT i, v, sum(v) OVER (ORDER BY i RANGE BETWEEN 1 PRECEDING AND -1 FOLLOWING) 
+FROM issue10855
+----
+Out of Range Error: Invalid RANGE FOLLOWING value
+
+statement error
+SELECT i, v, sum(v) OVER (ORDER BY i RANGE BETWEEN -1 FOLLOWING AND 1 FOLLOWING) 
+FROM issue10855
+----
+Out of Range Error: Invalid RANGE FOLLOWING value
+
+statement error
+SELECT i, v, sum(v) OVER (ORDER BY i RANGE BETWEEN -1 PRECEDING AND 1 FOLLOWING) 
+FROM issue10855
+----
+Out of Range Error: Invalid RANGE PRECEDING value
+
+statement error
+SELECT i, v, sum(v) OVER (ORDER BY i RANGE BETWEEN 1 PRECEDING AND -1 PRECEDING) 
+FROM issue10855
+----
+Out of Range Error: Invalid RANGE PRECEDING value
+
+# Descending
+statement error
+SELECT i, v, sum(v) OVER (ORDER BY i DESC RANGE BETWEEN 1 PRECEDING AND -1 FOLLOWING) 
+FROM issue10855
+----
+Out of Range Error: Invalid RANGE FOLLOWING value
+
+statement error
+SELECT i, v, sum(v) OVER (ORDER BY i DESC RANGE BETWEEN -1 FOLLOWING AND 1 FOLLOWING) 
+FROM issue10855
+----
+Out of Range Error: Invalid RANGE FOLLOWING value
+
+statement error
+SELECT i, v, sum(v) OVER (ORDER BY i DESC RANGE BETWEEN -1 PRECEDING AND 1 FOLLOWING) 
+FROM issue10855
+----
+Out of Range Error: Invalid RANGE PRECEDING value
+
+statement error
+SELECT i, v, sum(v) OVER (ORDER BY i DESC RANGE BETWEEN 1 PRECEDING AND -1 PRECEDING) 
+FROM issue10855
+----
+Out of Range Error: Invalid RANGE PRECEDING value
+

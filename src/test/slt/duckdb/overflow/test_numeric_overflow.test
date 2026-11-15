@@ -1,0 +1,103 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/overflow/test_numeric_overflow.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 15 records: 8 run as DuckDB answers them (7 queries, 1 error both raise, 0
+# statements that make, fill or set); 6 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a clause or construct the engine refuses 6;
+# 1 held as findings for the user (finding K1 1), listed in plans/testing/34.
+
+# name: test/sql/overflow/test_numeric_overflow.test
+# description: Test handling of overflows in float/double
+# group: [overflow]
+
+onlyif duckdb # needs what the engine refuses: The number 1e1000 is too large for a DOUBLE, which holds at most 1.797
+query I
+SELECT 1e1000
+----
+inf
+
+# overflow on cast from double to real results in an error
+statement error
+SELECT 1e308::REAL
+----
+Conversion Error
+
+# except we can cast inf -> inf
+onlyif duckdb # needs what the engine refuses: The number 1e1000 is too large for a DOUBLE, which holds at most 1.797
+query I
+SELECT 1e1000::REAL
+----
+inf
+
+# test string casts
+onlyif duckdb # needs what the engine refuses: Cannot cast '1e1000' to double
+query I
+SELECT '1e1000'::DOUBLE
+----
+inf
+
+onlyif duckdb # needs what the engine refuses: Cannot cast '1e100' to float
+query I
+SELECT '1e100'::REAL
+----
+inf
+
+# overflow in SUM/AVG overflow
+onlyif duckdb # needs VALUES in FROM
+query I
+SELECT SUM(i) FROM (VALUES (1e308), (1e308)) tbl(i)
+----
+inf
+
+onlyif duckdb # needs VALUES in FROM
+query I
+SELECT AVG(i) FROM (VALUES (1e308), (1e308)) tbl(i)
+----
+inf
+
+# overflow in arithmetic as well
+query I
+SELECT 1e308+1e308
+----
+inf
+
+query I
+SELECT 1e308*2
+----
+inf
+
+query I
+SELECT -1e308-1e308
+----
+-inf
+
+query I
+SELECT 1e308/0.1
+----
+inf
+
+query I
+SELECT 2e38::REAL+2e38::REAL
+----
+inf
+
+onlyif duckdb # held: finding K1, a FLOAT times an INT is a DOUBLE here (plans/testing/10's decision 2, unconfirmed), where DuckDB keeps the FLOAT and overflows to inf
+query I
+SELECT 2e38::REAL*2
+----
+inf
+
+query I
+SELECT -2e38::REAL-2e38::REAL
+----
+-inf
+
+query I
+SELECT 2e38::REAL/0.1::REAL
+----
+inf
+

@@ -1,0 +1,31 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/aggregate/aggregates/test_bigint_avg.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 3 records: 1 run as DuckDB answers them (1 query, 0 errors both raise, 0
+# statements that make, fill or set); 2 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a clause or construct the engine refuses 1,
+# a type the engine has not 1.
+
+# name: test/sql/aggregate/aggregates/test_bigint_avg.test
+# description: Test AVG on integers with no exact float64 representation
+# group: [aggregates]
+
+onlyif duckdb # needs a table of a type the engine has not
+statement ok
+CREATE TABLE bigints(n HUGEINT);
+
+onlyif duckdb # needs what the engine refuses: no such table: bigints
+statement ok
+INSERT INTO bigints (n) VALUES ('9007199254740992'::HUGEINT), (1::HUGEINT), (0::HUGEINT);
+
+# this would give the wrong result with 'double' precision
+require longdouble
+
+query R
+SELECT AVG(n)::DOUBLE - '3002399751580331'::DOUBLE FROM bigints;
+----
+0

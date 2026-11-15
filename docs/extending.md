@@ -1052,6 +1052,25 @@ left, since a record held now changes what later ones read:
 longer diverges fails it as stale. Count what each file runs, skips by rule and
 holds by kind in its header.
 
+**Vendoring a file of DuckDB's.** The same way, at the tag `duckdb/NOTICE`
+names, into the directory of `src/test/slt/duckdb/` that mirrors its place under
+DuckDB's `test/sql/` (a `.test_slow` file as `<name>_slow.test`), and with
+`--dialect duckdb`. Two things differ. An error DuckDB raises passes on any
+clean refusal of the engine's (plans/testing/34, decision 2), so `--problems`
+also writes each such error that passed, with the engine's refusal: one the
+engine refuses only for what it lacks (`Unknown function`, a construct it does
+not support, syntax the parser does not read, a type, a table a held statement
+would have made) is held as needing that, `onlyif duckdb # needs ...`, not
+counted as an error both raise; and a held error record is not run to check its
+hold. A record inside a `loop` or `foreach` is one record for every copy, so it
+is held rather than skipped where a rule explains it (`onlyif duckdb # by
+design, <rule>: a loop repeats it`), its copies answering each their own way.
+A DuckDB float compares within 1%, as DuckDB's own runner compares it, so a
+block written loosely (`42.12345` for 42.1235) is DuckDB's answer, not a
+finding. Vendor a file only where it runs at least one of DuckDB's answers or
+skips one by a rule, and count it in the header as
+`types/decimal/test_decimal_ops.test`'s is.
+
 **Importing a Spark test file.** Spark's `SQLQueryTestSuite` files are ported
 by a converter rather than by hand, since one file can hold over a thousand
 records: `SparkImport` (`//src/test/scala/com/transformer/slt:spark_import`)

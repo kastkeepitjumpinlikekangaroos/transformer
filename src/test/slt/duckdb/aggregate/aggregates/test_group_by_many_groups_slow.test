@@ -1,0 +1,53 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/aggregate/aggregates/test_group_by_many_groups.test_slow (renamed,
+# as a slow test of DuckDB's) at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 3 records: 0 run as DuckDB answers them (0 queries, 0 errors both raise, 0
+# statements that make, fill or set); 2 skipped by a rule of the ledger in
+# docs/gotchas.md (refused-subquery 2); 1 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a clause or construct the engine refuses 1.
+
+# name: test/sql/aggregate/aggregates/test_group_by_many_groups.test_slow
+# description: Test GROUP BY with many groups
+# group: [aggregates]
+
+onlyif duckdb # needs a table function in FROM
+statement ok
+CREATE TABLE integers AS SELECT i, 1 AS j FROM range(0, 10000, 1) t1(i) UNION ALL SELECT i, 2 j FROM range(0, 10000, 1) t1(i);
+
+
+skipif transformer refused-subquery
+query RR
+SELECT SUM(i), SUM(sums) FROM (SELECT i, SUM(j) AS sums FROM integers GROUP BY i) tbl1
+----
+49995000
+30000
+
+# Multiple 8-bit bitmasks
+skipif transformer refused-subquery
+query RR
+SELECT SUM(a0 + a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8 + a9 + a10), SUM(sums)
+FROM (
+    SELECT
+        i+0 as a0,
+        i+1 as a1,
+        i+2 as a2,
+        i+3 as a3,
+        i+4 as a4,
+        i+5 as a5,
+        i+6 as a6,
+        i+7 as a7,
+        i+8 as a8,
+        i+9 as a9,
+        i+10 as a10,
+        sum(j) as sums
+    FROM integers
+    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11
+    ) s
+----
+550495000
+30000

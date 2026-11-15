@@ -1,0 +1,106 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/function/numeric/test_unary.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 20 records: 14 run as DuckDB answers them (2 queries, 6 errors both raise,
+# 6 statements that make, fill or set); 6 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: syntax the parser does not read 4, a clause
+# or construct the engine refuses 2.
+
+# name: test/sql/function/numeric/test_unary.test
+# description: Test unary operators
+# group: [numeric]
+
+statement ok
+CREATE TABLE test(i INTEGER)
+
+statement ok
+INSERT INTO test VALUES (2)
+
+onlyif duckdb # needs syntax the parser does not read
+query I
+SELECT ++-++-+i FROM test
+----
+2
+
+# test simple unary operators
+query I
+SELECT +i FROM test
+----
+2
+
+query I
+SELECT -i FROM test
+----
+-2
+
+# we can also stack unary functions
+onlyif duckdb # needs syntax the parser does not read
+query I
+SELECT +++++++i FROM test
+----
+2
+
+onlyif duckdb # needs syntax the parser does not read
+query I
+SELECT ++-++-+i FROM test
+----
+2
+
+onlyif duckdb # needs syntax the parser does not read
+query I
+SELECT -+-+-+-+-i FROM test
+----
+-2
+
+# Test negation of minima
+statement ok
+CREATE TABLE minima (t TINYINT, s SMALLINT, i INTEGER, b BIGINT);
+
+statement ok
+INSERT INTO minima VALUES (-128, -32768, -2147483648, -9223372036854775808);
+
+statement error
+SELECT -t from minima;
+----
+
+statement error
+SELECT -s from minima;
+----
+
+statement error
+SELECT -i from minima;
+----
+
+statement error
+SELECT -b from minima;
+----
+
+# cannot apply these to a string
+statement error
+SELECT +'hello'
+----
+
+statement error
+SELECT -'hello'
+----
+
+# cannot apply these to a date either
+statement ok
+CREATE TABLE dates(d DATE)
+
+statement ok
+INSERT INTO dates VALUES ('1992-02-02')
+
+onlyif duckdb # needs Arithmetic on DATE
+statement error
+SELECT +d FROM dates
+----
+
+onlyif duckdb # needs Arithmetic on DATE
+statement error
+SELECT -d FROM dates
+----

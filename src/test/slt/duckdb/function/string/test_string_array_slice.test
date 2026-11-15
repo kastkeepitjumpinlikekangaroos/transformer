@@ -1,0 +1,297 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/function/string/test_string_array_slice.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 33 records: 2 run as DuckDB answers them (0 queries, 0 errors both raise, 2
+# statements that make, fill or set); 1 skipped by a rule of the ledger in
+# docs/gotchas.md (refused-subquery 1); 30 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a function the engine has not 25, a clause
+# or construct the engine refuses 5.
+
+# name: test/sql/function/string/test_string_array_slice.test
+# description: String slicing test
+# group: [string]
+
+onlyif duckdb # needs a array subscript
+query I
+SELECT 'hello'[0:2]
+----
+he
+
+onlyif duckdb # needs a array subscript
+query I
+SELECT ('hello')[0:2]
+----
+he
+
+statement ok
+CREATE TABLE strings(s VARCHAR, off INTEGER, length INTEGER);
+
+statement ok
+INSERT INTO strings VALUES ('hello', 0, 2), ('world', 1, 3), ('b', 0, 1), (NULL, 1, 2)
+
+# test zero length
+onlyif duckdb # needs the function array_slice
+query TT
+SELECT array_slice('🦆ab', 0, 0), array_slice('abc', 0, 0)
+----
+(empty)	(empty)
+
+# constant offset/length
+# normal slice
+onlyif duckdb # needs the function array_slice
+query T
+SELECT array_slice(s, 0, 2) FROM strings
+----
+he
+wo
+b
+NULL
+
+# list_slice alias
+onlyif duckdb # needs the function list_slice
+query T
+SELECT list_slice(s, 0, 2) FROM strings
+----
+he
+wo
+b
+NULL
+
+onlyif duckdb # needs the function array_slice
+query T
+SELECT array_slice(s, 1, 3) FROM strings
+----
+hel
+wor
+b
+NULL
+
+# index out of range
+onlyif duckdb # needs the function array_slice
+query T
+SELECT array_slice(s, 2, 3) FROM strings
+----
+el
+or
+(empty)
+NULL
+
+# variable length offset/length
+onlyif duckdb # needs the function array_slice
+query T
+SELECT array_slice(s, off, length+off) FROM strings
+----
+he
+worl
+b
+NULL
+
+onlyif duckdb # needs the function array_slice
+query T
+SELECT array_slice(s, off, 2+off) FROM strings
+----
+he
+wor
+b
+NULL
+
+onlyif duckdb # needs the function array_slice
+query T
+SELECT array_slice(s, 0, length) FROM strings
+----
+he
+wor
+b
+NULL
+
+onlyif duckdb # needs the function array_slice
+query T
+SELECT array_slice('hello', off, length+off) FROM strings
+----
+he
+hell
+h
+hel
+
+# test substrings with constant nulls in different places
+onlyif duckdb # needs the function array_slice
+query T
+SELECT array_slice(NULL::varchar, off, length+off) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+onlyif duckdb # needs the function array_slice
+query T
+SELECT array_slice('hello', NULL, length+NULL) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+onlyif duckdb # needs the function array_slice
+query T
+SELECT array_slice('hello', off+1, NULL+off) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+onlyif duckdb # needs the function array_slice
+query T
+SELECT array_slice(NULL::varchar, NULL, length+NULL) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+onlyif duckdb # needs the function array_slice
+query T
+SELECT array_slice('hello', NULL, NULL+NULL) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+onlyif duckdb # needs the function array_slice
+query T
+SELECT array_slice(NULL::varchar, off, NULL+off) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+onlyif duckdb # needs the function array_slice
+query T
+SELECT array_slice(NULL::varchar, NULL, NULL+NULL) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+# fixed slice
+onlyif duckdb # needs the function array_slice
+query T
+SELECT array_slice(s, -2, NULL) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+# length 1
+onlyif duckdb # needs the function array_slice
+query T
+SELECT array_slice(s, 0, 1) FROM strings
+----
+h
+w
+b
+NULL
+
+# negative offset and negative length
+onlyif duckdb # needs the function array_slice
+query T
+SELECT array_slice(s, -4, -2) FROM strings
+----
+ell
+orl
+(empty)
+NULL
+
+# length 0
+onlyif duckdb # needs the function array_slice
+query T
+SELECT array_slice(s, 1, 0) FROM strings
+----
+(empty)
+(empty)
+(empty)
+NULL
+
+# no end
+onlyif duckdb # needs the function array_slice
+query T
+SELECT array_slice(s, 2, NULL) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+# very large offset and length
+onlyif duckdb # needs the function array_slice
+query T
+SELECT array_slice(s, (2147483647-1), 1) FROM strings
+----
+(empty)
+(empty)
+(empty)
+NULL
+
+onlyif duckdb # needs the function array_slice
+query T
+SELECT array_slice(s, (2147483647-1), -1) FROM strings
+----
+(empty)
+(empty)
+(empty)
+NULL
+
+onlyif duckdb # needs the function array_slice
+query T
+SELECT array_slice(s, (-2147483646-1), -1) FROM strings
+----
+hello
+world
+b
+NULL
+
+onlyif duckdb # needs the function array_slice
+query T
+SELECT array_slice(s, (-2147483646-1), -2147483647) FROM strings
+----
+(empty)
+(empty)
+(empty)
+NULL
+
+# out of bounds array slice
+onlyif duckdb # needs a array
+query I
+select array_slice([], -1, -9223372036854775808)
+----
+[]
+
+# With constant null
+skipif transformer refused-subquery
+query I
+select * from (SELECT list_slice(NULL, 1, 3, 2));
+----
+NULL
+
+# With constant null
+onlyif duckdb # needs a array subscript a[...]
+query I
+select s[1:2] from (SELECT NULL) as t(s);
+----
+NULL
+
+# Also for arrays
+onlyif duckdb # needs a array type in a CAST
+query I
+select * from (SELECT list_slice(NULL::INT[3], 1, 3, 2));
+----
+NULL

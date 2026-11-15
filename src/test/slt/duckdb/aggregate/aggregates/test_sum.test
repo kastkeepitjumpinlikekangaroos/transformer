@@ -1,0 +1,124 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/aggregate/aggregates/test_sum.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 19 records: 5 run as DuckDB answers them (1 query, 0 errors both raise, 4
+# statements that make, fill or set); 14 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: what a held statement makes 8, a clause or
+# construct the engine refuses 6.
+
+# name: test/sql/aggregate/aggregates/test_sum.test
+# description: Test sum aggregate
+# group: [aggregates]
+
+statement ok
+CREATE TABLE integers(i INTEGER);
+
+onlyif duckdb # needs a table function in FROM
+statement ok
+INSERT INTO integers SELECT * FROM range(0, 1000, 1);
+
+# positive numbers
+onlyif duckdb # needs what a held statement makes
+query I
+SELECT SUM(i) FROM integers;
+----
+499500
+
+# negative numbers
+onlyif duckdb # needs a table function in FROM
+statement ok
+INSERT INTO integers SELECT * FROM range(0, -1000, -1);
+
+onlyif duckdb # needs what a held statement makes
+query I
+SELECT SUM(i) FROM integers;
+----
+0
+
+# more negative numbers
+onlyif duckdb # needs a table function in FROM
+statement ok
+INSERT INTO integers SELECT * FROM range(0, -1000, -1);
+
+onlyif duckdb # needs what a held statement makes
+query I
+SELECT SUM(i) FROM integers;
+----
+-499500
+
+# now perform sum of a constant
+onlyif duckdb # needs what a held statement makes
+query I
+SELECT SUM(1) FROM integers;
+----
+3000
+
+# negative constant
+onlyif duckdb # needs what a held statement makes
+query I
+SELECT SUM(-1) FROM integers;
+----
+-3000
+
+# negative constant with a low amount of values
+onlyif duckdb # needs what a held statement makes
+query I
+SELECT SUM(-1) FROM integers WHERE i=-1;
+----
+-2
+
+# no values
+query I
+SELECT SUM(-1) FROM integers WHERE i>10000;
+----
+NULL
+
+# bigint sum
+statement ok
+CREATE TABLE bigints(b BIGINT);
+
+# a bunch of huge values
+onlyif duckdb # needs a table function in FROM
+statement ok
+INSERT INTO bigints SELECT * FROM range(4611686018427387904, 4611686018427388904, 1);
+
+# sum them up
+onlyif duckdb # needs what a held statement makes
+query I
+SELECT SUM(b) FROM bigints
+----
+4611686018427388403500
+
+# this is too big for a bigint
+onlyif duckdb # needs what a held statement makes
+statement error
+SELECT SUM(b)::BIGINT FROM bigints
+----
+Conversion Error: Type INT128 with value 4611686018427388403500
+
+#
+# Order by
+#
+statement ok
+CREATE TABLE doubles(n DOUBLE);
+
+statement ok
+INSERT INTO doubles (n) VALUES ('9007199254740992'::DOUBLE), (1::DOUBLE), (1::DOUBLE), (0::DOUBLE);
+
+# Correct result when ordered by size
+onlyif duckdb # needs ORDER BY inside a function call
+query I
+SELECT sum(n ORDER BY ABS(n))::BIGINT FROM doubles;
+----
+9007199254740994
+
+# Error as an ordered aggregate
+onlyif duckdb # needs WITHIN GROUP (ORDER BY ...)
+statement error
+SELECT (sum(n) WITHIN GROUP(ORDER BY ABS(n)))::BIGINT FROM doubles;
+----
+Parser Error: Unknown ordered aggregate "sum"

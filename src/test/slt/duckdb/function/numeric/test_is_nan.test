@@ -1,0 +1,83 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/function/numeric/test_is_nan.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 15 records: 10 run as DuckDB answers them (1 query, 0 errors both raise, 9
+# statements that make, fill or set); 5 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a function the engine has not 3, DuckDB's
+# EXPLAIN or its plan's own order 1, a statement the runner does not carry
+# out 1.
+
+# name: test/sql/function/numeric/test_is_nan.test
+# description: isnan test
+# group: [numeric]
+
+onlyif duckdb # needs a statement the runner does not carry out (SET statement)
+statement ok
+SET default_null_order='nulls_first';
+
+foreach type FLOAT DOUBLE
+
+onlyif duckdb # needs the function isnan
+query III
+SELECT isnan(3::{type}), isnan('nan'::{type}), isnan(NULL::{type})
+----
+false	true	NULL
+
+statement ok
+CREATE TABLE floats(f {type})
+
+statement ok
+INSERT INTO floats VALUES (3), ('nan'), ('inf'), ('-inf'), (NULL)
+
+onlyif duckdb # needs the function isnan
+query IIII
+SELECT f, isnan(f), isinf(f), isfinite(f) FROM floats ORDER BY f
+----
+NULL	NULL	NULL	NULL
+-inf	False	True	False
+3	False	False	True
+inf	False	True	False
+nan	True	False	False
+
+statement ok
+DROP TABLE floats
+
+statement ok
+CREATE TABLE no_nan(f {type} NOT NULL)
+
+statement ok
+INSERT INTO no_nan VALUES (-1), (0), (1), ('inf'), ('-inf')
+
+onlyif duckdb # needs DuckDB's EXPLAIN, whose plan is its own
+query I nosort isnan_no_nan_stats
+EXPLAIN SELECT isnan(f), f FROM no_nan
+----
+
+query I nosort isnan_no_nan_stats
+EXPLAIN SELECT false, f FROM no_nan
+----
+
+statement ok
+CREATE TABLE no_nan_nullable(f {type})
+
+statement ok
+INSERT INTO no_nan_nullable VALUES (3), (NULL)
+
+onlyif duckdb # needs the function isnan
+query II
+SELECT f, isnan(f) FROM no_nan_nullable ORDER BY f
+----
+NULL	NULL
+3	false
+
+statement ok
+DROP TABLE no_nan
+
+statement ok
+DROP TABLE no_nan_nullable
+
+endloop

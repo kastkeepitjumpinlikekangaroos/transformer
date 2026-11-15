@@ -1,0 +1,246 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/function/numeric/test_type_resolution.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 42 records: 20 run as DuckDB answers them (16 queries, 4 errors both raise,
+# 0 statements that make, fill or set); 22 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a type the engine has not 22.
+
+# name: test/sql/function/numeric/test_type_resolution.test
+# group: [numeric]
+
+# test type resolution of various additions
+onlyif duckdb # needs the type TINYINT
+query I
+SELECT 1::TINYINT + 1::TINYINT
+----
+2
+
+onlyif duckdb # needs the type TINYINT
+query I
+SELECT 1::TINYINT + 1::SMALLINT
+----
+2
+
+onlyif duckdb # needs the type TINYINT
+query I
+SELECT 1::TINYINT + 1::INT
+----
+2
+
+onlyif duckdb # needs the type TINYINT
+query I
+SELECT 1::TINYINT + 1::BIGINT
+----
+2
+
+onlyif duckdb # needs the type TINYINT
+query R
+SELECT 1::TINYINT + 1::REAL
+----
+2.000000
+
+onlyif duckdb # needs the type TINYINT
+query R
+SELECT 1::TINYINT + 1::DOUBLE
+----
+2.000000
+
+onlyif duckdb # needs the type TINYINT
+statement error
+SELECT 1::TINYINT + 1::VARCHAR
+----
+<REGEX>:.*Binder Error: No function matches.*
+
+onlyif duckdb # needs the type SMALLINT
+query I
+SELECT 1::SMALLINT + 1::TINYINT
+----
+2
+
+onlyif duckdb # needs the type SMALLINT
+query I
+SELECT 1::SMALLINT + 1::SMALLINT
+----
+2
+
+onlyif duckdb # needs the type SMALLINT
+query I
+SELECT 1::SMALLINT + 1::INT
+----
+2
+
+onlyif duckdb # needs the type SMALLINT
+query I
+SELECT 1::SMALLINT + 1::BIGINT
+----
+2
+
+onlyif duckdb # needs the type SMALLINT
+query R
+SELECT 1::SMALLINT + 1::REAL
+----
+2.000000
+
+onlyif duckdb # needs the type SMALLINT
+query R
+SELECT 1::SMALLINT + 1::DOUBLE
+----
+2.000000
+
+onlyif duckdb # needs the type SMALLINT
+statement error
+SELECT 1::SMALLINT + 1::VARCHAR
+----
+<REGEX>:.*Binder Error: No function matches.*
+
+onlyif duckdb # needs the type TINYINT
+query I
+SELECT 1::INTEGER + 1::TINYINT
+----
+2
+
+onlyif duckdb # needs the type SMALLINT
+query I
+SELECT 1::INTEGER + 1::SMALLINT
+----
+2
+
+query I
+SELECT 1::INTEGER + 1::INT
+----
+2
+
+query I
+SELECT 1::INTEGER + 1::BIGINT
+----
+2
+
+query R
+SELECT 1::INTEGER + 1::REAL
+----
+2.000000
+
+query R
+SELECT 1::INTEGER + 1::DOUBLE
+----
+2.000000
+
+statement error
+SELECT 1::INTEGER + 1::VARCHAR
+----
+<REGEX>:.*Binder Error: No function matches.*
+
+onlyif duckdb # needs the type TINYINT
+query I
+SELECT 1::BIGINT + 1::TINYINT
+----
+2
+
+onlyif duckdb # needs the type SMALLINT
+query I
+SELECT 1::BIGINT + 1::SMALLINT
+----
+2
+
+query I
+SELECT 1::BIGINT + 1::INT
+----
+2
+
+query I
+SELECT 1::BIGINT + 1::BIGINT
+----
+2
+
+query R
+SELECT 1::BIGINT + 1::REAL
+----
+2.000000
+
+query R
+SELECT 1::BIGINT + 1::DOUBLE
+----
+2.000000
+
+statement error
+SELECT 1::BIGINT + 1::VARCHAR
+----
+<REGEX>:.*Binder Error: No function matches.*
+
+onlyif duckdb # needs the type TINYINT
+query R
+SELECT 1::REAL + 1::TINYINT
+----
+2.000000
+
+onlyif duckdb # needs the type SMALLINT
+query R
+SELECT 1::REAL + 1::SMALLINT
+----
+2.000000
+
+query R
+SELECT 1::REAL + 1::INT
+----
+2.000000
+
+query R
+SELECT 1::REAL + 1::BIGINT
+----
+2.000000
+
+query R
+SELECT 1::REAL + 1::REAL
+----
+2.000000
+
+query R
+SELECT 1::REAL + 1::DOUBLE
+----
+2.000000
+
+statement error
+SELECT 1::REAL + 1::VARCHAR
+----
+<REGEX>:.*Binder Error: No function matches.*
+
+onlyif duckdb # needs the type TINYINT
+query R
+SELECT 1::DOUBLE + 1::TINYINT
+----
+2.000000
+
+onlyif duckdb # needs the type SMALLINT
+query R
+SELECT 1::DOUBLE + 1::SMALLINT
+----
+2.000000
+
+query R
+SELECT 1::DOUBLE + 1::INT
+----
+2.000000
+
+query R
+SELECT 1::DOUBLE + 1::BIGINT
+----
+2.000000
+
+query R
+SELECT 1::DOUBLE + 1::REAL
+----
+2.000000
+
+query R
+SELECT 1::DOUBLE + 1::DOUBLE
+----
+2.000000
+
+statement error
+SELECT 1::DOUBLE + 1::VARCHAR
+----
+<REGEX>:.*Binder Error: No function matches.*

@@ -1,0 +1,124 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/function/string/test_complex_unicode.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 18 records: 3 run as DuckDB answers them (3 queries, 0 errors both raise, 0
+# statements that make, fill or set); 15 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a function the engine has not 15.
+
+# name: test/sql/function/string/test_complex_unicode.test
+# description: Test correct behavior of various string functions under complex unicode characters
+# group: [string]
+
+# length_grapheme returns the number of grapheme clusters
+onlyif duckdb # needs the function length_grapheme
+query I
+SELECT length_grapheme('S̈a')
+----
+2
+
+onlyif duckdb # needs the function length_grapheme
+query I
+SELECT length_grapheme('🤦🏼‍♂️')
+----
+1
+
+onlyif duckdb # needs the function length_grapheme
+query I
+SELECT length_grapheme('🤦🏼‍♂️ L🤦🏼‍♂️R 🤦🏼‍♂️')
+----
+7
+
+# length returns the number of unicode codepoints
+query I
+SELECT length('S̈a')
+----
+3
+
+query I
+SELECT length('🤦🏼‍♂️')
+----
+5
+
+query I
+SELECT length('🤦🏼‍♂️ L🤦🏼‍♂️R 🤦🏼‍♂️')
+----
+19
+
+# strlen returns size in bytes
+onlyif duckdb # needs the function strlen
+query I
+SELECT strlen('🤦🏼‍♂️')
+----
+17
+
+onlyif duckdb # needs the function strlen
+query I
+SELECT strlen('S̈a')
+----
+4
+
+# reverse with grapheme clusters
+onlyif duckdb # needs the function reverse
+query T
+SELECT REVERSE('S̈a︍')
+----
+a︍S̈
+
+onlyif duckdb # needs the function reverse
+query T
+SELECT REVERSE('Z͑ͫ̓ͪ̂ͫ̽͏̴̙̤̞͉͚̯̞̠͍A̴̵̜̰͔ͫ͗͢')
+----
+A̴̵̜̰͔ͫ͗͢Z͑ͫ̓ͪ̂ͫ̽͏̴̙̤̞͉͚̯̞̠͍
+
+onlyif duckdb # needs the function reverse
+query T
+SELECT REVERSE('🤦🏼‍♂️')
+----
+🤦🏼‍♂️
+
+onlyif duckdb # needs the function reverse
+query T
+SELECT REVERSE('🤦🏼‍♂️ L🤦🏼‍♂️R 🤦🏼‍♂️')
+----
+🤦🏼‍♂️ R🤦🏼‍♂️L 🤦🏼‍♂️
+
+onlyif duckdb # needs the function reverse
+query T
+SELECT REVERSE('MotörHead')
+----
+daeHrötoM
+
+# substring with grapheme clusters
+onlyif duckdb # needs the function substring_grapheme
+query T
+SELECT substring_grapheme('🤦🏼‍♂️🤦🏼‍♂️🤦🏼‍♂️', 1, 1)
+----
+🤦🏼‍♂️
+
+onlyif duckdb # needs the function substring_grapheme
+query T
+SELECT substring_grapheme('S̈a︍', 2, 1)
+----
+a︍
+
+onlyif duckdb # needs the function substring_grapheme
+query T
+SELECT substring_grapheme('test: 🤦🏼‍♂️hello🤦🏼‍♂️ world', 7, 7)
+----
+🤦🏼‍♂️hello🤦🏼‍♂️
+
+onlyif duckdb # needs the function substring_grapheme
+query T
+SELECT substring_grapheme('S̈a', 1, 1)
+----
+S̈
+
+onlyif duckdb # needs the function substring_grapheme
+query T
+SELECT substring_grapheme('S̈a︍', -1, 1)
+----
+a︍

@@ -1,0 +1,65 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/aggregate/distinct/grouped/simple.test_slow (renamed, as a slow
+# test of DuckDB's) at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 10 records: 7 run as DuckDB answers them (1 query, 0 errors both raise, 6
+# statements that make, fill or set); 3 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: what a held statement makes 2, a clause or
+# construct the engine refuses 1.
+
+# name: test/sql/aggregate/distinct/grouped/simple.test_slow
+# description: Test aggregation/group by statements
+# group: [grouped]
+
+statement ok
+pragma verify_parallelism
+
+statement ok
+SET debug_force_external=true;
+
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO test VALUES
+	(11, 22),
+	(12, 19),
+	(13, 23),
+	(13, 22),
+	(12, 21),
+	(12, 19)
+
+# aggregations with group by
+query IIII
+SELECT b, SUM(distinct a), SUM(distinct a+2), AVG(a) FROM test GROUP BY b ORDER BY b;
+----
+19	12	14	12.0
+21	12	14	12.0
+22	24	28	12.0
+23	13	15	13.0
+
+# TEST THAT FAILS ON MASTER IF WE PARALLELIZE DISTINCT AGGREGATES WITH NO EXTRA WORK
+
+onlyif duckdb # needs a table function in FROM
+statement ok
+create table distinct_sum as select ((random() * 100) % 2)::BIGINT as i, (i % 10) as j from range(1000000) tbl(i);
+
+statement ok
+pragma threads=8;
+
+onlyif duckdb # needs what a held statement makes
+query I nosort test1
+SELECT sum(distinct i) from distinct_sum group by j order by j;
+----
+
+statement ok
+pragma threads=1;
+
+onlyif duckdb # needs what a held statement makes
+query I nosort test1
+SELECT sum(distinct i) from distinct_sum group by j order by j;
+----

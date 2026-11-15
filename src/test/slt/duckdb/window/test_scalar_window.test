@@ -1,0 +1,51 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/window/test_scalar_window.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 7 records: 7 run as DuckDB answers them (2 queries, 5 errors both raise, 0
+# statements that make, fill or set).
+
+# name: test/sql/window/test_scalar_window.test
+# description: Most scalar window functions
+# group: [window]
+
+# test scalar window functions
+query I
+SELECT row_number() OVER ()
+----
+1
+
+query R
+SELECT avg(42) OVER ()
+----
+42.000000
+
+# window on non-aggregate function
+statement error
+SELECT concat() OVER ()
+----
+<REGEX>:.*Catalog Error.*concat is not an aggregate function.*
+
+statement error
+SELECT nonexistingfunction() OVER ()
+----
+<REGEX>:.*Catalog Error.*nonexistingfunction does not exist.*
+
+# nested window functions are not allowed
+statement error
+SELECT avg(row_number() over ()) over ()
+----
+<REGEX>:.*Binder Error.*window function calls cannot be nested.*
+
+statement error
+SELECT avg(42) over (partition by row_number() over ())
+----
+<REGEX>:.*Parser Error.*window functions are not allowed.*
+
+statement error
+SELECT avg(42) over (order by row_number() over ())
+----
+<REGEX>:.*Parser Error.*window functions are not allowed.*

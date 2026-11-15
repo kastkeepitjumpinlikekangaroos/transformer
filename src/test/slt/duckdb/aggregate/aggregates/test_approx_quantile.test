@@ -1,0 +1,414 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/aggregate/aggregates/test_approx_quantile.test at tag v2.0.0,
+# commit d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for
+# this header and the condition lines added before records, and the twins
+# after some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 58 records: 9 run as DuckDB answers them (0 queries, 0 errors both raise, 9
+# statements that make, fill or set); 10 skipped by a rule of the ledger in
+# docs/gotchas.md (refused-subquery 10); 39 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: what a held statement makes 23, a clause or
+# construct the engine refuses 10, a function the engine has not 3, syntax
+# the parser does not read 2, a type the engine has not 1.
+
+# name: test/sql/aggregate/aggregates/test_approx_quantile.test
+# description: Test approx quantile operator
+# group: [aggregates]
+
+statement ok
+SET debug_force_external=true;
+
+set seed 0.8675309
+
+onlyif duckdb # needs a table function in FROM
+statement ok
+create table quantile as select range r, random() from range(10000) union all values (NULL, 0.1), (NULL, 0.5), (NULL, 0.9) order by 2;
+
+# Verify that there is one version of each return type (the count has a default value)
+onlyif duckdb # needs a table function in FROM
+query II
+SELECT return_type, count(*) AS defined
+FROM duckdb_functions()
+WHERE function_name = 'reservoir_quantile'
+GROUP BY ALL
+HAVING defined <> 1
+ORDER BY ALL;
+----
+
+skipif transformer refused-subquery
+query I
+SELECT CASE
+	  WHEN ( approx_quantile between (true_quantile - 100) and (true_quantile + 100) )
+		  THEN TRUE
+		  ELSE FALSE
+	  END
+	  FROM (SELECT approx_quantile(r, 0.5) as approx_quantile ,quantile(r,0.5) as true_quantile FROM quantile) AS T
+----
+1
+
+
+skipif transformer refused-subquery
+query I
+SELECT CASE
+	  WHEN ( approx_quantile between (true_quantile - 100) and (true_quantile + 100) )
+		  THEN TRUE
+		  ELSE FALSE
+	  END
+	  FROM (SELECT approx_quantile(r, 1.0) as approx_quantile ,quantile(r, 1.0) as true_quantile FROM quantile) AS T
+----
+1
+
+skipif transformer refused-subquery
+query I
+SELECT CASE
+	  WHEN ( approx_quantile between (true_quantile - 100) and (true_quantile + 100) )
+		  THEN TRUE
+		  ELSE FALSE
+	  END
+	  FROM (SELECT approx_quantile(r, 0.0) as approx_quantile ,quantile(r, 0.0) as true_quantile from quantile) AS T
+----
+1
+
+onlyif duckdb # needs the function approx_quantile
+query II
+SELECT approx_quantile(NULL, 0.5)  as approx_quantile ,quantile(NULL, 0.5) as true_quantile
+----
+NULL	NULL
+
+skipif transformer refused-subquery
+query I
+SELECT CASE
+	  WHEN ( approx_quantile between (true_quantile - 100) and (true_quantile + 100) )
+		  THEN TRUE
+		  ELSE FALSE
+	  END
+	  FROM (SELECT approx_quantile(42, 0.5)  as approx_quantile ,quantile(42, 0.5)  as true_quantile) AS T
+----
+1
+
+onlyif duckdb # needs what a held statement makes
+query II
+SELECT approx_quantile(NULL, 0.5)  as approx_quantile ,quantile(NULL, 0.5)  as true_quantile FROM quantile
+----
+NULL	NULL
+
+onlyif duckdb # needs what a held statement makes
+query II
+SELECT approx_quantile(1, 0.5)  as approx_quantile ,quantile(1, 0.5)  as true_quantile FROM quantile
+----
+1	1
+
+skipif transformer refused-subquery
+query I
+SELECT CASE
+	  WHEN ( approx_quantile between (true_quantile - 100) and (true_quantile + 100) )
+		  THEN TRUE
+		  ELSE FALSE
+	  END
+	  FROM (SELECT approx_quantile(42, 0.5)  as approx_quantile ,quantile(42, 0.5)  as true_quantile) AS T
+----
+1
+
+skipif transformer refused-subquery
+query I
+SELECT CASE
+	  WHEN ( approx_quantile between (true_quantile - 100) and (true_quantile + 100) )
+		  THEN TRUE
+		  ELSE FALSE
+	  END
+	  FROM (SELECT approx_quantile(r, 0.1)  as approx_quantile ,quantile(r, 0.1)  as true_quantile from quantile) AS T
+----
+1
+
+skipif transformer refused-subquery
+query I
+SELECT CASE
+	  WHEN ( approx_quantile between (true_quantile - 100) and (true_quantile + 100) )
+		  THEN TRUE
+		  ELSE FALSE
+	  END
+	  FROM (SELECT approx_quantile(r, 0.9)  as approx_quantile ,quantile(r, 0.9)  as true_quantile from quantile) AS T
+----
+1
+
+# TIMETZ Support. Note this is not exact because we use DOUBLEs internally.
+onlyif duckdb # needs the type TIMETZ
+query I
+SELECT approx_quantile('1:02:03.000000+05:30'::TIMETZ, 0.5);
+----
+01:02:42+05:30:39
+
+# TIME test, fixes issue 19874
+onlyif duckdb # needs VALUES in FROM
+query I
+SELECT
+  APPROX_QUANTILE(a, [0.43::float, 0.64::float, 0.7::float]) AS call_0_result
+FROM (
+  VALUES (
+  (CAST('12:13:14' AS TIME)),          
+  (CAST('12:13:14' AS TIME)),    
+  (CAST('12:13:14' AS TIME))
+  )) AS t(a);
+----
+['12:13:14', '12:13:14', '12:13:14']
+
+# List versions
+onlyif duckdb # needs syntax the parser does not read
+query I
+SELECT [
+	(a[1] BETWEEN (q[1] - 100) AND (q[1] + 100)),
+	(a[2] BETWEEN (q[2] - 100) AND (q[2] + 100)),
+	(a[3] BETWEEN (q[3] - 100) AND (q[3] + 100)),
+	]
+FROM (
+	SELECT approx_quantile(r, [0.25, 0.5, 0.75]) AS a,
+		   quantile(r, [0.25, 0.5, 0.75]) AS q,
+	FROM quantile
+) tbl;
+----
+[true, true, true]
+
+onlyif duckdb # needs syntax the parser does not read
+query I
+SELECT [
+	(a[1] BETWEEN (q[1] - 100) AND (q[1] + 100)),
+	(a[2] BETWEEN (q[2] - 100) AND (q[2] + 100)),
+	(a[3] BETWEEN (q[3] - 100) AND (q[3] + 100)),
+	]
+FROM (
+	SELECT reservoir_quantile(r, [0.25, 0.5, 0.75], 4096) AS a,
+		   quantile(r, [0.25, 0.5, 0.75]) AS q,
+	FROM quantile
+) tbl;
+----
+[true, true, true]
+
+# Array lists
+onlyif duckdb # needs VALUES in FROM
+query I
+SELECT approx_quantile(col, [0.5, 0.4, 0.1]) AS percentile 
+FROM VALUES (0), (1), (2), (10) AS tab(col);
+----
+[2, 1, 0]
+
+onlyif duckdb # needs VALUES in FROM
+query I
+SELECT approx_quantile(col, ARRAY_VALUE(0.5, 0.4, 0.1)) AS percentile 
+FROM VALUES (0), (1), (2), (10) AS tab(col);
+----
+[2, 1, 0]
+
+# Errors
+onlyif duckdb # needs what a held statement makes
+statement error
+SELECT approx_quantile(r, -0.1) FROM quantile
+----
+
+onlyif duckdb # needs what a held statement makes
+statement error
+SELECT approx_quantile(r, 1.1) FROM quantile
+----
+
+onlyif duckdb # needs what a held statement makes
+statement error
+SELECT approx_quantile(r, NULL) FROM quantile
+----
+
+onlyif duckdb # needs what a held statement makes
+statement error
+SELECT approx_quantile(r, r) FROM quantile
+----
+
+onlyif duckdb # needs what a held statement makes
+statement error
+SELECT approx_quantile(r::string, 0.5) FROM quantile
+----
+
+onlyif duckdb # needs what a held statement makes
+statement error
+SELECT approx_quantile(r) FROM quantile
+----
+
+onlyif duckdb # needs what a held statement makes
+statement error
+SELECT approx_quantile(r, 0.1, 0.2) FROM quantile
+----
+
+onlyif duckdb # needs a array type in a CAST
+statement error
+SELECT approx_quantile(42, CAST(NULL AS INT[]));
+----
+must not be NULL
+
+onlyif duckdb # needs what a held statement makes
+statement error
+SELECT approx_quantile(r, 'nan'::FLOAT) FROM quantile
+----
+cannot be NaN
+
+statement ok
+pragma threads=4
+
+statement ok
+PRAGMA verify_parallelism
+
+skipif transformer refused-subquery
+query I
+SELECT CASE
+	  WHEN (approx_quantile between (true_quantile - (sumr * 0.01)) and (true_quantile + (sumr * 0.01)))
+		  THEN TRUE
+		  ELSE FALSE
+	  END
+	  FROM (SELECT approx_quantile(r, 0.1) as approx_quantile, quantile(r, 0.1) as true_quantile, SUM(r) as sumr from quantile) AS T
+----
+1
+
+skipif transformer refused-subquery
+query I
+SELECT CASE
+	  WHEN (approx_quantile between (true_quantile - (sumr * 0.01)) and (true_quantile + (sumr * 0.01)))
+		  THEN TRUE
+		  ELSE FALSE
+	  END
+	  FROM (SELECT approx_quantile(r, 0.9) as approx_quantile, quantile(r, 0.9) as true_quantile, SUM(r) as sumr from quantile) AS T
+----
+1
+
+skipif transformer refused-subquery
+query I
+SELECT CASE
+	  WHEN (approx_quantile between (true_quantile - (sumr * 0.01)) and (true_quantile + (sumr * 0.01)))
+		  THEN TRUE
+		  ELSE FALSE
+	  END
+	  FROM (SELECT approx_quantile(r, 0.5) as approx_quantile, quantile(r, 0.5) as true_quantile, SUM(r) as sumr from quantile) AS T
+----
+1
+
+# test with a DECIMAL column
+statement ok
+CREATE TABLE repro (i DECIMAL(15,2));
+
+onlyif duckdb # needs the function approx_quantile
+statement ok
+SELECT approx_quantile(i, 0.5) FROM repro;
+
+onlyif duckdb # needs a array
+statement ok
+SELECT approx_quantile(i, [0.5]) FROM repro;
+
+# Test reservoir quantile
+statement ok
+SET debug_force_external=false;
+
+onlyif duckdb # needs what a held statement makes
+statement ok
+SELECT reservoir_quantile(r, 0.9)  from quantile
+
+onlyif duckdb # needs what a held statement makes
+statement ok
+SELECT reservoir_quantile(r, 0.9,1000)  from quantile
+
+# reservoir = 1
+onlyif duckdb # needs what a held statement makes
+query I
+SELECT reservoir_quantile(1, 0.5, 1) FROM quantile
+----
+1
+
+onlyif duckdb # needs refused-subquery
+statement ok
+SELECT RESERVOIR_QUANTILE(b, 0.5)
+FROM (SELECT 'a' AS a, 1.0 AS b) y
+GROUP BY a
+
+onlyif duckdb # needs refused-subquery
+statement ok
+SELECT APPROX_QUANTILE(b, 0.5)
+FROM (
+    SELECT 'a' AS a, 1.0 AS b
+    UNION ALL SELECT 'a' AS a, 1.0 AS b
+    UNION ALL SELECT 'b' AS a, 1.0 AS b
+    ) y
+GROUP BY a
+
+onlyif duckdb # needs what a held statement makes
+statement error
+SELECT reservoir_quantile(r, r)  from quantile
+----
+
+onlyif duckdb # needs what a held statement makes
+statement error
+SELECT reservoir_quantile(r, NULL)  from quantile
+----
+
+onlyif duckdb # needs what a held statement makes
+statement error
+SELECT reservoir_quantile(r, 'nan'::DOUBLE)  from quantile
+----
+cannot be NaN
+
+onlyif duckdb # needs what a held statement makes
+statement error
+SELECT reservoir_quantile(r, [0.5, 'nan'::DOUBLE])  from quantile
+----
+cannot be NaN
+
+onlyif duckdb # needs what a held statement makes
+statement error
+SELECT reservoir_quantile(r, r, r)  from quantile
+----
+
+onlyif duckdb # needs what a held statement makes
+statement error
+SELECT reservoir_quantile(r, 0.9, NULL)  from quantile
+----
+
+onlyif duckdb # needs what a held statement makes
+statement error
+SELECT reservoir_quantile(r, 0.9, r)  from quantile
+----
+
+onlyif duckdb # needs what a held statement makes
+statement error
+SELECT reservoir_quantile(r, random()::float)  from quantile
+----
+
+onlyif duckdb # needs what a held statement makes
+statement error
+SELECT reservoir_quantile(r, 0.9, random()::float)  from quantile
+----
+
+# DECIMAL binding
+onlyif duckdb # needs the function reservoir_quantile
+query I
+SELECT RESERVOIR_QUANTILE(0., 0.9, 1000);
+----
+0
+
+# Test fix for APPROX_QUANTILE memory not being tracked
+statement ok
+SET memory_limit='80MB';
+
+statement ok
+SET threads=4;
+
+onlyif duckdb # needs a table function in FROM
+statement ok
+CREATE OR REPLACE TABLE tdigest_memory_test AS
+    SELECT i AS grp, random() AS r
+    FROM range(100000) g(i)
+    CROSS JOIN range(4) h(j);
+
+onlyif duckdb # needs what a held statement makes
+statement error
+SELECT grp, APPROX_QUANTILE(r, 0.5) FROM tdigest_memory_test GROUP BY grp;
+----
+Out of Memory
+
+statement ok
+RESET memory_limit;
+
+statement ok
+RESET threads;

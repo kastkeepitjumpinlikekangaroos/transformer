@@ -1,0 +1,68 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/window/test_parallel_window.test_slow (renamed, as a slow test of
+# DuckDB's) at tag v2.0.0, commit d54cbbe3df17e8e5ce68312f483b4155836112aa,
+# as it is there but for this header and the condition lines added before
+# records, and the twins after some of them. Under the MIT License: its text
+# is src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 8 records: 2 run as DuckDB answers them (0 queries, 0 errors both raise, 2
+# statements that make, fill or set); 4 skipped by a rule of the ledger in
+# docs/gotchas.md (refused-subquery 4); 2 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a clause or construct the engine refuses 1,
+# what a held statement makes 1.
+
+# name: test/sql/window/test_parallel_window.test_slow
+# description: Hashing and parallel execution
+# group: [window]
+
+statement ok
+PRAGMA threads=4
+
+statement ok
+PRAGMA verify_parallelism
+
+# Create a table large enough to fill the partitions
+onlyif duckdb # needs a table function in FROM
+statement ok
+create table integers as select range i from range(0, 1000000);
+
+# Exact partition sizes
+skipif transformer refused-subquery
+query I
+select sum(s)from (
+    select max(i) over(partition by i % 1024 order by i / 1024) s from integers
+) q
+----
+499999500000
+
+# Slightly smaller partition sizes
+skipif transformer refused-subquery
+query I
+select sum(s)from (
+    select max(i) over(partition by i % 1023 order by i / 1023) s from integers
+) q
+----
+499999500000
+
+# Slightly larger partition sizes
+skipif transformer refused-subquery
+query I
+select sum(s)from (
+    select max(i) over(partition by i % 1025 order by i / 1025) s from integers
+) q
+----
+499999500000
+
+# Use strings as values to test copying dictionaries across segment boundaries
+onlyif duckdb # needs what a held statement makes
+statement ok
+create table strings as select i, i::varchar s, (i % 1023)::varchar ms, (i / 2023)::varchar ds from integers;
+
+skipif transformer refused-subquery
+query II
+select min(len(w)), max(len(w))from (
+    select max(s) over(partition by ms order by ds) w from strings
+) q
+----
+1
+6

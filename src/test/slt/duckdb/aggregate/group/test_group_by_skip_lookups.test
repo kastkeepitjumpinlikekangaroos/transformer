@@ -1,0 +1,29 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/aggregate/group/test_group_by_skip_lookups.test at tag v2.0.0,
+# commit d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for
+# this header and the condition lines added before records, and the twins
+# after some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 2 records: 1 run as DuckDB answers them (0 queries, 0 errors both raise, 1
+# statement that make, fill or set); 1 skipped by a rule of the ledger in
+# docs/gotchas.md (refused-subquery 1).
+
+# name: test/sql/aggregate/group/test_group_by_skip_lookups.test
+# description: Test skipping hash table lookups when nearly all groups are unique
+# group: [group]
+
+statement ok
+SET threads = 3;
+
+# Lookup adaptation starts after 1048576 rows and requires more than two threads.
+skipif transformer refused-subquery
+query II
+SELECT count(*), sum(group_count)
+FROM (
+	SELECT CASE WHEN i < 1100000 THEN i ELSE i - 100000 END::HUGEINT AS group_key, count(*) AS group_count
+	FROM range(1200000) t(i)
+	GROUP BY group_key
+);
+----
+1100000	1200000

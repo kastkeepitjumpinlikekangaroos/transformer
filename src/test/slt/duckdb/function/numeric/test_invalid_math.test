@@ -1,0 +1,119 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/function/numeric/test_invalid_math.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 13 records: 3 run as DuckDB answers them (3 queries, 0 errors both raise, 0
+# statements that make, fill or set); 6 skipped by a rule of the ledger in
+# docs/gotchas.md (math-domain-null 6), each skip whose rule is no refusal
+# followed by its twin, the engine's own answer (6); 4 held for DuckDB,
+# `onlyif duckdb # needs ...`, by what they need: a clause or construct the
+# engine refuses 2, a statement the runner does not carry out 2.
+
+# name: test/sql/function/numeric/test_invalid_math.test
+# description: Test invalid input for math functions
+# group: [numeric]
+
+onlyif duckdb # needs a statement the runner does not carry out (SET statement)
+statement ok
+SET ieee_floating_point_ops = false;
+
+# cannot take log of negative number or zero
+onlyif duckdb # needs LOG(x) with one argument
+statement error
+SELECT log(0);
+----
+
+onlyif duckdb # needs LOG(x) with one argument
+statement error
+SELECT log(-1);
+----
+
+skipif transformer math-domain-null
+statement error
+SELECT ln(0);
+----
+
+onlyif transformer math-domain-null
+query R rowsort
+SELECT ln(0);
+----
+NULL
+
+skipif transformer math-domain-null
+statement error
+SELECT ln(-1);
+----
+
+onlyif transformer math-domain-null
+query R rowsort
+SELECT ln(-1);
+----
+NULL
+
+skipif transformer math-domain-null
+statement error
+SELECT log10(0);
+----
+
+onlyif transformer math-domain-null
+query R rowsort
+SELECT log10(0);
+----
+NULL
+
+skipif transformer math-domain-null
+statement error
+SELECT log10(-1);
+----
+
+onlyif transformer math-domain-null
+query R rowsort
+SELECT log10(-1);
+----
+NULL
+
+# cannot take square root of a negative number
+skipif transformer math-domain-null
+statement error
+SELECT sqrt(-1);
+----
+
+onlyif transformer math-domain-null
+query R rowsort
+SELECT sqrt(-1);
+----
+NULL
+
+query I
+SELECT SQRT(0)
+----
+0
+
+skipif transformer math-domain-null
+query RRR
+SELECT POW(1e300,100), POW(-1e300,100), POW(-1.0, 0.5)
+----
+inf	inf	nan
+
+onlyif transformer math-domain-null
+query RRR rowsort
+SELECT POW(1e300,100), POW(-1e300,100), POW(-1.0, 0.5)
+----
+inf	inf	NULL
+
+query RR
+SELECT EXP(1e300), EXP(1e100)
+----
+inf	inf
+
+query R
+SELECT DEGREES(1e308)
+----
+inf
+
+onlyif duckdb # needs a statement the runner does not carry out (RESET statement)
+statement ok
+RESET ieee_floating_point_ops;

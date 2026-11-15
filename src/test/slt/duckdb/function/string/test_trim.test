@@ -1,0 +1,167 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/function/string/test_trim.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 23 records: 6 run as DuckDB answers them (1 query, 1 error both raise, 4
+# statements that make, fill or set); 17 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a function the engine has not 15, a clause
+# or construct the engine refuses 1, syntax the parser does not read 1.
+
+# name: test/sql/function/string/test_trim.test
+# description: LTRIM/RTRIM/TRIM test
+# group: [string]
+
+# test ltrim on scalars
+onlyif duckdb # needs the function ltrim
+query TTTTTTT
+select LTRIM(''), LTRIM('Neither'), LTRIM(' Leading'), LTRIM('Trailing   '), LTRIM(' Both '), LTRIM(NULL), LTRIM('     ')
+----
+(empty)	Neither	Leading	Trailing   	Both 	NULL	(empty)
+
+# test rtrim on scalars
+onlyif duckdb # needs the function rtrim
+query TTTTTTT
+select RTRIM(''), RTRIM('Neither'), RTRIM(' Leading'), RTRIM('Trailing   '), RTRIM(' Both '), RTRIM(NULL), RTRIM('    ')
+----
+(empty)	Neither	 Leading	Trailing	 Both	NULL	(empty)
+
+# test trim on scalars
+query TTTTTTT
+select TRIM(''), TRIM('Neither'), TRIM(' Leading'), TRIM('Trailing   '), TRIM(' Both '), TRIM(NULL), TRIM('     ')
+----
+(empty)	Neither	Leading	Trailing	Both	NULL	(empty)
+
+# test on tables
+statement ok
+CREATE TABLE strings(a STRING, b STRING)
+
+statement ok
+INSERT INTO strings VALUES ('', 'Neither'), (' Leading', NULL), (' Both ','Trailing   '), ('', NULL)
+
+onlyif duckdb # needs the function ltrim
+query T
+select LTRIM(a) FROM strings
+----
+(empty)
+Leading
+Both 
+(empty)
+
+onlyif duckdb # needs the function ltrim
+query T
+select LTRIM(b) FROM strings
+----
+Neither
+NULL
+Trailing   
+NULL
+
+onlyif duckdb # needs the function ltrim
+query T
+select LTRIM(a) FROM strings WHERE b IS NOT NULL
+----
+(empty)
+Both 
+
+# test rtrim on tables
+onlyif duckdb # needs the function rtrim
+query T
+select RTRIM(a) FROM strings
+----
+(empty)
+ Leading
+ Both
+(empty)
+
+onlyif duckdb # needs the function rtrim
+query T
+select RTRIM(b) FROM strings
+----
+Neither
+NULL
+Trailing
+NULL
+
+onlyif duckdb # needs the function rtrim
+query T
+select RTRIM(a) FROM strings WHERE b IS NOT NULL
+----
+(empty)
+ Both
+
+# test ltrim/rtrim/trim with custom trim filter
+onlyif duckdb # needs the function ltrim
+query TTTTTTT
+select LTRIM('', 'ho'), LTRIM('hello', 'ho'), LTRIM('papapapa', 'pa'), LTRIM('blaHblabla', 'bla'), LTRIM('blabla', NULL), LTRIM(NULL, 'blabla'), LTRIM('blabla', '')
+----
+(empty)	ello	(empty)	Hblabla	NULL	NULL	blabla
+
+onlyif duckdb # needs the function rtrim
+query TTTTTTT
+select RTRIM('', 'ho'), RTRIM('hello', 'ho'), RTRIM('papapapa', 'pa'), RTRIM('blaHblabla', 'bla'), RTRIM('blabla', NULL), RTRIM(NULL, 'blabla'), RTRIM('blabla', '')
+----
+(empty)	hell	(empty)	blaH	NULL	NULL	blabla
+
+onlyif duckdb # needs what the engine refuses: Only the single-argument TRIM(x) is supported
+query TTTTTTT
+select TRIM('', 'ho'), TRIM('hello', 'ho'), TRIM('papapapa', 'pa'), TRIM('blaHblabla', 'bla'), TRIM('blabla', NULL), TRIM(NULL, 'blabla'), TRIM('blabla', '')
+----
+(empty)	ell	(empty)	H	NULL	NULL	blabla
+
+# test on tables
+statement ok
+CREATE TABLE trim_test(a VARCHAR, b VARCHAR)
+
+statement ok
+INSERT INTO trim_test VALUES ('hello', 'ho'), ('test', 't'), ('mühleisen','mün'), (NULL, ' '), ('', NULL), ('', ''), (NULL, NULL)
+
+onlyif duckdb # needs the function ltrim
+query TTT
+SELECT LTRIM(a, b), RTRIM(a, b), TRIM(a, b) FROM trim_test
+----
+ello	hell	ell
+est	tes	es
+hleisen	mühleise	hleise
+NULL	NULL	NULL
+NULL	NULL	NULL
+(empty)	(empty)	(empty)
+NULL	NULL	NULL
+
+# test incorrect usage of ltrim/rtrim/trim
+onlyif duckdb # needs the function ltrim
+statement error
+select LTRIM()
+----
+<REGEX>:.*Binder Error: No function matches.*ltrim().*
+
+onlyif duckdb # needs the function ltrim
+statement error
+select LTRIM('hello', 'world', 'aaa')
+----
+<REGEX>:.*Binder Error: No function matches.*ltrim().*
+
+onlyif duckdb # needs the function rtrim
+statement error
+select RTRIM()
+----
+<REGEX>:.*Binder Error: No function matches.*rtrim().*
+
+onlyif duckdb # needs the function rtrim
+statement error
+select RTRIM('hello', 'world', 'aaa')
+----
+<REGEX>:.*Binder Error: No function matches.*rtrim().*
+
+statement error
+select TRIM()
+----
+Parser Error: syntax error at or near ")"
+
+onlyif duckdb # needs syntax the parser does not read
+statement error
+select TRIM('hello', 'world', 'aaa')
+----
+<REGEX>:.*Binder Error: No function matches.*trim().*

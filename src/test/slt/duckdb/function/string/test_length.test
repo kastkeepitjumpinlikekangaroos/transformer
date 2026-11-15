@@ -1,0 +1,49 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/function/string/test_length.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 6 records: 4 run as DuckDB answers them (2 queries, 0 errors both raise, 2
+# statements that make, fill or set); 2 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a function the engine has not 1, a statement
+# the runner does not carry out 1.
+
+# name: test/sql/function/string/test_length.test
+# description: Test length function
+# group: [string]
+
+onlyif duckdb # needs a statement the runner does not carry out (SET statement)
+statement ok
+SET default_null_order='nulls_first';
+
+statement ok
+CREATE TABLE strings(s VARCHAR)
+
+statement ok
+INSERT INTO strings VALUES ('hello'), ('world'), (NULL)
+
+# normal length
+query I
+SELECT length(s) FROM strings ORDER BY s
+----
+NULL
+5
+5
+
+# length after concat
+query I
+SELECT length(s || ' ' || '🦆') FROM strings ORDER BY s
+----
+NULL
+7
+7
+
+# aliases work
+onlyif duckdb # needs the function char_length
+query II
+SELECT char_length('asdf'), CHARACTER_LENGTH('asdf')
+----
+4
+4

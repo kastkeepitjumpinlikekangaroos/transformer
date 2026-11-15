@@ -1,0 +1,52 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/types/decimal/test_decimal_small_precision_behavior.test at tag
+# v2.0.0, commit d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but
+# for this header and the condition lines added before records, and the twins
+# after some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 8 records: 8 run as DuckDB answers them (8 queries, 0 errors both raise, 0
+# statements that make, fill or set).
+
+# name: test/sql/types/decimal/test_decimal_small_precision_behavior.test
+# group: [decimal]
+
+query I
+select '1.023450000001'::DECIMAL(5,4)
+----
+1.0235
+
+query I
+select '1.234499999'::DECIMAL(4,3)
+----
+1.234
+
+query I
+select '1.23499999'::DECIMAL(4,3)
+----
+1.235
+
+query I
+select '1.234499999'::DECIMAL(5,4)
+----
+1.2345
+
+query I
+select '-1.023450000001'::DECIMAL(5,4)
+----
+-1.0235
+
+query I
+select '-1.234499999'::DECIMAL(4,3)
+----
+-1.234
+
+query I
+select '-1.23499999'::DECIMAL(4,3)
+----
+-1.235
+
+query I
+select '-1.234499999'::DECIMAL(5,4)
+----
+-1.2345

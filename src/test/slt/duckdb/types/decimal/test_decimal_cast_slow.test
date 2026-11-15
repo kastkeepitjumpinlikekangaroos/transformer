@@ -1,0 +1,95 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/types/decimal/test_decimal_cast.test_slow (renamed, as a slow test
+# of DuckDB's) at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 12 records: 12 run as DuckDB answers them (12 queries, 0 errors both raise,
+# 0 statements that make, fill or set).
+
+# name: test/sql/types/decimal/test_decimal_cast.test_slow
+# description: Exhaustively test many decimal cast combinations
+# group: [decimal]
+
+# test various decimal to decimal casts
+loop i 2 38
+
+# target = smallint
+# test casts with same scale
+query I
+SELECT ('1'::DECIMAL({i}, 0))::DECIMAL(1,0)
+----
+1
+
+# test casts with lower scale
+query I
+SELECT ('1'::DECIMAL({i}, 1))::DECIMAL(1,0)
+----
+1
+
+# test casts with higher scale
+query I
+SELECT ('1'::DECIMAL({i}, 0))::DECIMAL(2,1)
+----
+1
+
+# target = integer
+# test casts with same scale
+query I
+SELECT ('1'::DECIMAL({i}, 0))::DECIMAL(9,0)
+----
+1
+
+# test casts with lower scale
+query I
+SELECT ('1'::DECIMAL({i}, 1))::DECIMAL(9,0)
+----
+1
+
+# test casts with higher scale
+query I
+SELECT ('1'::DECIMAL({i}, 0))::DECIMAL(9,1)
+----
+1
+
+# target = bigint
+# test casts with same scale
+query I
+SELECT ('1'::DECIMAL({i}, 0))::DECIMAL(18,0)
+----
+1
+
+# test casts with lower scale
+query I
+SELECT ('1'::DECIMAL({i}, 1))::DECIMAL(18,0)
+----
+1
+
+# test casts with higher scale
+query I
+SELECT ('1'::DECIMAL({i}, 0))::DECIMAL(18,1)
+----
+1
+
+# target = hugeint
+# test casts with same scale
+query I
+SELECT ('1'::DECIMAL({i}, 0))::DECIMAL(38,0)
+----
+1
+
+# test casts with lower scale
+query I
+SELECT ('1'::DECIMAL({i}, 1))::DECIMAL(38,0)
+----
+1
+
+# test casts with higher scale
+query I
+SELECT ('1'::DECIMAL({i}, 0))::DECIMAL(38,1)
+----
+1
+
+endloop

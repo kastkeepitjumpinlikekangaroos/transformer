@@ -1,0 +1,433 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/function/string/test_string_split.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 53 records: 7 run as DuckDB answers them (0 queries, 1 error both raise, 6
+# statements that make, fill or set); 1 skipped by a rule of the ledger in
+# docs/gotchas.md (refused-subquery 1); 45 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a function the engine has not 43, a clause
+# or construct the engine refuses 2.
+
+# name: test/sql/function/string/test_string_split.test
+# description: String split test
+# group: [string]
+
+# test unnesting of null values a bit
+onlyif duckdb # needs the function string_split
+query T
+SELECT string_split(NULL, NULL)
+----
+NULL
+
+onlyif duckdb # needs VALUES in FROM
+query T
+SELECT * FROM (VALUES (string_split('hello world', ' ')), (string_split(NULL, ' ')), (string_split('a b c', NULL)), (string_split('a b c', ' '))) tbl(i)
+----
+[hello, world]
+NULL
+[a b c]
+[a, b, c]
+
+statement ok
+CREATE TABLE strings_with_null (s VARCHAR)
+
+statement ok
+INSERT INTO strings_with_null VALUES ('aba'), (NULL), ('ababa')
+
+onlyif duckdb # needs the function string_split
+query T
+SELECT UNNEST(string_split(s, 'b')) FROM strings_with_null
+----
+a
+a
+a
+a
+a
+
+onlyif duckdb # needs the function string_split
+query T
+SELECT UNNEST(string_split(NULL, ' ')) IS NULL LIMIT 5
+----
+
+onlyif duckdb # needs the function string_split
+query T
+SELECT UNNEST(string_split('üüüüü', '◌̈'))
+----
+üüüüü
+
+onlyif duckdb # needs the function string_split
+query T
+SELECT UNNEST(string_split('üüüüü', '◌'))
+----
+üüüüü
+
+onlyif duckdb # needs the function string_split_regex
+query T
+SELECT UNNEST(string_split_regex('üüüüü', '◌̈'))
+----
+üüüüü
+
+onlyif duckdb # needs the function string_split_regex
+query T
+SELECT UNNEST(string_split_regex('üüüüü', '◌'))
+----
+üüüüü
+
+onlyif duckdb # needs the function string_split
+query T
+SELECT UNNEST(string_split(' 🦆🦆  🦆🦆', '  '))
+----
+ 🦆🦆
+🦆🦆
+
+onlyif duckdb # needs the function string_split
+query T
+SELECT UNNEST(string_split('a a a a a', ' '))
+----
+a
+a
+a
+a
+a
+
+onlyif duckdb # needs the function string_split
+query T
+SELECT UNNEST(string_split('🦆 🦆 🦆 🦆 🦆', ' '))
+----
+🦆
+🦆
+🦆
+🦆
+🦆
+
+onlyif duckdb # needs the function string_split
+query T
+SELECT UNNEST(string_split('🦆🐈🐈🦆🐈🐈🦆🐈🐈🦆🐈🐈🦆', '🐈🐈'))
+----
+🦆
+🦆
+🦆
+🦆
+🦆
+
+onlyif duckdb # needs the function string_split
+query T
+SELECT UNNEST(string_split('', 'delim'))
+----
+(empty)
+
+onlyif duckdb # needs the function string_split
+query T
+SELECT UNNEST(string_split('aaaaa', ''))
+----
+a
+a
+a
+a
+a
+
+onlyif duckdb # needs the function string_split
+query T
+SELECT UNNEST(string_split('🦆🦆🦆🦆🦆', ''))
+----
+🦆
+🦆
+🦆
+🦆
+🦆
+
+onlyif duckdb # needs the function string_split
+query T
+SELECT UNNEST(string_split('abab', 'b'))
+----
+a
+a
+(empty)
+
+onlyif duckdb # needs the function string_split
+query T
+SELECT UNNEST(string_split('🦆b🦆b', 'b'))
+----
+🦆
+🦆
+(empty)
+
+statement ok
+CREATE TABLE documents(s VARCHAR)
+
+statement ok
+INSERT INTO documents VALUES ('baabbaa'), ('aabbaab'), ('ababababa'), ('b🦆🦆bb🦆🦆'), ('🦆🦆bb🦆🦆b'), ('🦆b🦆b🦆b🦆b🦆')
+
+onlyif duckdb # needs what the engine refuses: WHERE takes a BOOLEAN, not INT; compare it with a value, or CAST it to
+query T
+SELECT UNNEST(string_split(s, 'bb')) FROM documents WHERE 1
+----
+baa
+aa
+aa
+aab
+ababababa
+b🦆🦆
+🦆🦆
+🦆🦆
+🦆🦆b
+🦆b🦆b🦆b🦆b🦆
+
+onlyif duckdb # needs the function string_split
+query T
+SELECT UNNEST(string_split(s, 'bb')) FROM documents WHERE s LIKE 'b%'
+----
+baa
+aa
+b🦆🦆
+🦆🦆
+
+skipif transformer refused-subquery
+query T
+SELECT string_agg(ss, 'bb') FROM (SELECT rowid AS id, UNNEST(string_split(s, 'bb')) AS ss FROM documents) AS q GROUP BY id ORDER BY id
+----
+baabbaa
+aabbaab
+ababababa
+b🦆🦆bb🦆🦆
+🦆🦆bb🦆🦆b
+🦆b🦆b🦆b🦆b🦆
+
+onlyif duckdb # needs the function string_split_regex
+query T
+SELECT UNNEST(string_split_regex('a1a11a111a', '[0-9]+'))
+----
+a
+a
+a
+a
+
+onlyif duckdb # needs the function string_split_regex
+query T
+SELECT UNNEST(string_split_regex('aaaaa', ''))
+----
+a
+a
+a
+a
+a
+
+
+onlyif duckdb # needs the function string_split_regex
+query T
+SELECT UNNEST(string_split_regex('a a  a   a', '\s+'))
+----
+a
+a
+a
+a
+
+onlyif duckdb # needs the function string_split
+query T
+SELECT UNNEST(string_split('aaaaa', NULL))
+----
+aaaaa
+
+# taken from postgres string_to_array tests
+onlyif duckdb # needs the function string_split
+query T
+select UNNEST(string_split('1|2|3', '|'))
+----
+1
+2
+3
+
+onlyif duckdb # needs the function string_split
+query T
+select UNNEST(string_split('1|2|3|', '|'))
+----
+1
+2
+3
+(empty)
+
+onlyif duckdb # needs the function string_split
+query T
+select UNNEST(string_split('1||2|3||', '||'))
+----
+1
+2|3
+(empty)
+
+onlyif duckdb # needs the function string_split
+query T
+select UNNEST(string_split('1|2|3', ''))
+----
+1
+|
+2
+|
+3
+
+onlyif duckdb # needs the function string_split
+query T
+select UNNEST(string_split('', '|'))
+----
+(empty)
+
+onlyif duckdb # needs the function string_split
+query T
+select UNNEST(string_split('1|2|3', NULL))
+----
+1|2|3
+
+onlyif duckdb # needs the function string_split
+query T
+select string_split(NULL, '|') IS NULL
+----
+1
+
+onlyif duckdb # needs the function string_split
+query T
+select UNNEST(string_split('abc', ''))
+----
+a
+b
+c
+
+onlyif duckdb # needs the function string_split_regex
+query T
+select UNNEST(string_split_regex('abc', '(|abc)'))
+----
+a
+b
+c
+
+onlyif duckdb # needs the function string_split_regex
+query T
+select UNNEST(string_split_regex('abc', '(abc|)'))
+----
+(empty)
+(empty)
+
+onlyif duckdb # needs the function string_split
+query T
+select UNNEST(string_split('abc', ','))
+----
+abc
+
+onlyif duckdb # needs the function string_split_regex
+query T
+select UNNEST(string_split_regex('abc', '(,|abc)'))
+----
+(empty)
+(empty)
+
+onlyif duckdb # needs the function string_split_regex
+query T
+select UNNEST(string_split_regex('abc', '(abc|,)'))
+----
+(empty)
+(empty)
+
+onlyif duckdb # needs the function string_split
+query T
+select UNNEST(string_split('1,2,3,4,,6', ','))
+----
+1
+2
+3
+4
+(empty)
+6
+
+onlyif duckdb # needs the function string_split_regex
+query T
+select UNNEST(string_split_regex('1,2,3,4,,6', '(,|)'))
+----
+1
+(empty)
+2
+(empty)
+3
+(empty)
+4
+(empty)
+(empty)
+6
+
+
+onlyif duckdb # needs the function string_split_regex
+query T
+select UNNEST(string_split_regex('1,2,3,4,,6', '(|,)'))
+----
+1
+,
+2
+,
+3
+,
+4
+,
+,
+6
+
+onlyif duckdb # needs the function string_split_regex
+query T
+select UNNEST(string_split_regex('1,2,3,4,*,6', '(,|\*)'))
+----
+1
+2
+3
+4
+(empty)
+(empty)
+6
+
+onlyif duckdb # needs the function string_split_regex
+query T
+select UNNEST(string_split_regex('1,2,3,4,*,6', '(\*|,)'))
+----
+1
+2
+3
+4
+(empty)
+(empty)
+6
+
+# test incorrect usage
+onlyif duckdb # needs the function string_split
+statement error
+select string_split()
+----
+<REGEX>:.*Binder Error.*No function matches.*
+
+onlyif duckdb # needs the function string_split
+statement error
+select string_split('a')
+----
+<REGEX>:.*Binder Error.*No function matches.*
+
+# incorrect regex
+statement error
+SELECT string_split_regex(a, '[') FROM test ORDER BY a;
+----
+<REGEX>:.*Catalog Error.*does not exist.*
+
+# error in non-constant regex
+statement ok
+CREATE TABLE split_patterns (s VARCHAR, p VARCHAR)
+
+statement ok
+INSERT INTO split_patterns VALUES ('asdf', '(')
+
+onlyif duckdb # needs the function string_split_regex
+statement error
+SELECT string_split_regex(s, p) FROM split_patterns
+----
+<REGEX>:.*Invalid Input Error.*missing.*
+
+onlyif duckdb # needs the function string_split_regex
+statement error
+SELECT string_split_regex(s, p, 'c') FROM split_patterns
+----
+<REGEX>:.*Invalid Input Error.*missing.*

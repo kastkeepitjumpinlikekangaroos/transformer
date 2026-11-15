@@ -1,4 +1,5 @@
-# sqllogictest scripts, run by //src/test/scala/com/transformer/slt:slt_test.
+# sqllogictest scripts, run by //src/test/scala/com/transformer/slt:slt_test
+# (duckdb/ by :slt_duckdb_test).
 # sqlite/ holds files of SQLite's corpus (https://www.sqlite.org/sqllogictest,
 # free to copy as its COPYRIGHT says); postgres/ ports of PostgreSQL's
 # regression tests, with Postgres's answers, under the PostgreSQL License
@@ -20,7 +21,9 @@
 # the answers PostgreSQL and DuckDB agree on, written by
 # //src/test/scala/com/transformer/slt:agreed_corpus (plans/testing/14), each
 # script's header naming its seeds, the tool's commit and both references'
-# versions; every other script is this repo's own. A `.data` file
+# versions; duckdb/ files of DuckDB's own test/sql/ at v2.0.0, vendored as
+# cockroach/'s are, under the MIT License (duckdb/LICENSE, duckdb/NOTICE);
+# every other script is this repo's own. A `.data` file
 # is a table's rows, which a script loads with COPY: postgres/data/ holds
 # Postgres's own, as its regression suite loads them.
 filegroup(

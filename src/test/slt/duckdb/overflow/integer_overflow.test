@@ -1,0 +1,256 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/overflow/integer_overflow.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 51 records: 25 run as DuckDB answers them (0 queries, 12 errors both raise,
+# 13 statements that make, fill or set); 26 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a type the engine has not 26.
+
+# name: test/sql/overflow/integer_overflow.test
+# description: Test handling of integer overflow in arithmetic
+# group: [overflow]
+
+# addition
+# tinyint
+onlyif duckdb # needs the type TINYINT
+statement ok
+SELECT 100::TINYINT + 1::TINYINT
+
+onlyif duckdb # needs the type TINYINT
+statement error
+SELECT 100::TINYINT + 50::TINYINT
+----
+Out of Range Error: Overflow
+
+onlyif duckdb # needs the type TINYINT
+statement ok
+SELECT 0::TINYINT + -127::TINYINT
+
+onlyif duckdb # needs the type TINYINT
+statement error
+SELECT -2::TINYINT + -127::TINYINT
+----
+Out of Range Error: Overflow
+
+# smallint
+onlyif duckdb # needs the type SMALLINT
+statement ok
+SELECT 30000::SMALLINT + 1::SMALLINT
+
+onlyif duckdb # needs the type SMALLINT
+statement error
+SELECT 30000::SMALLINT + 5000::SMALLINT
+----
+Out of Range Error: Overflow
+
+onlyif duckdb # needs the type SMALLINT
+statement ok
+SELECT 0::SMALLINT + -32767::SMALLINT
+
+onlyif duckdb # needs the type SMALLINT
+statement error
+SELECT -2::SMALLINT + -32767::SMALLINT
+----
+Out of Range Error: Overflow
+
+# integer
+statement ok
+SELECT 2147483640::INTEGER + 1::INTEGER
+
+statement error
+SELECT 2147483640::INTEGER + 5000::INTEGER
+----
+Out of Range Error: Overflow
+
+statement ok
+SELECT 0::INTEGER + -2147483647::INTEGER
+
+statement error
+SELECT -2::INTEGER + -2147483647::INTEGER
+----
+Out of Range Error: Overflow
+
+# bigint
+statement ok
+SELECT 9223372036854775800::BIGINT + 1::BIGINT
+
+statement error
+SELECT 9223372036854775800::BIGINT + 5000::BIGINT
+----
+Out of Range Error: Overflow
+
+statement ok
+SELECT 0::BIGINT + -9223372036854775807::BIGINT
+
+statement error
+SELECT -2::BIGINT + -9223372036854775808::BIGINT
+----
+Conversion Error
+
+# subtraction
+# tinyint
+onlyif duckdb # needs the type TINYINT
+statement ok
+SELECT -100::TINYINT - 1::TINYINT
+
+onlyif duckdb # needs the type TINYINT
+statement error
+SELECT -100::TINYINT - 50::TINYINT
+----
+Out of Range Error: Overflow
+
+onlyif duckdb # needs the type TINYINT
+statement ok
+SELECT 0::TINYINT - 127::TINYINT
+
+onlyif duckdb # needs the type TINYINT
+statement error
+SELECT -2::TINYINT - 127::TINYINT
+----
+Out of Range Error: Overflow
+
+# smallint
+onlyif duckdb # needs the type SMALLINT
+statement ok
+SELECT -30000::SMALLINT - 1::SMALLINT
+
+onlyif duckdb # needs the type SMALLINT
+statement error
+SELECT -30000::SMALLINT - 5000::SMALLINT
+----
+Out of Range Error: Overflow
+
+onlyif duckdb # needs the type SMALLINT
+statement ok
+SELECT 0::SMALLINT - 32767::SMALLINT
+
+onlyif duckdb # needs the type SMALLINT
+statement error
+SELECT -2::SMALLINT - 32767::SMALLINT
+----
+Out of Range Error: Overflow
+
+# integer
+statement ok
+SELECT -2147483640::INTEGER - 1::INTEGER
+
+statement error
+SELECT -2147483640::INTEGER - 5000::INTEGER
+----
+Out of Range Error: Overflow
+
+statement ok
+SELECT 0::INTEGER - 2147483647::INTEGER
+
+statement error
+SELECT -2::INTEGER - 2147483647::INTEGER
+----
+Out of Range Error: Overflow
+
+# bigint
+statement ok
+SELECT -9223372036854775800::BIGINT - 1::BIGINT
+
+statement error
+SELECT -9223372036854775800::BIGINT - 5000::BIGINT
+----
+Out of Range Error: Overflow
+
+statement ok
+SELECT 0::BIGINT - 9223372036854775807::BIGINT
+
+statement error
+SELECT -2::BIGINT - 9223372036854775807::BIGINT
+----
+Out of Range Error: Overflow
+
+# multiplication
+# tinyint
+onlyif duckdb # needs the type TINYINT
+statement ok
+SELECT 50::TINYINT * 2::TINYINT
+
+onlyif duckdb # needs the type TINYINT
+statement error
+SELECT 50::TINYINT * 3::TINYINT
+----
+Out of Range Error: Overflow
+
+onlyif duckdb # needs the type TINYINT
+statement ok
+SELECT -1::TINYINT * 127::TINYINT
+
+onlyif duckdb # needs the type TINYINT
+statement ok
+SELECT -2::TINYINT * 64::TINYINT
+
+onlyif duckdb # needs the type TINYINT
+statement error
+SELECT -2::TINYINT * 65::TINYINT
+----
+Out of Range Error: Overflow
+
+# smallint
+onlyif duckdb # needs the type SMALLINT
+statement ok
+SELECT 15000::SMALLINT * 2::SMALLINT
+
+onlyif duckdb # needs the type SMALLINT
+statement error
+SELECT 15000::SMALLINT * 3::SMALLINT
+----
+Out of Range Error: Overflow
+
+onlyif duckdb # needs the type SMALLINT
+statement ok
+SELECT -1::SMALLINT * 32767::SMALLINT
+
+onlyif duckdb # needs the type SMALLINT
+statement ok
+SELECT -2::SMALLINT * 16384::SMALLINT
+
+onlyif duckdb # needs the type SMALLINT
+statement error
+SELECT -2::SMALLINT * 16385::SMALLINT
+----
+Out of Range Error: Overflow
+
+# integer
+statement ok
+SELECT 1073741820::INTEGER * 2::INTEGER
+
+statement error
+SELECT 1073741820::INTEGER * 3::INTEGER
+----
+Out of Range Error: Overflow
+
+statement ok
+SELECT -1::INTEGER * 2147483647::INTEGER
+
+statement ok
+SELECT -2::INTEGER * 1073741824::INTEGER
+
+statement error
+SELECT -2::INTEGER * 1073741825::INTEGER
+----
+Out of Range Error: Overflow
+
+# bigint
+statement ok
+SELECT 4611686018427387900::BIGINT * 2::BIGINT
+
+statement error
+SELECT 4611686018427387900::BIGINT * 3::BIGINT
+----
+Out of Range Error: Overflow
+
+statement ok
+SELECT -1::BIGINT * 9223372036854775807::BIGINT
+
+statement error
+SELECT -2::BIGINT * 4611686018427387905::BIGINT
+----
+Out of Range Error: Overflow

@@ -1,0 +1,74 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/aggregate/aggregates/test_sum_decimal_overflow.test at tag v2.0.0,
+# commit d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for
+# this header and the condition lines added before records, and the twins
+# after some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 10 records: 2 run as DuckDB answers them (0 queries, 2 errors both raise, 0
+# statements that make, fill or set); 8 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: what a held statement makes 5, a clause or
+# construct the engine refuses 3.
+
+# name: test/sql/aggregate/aggregates/test_sum_decimal_overflow.test
+# description: The sum of a DECIMAL must fit in a DECIMAL(38)
+# group: [aggregates]
+
+onlyif duckdb # needs VALUES in FROM
+statement ok
+CREATE TABLE decimals AS SELECT * FROM (VALUES
+    (1, 99999999999999999999999999999999999999::DECIMAL(38,0), 9999999999999999999999999999999999.9999::DECIMAL(38,4)),
+    (2, 1::DECIMAL(38,0), 0.0001::DECIMAL(38,4))) t(i, d, d4);
+
+onlyif duckdb # needs what a held statement makes
+statement error
+SELECT sum(d) FROM decimals;
+----
+Overflow in SUM of DECIMAL
+
+onlyif duckdb # needs what a held statement makes
+statement error
+SELECT sum(d4) FROM decimals;
+----
+Overflow in SUM of DECIMAL
+
+onlyif duckdb # needs what a held statement makes
+statement error
+SELECT -sum(-d) FROM decimals;
+----
+Overflow in SUM of DECIMAL
+
+onlyif duckdb # needs what a held statement makes
+statement error
+SELECT sum(d) OVER (ORDER BY i ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM decimals;
+----
+Overflow in SUM of DECIMAL
+
+onlyif duckdb # needs what a held statement makes
+query II
+SELECT sum(d), sum(d4) FROM decimals WHERE i = 1;
+----
+99999999999999999999999999999999999999	9999999999999999999999999999999999.9999
+
+onlyif duckdb # needs VALUES in FROM
+query I
+SELECT sum(x) FROM (VALUES (99999999999999999999999999999999999999::DECIMAL(38,0)), (-1::DECIMAL(38,0))) t(x);
+----
+99999999999999999999999999999999999998
+
+# imported states are checked as well
+statement error
+SELECT finalize(to_aggregate_state(100000000000000000000000000000000000000, 'sum', ['DECIMAL(38,2)']))::DOUBLE;
+----
+Overflow in SUM of DECIMAL
+
+statement error
+SELECT finalize(to_aggregate_state(-100000000000000000000000000000000000000, 'sum', ['DECIMAL(18,2)']));
+----
+Overflow in SUM of DECIMAL
+
+onlyif duckdb # needs a array
+query I
+SELECT finalize(to_aggregate_state(99999999999999999999999999999999999999, 'sum', ['DECIMAL(38,2)']));
+----
+999999999999999999999999999999999999.99

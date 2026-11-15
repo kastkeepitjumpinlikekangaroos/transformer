@@ -1,0 +1,32 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/aggregate/grouping_sets/large_grouping_sets.test_slow (renamed, as
+# a slow test of DuckDB's) at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 3 records: 0 run as DuckDB answers them (0 queries, 0 errors both raise, 0
+# statements that make, fill or set); 2 skipped by a rule of the ledger in
+# docs/gotchas.md (refused-subquery 2); 1 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a clause or construct the engine refuses 1.
+
+# name: test/sql/aggregate/grouping_sets/large_grouping_sets.test_slow
+# description: Test GROUPING sets with many groups to trigger radix partitioning
+# group: [grouping_sets]
+
+onlyif duckdb # needs a table function in FROM
+statement ok
+CREATE TABLE integers AS SELECT i, i::VARCHAR j FROM generate_series(0, 1000000, 1) tbl(i);
+
+skipif transformer refused-subquery
+query I
+SELECT COUNT(*) FROM (SELECT * FROM integers GROUP BY CUBE (i, j)) tbl;
+----
+3000004
+
+skipif transformer refused-subquery
+query I
+SELECT COUNT(*) FROM (SELECT * FROM integers GROUP BY ROLLUP (i, j)) tbl;
+----
+2000003

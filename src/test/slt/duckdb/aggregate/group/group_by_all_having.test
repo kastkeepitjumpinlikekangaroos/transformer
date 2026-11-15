@@ -1,0 +1,40 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/aggregate/group/group_by_all_having.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 4 records: 0 run as DuckDB answers them (0 queries, 0 errors both raise, 0
+# statements that make, fill or set); 4 skipped by a rule of the ledger in
+# docs/gotchas.md (refused-subquery 4).
+
+# name: test/sql/aggregate/group/group_by_all_having.test
+# description: Test group by all with having
+# group: [group]
+
+skipif transformer refused-subquery
+query I
+SELECT * FROM (SELECT 1) t0(c0) GROUP BY c0 HAVING c0>0
+----
+1
+
+skipif transformer refused-subquery
+query I
+SELECT c0 FROM (SELECT 1) t0(c0) GROUP BY ALL HAVING c0>0
+----
+1
+
+skipif transformer refused-subquery
+query I
+SELECT c0 FROM (SELECT 1, 1 UNION ALL SELECT 1, 2) t0(c0, c1) GROUP BY ALL ORDER BY c0
+----
+1
+
+# new column "c1" referenced in HAVING - it is added to the set of grouping columns
+skipif transformer refused-subquery
+query I
+SELECT c0 FROM (SELECT 1, 1 UNION ALL SELECT 1, 2) t0(c0, c1) GROUP BY ALL HAVING c1>0 ORDER BY c0
+----
+1
+1

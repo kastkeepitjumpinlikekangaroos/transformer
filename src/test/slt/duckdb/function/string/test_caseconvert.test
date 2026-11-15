@@ -1,0 +1,90 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/function/string/test_caseconvert.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 12 records: 6 run as DuckDB answers them (4 queries, 0 errors both raise, 2
+# statements that make, fill or set); 6 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a function the engine has not 6.
+
+# name: test/sql/function/string/test_caseconvert.test
+# description: UPPER/LOWER test
+# group: [string]
+
+# unicode
+query TTTT
+select UPPER('áaaá'), UPPER('ö'), LOWER('S̈'), UPPER('ω')
+----
+ÁAAÁ	Ö	s̈	Ω
+
+# greek
+query TT
+SELECT UPPER('Αα Ββ Γγ Δδ Εε Ζζ  Ηη Θθ Ιι Κκ Λλ Μμ Νν Ξξ Οο Ππ Ρρ Σσς Ττ Υυ Φφ Χχ Ψψ Ωω'), LOWER('Αα Ββ Γγ Δδ Εε Ζζ  Ηη Θθ Ιι Κκ Λλ Μμ Νν Ξξ Οο Ππ Ρρ Σσς Ττ Υυ Φφ Χχ Ψψ Ωω')
+----
+ΑΑ ΒΒ ΓΓ ΔΔ ΕΕ ΖΖ  ΗΗ ΘΘ ΙΙ ΚΚ ΛΛ ΜΜ ΝΝ ΞΞ ΟΟ ΠΠ ΡΡ ΣΣΣ ΤΤ ΥΥ ΦΦ ΧΧ ΨΨ ΩΩ	αα ββ γγ δδ εε ζζ  ηη θθ ιι κκ λλ μμ νν ξξ οο ππ ρρ σσς ττ υυ φφ χχ ψψ ωω
+
+# test upper/lower on scalar values
+query TTTT
+select UPPER(''), UPPER('hello'), UPPER('MotörHead'), UPPER(NULL)
+----
+(empty)	HELLO	MOTÖRHEAD	NULL
+
+query TTTT
+select LOWER(''), LOWER('hello'), LOWER('MotörHead'), LOWER(NULL)
+----
+(empty)	hello	motörhead	NULL
+
+# test ucase/lcase on scalar values
+onlyif duckdb # needs the function ucase
+query TTTT
+select UCASE(''), UCASE('hello'), UCASE('MotörHead'), UCASE(NULL)
+----
+(empty)	HELLO	MOTÖRHEAD	NULL
+
+onlyif duckdb # needs the function lcase
+query TTTT
+select LCASE(''), LCASE('hello'), LCASE('MotörHead'), LCASE(NULL)
+----
+(empty)	hello	motörhead	NULL
+
+# test on entire tables
+statement ok
+CREATE TABLE strings(a STRING, b STRING)
+
+statement ok
+INSERT INTO strings VALUES ('Hello', 'World'), ('HuLlD', NULL), ('MotörHead','RÄcks')
+
+onlyif duckdb # needs the function ucase
+query TT
+select UPPER(a), UCASE(a)  FROM strings
+----
+HELLO	HELLO
+HULLD	HULLD
+MOTÖRHEAD	MOTÖRHEAD
+
+onlyif duckdb # needs the function lcase
+query TT
+select LOWER(a), LCASE(a) FROM strings
+----
+hello	hello
+hulld	hulld
+motörhead	motörhead
+
+onlyif duckdb # needs the function lcase
+query TT
+select LOWER(b), LCASE(b) FROM strings
+----
+world	world
+NULL	NULL
+räcks	räcks
+
+# test with selection vector
+onlyif duckdb # needs the function ucase
+query TTTT
+select UPPER(a), LOWER(a), UCASE(a), LCASE(a) FROM strings WHERE b IS NOT NULL
+----
+HELLO	hello	HELLO	hello
+MOTÖRHEAD	motörhead	MOTÖRHEAD	motörhead
+

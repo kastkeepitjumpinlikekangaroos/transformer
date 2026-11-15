@@ -1,0 +1,65 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/function/string/test_issue_1812.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 9 records: 9 run as DuckDB answers them (7 queries, 0 errors both raise, 2
+# statements that make, fill or set).
+
+# name: test/sql/function/string/test_issue_1812.test
+# description: Test LIKE statement
+# group: [string]
+
+statement ok
+CREATE TABLE t (str VARCHAR);
+
+statement ok
+INSERT INTO t VALUES ('hello1'), ('hello2'), ('hello3'), ('world1'), ('world2'), ('world3');
+
+query I
+SELECT COUNT(*) FROM t WHERE str LIKE '%o%'; -- 6
+----
+6
+
+query I
+SELECT COUNT(*) FROM t WHERE str LIKE '%rld%'; -- 3
+----
+3
+
+query I
+SELECT COUNT(*) FROM t WHERE str LIKE '%o%' OR (str LIKE '%o%' AND str LIKE '%rld%');
+----
+6
+
+query I
+SELECT COUNT(*) FROM t
+WHERE (str LIKE '%o%' AND str LIKE '%rld%')
+    OR str LIKE '%o%';
+----
+6
+
+query I
+SELECT COUNT(*) FROM t
+WHERE (str LIKE '%o%' AND str LIKE '%rld%')
+   OR (str LIKE '%o%')
+   OR (str LIKE '%o%');
+----
+6
+
+query I
+SELECT COUNT(*) FROM t
+WHERE (str LIKE '%o%' AND str LIKE '%rld%')
+   OR (str LIKE '%o%')
+   OR (str LIKE '%o%' AND str LIKE 'blabla%');
+----
+6
+
+query I
+SELECT COUNT(*) FROM t
+WHERE (str LIKE '%o%' AND str LIKE '%1%')
+   OR (str LIKE '%o%' AND str LIKE '%1%' AND str LIKE 'blabla%')
+   OR (str LIKE '%o%' AND str LIKE '%1%' AND str LIKE 'blabla2%')
+----
+2

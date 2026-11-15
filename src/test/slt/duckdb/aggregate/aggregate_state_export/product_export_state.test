@@ -1,0 +1,87 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/aggregate/aggregate_state_export/product_export_state.test at tag
+# v2.0.0, commit d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but
+# for this header and the condition lines added before records, and the twins
+# after some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 8 records: 0 run as DuckDB answers them (0 queries, 0 errors both raise, 0
+# statements that make, fill or set); 1 skipped by a rule of the ledger in
+# docs/gotchas.md (refused-subquery 1); 7 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: syntax the parser does not read 5, a clause
+# or construct the engine refuses 1, a function the engine has not 1.
+
+# name: test/sql/aggregate/aggregate_state_export/product_export_state.test
+# description: Test product EXPORT_STATE
+# group: [aggregate_state_export]
+
+# empty input returns NULL
+skipif transformer refused-subquery
+query R
+SELECT product(v) EXPORT_STATE FROM (SELECT NULL::double AS v WHERE false) t;
+----
+NULL
+
+# all-null input returns NULL
+onlyif duckdb # needs the function product
+query R
+SELECT product(NULL::double) EXPORT_STATE;
+----
+NULL
+
+# basic product
+onlyif duckdb # needs VALUES in FROM
+query R
+SELECT product(v) EXPORT_STATE FROM (VALUES (2.0), (3.0), (4.0)) t(v);
+----
+24.0
+
+# combine two states
+onlyif duckdb # needs syntax the parser does not read
+query R
+SELECT finalize(combine(product(2.0::double) EXPORT_STATE, product(3.0::double) EXPORT_STATE));
+----
+6.0
+
+# combine with NULL state (empty group)
+onlyif duckdb # needs syntax the parser does not read
+query R
+SELECT finalize(combine(
+    product(v) EXPORT_STATE,
+    product(v) EXPORT_STATE
+)) FROM (SELECT NULL::double AS v WHERE false) t;
+----
+NULL
+
+# combine_aggr across groups
+onlyif duckdb # needs syntax the parser does not read
+query R
+SELECT finalize(combine_aggr(s)) FROM (
+    SELECT product(v) EXPORT_STATE AS s FROM (VALUES (2.0), (3.0)) t(v)
+    UNION ALL
+    SELECT product(v) EXPORT_STATE AS s FROM (VALUES (4.0), (5.0)) t(v)
+) t;
+----
+120.0
+
+# combine_aggr with NULL state (empty group)
+onlyif duckdb # needs syntax the parser does not read
+query R
+SELECT finalize(combine_aggr(s)) FROM (
+    SELECT product(v) EXPORT_STATE AS s FROM (VALUES (2.0)) t(v)
+    UNION ALL
+    SELECT product(v) EXPORT_STATE AS s FROM (SELECT NULL::double AS v WHERE false) t
+) t;
+----
+2.0
+
+# combine_aggr all-NULL states
+onlyif duckdb # needs syntax the parser does not read
+query R
+SELECT finalize(combine_aggr(s)) FROM (
+    SELECT product(v) EXPORT_STATE AS s FROM (SELECT NULL::double AS v WHERE false) t
+    UNION ALL
+    SELECT product(v) EXPORT_STATE AS s FROM (SELECT NULL::double AS v WHERE false) t
+) t;
+----
+NULL

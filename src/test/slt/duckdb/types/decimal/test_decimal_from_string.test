@@ -1,0 +1,75 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/types/decimal/test_decimal_from_string.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 8 records: 6 run as DuckDB answers them (4 queries, 2 errors both raise, 0
+# statements that make, fill or set); 2 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: syntax the parser does not read 2.
+
+# name: test/sql/types/decimal/test_decimal_from_string.test
+# group: [decimal]
+
+query I
+select '+1e-1'::DECIMAL(38,3)
+----
+0.100
+
+query I
+select '+1234.56789e-1'::DECIMAL(38,0)
+----
+123
+
+query I
+select '+1234.56789e-1'::DECIMAL(38,5)
+----
+123.45679
+
+query I
+select +1234.56789e-1::DECIMAL(38,5)
+----
+123.45679
+
+foreach exp_sign + -
+
+foreach base_sign + -
+
+foreach scale 0 1 2 3 4 5 6
+
+foreach exponent 1 2 3 4 5 6 7 8 9 10
+
+foreach num 1 1.23456789 1234 1234.56789 0.12345678 0.00001234
+
+onlyif duckdb # needs syntax the parser does not read
+query I
+select '{base_sign}{num}e{exp_sign}{exponent}'::DECIMAL(38,{scale}) == {base_sign}{num}e{exp_sign}{exponent}::DECIMAL(38,{scale});
+----
+True
+
+endloop
+
+endloop
+
+endloop
+
+endloop
+
+endloop
+
+statement error
+select cast('9.99' as decimal(1,0));
+----
+Conversion Error: Could not convert string
+
+statement error
+select decimal 'a';
+----
+Conversion Error: Could not convert string
+
+onlyif duckdb # needs syntax the parser does not read
+statement error
+select map { 1: decimal 'b' };
+----
+Conversion Error: Could not convert string

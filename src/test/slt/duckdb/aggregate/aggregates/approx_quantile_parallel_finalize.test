@@ -1,0 +1,56 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/aggregate/aggregates/approx_quantile_parallel_finalize.test at tag
+# v2.0.0, commit d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but
+# for this header and the condition lines added before records, and the twins
+# after some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 6 records: 1 run as DuckDB answers them (0 queries, 0 errors both raise, 1
+# statement that make, fill or set); 1 skipped by a rule of the ledger in
+# docs/gotchas.md (refused-subquery 1); 4 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a clause or construct the engine refuses 2,
+# by design, a loop repeating it with an answer a copy 2.
+
+# name: test/sql/aggregate/aggregates/approx_quantile_parallel_finalize.test
+# description: approx_quantile over many small groups finalized in parallel
+# group: [aggregates]
+
+# A single sink thread leaves every group's digest in one local hash table arena, whose rows end up in
+# several partitions; those partitions are then finalized by several threads at once.  The arena is not
+# thread-safe, so the digest must not allocate from it at finalize time: with lazily grown buffers the
+# final process() used to grow them there, and the concurrent allocations corrupted the digests
+# ("Attempted to access index -1 within vector of size N" out of quantile()).
+
+statement ok
+PRAGMA threads=8;
+
+onlyif duckdb # needs a table function in FROM
+statement ok
+CREATE TABLE t AS SELECT i % 5000 AS g, (i * 7919) % 997 AS v FROM range(120000) r(i);
+
+loop i 0 5
+
+onlyif duckdb # by design, refused-subquery: a loop repeats it
+query I
+SELECT count(*) FROM (SELECT approx_quantile(v, 0.5) AS q FROM t GROUP BY g) WHERE q IS NOT NULL;
+----
+5000
+
+onlyif duckdb # by design, refused-subquery: a loop repeats it
+query I
+SELECT count(*) FROM (SELECT approx_quantile(v, 0.99) AS q, approx_quantile(v, 0.5) AS q2 FROM t GROUP BY g) WHERE q >= q2;
+----
+5000
+
+endloop
+
+# the same digests merged across threads: a multi-row-group table, re-aggregated per partition
+onlyif duckdb # needs a table function in FROM
+statement ok
+CREATE TABLE big AS SELECT i % 3000 AS g, (i * 7919) % 97 AS v FROM range(1500000) r(i);
+
+skipif transformer refused-subquery
+query I
+SELECT count(*) FROM (SELECT approx_quantile(v, 0.5) AS q FROM big GROUP BY g) WHERE q BETWEEN 0 AND 96;
+----
+3000

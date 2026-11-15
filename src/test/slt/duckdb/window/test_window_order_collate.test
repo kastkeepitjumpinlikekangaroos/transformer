@@ -1,0 +1,91 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/window/test_window_order_collate.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 10 records: 6 run as DuckDB answers them (0 queries, 0 errors both raise, 6
+# statements that make, fill or set); 2 skipped by a rule of the ledger in
+# docs/gotchas.md (refused-except-intersect 1, refused-subquery 1); 2 held
+# for DuckDB, `onlyif duckdb # needs ...`, by what they need: DuckDB's
+# EXPLAIN or its plan's own order 1, a clause or construct the engine refuses
+# 1.
+
+# name: test/sql/window/test_window_order_collate.test
+# description: Test collation is honoured by over(partition/order by)
+# group: [window]
+
+skipif transformer refused-subquery
+query III rowsort
+select
+    *,
+    array_agg(col) over(partition by id order by col collate nocase) as lead_col_nocase
+from (
+	select 
+		unnest(array[1, 1, 1, 1]) as id, 
+		unnest(array['A', 'a', 'b', 'B']) as col
+)
+----
+1	A	[A, a]
+1	B	[A, a, b, B]
+1	a	[A, a]
+1	b	[A, a, b, B]
+
+statement ok
+CREATE TABLE db_city (name VARCHAR, city VARCHAR COLLATE NOCASE);
+
+statement ok
+INSERT INTO db_city VALUES
+	('DuckDB', 'Amsterdam'), 
+	('MonetDB','amsterdam'),
+	('VectorWise', 'Amstërdam');
+	
+
+onlyif duckdb # needs the order DuckDB's plan gives the rows a window does not order
+query III rowsort
+SELECT name, city, row_number() OVER (PARTITION BY city) AS row_id
+FROM db_city;
+----
+DuckDB	Amsterdam	1
+MonetDB	amsterdam	2
+VectorWise	Amstërdam	1
+
+onlyif duckdb # needs COLLATE
+query III rowsort
+SELECT name, city, row_number() OVER (PARTITION BY city COLLATE NOCASE) AS row_id
+FROM db_city;
+----
+DuckDB	Amsterdam	1
+MonetDB	amsterdam	2
+VectorWise	Amstërdam	1
+
+# Window operators are also created by EXCEPT set operations 
+# and need to honour collation correctly
+statement ok
+CREATE TABLE t86
+(
+    c0 VARCHAR COLLATE NOCASE NOT NULL
+);
+
+statement ok
+CREATE TABLE t0
+(
+    c0 BOOLEAN UNIQUE NOT NULL,
+    PRIMARY KEY (c0)
+);
+
+statement ok
+INSERT INTO t0(c0) VALUES (true);
+
+statement ok
+INSERT INTO t86(c0) VALUES (''), ('cOB4');
+
+skipif transformer refused-except-intersect
+query II
+(SELECT t86.c0, t0.c0 FROM t0, t86) EXCEPT ALL (
+	SELECT i,i FROM range(0, 4) r(i)
+);
+----
+(empty)	1
+cOB4	1

@@ -1,0 +1,43 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/types/decimal/decimal_zero_to_float.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 5 records: 2 run as DuckDB answers them (1 query, 0 errors both raise, 1
+# statement that make, fill or set); 3 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a function the engine has not 3.
+
+# name: test/sql/types/decimal/decimal_zero_to_float.test
+# description: Casting a zero DECIMAL with a large scale to FLOAT/DOUBLE must yield +0.0 (oss-fuzz: uninitialized sign)
+# group: [decimal]
+
+statement ok
+PRAGMA enable_verification
+
+# a scale beyond the exact power-of-ten range takes the slow (digit-based) conversion path
+onlyif duckdb # needs the function signbit
+query IIII
+SELECT CAST(0::DECIMAL(38, 30) AS DOUBLE), signbit(CAST(0::DECIMAL(38, 30) AS DOUBLE)),
+       CAST(0::DECIMAL(38, 30) AS FLOAT), signbit(CAST(0::DECIMAL(38, 30) AS FLOAT))
+----
+0.0	false	0.0	false
+
+onlyif duckdb # needs the function signbit
+query II
+SELECT CAST(0::DECIMAL(25, 23) AS DOUBLE), signbit(CAST(0::DECIMAL(25, 23) AS DOUBLE))
+----
+0.0	false
+
+onlyif duckdb # needs the function signbit
+query II
+SELECT CAST(0::DECIMAL(18, 15) AS FLOAT), signbit(CAST(0::DECIMAL(18, 15) AS FLOAT))
+----
+0.0	false
+
+# the original fuzzer query: a zero DECIMAL(24, 23) multiplied with a DOUBLE
+query I
+SELECT .00000000000000000000000 * 0 * 340282366920938463463374607431766427829. - 4
+----
+-4.0

@@ -112,8 +112,9 @@ object LedgerTest {
     Ledger.manifestCitations(new String(Files.readAllBytes(Paths.get(path)), StandardCharsets.UTF_8))
 
   /** The directories of ports, scripts with another engine's answers: the
-    * agreed corpus's are Postgres's and DuckDB's. */
-  private val Ports = Set("sqlite", "postgres", "spark", "cockroach", "datafusion", "tpch", "agreed")
+    * agreed corpus's are Postgres's and DuckDB's, and `duckdb/` holds
+    * DuckDB's own scripts. */
+  private val Ports = Set("sqlite", "postgres", "spark", "cockroach", "datafusion", "tpch", "agreed", "duckdb")
 
   private def isPort(name: String): Boolean = Ports.contains(name.takeWhile(_ != '/'))
 

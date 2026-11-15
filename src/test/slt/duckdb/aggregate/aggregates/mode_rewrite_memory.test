@@ -1,0 +1,33 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/aggregate/aggregates/mode_rewrite_memory.test at tag v2.0.0,
+# commit d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for
+# this header and the condition lines added before records, and the twins
+# after some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 4 records: 4 run as DuckDB answers them (1 query, 0 errors both raise, 3
+# statements that make, fill or set).
+
+# name: test/sql/aggregate/aggregates/mode_rewrite_memory.test
+# description: MODE aggregate rewrite memory usage
+# group: [aggregates]
+
+require exact_vector_size 2048
+
+require no_alternative_verify
+
+statement ok
+SET threads=4;
+
+statement ok
+SET debug_force_external=true;
+
+statement ok
+SET memory_limit='32MB';
+
+# aggregate ordering no longer creates a sorted-list state in the final stage
+query II
+SELECT mode(i ORDER BY i DESC) = 999999, entropy(i ORDER BY i DESC) > 19
+FROM range(1000000) t(i);
+----
+1	1

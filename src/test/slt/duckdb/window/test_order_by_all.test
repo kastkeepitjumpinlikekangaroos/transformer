@@ -1,0 +1,44 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/window/test_order_by_all.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 2 records: 1 run as DuckDB answers them (0 queries, 1 error both raise, 0
+# statements that make, fill or set); 1 skipped by a rule of the ledger in
+# docs/gotchas.md (refused-subquery 1).
+
+# name: test/sql/window/test_order_by_all.test
+# description: Window Order By All
+# group: [window]
+
+statement error
+SELECT i, j, ROW_NUMBER() OVER (ORDER BY ALL) AS rn
+FROM (
+    SELECT i ,j
+    FROM generate_series(1, 5) s(i)
+    CROSS JOIN generate_series(1, 2) t(j)
+) t;
+----
+Cannot ORDER BY ALL in a window expression
+
+# We CAN order by column patterns
+skipif transformer refused-subquery
+query II
+SELECT
+    rank() OVER (ORDER BY COLUMNS('^(.*)_score$') DESC) AS '\1_rank'
+FROM (
+    SELECT 
+    	range AS math_score, 
+    	100-range as reading_score
+    from range(65, 100, 5)
+);
+----
+7	1
+6	2
+5	3
+4	4
+3	5
+2	6
+1	7

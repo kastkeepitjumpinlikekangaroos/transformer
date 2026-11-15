@@ -1,0 +1,136 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/function/numeric/test_round_integers.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 18 records: 5 run as DuckDB answers them (0 queries, 5 errors both raise, 0
+# statements that make, fill or set); 13 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a type the engine has not 8, what a held
+# statement makes 3, a clause or construct the engine refuses 2.
+
+# name: test/sql/function/numeric/test_round_integers.test
+# description: Test the special cased integer rounding
+# group: [numeric]
+
+onlyif duckdb # needs a table function in FROM
+statement ok
+CREATE TABLE zz AS
+    SELECT
+           CAST(i AS SMALLINT) AS id,
+           CAST(i AS SMALLINT) AS si
+    FROM generate_series(1, 1000) t(i);
+
+onlyif duckdb # needs what a held statement makes
+query I
+SELECT ROUND(53) AS ag_column3
+FROM zz
+GROUP BY ag_column3
+ORDER BY ag_column3
+----
+53
+
+onlyif duckdb # needs what a held statement makes
+query I
+SELECT ROUND(53, si) AS ag_column3
+FROM zz
+GROUP BY ag_column3
+ORDER BY ag_column3
+----
+53
+
+onlyif duckdb # needs what a held statement makes
+query I
+SELECT ROUND(53, -si) AS ag_column3
+FROM zz
+GROUP BY ag_column3
+ORDER BY ag_column3
+----
+0
+50
+100
+
+onlyif duckdb # needs a table function in FROM
+query I
+select round(100::INTEGER, int)
+from test_all_types();
+----
+0
+100
+NULL
+
+# Rounding near integer limits remains representable.
+onlyif duckdb # needs the type TINYINT
+query IIIIIIII
+SELECT
+	round(124::TINYINT, -1),
+	round((-124)::TINYINT, -1),
+	round(32764::SMALLINT, -1),
+	round((-32764)::SMALLINT, -1),
+	round(2147483644::INTEGER, -1),
+	round((-2147483644)::INTEGER, -1),
+	round(9223372036854775804::BIGINT, -1),
+	round((-9223372036854775804)::BIGINT, -1);
+----
+120	-120	32760	-32760	2147483640	-2147483640	9223372036854775800	-9223372036854775800
+
+onlyif duckdb # needs the type HUGEINT
+query III
+SELECT
+	round(4000000000000000000::BIGINT, -19),
+	round('170141183460469231731687303715884105724'::HUGEINT, -1),
+	round('-170141183460469231731687303715884105724'::HUGEINT, -1);
+----
+0	170141183460469231731687303715884105720	-170141183460469231731687303715884105720
+
+# The rounded mathematical results exceed their input types.
+onlyif duckdb # needs the type TINYINT
+statement error
+SELECT round(127::TINYINT, -1);
+----
+
+onlyif duckdb # needs the type TINYINT
+statement error
+SELECT round((-128)::TINYINT, -1);
+----
+
+onlyif duckdb # needs the type SMALLINT
+statement error
+SELECT round(32767::SMALLINT, -1);
+----
+
+onlyif duckdb # needs the type SMALLINT
+statement error
+SELECT round((-32768)::SMALLINT, -1);
+----
+
+statement error
+SELECT round(2147483647::INTEGER, -1);
+----
+
+statement error
+SELECT round((-2147483647 - 1)::INTEGER, -1);
+----
+
+statement error
+SELECT round(9223372036854775807::BIGINT, -1);
+----
+
+statement error
+SELECT round((-9223372036854775807 - 1)::BIGINT, -1);
+----
+
+statement error
+SELECT round(9223372036854775807::BIGINT, -19);
+----
+
+onlyif duckdb # needs the type HUGEINT
+statement error
+SELECT round('170141183460469231731687303715884105727'::HUGEINT, -1);
+----
+
+onlyif duckdb # needs the type HUGEINT
+statement error
+SELECT round('-170141183460469231731687303715884105728'::HUGEINT, -1);
+----

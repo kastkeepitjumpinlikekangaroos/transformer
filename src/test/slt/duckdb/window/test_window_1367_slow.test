@@ -1,0 +1,34 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/window/test_window_1367.test_slow (renamed, as a slow test of
+# DuckDB's) at tag v2.0.0, commit d54cbbe3df17e8e5ce68312f483b4155836112aa,
+# as it is there but for this header and the condition lines added before
+# records, and the twins after some of them. Under the MIT License: its text
+# is src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 3 records: 1 run as DuckDB answers them (0 queries, 0 errors both raise, 1
+# statement that make, fill or set); 1 skipped by a rule of the ledger in
+# docs/gotchas.md (refused-subquery 1); 1 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a clause or construct the engine refuses 1.
+
+# name: test/sql/window/test_window_1367.test_slow
+# description: Performance test from Issue #1367
+# group: [window]
+
+statement ok
+create table data(id integer, value integer, primary key(id));
+
+onlyif duckdb # needs refused-subquery
+statement ok
+insert into data (id, value)
+    select id, random() * 100000 as value
+    from (select range as id from range(0, 1000000)) ids;
+
+skipif transformer refused-subquery
+query I
+select count(*)
+from (
+    select value, row_number() over(order by id)
+    from data
+    ) w;
+----
+1000000

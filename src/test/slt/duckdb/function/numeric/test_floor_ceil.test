@@ -1,0 +1,210 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/function/numeric/test_floor_ceil.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 16 records: 7 run as DuckDB answers them (5 queries, 0 errors both raise, 2
+# statements that make, fill or set); 4 skipped by a rule of the ledger in
+# docs/gotchas.md (cast-truncates 4), each skip whose rule is no refusal
+# followed by its twin, the engine's own answer (4); 5 held for DuckDB,
+# `onlyif duckdb # needs ...`, by what they need: a type the engine has not
+# 4, a statement the runner does not carry out 1.
+
+# name: test/sql/function/numeric/test_floor_ceil.test
+# description: Test ceil(ing)/floor function
+# group: [numeric]
+
+onlyif duckdb # needs a statement the runner does not carry out (SET statement)
+statement ok
+SET default_null_order='nulls_first';
+
+statement ok
+CREATE TABLE numbers(n DOUBLE)
+
+statement ok
+INSERT INTO numbers VALUES (NULL),(-42.8),(-42.2),(0), (42.2), (42.8)
+
+onlyif duckdb # needs the type TINYINT
+query I
+SELECT cast(CEIL(n::tinyint) as bigint) FROM numbers ORDER BY n
+----
+NULL
+-43
+-42
+0
+42
+43
+
+onlyif duckdb # needs the type SMALLINT
+query I
+SELECT cast(CEIL(n::smallint) as bigint) FROM numbers ORDER BY n
+----
+NULL
+-43
+-42
+0
+42
+43
+
+skipif transformer cast-truncates
+query I
+SELECT cast(CEIL(n::integer) as bigint) FROM numbers ORDER BY n
+----
+NULL
+-43
+-42
+0
+42
+43
+
+onlyif transformer cast-truncates
+query I nosort
+SELECT cast(CEIL(n::integer) as bigint) FROM numbers ORDER BY n
+----
+NULL
+-42
+-42
+0
+42
+42
+
+skipif transformer cast-truncates
+query I
+SELECT cast(CEIL(n::bigint) as bigint) FROM numbers ORDER BY n
+----
+NULL
+-43
+-42
+0
+42
+43
+
+onlyif transformer cast-truncates
+query I nosort
+SELECT cast(CEIL(n::bigint) as bigint) FROM numbers ORDER BY n
+----
+NULL
+-42
+-42
+0
+42
+42
+
+query I
+SELECT cast(CEIL(n::float) as bigint) FROM numbers ORDER BY n
+----
+NULL
+-42
+-42
+0
+43
+43
+
+query I
+SELECT cast(CEIL(n::double) as bigint) FROM numbers ORDER BY n
+----
+NULL
+-42
+-42
+0
+43
+43
+
+query I
+SELECT cast(CEILING(n::double) as bigint) FROM numbers ORDER BY n
+----
+NULL
+-42
+-42
+0
+43
+43
+
+onlyif duckdb # needs the type TINYINT
+query I
+SELECT cast(FLOOR(n::tinyint) as bigint) FROM numbers ORDER BY n
+----
+NULL
+-43
+-42
+0
+42
+43
+
+onlyif duckdb # needs the type SMALLINT
+query I
+SELECT cast(FLOOR(n::smallint) as bigint) FROM numbers ORDER BY n
+----
+NULL
+-43
+-42
+0
+42
+43
+
+skipif transformer cast-truncates
+query I
+SELECT cast(FLOOR(n::integer) as bigint) FROM numbers ORDER BY n
+----
+NULL
+-43
+-42
+0
+42
+43
+
+onlyif transformer cast-truncates
+query I nosort
+SELECT cast(FLOOR(n::integer) as bigint) FROM numbers ORDER BY n
+----
+NULL
+-42
+-42
+0
+42
+42
+
+skipif transformer cast-truncates
+query I
+SELECT cast(FLOOR(n::bigint) as bigint) FROM numbers ORDER BY n
+----
+NULL
+-43
+-42
+0
+42
+43
+
+onlyif transformer cast-truncates
+query I nosort
+SELECT cast(FLOOR(n::bigint) as bigint) FROM numbers ORDER BY n
+----
+NULL
+-42
+-42
+0
+42
+42
+
+query I
+SELECT cast(FLOOR(n::float) as bigint) FROM numbers ORDER BY n
+----
+NULL
+-43
+-43
+0
+42
+42
+
+query I
+SELECT cast(FLOOR(n::double) as bigint) FROM numbers ORDER BY n
+----
+NULL
+-43
+-43
+0
+42
+42
+

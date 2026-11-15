@@ -1,0 +1,72 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/aggregate/distinct/rewrite/distinct_aggregate_rewrite_join_order.test
+# at tag v2.0.0, commit d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is
+# there but for this header and the condition lines added before records, and
+# the twins after some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 6 records: 3 run as DuckDB answers them (0 queries, 0 errors both raise, 3
+# statements that make, fill or set); 1 skipped by a rule of the ledger in
+# docs/gotchas.md (refused-subquery 1); 2 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a clause or construct the engine refuses 1,
+# a type the engine has not 1.
+
+# name: test/sql/aggregate/distinct/rewrite/distinct_aggregate_rewrite_join_order.test
+# description: DISTINCT aggregate and GROUPING SETS rewrites keep the shared input column layout when joins below it are reordered
+# group: [rewrite]
+
+statement ok
+CREATE TABLE t1 (c1 INTEGER, c2 INTEGER[]);
+
+statement ok
+INSERT INTO t1 VALUES (1, NULL), (2, NULL);
+
+skipif transformer refused-subquery
+query II
+SELECT t1.c1, s3.a1
+FROM t1, (
+	SELECT t1.c1 AS a0, max(s1.v1) AS a1, max(t1.c1)::BIGINT AS a2, count(DISTINCT t1.c1) AS a3
+	FROM t1
+	JOIN (SELECT c1 AS k1, [c1] AS v1 FROM t1) AS s1 ON (t1.c1 = s1.k1)
+	JOIN (SELECT DISTINCT c1 FROM t1) AS s2 ON (t1.c1 = s2.c1)
+	GROUP BY t1.c1
+) AS s3
+WHERE t1.c1 = s3.a0
+ORDER BY ALL
+----
+1	[1]
+2	[2]
+
+onlyif duckdb # needs GROUPING SETS
+query II
+SELECT t1.c1, s3.a1
+FROM t1, (
+	SELECT t1.c1 AS a0, max(s1.v1) AS a1, max(t1.c1)::BIGINT AS a2, count(DISTINCT t1.c1) AS a3
+	FROM t1
+	JOIN (SELECT c1 AS k1, [c1] AS v1 FROM t1) AS s1 ON (t1.c1 = s1.k1)
+	JOIN (SELECT DISTINCT c1 FROM t1) AS s2 ON (t1.c1 = s2.c1)
+	GROUP BY GROUPING SETS ((t1.c1), ())
+) AS s3
+WHERE t1.c1 = s3.a0
+ORDER BY ALL
+----
+1	[1]
+2	[2]
+
+statement ok
+UPDATE t1 SET c2 = s3.a1
+FROM (
+	SELECT t1.c1 AS a0, max(s1.v1) AS a1, max(t1.c1)::BIGINT AS a2, count(DISTINCT t1.c1) AS a3
+	FROM t1
+	JOIN (SELECT c1 AS k1, [c1] AS v1 FROM t1) AS s1 ON (t1.c1 = s1.k1)
+	JOIN (SELECT DISTINCT c1 FROM t1) AS s2 ON (t1.c1 = s2.c1)
+	GROUP BY t1.c1
+) AS s3
+WHERE t1.c1 = s3.a0;
+
+onlyif duckdb # needs a column the engine leaves out
+query II
+SELECT * FROM t1 ORDER BY c1
+----
+1	[1]
+2	[2]

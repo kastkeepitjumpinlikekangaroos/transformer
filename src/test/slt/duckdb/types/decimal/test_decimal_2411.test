@@ -1,0 +1,30 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/types/decimal/test_decimal_2411.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 5 records: 5 run as DuckDB answers them (1 query, 0 errors both raise, 4
+# statements that make, fill or set).
+
+# name: test/sql/types/decimal/test_decimal_2411.test
+# description: Test bug described on issue 2411
+# group: [decimal]
+
+statement ok
+CREATE TABLE decimals(i DECIMAL(38,1))
+
+statement ok
+CREATE TABLE decimals2(i DECIMAL(38,1))
+
+statement ok
+INSERT INTO decimals VALUES (4642275147320176030871715840)
+
+statement ok
+INSERT INTO decimals2 VALUES (4642275147320176030871715840)
+
+query I
+select count(*) from decimals inner join decimals2 on (decimals.i = decimals2.i)
+----
+1

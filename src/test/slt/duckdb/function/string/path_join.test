@@ -1,0 +1,196 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/function/string/path_join.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 29 records: 0 run as DuckDB answers them (0 queries, 0 errors both raise, 0
+# statements that make, fill or set); 1 skipped by a rule of the ledger in
+# docs/gotchas.md (refused-subquery 1); 28 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a function the engine has not 28.
+
+# name: test/sql/function/string/path_join.test
+# group: [string]
+
+# NOTE: far more complete tests available under test/common/test_file_system.cpp ; these largely test SQL specifics
+
+onlyif duckdb # needs the function path_join
+query I
+SELECT path_join('dir//subdir/', './file');
+----
+dir/subdir/file
+
+onlyif duckdb # needs the function path_join
+query I
+SELECT path_join('dir/subdir', '../sibling');
+----
+dir/sibling
+
+onlyif duckdb # needs the function path_join
+statement error
+SELECT path_join('dir', '/abs/path');
+----
+incompatible paths
+
+onlyif duckdb # needs the function path_join
+query I
+SELECT path_join('dir///', 'nested///child');
+----
+dir/nested/child
+
+onlyif duckdb # needs the function path_join
+query I
+SELECT path_join('dir', 'subdir', 'file.txt');
+----
+dir/subdir/file.txt
+
+onlyif duckdb # needs the function path_join
+query I
+SELECT path_join('dir/..', '../..');
+----
+../..
+
+onlyif duckdb # needs the function path_join
+query I
+SELECT path_join('/usr/local', '../..');
+----
+/
+
+onlyif duckdb # needs the function path_join
+query I
+SELECT path_join('/', 'usr/local');
+----
+/usr/local
+
+onlyif duckdb # needs the function path_join
+query I
+SELECT path_join('file:/usr/local', '../bin');
+----
+file:/usr/bin
+
+onlyif duckdb # needs the function path_join
+query I
+SELECT path_join('s3://foo', 'bar/baz');
+----
+s3://foo/bar/baz
+
+onlyif duckdb # needs the function path_join
+query I
+SELECT path_join('s3://foo', '..');
+----
+s3://foo/
+
+onlyif duckdb # needs the function path_join
+query I
+SELECT path_join('s3://foo', '../..');
+----
+s3://foo/
+
+onlyif duckdb # needs the function path_join
+statement error
+SELECT path_join('s3://foo', '/foo');
+----
+incompatible paths
+
+onlyif duckdb # needs the function path_join
+statement error
+SELECT path_join('/foo', 's3://foo');
+----
+incompatible paths
+
+onlyif duckdb # needs the function path_join
+statement error
+SELECT path_join('s3://foo', 'az://foo');
+----
+incompatible paths
+
+onlyif duckdb # needs the function path_join
+statement error
+SELECT path_join('dir', '/abs/path');
+----
+incompatible paths
+
+# empty and NULL checks
+
+onlyif duckdb # needs the function path_join
+statement error
+SELECT path_join();
+----
+No function matches
+
+# base relative path normalized to '.'
+onlyif duckdb # needs the function path_join
+query I
+SELECT path_join('');
+----
+.
+
+onlyif duckdb # needs the function path_join
+query I
+SELECT path_join('', '');
+----
+.
+
+onlyif duckdb # needs the function path_join
+query I
+SELECT path_join(NULL);
+----
+NULL
+
+onlyif duckdb # needs the function path_join
+query I
+SELECT path_join(NULL, NULL);
+----
+NULL
+
+onlyif duckdb # needs the function path_join
+query I
+SELECT path_join(NULL, 'dir');
+----
+NULL
+
+onlyif duckdb # needs the function path_join
+query I
+SELECT path_join('dir', NULL);
+----
+NULL
+
+onlyif duckdb # needs the function path_join
+query I
+SELECT path_join('base', NULL, 'dir');
+----
+NULL
+
+# Other misc tests
+onlyif duckdb # needs the function path_join
+query I
+SELECT path_join('asdfoijasdofijasdofijasüîø✅xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy-/QQQQ/', 
+	'IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII');
+----
+asdfoijasdofijasdofijasüîø✅xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy-/QQQQ/IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII
+
+skipif transformer refused-subquery
+query I
+SELECT path_join(A, B, C, B, A) FROM (SELECT A:'a', B: 'b', C: 'c');
+----
+a/b/c/b/a
+
+# file:// URI with an authority but no trailing path
+onlyif duckdb # needs the function path_join
+query I
+SELECT path_join('file://localhost');
+----
+file://localhost/
+
+onlyif duckdb # needs the function path_join
+query I
+SELECT path_join('file://localhost', 'a/b');
+----
+file://localhost/a/b
+
+onlyif duckdb # needs the function path_join
+statement error
+SELECT path_join('file://otherhost');
+----
+only supports localhost authority

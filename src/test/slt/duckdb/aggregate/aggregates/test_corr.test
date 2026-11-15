@@ -1,0 +1,77 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/aggregate/aggregates/test_corr.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 11 records: 6 run as DuckDB answers them (2 queries, 2 errors both raise, 2
+# statements that make, fill or set); 4 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a clause or construct the engine refuses 4;
+# 1 held as findings for the user (finding K5 1), listed in plans/testing/34.
+
+# name: test/sql/aggregate/aggregates/test_corr.test
+# description: Test CORR operator
+# group: [aggregates]
+
+#Corner cases
+statement error
+select corr()
+----
+
+query I
+select corr(NULL,NULL)
+----
+NULL
+
+onlyif duckdb # held: finding K5, CORR of one row is NULL here, where DuckDB gives NaN
+query I
+select corr(1,1)
+----
+NAN
+
+statement error
+select corr(*)
+----
+
+statement ok
+create table aggr(k int, v decimal(10,2), v2 decimal(10, 2));
+
+statement ok
+insert into aggr values(1, 10, null),(2, 10, 11), (2, 20, 22), (2, 25, null), (2, 30, 35);
+
+onlyif duckdb # needs ALL
+query II
+select k, corr(v, v2) from aggr group by k ORDER BY ALL;
+----
+1	NULL
+2	0.9988445981
+
+query I
+select  corr(v, v2) from aggr
+----
+0.9988445981
+
+# Window Function
+onlyif duckdb # needs CORR with more than one argument
+query I rowsort
+select  corr(v, v2) over (partition by k)
+    from aggr;
+----
+0.998845
+0.998845
+0.998845
+0.998845
+NULL
+
+onlyif duckdb # needs VALUES in FROM
+query R
+SELECT corr(a,b) FROM (values (1e301, 0), (-1e301, 0)) tbl(a,b);
+----
+nan
+
+onlyif duckdb # needs VALUES in FROM
+query R
+SELECT corr(b,a) FROM (values (1e301, 0), (-1e301, 0)) tbl(a,b);
+----
+nan

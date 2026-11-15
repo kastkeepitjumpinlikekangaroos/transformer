@@ -1,0 +1,85 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/aggregate/group/test_group_by_null_length.test at tag v2.0.0,
+# commit d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for
+# this header and the condition lines added before records, and the twins
+# after some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 12 records: 5 run as DuckDB answers them (2 queries, 0 errors both raise, 3
+# statements that make, fill or set); 7 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a clause or construct the engine refuses 7.
+
+# name: test/sql/aggregate/group/test_group_by_null_length.test
+# description: Test LENGTH function with NULL in GROUP BY clause
+# group: [group]
+
+statement ok
+CREATE TABLE t0(c0 INTEGER);
+
+statement ok
+INSERT INTO t0(c0) VALUES (1);
+
+# Test LENGTH(NULL) with GROUP BY NULL
+onlyif duckdb # needs what the engine refuses: GROUP BY NULL reads no column, so it groups nothing; a column is writt
+query I
+SELECT LENGTH(NULL) FROM t0 GROUP BY NULL;
+----
+NULL
+
+# Test LENGTH(NULL) with column in GROUP BY
+query II
+SELECT c0, LENGTH(NULL) FROM t0 GROUP BY c0;
+----
+1	NULL
+
+# Test multiple NULL expressions in SELECT with GROUP BY NULL
+onlyif duckdb # needs what the engine refuses: GROUP BY NULL reads no column, so it groups nothing; a column is writt
+query II
+SELECT NULL, LENGTH(NULL) FROM t0 GROUP BY NULL;
+----
+NULL	NULL
+
+# Test with multiple rows
+statement ok
+INSERT INTO t0(c0) VALUES (2), (3);
+
+query II
+SELECT c0, LENGTH(NULL) FROM t0 GROUP BY c0 ORDER BY c0;
+----
+1	NULL
+2	NULL
+3	NULL
+
+# Test NULL constants in GROUP BY
+onlyif duckdb # needs what the engine refuses: GROUP BY NULL reads no column, so it groups nothing; a column is writt
+query I
+SELECT NULL FROM t0 GROUP BY NULL;
+----
+NULL
+
+# Test string functions with NULL in GROUP BY
+onlyif duckdb # needs what the engine refuses: GROUP BY NULL reads no column, so it groups nothing; a column is writt
+query I
+SELECT UPPER(NULL) FROM t0 GROUP BY NULL;
+----
+NULL
+
+onlyif duckdb # needs what the engine refuses: GROUP BY NULL reads no column, so it groups nothing; a column is writt
+query I
+SELECT LOWER(NULL) FROM t0 GROUP BY NULL;
+----
+NULL
+
+# Test with explicit NULL type casting
+onlyif duckdb # needs what the engine refuses: GROUP BY NULL::STRING reads no column, so it groups nothing; a column 
+query I
+SELECT LENGTH(NULL::VARCHAR) FROM t0 GROUP BY NULL::VARCHAR;
+----
+NULL
+
+# Test function with NULL argument and NULL in GROUP BY
+onlyif duckdb # needs what the engine refuses: GROUP BY NULL reads no column, so it groups nothing; a column is writt
+query I
+SELECT LENGTH(NULL) + 0 FROM t0 GROUP BY NULL;
+----
+NULL

@@ -1,0 +1,66 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/function/string/test_regex_match_positions.test at tag v2.0.0,
+# commit d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for
+# this header and the condition lines added before records, and the twins
+# after some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 8 records: 1 run as DuckDB answers them (1 query, 0 errors both raise, 0
+# statements that make, fill or set); 7 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a clause or construct the engine refuses 5,
+# a function the engine has not 2.
+
+# name: test/sql/function/string/test_regex_match_positions.test
+# description: Empty matches, anchors and escape characters in regex and ILIKE functions
+# group: [string]
+
+onlyif duckdb # needs the function regexp_extract_all
+query IIII
+SELECT regexp_extract_all('ab', '$'), regexp_extract_all('ab', 'x*'), regexp_extract_all('axb', 'x*'), regexp_extract_all('aé中', '');
+----
+['']	['', '', '']	['', x, '', '']	['', '', '', '']
+
+onlyif duckdb # needs a array
+query I
+SELECT regexp_extract_all('ab', '(?P<x>b?)$', ['x']);
+----
+[{'x': b}, {'x': ''}]
+
+onlyif duckdb # needs the function string_split_regex
+query IIII
+SELECT string_split_regex('aaa', '^a'), string_split_regex('a1b2c', '[0-9]'), string_split_regex('ab cd', '\bc'), string_split_regex('abc', '');
+----
+['', aa]	[a, b, c]	['ab ', d]	[a, b, c]
+
+# non-constant patterns
+onlyif duckdb # needs VALUES in FROM
+query II
+SELECT string_split_regex(s, p), string_split_regex(s, p, 'i') FROM (VALUES ('aaa', '^a'), ('aXbxc', 'x')) t(s, p);
+----
+['', aa]	['', aa]
+[aXb, c]	[a, b, c]
+
+onlyif duckdb # needs VALUES in FROM
+statement error
+SELECT string_split_regex('abc', p) FROM (VALUES ('(a')) t(p);
+----
+missing )
+
+onlyif duckdb # needs VALUES in FROM
+statement error
+SELECT regexp_extract('abc', p) FROM (VALUES ('(a')) t(p);
+----
+missing )
+
+query IIII
+SELECT 'aXb' ILIKE 'aXXb' ESCAPE 'X', 'a%b' ILIKE 'aX%b' ESCAPE 'X', 'axb' ILIKE 'aX%b' ESCAPE 'X', 'a%b' NOT ILIKE 'aX%b' ESCAPE 'X';
+----
+true	true	false	false
+
+onlyif duckdb # needs VALUES in FROM
+query I
+SELECT s ILIKE p ESCAPE e FROM (VALUES ('aXb', 'aXXb', 'X'), ('a%b', 'aX%b', 'X'), ('axb', 'aX%b', 'X')) t(s, p, e);
+----
+true
+true
+false

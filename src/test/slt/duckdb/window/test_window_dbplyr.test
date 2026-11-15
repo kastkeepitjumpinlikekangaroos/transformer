@@ -1,0 +1,49 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/window/test_window_dbplyr.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 5 records: 2 run as DuckDB answers them (0 queries, 0 errors both raise, 2
+# statements that make, fill or set); 3 skipped by a rule of the ledger in
+# docs/gotchas.md (refused-subquery 3).
+
+# name: test/sql/window/test_window_dbplyr.test
+# description: Ensure dbplyr crash with ORDER BY under window stays fixed
+# group: [window]
+
+statement ok
+CREATE TABLE dbplyr_052 (x INTEGER, g DOUBLE, w int)
+
+statement ok
+INSERT INTO dbplyr_052 VALUES (1,1, 42),(2,1, 42),(3,1, 42),(2,2, 42),(3,2, 42),(4,2, 42)
+
+# this works fine because we order by the already-projected column in the innermost query
+skipif transformer refused-subquery
+query IR rowsort
+SELECT x, g FROM (SELECT x, g, SUM(x) OVER (PARTITION BY g ORDER BY x ROWS UNBOUNDED PRECEDING) AS zzz67 FROM (SELECT x, g FROM dbplyr_052 ORDER BY x) dbplyr_053) dbplyr_054 WHERE (zzz67 > 3.0)
+----
+3	1.000000
+3	2.000000
+4	2.000000
+
+# this breaks because we add a fake projection that is not pruned
+skipif transformer refused-subquery
+query IR rowsort
+SELECT x, g FROM (SELECT x, g, SUM(x) OVER (PARTITION BY g ORDER BY x ROWS UNBOUNDED PRECEDING) AS zzz67 FROM (SELECT x, g FROM dbplyr_052 ORDER BY w) dbplyr_053) dbplyr_054 WHERE (zzz67 > 3.0)
+----
+3	1.000000
+3	2.000000
+4	2.000000
+
+# this also breaks because we add a fake projection that is not pruned even if we already have that projection,
+# just with a different table name
+skipif transformer refused-subquery
+query IR rowsort
+SELECT x, g FROM (SELECT x, g, SUM(x) OVER (PARTITION BY g ORDER BY x ROWS UNBOUNDED PRECEDING) AS zzz67 FROM (SELECT * FROM dbplyr_052 ORDER BY x) dbplyr_053) dbplyr_054 WHERE (zzz67 > 3.0)
+----
+3	1.000000
+3	2.000000
+4	2.000000
+

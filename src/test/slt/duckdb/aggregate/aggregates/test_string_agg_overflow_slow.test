@@ -1,0 +1,25 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/aggregate/aggregates/test_string_agg_overflow.test_slow (renamed,
+# as a slow test of DuckDB's) at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 2 records: 2 run as DuckDB answers them (1 query, 0 errors both raise, 1
+# statement that make, fill or set).
+
+# name: test/sql/aggregate/aggregates/test_string_agg_overflow.test_slow
+# description: STRING_AGG allocation size overflow
+# group: [aggregates]
+
+require ram 16gb
+
+statement ok
+SET threads=1;
+
+query I
+SELECT length(string_agg(s, ''))
+FROM (SELECT repeat('A', 100000000) AS s FROM range(30)) t;
+----
+3000000000

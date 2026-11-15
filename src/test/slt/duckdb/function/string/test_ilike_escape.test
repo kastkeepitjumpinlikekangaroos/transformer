@@ -1,0 +1,138 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/function/string/test_ilike_escape.test at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 21 records: 14 run as DuckDB answers them (9 queries, 2 errors both raise,
+# 3 statements that make, fill or set); 7 held for DuckDB, `onlyif duckdb #
+# needs ...`, by what they need: a clause or construct the engine refuses 4,
+# a function the engine has not 3.
+
+# name: test/sql/function/string/test_ilike_escape.test
+# description: Test ILIKE statement with ESCAPE
+# group: [string]
+
+# scalar ilike
+query T
+select 'a%c' ilike 'a$%C' escape '$';
+----
+true
+
+query T
+select 'A%C' ilike 'a$%c' escape '$';
+----
+true
+
+query T
+select 'a%c' ilike 'a$%C' escape '/';
+----
+false
+
+# nulls as parameter
+query T
+select NULL ilike 'a$%C' escape '/';
+----
+NULL
+
+query T
+select 'a%c' ilike NULL escape '$';
+----
+NULL
+
+onlyif duckdb # needs what the engine refuses: ESCAPE must be a single-character string literal
+query T
+select 'a%c' ilike 'a$%C' escape NULL;
+----
+NULL
+
+# non-scalar ilike
+statement ok
+CREATE TABLE tbl(str VARCHAR, pat VARCHAR);
+
+statement ok
+INSERT INTO tbl VALUES ('a%c', 'a$%C');
+
+query T
+SELECT str ILIKE pat ESCAPE '$' FROM tbl
+----
+true
+
+query T
+SELECT str NOT ILIKE pat ESCAPE '$' FROM tbl
+----
+false
+
+query T
+SELECT NULL ILIKE pat ESCAPE '$' FROM tbl
+----
+NULL
+
+query T
+SELECT str ILIKE NULL ESCAPE '$' FROM tbl
+----
+NULL
+
+onlyif duckdb # needs what the engine refuses: ESCAPE must be a single-character string literal
+query T
+SELECT str ILIKE pat ESCAPE NULL FROM tbl
+----
+NULL
+
+# multi-byte escape not supported
+statement error
+select 'a%c' ilike 'a$%C' escape '///';
+----
+<REGEX>:.*Syntax Error: Invalid escape string.*
+
+# escape must be a constant
+statement error
+SELECT str ILIKE pat ESCAPE str FROM tbl
+----
+<REGEX>:.*Syntax Error: Invalid escape string.*
+
+# An embedded NUL is a valid escape character and must not be confused with
+# the empty escape string, which disables escaping.
+onlyif duckdb # needs the function chr
+query IIII
+SELECT '%' ILIKE (chr(0) || '%') ESCAPE chr(0),
+       '%' NOT ILIKE (chr(0) || '%') ESCAPE chr(0),
+       '%' ILIKE (chr(0) || '%') ESCAPE '',
+       (chr(0) || '%') ILIKE (chr(0) || '%') ESCAPE ''
+----
+true	false	false	true
+
+# Exercise the non-constant ternary path as well as case folding around a NUL escape.
+statement ok
+CREATE TABLE nul_escapes(str VARCHAR, pat VARCHAR, esc VARCHAR);
+
+onlyif duckdb # needs the function chr
+statement ok
+INSERT INTO nul_escapes VALUES
+	('A%', 'a' || chr(0) || '%', chr(0)),
+	('A%', 'a' || chr(0) || '%', '');
+
+onlyif duckdb # needs what the engine refuses: ESCAPE must be a single-character string literal
+query I
+SELECT str ILIKE pat ESCAPE esc FROM nul_escapes ORDER BY esc
+----
+false
+true
+
+# Constant pattern/escape over a vector takes the specialised fast path.
+onlyif duckdb # needs VALUES in FROM
+query II
+SELECT str ILIKE ('a' || chr(0) || '%') ESCAPE chr(0),
+       str ILIKE ('a' || chr(0) || '%') ESCAPE ''
+FROM (VALUES ('A%'), ('🦆')) t(str)
+ORDER BY str
+----
+true	false
+false	false
+
+onlyif duckdb # needs the function chr
+statement error
+SELECT 'ab' ILIKE ('a' || chr(0)) ESCAPE chr(0)
+----
+<REGEX>:.*Syntax Error: Like pattern must not end with escape character.*

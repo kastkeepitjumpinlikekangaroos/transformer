@@ -1,0 +1,35 @@
+# From DuckDB's tests (https://github.com/duckdb/duckdb):
+# test/sql/aggregate/external/growth_wide_keys.test_slow (renamed, as a slow
+# test of DuckDB's) at tag v2.0.0, commit
+# d54cbbe3df17e8e5ce68312f483b4155836112aa, as it is there but for this
+# header and the condition lines added before records, and the twins after
+# some of them. Under the MIT License: its text is
+# src/test/slt/duckdb/LICENSE, and NOTICE there says whose they are.
+#
+# 4 records: 4 run as DuckDB answers them (1 query, 0 errors both raise, 3
+# statements that make, fill or set).
+
+# name: test/sql/aggregate/external/growth_wide_keys.test_slow
+# description: Memory checks continue after aggregate table growth when key width increases
+# group: [external]
+
+# These memory budgets assume standard-sized vectors.
+require vector_size 2048
+
+statement ok
+SET threads=4;
+
+statement ok
+SET memory_limit='128MB';
+
+statement ok
+CREATE TABLE input AS SELECT i FROM range(3000000) t(i);
+
+query I
+SELECT count(*) FROM (
+    SELECT CASE WHEN i < 2500000 THEN (i % 65536)::VARCHAR
+                ELSE repeat('x', 800) || i::VARCHAR END AS k
+    FROM input GROUP BY k
+);
+----
+565536
