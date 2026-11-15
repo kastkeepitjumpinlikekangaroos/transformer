@@ -1,12 +1,19 @@
 # Plan 34: more answers from outside the engine
 
-> Status: **in progress** (2026-11-15, on `testing-round-4`) · from the 2026-11-09 test survey (outside corpora
-> not yet ported; the continuation of plans 10 to 14) · Effort: 1-2 weeks ·
-> Risk: low (data and runner extensions; findings are held, never settled by
-> changing semantics) · Depends on: none; shares the SQL logic test runner
-> with [27](27-vector-representations.md) and
-> [29](29-independent-references.md) · Run on: Opus 5.5 at max effort (see
-> [Launch prompt](#launch-prompt))
+> Status: **done** 2026-11-15 on `testing-round-4`: f92bbdb, 8f8123f,
+> 3f06a4a, 5789273, c559b24, a32b4fb, cc191d6, fdc77e8, 378c862, a54b471,
+> 51bd587, 0e6a0d5 and the ledger. The four decisions taken as recommended
+> while the user was away (2026-11-10), not yet confirmed (below). W2, W4 and
+> W6 whole; W1 the sixteen files, not `postgreSQL/`; W3 `limit` and
+> `select_distinct`, not `strings`, `aggregates`, `numeric_big` or `union`; W5
+> the agreed corpus, not SQLStorm (Outcome). Three engine defects the corpora
+> found fixed, each with a test failing at its base; 33 records held for the
+> user (Outcome) · from the 2026-11-09 test survey (outside corpora not yet
+> ported; the continuation of plans 10 to 14) · Effort: 1-2 weeks · Risk: low
+> (data and runner extensions; findings are held, never settled by changing
+> semantics) · Depends on: none; shares the SQL logic test runner with
+> [27](27-vector-representations.md) and [29](29-independent-references.md) ·
+> Run on: Opus 5.5 at max effort (see [Launch prompt](#launch-prompt))
 
 ## Why
 
@@ -186,6 +193,24 @@ a table rather than a pile.
 4. **Findings.** As in the last round: a record that differs with no rule is
    held for the user, never settled by changing semantics. Confirm.
 
+Taken 2026-11-15, each as recommended while the user was away (2026-11-10),
+not yet confirmed by the user:
+
+1. (a): DuckDB's six directories of W2, to the 1 MB stated before vendoring
+   (below); 0.95 MB vendored, 202 files.
+2. (a): a DuckDB error passes on any clean refusal, never on DuckDB's words;
+   an error the engine refuses only for what it lacks (a function, a
+   construct, syntax, a type) is held as needing it, not counted as one both
+   raise.
+3. (a): Calcite's checks extracted once, offline, from the Java source read as
+   text by a script in the scratchpad (never compiled or run, nothing of
+   Calcite on any classpath), into `src/test/semantics/calcite.txt`, cited by
+   line and method, Calcite's LICENSE and NOTICE at the tag beside it.
+4. As stated: every record that differs with no rule is held for the user. The
+   one rule added, `rounding-keeps-type`, records a difference the user
+   decided on 2026-10-31 (robustness/19: the rounding functions keep their
+   operand's type).
+
 ## Decisions already made
 
 - No reference database on the test classpath; other engines run offline and
@@ -230,9 +255,9 @@ run. The plan's additions stay under 15 MB, and no corpus past 5 MB.
 | corpus | source at | measured before | budget | vendored |
 |---|---|---|---|---|
 | DuckDB's six directories (W2) | tag v2.0.0, `d54cbbe` | 4.0 MB in 490 files; the 456 the runner reads 1.6 MB staged; the 202 that run at least one of DuckDB's answers 0.82 MB | 1.0 MB | 0.95 MB, 202 files (c559b24) |
-| Spark's eleven files and `postgreSQL/` (W1) | `b981235`, the other Spark ports' commit | 0.46 MB of inputs and golden files for the sixteen files | 0.6 MB of converted scripts | |
-| Calcite's `SqlOperatorTest` (W4) | tag calcite-1.42.0, `c01f6b5` | 1,904 checks with literal arguments on the standard fixture, 0.18 MB extracted (2,135 on another library, conformance or parser, 162 with an argument no literal, left out) | 0.4 MB of table | |
-| PostgreSQL's `limit`, `select_distinct`, `union` (W3) | REL_18_6, `724edf9`, the other ports' commit | 0.11 MB of `.sql` and `.out`; `numeric_big` 0.72 MB for 30 SELECTs, left out; `strings` and `aggregates` 0.27 MB | 0.4 MB | |
+| Spark's eleven files and `postgreSQL/` (W1) | `b981235`, the other Spark ports' commit | 0.46 MB of inputs and golden files for the sixteen files | 0.6 MB of converted scripts | 59 KB, eleven scripts (fdc77e8) |
+| Calcite's `SqlOperatorTest` (W4) | tag calcite-1.42.0, `c01f6b5` | 1,904 checks with literal arguments on the standard fixture, 0.18 MB extracted (2,135 on another library, conformance or parser, 162 with an argument no literal, left out) | 0.4 MB of table | 0.23 MB, 1,520 checks, and Calcite's LICENSE and NOTICE (378c862) |
+| PostgreSQL's `limit`, `select_distinct`, `union` (W3) | REL_18_6, `724edf9`, the other ports' commit | 0.11 MB of `.sql` and `.out`; `numeric_big` 0.72 MB for 30 SELECTs, left out; `strings` and `aggregates` 0.27 MB | 0.4 MB | 52 KB: `limit` and `select_distinct`, their `.sql` and `.out` (cc191d6) |
 
 DuckDB's skip rates under the existing ledger rules (W2's risk), per
 directory, of the records the 202 files hold, counted as written: skipped by a
@@ -241,6 +266,106 @@ them `cast-truncates` and `math-domain-null`), `function/string` 1.0%,
 `aggregate` 5.4%, `window` 5.6%; held for what the engine lacks 30% to 56%
 (`function/string`'s missing functions the most). docs/testing.md has the
 table.
+
+## Outcome
+
+Done 2026-11-15 on `testing-round-4`, base 2536a9d, one commit a corpus and
+the runner's forms first (the commits are in the status line). The plan's
+additions are 1.31 MB: DuckDB's scripts 0.96 MB (with their LICENSE and
+NOTICE), Calcite's table 0.24 MB (with its LICENSE and NOTICE), Spark's eleven
+scripts and the two Postgres ports 0.12 MB; the agreed corpus was rewritten at
+about its size. `src/test/slt` is 9.8 MB, `src/test` 35 MB.
+
+**W2, the runner (f92bbdb).** DuckDB's format and dialect: `statement ok`,
+`error` and `maybe` with a connection; an error's message read and never
+compared; a query's letters, sort mode, connection and label; a block as a row
+a line or a value a line; a hash of DuckDB's printing; `loop` and `foreach`
+unrolled, `require` and `mode skip` leaving records unrun; the comparison of
+DuckDB's runner, a float within 1%, a DECIMAL as the written value cast to the
+column's type, an integer exactly; DuckDB's casts where a value is stored and
+its settings that change no answer set aside. `runner_test` holds each form.
+
+**W2, DuckDB's scripts (c559b24).** 202 files of the six directories, a target
+of their own (`slt_duckdb_test`, two shards). Of their 3,841 records:
+
+| directory | files | records | queries run | errors both raise | statements | skipped by a rule | held for DuckDB | findings |
+|---|---|---|---|---|---|---|---|---|
+| `types/decimal` | 21 | 444 | 170 | 116 | 17 | 6 | 132 | 3 |
+| `overflow` | 6 | 156 | 31 | 29 | 17 | 2 | 76 | 1 |
+| `function/numeric` | 16 | 338 | 100 | 19 | 39 | 50 | 130 | 0 |
+| `function/string` | 22 | 508 | 212 | 16 | 45 | 5 | 223 | 7 |
+| `aggregate` | 90 | 1,513 | 201 | 63 | 313 | 81 | 854 | 1 |
+| `window` | 47 | 882 | 86 | 33 | 188 | 49 | 526 | 0 |
+
+The 193 skips: `refused-subquery` 134, `cast-truncates` 28,
+`math-domain-null` 17, `decimal-result-type` 5, `div-zero-null` 2,
+`double-literal` 2, `nulls-sort-low` 2, `refused-implicit-text` 2,
+`refused-except-intersect` 1 (56 twins). The holds by need are in
+docs/testing.md. 254 files holding only held records and 30 the runner cannot
+read (`load`, `unzip`, `include`, `test-env`, a list it does not know) are
+left out.
+
+**W1, Spark (fdc77e8).** The sixteen files of the survey's table, eleven of
+them with records the engine runs; 1,383 statements: 282 in the scripts (31
+skipped by nine rules, `rounding-keeps-type` new), 1,088 left out by what they
+need, 13 held. The converter learned VALUES views, leaving out what the engine
+lacks rather than holding it, a run under every mode before a record is
+written, and five more of the ledger's rules. Spark's `postgreSQL/` (33 files)
+is not ported.
+
+**W3, Postgres (cc191d6).** `limit` (10 of 85 statements) and
+`select_distinct` (9 of 101), each checked whole against Postgres's output.
+Not ported: `strings` beyond its first port, `aggregates`, `union`, and
+`numeric_big` (0.72 MB for 30 SELECTs).
+
+**W4, Calcite (378c862).** 1,520 checks in `src/test/semantics/calcite.txt`:
+406 same, 23 the same value in the engine's type, 1,081 refused, 2 failing
+and 8 differing (two by rules, eight held).
+
+**W5 (51bd587, 0e6a0d5).** The agreed corpus regenerated with today's
+generators; the pipeline first had to learn a date past year 9999 (outside)
+and a plan-time failure of a query that binds (running). Each quota holds; 26
+findings reported and not written, none an engine defect (docs/testing.md).
+SQLStorm's queries are not run: the pipeline renders generated shapes, not
+text, and taking another project's queries needs a mode of its own.
+
+**W6 (a54b471).** The 5,665 held CockroachDB and DataFusion records sorted by
+what each needs, a table in docs/testing.md; none needs nothing the engine
+lacks.
+
+**Defects found and fixed**, each in a commit of its own with a test failing
+at its base, checked in place:
+
+- `COUNT(t.*)` and `COUNT(DISTINCT *)` read as `COUNT(*)` (8f8123f): an outer
+  join's padded rows counted, a table the query does not have taken, the
+  DISTINCT dropped (DuckDB's `count_qualified_star.test`). Refused now, as
+  README's grammar and the binder's own message say; CockroachDB's
+  `count(kv.*)` record is held.
+- `//` read as a comment (5789273): `SELECT 7 // 2 AS a` answered 7 under the
+  name `7` (DuckDB's `sparse_clustered_aggregation.test`). Refused, and the CLI
+  cuts a script as the lexer reads it.
+- A DOUBLE in a CAST to a DECIMAL printed as a DECIMAL (3f06a4a): the
+  `reprinted` mode failed on four records of DuckDB's `decimal_try_cast.test`.
+
+**Held for the user** (33 records, in docs/gotchas.md with each record):
+DuckDB's K1-K5 and plans/testing/12's D3 (12 records: a FLOAT times an INT is
+a DOUBLE here; `.100` as DuckDB's text of a DECIMAL; a DECIMAL's text whose
+exponent is far below its scale; `CONCAT()` of nothing; `CORR` of one row;
+`CONCAT` of a NULL); Spark's S1-S7 and plans/testing/14's A1 (13: a GROUP BY
+position of a constant binds where the constant is refused, and its printed
+plan does not bind back; a constant GROUP BY key; a position out of range
+refused as a constant; a position beside a star; GROUP BY an output name; two
+columns differing by case; a text past a DECIMAL's digits; SUBSTRING before
+the first character); Calcite's L1-L3 (8: a cast to a DECIMAL of fewer places
+rounds where Calcite truncates; CHAR with no length; a TIMESTAMP's fraction).
+S1 may be an inconsistency worth a rule: a GROUP BY position that names a
+constant binds, where the constant written as the key is refused.
+
+Claude's own calls, not asked: DuckDB's float comparison is its runner's 1%,
+since its answers hold no more; an integer compares exactly, where DuckDB
+rounds the written value; a held DuckDB error and a looped record are held
+unrun; a converter record a mode answers otherwise is held, not written;
+`rounding-keeps-type`'s rule text; the agreed corpus's two pipeline rules.
 
 ## Launch prompt
 
