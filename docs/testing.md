@@ -1214,7 +1214,11 @@ engine's, `INTERVAL`, `TIME`, `TIMESTAMPTZ`, `BLOB`, `UUID`, `BIT`, a list, a
 struct or a map) is left out of its table; an unconstrained `DECIMAL` is
 DuckDB's `DECIMAL(18,3)`, in a column and in a cast, and DuckDB's other names
 for the engine's types (`INT4`, `FLOAT8`, `BPCHAR`, `DATETIME`) are the
-engine's in a cast; text and numbers stored in a column are cast as DuckDB
+engine's in a cast; a lowercase `like` or `ilike` is written upper-case, which
+cannot change what it means and which JSqlParser reads under the `zone`
+configuration's Turkish locale, where it refuses the lowercase word
+(plans/testing/10's finding; Calcite's table does the same,
+`Dialect.upperLikes`); text and numbers stored in a column are cast as DuckDB
 casts them (text read as the column's type, a number rounded half away from
 zero to an integer or a DECIMAL's scale, a DOUBLE half to even); and a setting
 that changes no answer (threads, memory, the optimizer, verification, external

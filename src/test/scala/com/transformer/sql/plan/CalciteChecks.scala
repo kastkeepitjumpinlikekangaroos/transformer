@@ -27,7 +27,9 @@ import scala.util.control.NonFatal
   * }}}
   *
   * The engine's answer is `SELECT <expression> AS v` bound and run on both
-  * evaluation paths, as the sweep shows a cell; the verdict compares it with
+  * evaluation paths, as the sweep shows a cell, a lowercase `like` written
+  * upper-case (`Dialect.upperLikes`), which JSqlParser does not read under a
+  * Turkish default locale; the verdict compares it with
   * Calcite's ([[verdict]]): `same`, the value and the type Calcite's; `same
   * value`, the value Calcite's in another type (a number with a point is a
   * DOUBLE here, Calcite's DECIMAL); `refused`, the engine does not bind it (a
@@ -138,7 +140,9 @@ object CalciteChecks {
 
   /** The engine's outcome on `expression`, as the sweep shows a cell. */
   def outcome(expression: String): (String, Outcome) = {
-    val sql = s"SELECT $expression AS v"
+    // A lowercase LIKE upper-cased, which JSqlParser reads under any default
+    // locale (Dialect.upperLikes): the table is one under every configuration.
+    val sql = com.transformer.slt.Dialect.upperLikes(s"SELECT $expression AS v")
     val o = bindExpr(sql, Nil) match {
       case Left(e) => BindError(e)
       case Right(e) => evaluate(e, Nil, Nil)

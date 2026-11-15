@@ -1090,7 +1090,8 @@ object Dialect {
     * `TIME`, `TIMESTAMPTZ`, `BLOB`, `UUID`, `BIT`, a list, a struct or a map.
     * In a cast, each of DuckDB's names for a type the engine has is
     * rewritten as the engine's name for it (`::DECIMAL` as `DECIMAL(18,3)`,
-    * `::FLOAT8` as `DOUBLE`). A value stored in a column of another type is
+    * `::FLOAT8` as `DOUBLE`), and a lowercase `like` or `ilike` is written
+    * upper-case ([[upperLikes]]). A value stored in a column of another type is
     * cast as DuckDB casts it: text read as the column's type, a number
     * rounded to a DECIMAL column's scale half away from zero and to an
     * integer the same way, a DOUBLE half to even; one past the column's type
@@ -1137,7 +1138,7 @@ object Dialect {
     }
 
     override def prepare(sql: String): String =
-      renameCastTypes(sql, upper => scala.util.Try(engineType(upper)).toOption.flatten.map(Script.typeName))
+      renameCastTypes(upperLikes(sql), upper => scala.util.Try(engineType(upper)).toOption.flatten.map(Script.typeName))
 
     override def setsAside(t: Vector[Token]): Boolean = {
       val words = t.map(_.text.toLowerCase(Locale.ROOT))
@@ -1185,6 +1186,28 @@ object Dialect {
       case _ => Transformer.store(v, from, to)
     }
   }
+
+  /** `sql` with a lowercase `like`, `ilike`, `rlike` or `similar` written
+    * upper-case, which cannot change what it means: JSqlParser 5.2 reads
+    * those keywords by the JVM's default locale, and under a Turkish one,
+    * the `zone` configuration's, not at all (plans/testing/10's finding,
+    * held for the user), where DuckDB's scripts and Calcite's checks write
+    * them lowercase. A word in a string or a quoted name stays as written. */
+  def upperLikes(sql: String): String = {
+    val out = new StringBuilder
+    var copied = 0
+    Lexer.tokens(sql).foreach { t =>
+      if (t.kind == Token.Word && LikeWords(t.upper) && t.text != t.upper) {
+        out ++= sql.substring(copied, t.start)
+        out ++= t.upper
+        copied = t.end
+      }
+    }
+    out ++= sql.substring(copied)
+    out.result()
+  }
+
+  private val LikeWords = Set("LIKE", "ILIKE", "RLIKE", "SIMILAR")
 
   /** The DuckDB settings [[DuckDb.setsAside]] sets aside: none changes an
     * answer. */

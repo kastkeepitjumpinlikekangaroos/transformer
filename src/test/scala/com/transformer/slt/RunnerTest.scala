@@ -484,6 +484,22 @@ class RunnerTest {
     assertEquals(Seq.fill(3)(Skipped("held for duckdb", None)), held.results.map(_.outcome))
   }
 
+  /** A lowercase `like` or `ilike` of a DuckDB script reaches the parser
+    * upper-case, which JSqlParser reads under any default locale, where a
+    * Turkish one, the `zone` configuration's, refused the lowercase word
+    * (plans/testing/10's finding). A word in a string stays as written. */
+  @Test def duckDbsLowercaseLikeReadsUnderATurkishLocale(): Unit = {
+    assertEquals("SELECT 'a like b' ILIKE 'A%' ESCAPE '$', s LIKE 'x'",
+      Dialect.DuckDb.prepare("SELECT 'a like b' ilike 'A%' ESCAPE '$', s like 'x'"))
+    val default = java.util.Locale.getDefault
+    java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr-TR"))
+    try {
+      val r = runAs(Dialect.DuckDb, "query T", "select 'A%C' ilike 'a$%c' escape '$'", "----", "true", "",
+        "query T", "select 'a' like 'a'", "----", "true")
+      assertEquals("", problems(r))
+    } finally java.util.Locale.setDefault(default)
+  }
+
   /** A timestamp's text past year 9999 with its sign, the last instant the
     * engine holds, which the fuzz generators draw into the agreed corpus's
     * tables (plans/testing/34, W5), reads as SQL's text and ISO's do. */
