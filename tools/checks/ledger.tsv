@@ -343,3 +343,33 @@ utc	commit	tree	check	seed	seeds	jobs	outcome	seconds	slowest
 2026-11-14T19:33:48Z	0842ea700cc05a40dc198f69c9c4286c2675d576	clean	default	-	-	-	green	476	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 143/300s 48%
 2026-11-14T19:36:37Z	0842ea700cc05a40dc198f69c9c4286c2675d576	clean	campaign:parquet_writer	26111450	3000	-	green	136	//src/test/scala/com/transformer/fuzz:parquet_writer_fuzz_campaign 136/3600s 4%
 2026-11-14T19:52:35Z	0842ea700cc05a40dc198f69c9c4286c2675d576	clean	campaign:io_fault_loop	26111450	2500	-	green	952	//src/test/scala/com/transformer/fuzz:io_fault_loop_fuzz_campaign 952/3600s 26%
+2026-11-14T20:19:58Z	958a273d8114ab84838d77a07cb44ae44454cc79	clean	default	-	-	-	green	482	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 151/300s 50%
+2026-11-14T20:29:47Z	e18b12691ab9d7c32d6fd676b31948d72077a49d	clean	default	-	-	-	green	480	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 138/300s 46%
+2026-11-14T21:16:28Z	63545a6a39298b55c0fc46b8850d4d3ee4aa9864	clean	default	-	-	-	green	479	//src/test/scala/com/transformer/slt:slt_test 114/300s 38%
+2026-11-14T21:47:21Z	fe7f01bc239a70c054bb71f5a9358500e17a7dfb	clean	default	-	-	-	green	527	//src/test/scala/com/transformer/slt:slt_test 144/300s 48%
+2026-11-14T22:07:55Z	ac9239ff43d32e22ed74698f78d153428bf4b1b2	clean	default	-	-	-	red //src/test/scala/com/transformer/bytecode:bytecode_rules_test=FAILED	506	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 155/300s 52%
+2026-11-14T22:16:29Z	03a1639ae4fc392b32ba4f8a8cd90f3e11a3f923	clean	default	-	-	-	green	472	//src/test/scala/com/transformer/fuzz:eet_fuzz_test 119/300s 40%
+2026-11-14T22:25:29Z	81e1b1a5d7c6d4b63416fec5028dd760a218514f	clean	default	-	-	-	green	474	//src/test/scala/com/transformer/slt:slt_test 117/300s 39%
+2026-11-14T22:45:11Z	f801853cbec2a16b00736f1b490912a8de38fc15	clean	default	-	-	-	green	485	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 120/300s 40%
+2026-11-14T23:01:41Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	default	-	-	-	green	475	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 131/300s 44%
+2026-11-14T23:19:37Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	batch1	-	-	-	green	545	//src/test/scala/com/transformer/slt:slt_test 155/300s 52%
+2026-11-14T23:28:06Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	batch2	-	-	-	green	508	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 150/300s 50%
+2026-11-14T23:36:17Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	sharded	-	-	-	green	490	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 143/300s 48%
+2026-11-14T23:44:29Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	serial	-	-	-	green	492	//src/test/scala/com/transformer/slt:slt_test 180/300s 60%
+2026-11-14T23:52:32Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	zone	-	-	-	green	482	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 142/300s 47%
+2026-11-15T00:02:09Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	hashzero	-	-	-	green	575	//src/test/scala/com/transformer/sql/exec:spill_stress_test 381/900s 42%
+2026-11-15T00:10:34Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	verify	-	-	-	green	505	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 131/300s 44%
+2026-11-15T00:18:41Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	leaks	-	-	-	green	485	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 136/300s 45%
+2026-11-15T00:27:48Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	chaos	1	-	-	green	546	//src/test/scala/com/transformer/slt:slt_test 196/300s 65%
+2026-11-15T00:35:48Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	metamorphic	1	-	-	green	480	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 130/300s 43%
+2026-11-15T00:44:25Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	scramble	-	-	-	green	516	//src/test/scala/com/transformer/fuzz:eet_fuzz_test 126/300s 42%
+2026-11-15T00:53:17Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	metamorphic	3111140	-	-	green	519	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 158/300s 53%
+2026-11-15T00:53:37Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	campaign:dag_scheduler	31111400	6000	-	red //src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign=FAILED	18	//src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign 18/3600s 1%
+2026-11-15T00:53:47Z	525cbf7dc243db13c4480021bb980798d7487bce	dirty	campaign:sharded_dag_scheduler	31111400	6000	-	red //src/test/scala/com/transformer/fuzz:sharded_dag_scheduler_fuzz_campaign=FAILED	3	//src/test/scala/com/transformer/fuzz:sharded_dag_scheduler_fuzz_campaign 3/3600s 0%
+2026-11-15T00:53:51Z	525cbf7dc243db13c4480021bb980798d7487bce	dirty	campaign:starved_dag_scheduler	31111400	6000	-	red //src/test/scala/com/transformer/fuzz:starved_dag_scheduler_fuzz_campaign=FAILED	3	//src/test/scala/com/transformer/fuzz:starved_dag_scheduler_fuzz_campaign 3/3600s 0%
+2026-11-15T00:56:50Z	525cbf7dc243db13c4480021bb980798d7487bce	dirty	campaign:dag_crash	31111400	300	-	green	177	//src/test/scala/com/transformer/fuzz:dag_crash_fuzz_campaign 178/3600s 5%
+2026-11-15T01:08:28Z	b599f0f05fca96e8eaa333d763f322a5bfe270cc	clean	default	-	-	-	green	578	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 147/300s 49%
+2026-11-15T01:11:51Z	b599f0f05fca96e8eaa333d763f322a5bfe270cc	clean	campaign:dag_scheduler	31111400	6000	-	green	201	//src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign 201/3600s 6%
+2026-11-15T01:15:21Z	b599f0f05fca96e8eaa333d763f322a5bfe270cc	clean	campaign:sharded_dag_scheduler	31111400	6000	-	green	210	//src/test/scala/com/transformer/fuzz:sharded_dag_scheduler_fuzz_campaign 210/3600s 6%
+2026-11-15T01:18:38Z	b599f0f05fca96e8eaa333d763f322a5bfe270cc	clean	campaign:starved_dag_scheduler	31111400	6000	-	green	196	//src/test/scala/com/transformer/fuzz:starved_dag_scheduler_fuzz_campaign 197/3600s 5%
+2026-11-15T01:21:48Z	b599f0f05fca96e8eaa333d763f322a5bfe270cc	clean	campaign:dag_crash	31111400	300	-	green	189	//src/test/scala/com/transformer/fuzz:dag_crash_fuzz_campaign 189/3600s 5%

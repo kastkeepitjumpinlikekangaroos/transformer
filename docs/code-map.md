@@ -110,13 +110,14 @@ navigation hint, not a comprehensive directory listing.
 - `gui/ResultsTabPane.scala` (~540 LOC) — partition picker + background
   output loader + validation cards + run-log rendering; its rows are a
   `DataGrid`.
-- `gui/VimEngine.scala` (~1780 LOC) — the SQL editor's vim mode: the
+- `gui/VimEngine.scala` (~2050 LOC) — the SQL editor's vim mode: the
   `VimBuffer` host trait, then the engine in sections (key dispatch, running a
   command, motions, ranges and vim's exclusive-motion rules, operators,
   registers, simple changes, visual mode, insert mode, repeat and macros, the
   command line and ex commands, undo). Its grammar is `VimCommand.scala`
   (~430 LOC: the command ADT and `VimParser`) and its text arithmetic
-  `VimText.scala` (~540 LOC: words, paragraphs, objects, vim regex). A new
+  `VimText.scala` (~790 LOC: words, paragraphs, objects with vim's
+  current_word and current_par ported, vim regex). A new
   command is an `Action` there and a case in `execute` here; see
   [extending.md](extending.md#extend-the-gui).
 - `read/parquet/ParquetReader.scala` (~1,090 LOC) — `ParquetReader` (the
