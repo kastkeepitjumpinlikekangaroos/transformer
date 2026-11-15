@@ -16,7 +16,7 @@ object Main {
   private val Usage =
     """usage: tools/checks/checks <command> [options]
       |  run <check>...         default, a configuration of .bazelrc (batch1, ..., metamorphic, scramble),
-      |                         campaign:<name>, examples, or all of them
+      |                         campaign:<name>, examples, shell, or all of them
       |      --seed N           a campaign's base seed (by default the seed of the day), or chaos's or
       |                         metamorphic's seed (by default .bazelrc's)
       |      --seeds N          a campaign's seed count (by default its nightly count)
@@ -93,7 +93,7 @@ object Main {
     val bazelrc = Files.readString(repo.resolve(".bazelrc"), StandardCharsets.UTF_8)
     val configurations = Catalog.configurations(bazelrc)
     val history = new Git(repo, Main.LedgerPath)
-    val everyCheck = Vector(Catalog.Default.name) ++ configurations ++ Vector(Check.Examples.name) ++
+    val everyCheck = Vector(Catalog.Default.name) ++ configurations ++ Vector(Check.Examples.name, Check.Shell.name) ++
       Catalog.Campaigns.map(c => s"campaign:${c.name}")
 
     o.positional match {
@@ -101,6 +101,7 @@ object Main {
         println(s"${Catalog.Default.name}\tbazel test //...")
         configurations.foreach(c => println(s"$c\tbazel test //... --config=$c"))
         println(s"${Check.Examples.name}\tjaffle-shop's deploy jar, and polymarket's when its data is here")
+        println(s"${Check.Shell.name}\tthe query shell on a pseudo-terminal, tools/checks/shell_pty.py")
         Catalog.Campaigns.foreach(c => println(s"campaign:${c.name}\t${c.target} --test_filter=${c.filter}, ${c.nightly} seeds a night"))
         0
 
@@ -166,6 +167,7 @@ object Main {
       bazelrc: String): Entry =
     if (name == Catalog.Default.name) runner.suite(Catalog.Default, None, alone)
     else if (name == Check.Examples.name) runner.examples()
+    else if (name == Check.Shell.name) runner.shell()
     else if (name.startsWith("campaign:")) {
       val c = Catalog.campaign(name.stripPrefix("campaign:")).get
       val count = seeds.getOrElse(c.nightly)

@@ -1782,9 +1782,10 @@ check joins it, so it runs at night and `status` shows where it last passed:
   campaign:<name> --seeds <n>` and the ledger's seconds), and its row in
   testing.md's table of campaigns. `ChecksTest.everyCampaignTargetIsACheckAndRunsItsOwnClassesProperties`
   fails until the target and the entry agree.
-- **Anything else** (another example, a perf guard) is a case of `Check`, a
-  method of `Runner` that runs it and returns the `Entry` it appends, and its
-  name in `Main`'s list of every check. A run reads Bazel's outcome from the
+- **Anything else** (another example, a perf guard, `shell`'s script on a
+  pseudo-terminal) is a case of `Check`, a method of `Runner` that runs it and
+  returns the `Entry` it appends, and its name in `Main`'s list of every
+  check. A run reads Bazel's outcome from the
   build event protocol (`Outcome.of`), never the console, and names a target
   that is not green by its label and status.
 

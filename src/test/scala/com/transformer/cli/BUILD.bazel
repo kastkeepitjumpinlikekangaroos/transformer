@@ -2,7 +2,8 @@ load("@rules_scala//scala:scala.bzl", "scala_binary", "scala_junit_test", "scala
 
 # The `transformer` command line: `run` and `query` parsed and run headless,
 # and `query`'s parts (the script reader, the result printer, the session's
-# views, COPY and dot commands, and the shell on a dumb JLine terminal).
+# views, COPY and dot commands, and the shell on a dumb JLine terminal and on
+# one JLine treats as capable, over pipes).
 scala_junit_test(
     name = "cli_test",
     srcs = [
@@ -10,6 +11,7 @@ scala_junit_test(
         "QuerySessionTest.scala",
         "ResultPrinterTest.scala",
         "ShellTest.scala",
+        "ShellTerminalTest.scala",
         "SqlScriptTest.scala",
     ],
     suffixes = ["Test"],

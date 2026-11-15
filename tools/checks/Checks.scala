@@ -29,6 +29,13 @@ object Check {
   case object Examples extends Check {
     val name = "examples"
   }
+
+  /** The `transformer query` shell on a real terminal
+    * (`tools/checks/shell_pty.py`, plans/testing/32, W4): what JLine needs a
+    * pseudo-terminal for, its home directory a scratch one. */
+  case object Shell extends Check {
+    val name = "shell"
+  }
 }
 
 /** Every check, and what each runs. */

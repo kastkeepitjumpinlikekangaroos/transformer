@@ -212,6 +212,34 @@ final class Runner(repo: Path, logs: Path, ledger: Path, seedsFile: Path, histor
     record(Check.Examples.name, None, None, None, Outcome(red.result(), slowest), seconds, commit, dirty, dir)
   }
 
+  /** The `transformer query` shell on a pseudo-terminal, as a person types
+    * at it (`tools/checks/shell_pty.py`): the deploy jar run by this JVM's
+    * `java`, in a scratch directory under the run's logs that is its home
+    * directory too, deleted after. Needs `python3` on the PATH. */
+  def shell(): Entry = {
+    val commit = history.head
+    val dirty = history.dirty
+    val dir = runDir(Check.Shell.name)
+    val built = process(Vector("bazel", "build") ++ common ++ Vector("//:transformer_deploy.jar"), dir.resolve("build.log"), 3600)
+    val java = Paths.get(System.getProperty("java.home"), "bin", "java").toString
+    val started = System.nanoTime()
+    val red = Vector.newBuilder[Red]
+    var slowest = Option.empty[Slowest]
+    if (built != 0) red += Red("build", s"EXIT_$built")
+    else {
+      val scratch = Files.createDirectories(dir.resolve("scratch"))
+      val (code, secs) = timed(Vector("python3", "-I", "tools/checks/shell_pty.py", java, "bazel-bin/transformer_deploy.jar",
+        scratch.toString), dir.resolve("shell.log"), Examples.ShellSeconds)
+      val log = Files.readString(dir.resolve("shell.log"), StandardCharsets.UTF_8)
+      log.linesIterator.filter(l => l.startsWith("ok ") || l.startsWith("FAILED ")).foreach(l => say(s"  $l"))
+      if (code == -1) red += Red("shell", "TIMEOUT") else if (code != 0) red += Red("shell", "FAILED")
+      slowest = Some(Slowest("shell", secs, Examples.ShellSeconds))
+      Examples.delete(scratch)
+    }
+    val seconds = (System.nanoTime() - started) / 1000000000L
+    record(Check.Shell.name, None, None, None, Outcome(red.result(), slowest), seconds, commit, dirty, dir)
+  }
+
   private def timed(command: Seq[String], out: Path, limit: Long): (Int, Long) = {
     val t0 = System.nanoTime()
     val code = process(command, out, limit)
@@ -234,6 +262,9 @@ object Examples {
     * about 20 s, on an 8-core machine with nothing else running. */
   val JaffleSeconds: Long = 600
   val PolymarketSeconds: Long = 1800
+  /** The wall seconds the shell's pseudo-terminal cases may take: about 5 s
+    * together on an 8-core machine (2026-11-15). */
+  val ShellSeconds: Long = 600
 
   /** The directories polymarket's inputs read (its `inputs/<view>/config.json`
     * paths). */
