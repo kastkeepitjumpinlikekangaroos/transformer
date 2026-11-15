@@ -1322,6 +1322,13 @@ all three:
   does not exist, so the statement still parses and `TaskDag` recovers the same
   edges. A failure that instead trips `TaskDag.build` aborts the whole job and
   tests nothing about propagation.
+- **An injected failure's statement must be its task's alone** —
+  `JobCase.executor` finds the task to fail or stop by its statement's text,
+  so no validation may share that text. `SELECT k, v FROM t3` is the whole
+  statement of a task reading `t3` alone, and a `ValidationFails` check with
+  that text took the stop meant for that task (seeds 126 and 31111775); the
+  check selects `v, k` now, and `executor` refuses a job where a validation
+  has an injected statement's text.
 
 Then teach three places about it together: `DagSchedule.expectedStatuses` (if it
 affects status) or `DagSchedule.expectedWarnings` (if it affects the run's

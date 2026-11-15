@@ -495,8 +495,11 @@ object JobDagGen {
 
     /** A task's validations, in the order the task declares them. A
       * `ValidationFails` task's failing ones are named by its `checks`, or
-      * `always_fails` when it has none; a second one selects another column, so
-      * its sample rows differ from the first's. */
+      * `always_fails` when it has none; a second one selects `v, k`, so its
+      * sample rows differ from the first's and its text is never a task's own
+      * statement: [[executor]] finds the task it stops or fails by its text,
+      * and `SELECT k, v FROM t3` is the whole statement of a task reading t3
+      * alone, so a check with that text took the stop meant for that task. */
     def validations(t: GenTask): Vector[GenValidation] =
       (if (t.passingValidation)
          Vector(GenValidation("no_negative_k", s"SELECT k FROM ${t.view} WHERE k < -1000000"))
@@ -506,7 +509,7 @@ object JobDagGen {
         (if (t.outcome != ValidationFails) Vector.empty
          else {
            val names = if (t.checks.isEmpty) Vector("always_fails") else t.checks.map(_.text)
-           names.zip(Vector("k", "k, v")).map { case (name, cols) =>
+           names.zip(Vector("k", "v, k")).map { case (name, cols) =>
              GenValidation(name, s"SELECT $cols FROM ${t.view}")
            }
          }) ++
@@ -554,6 +557,8 @@ object JobDagGen {
         }.toMap ++ stopPlan.filter(_ => stopping).map { s =>
           mainSql(tasks(s.task)) -> (() => new OutOfMemoryError(s"Injected: t${s.task} out of memory"))
         }
+      val checks = tasks.flatMap(t => validations(t).map(_.sql)).toSet
+      injected.keys.foreach(sql => require(!checks(sql), s"an injected failure's statement is a validation's too: $sql"))
       if (injected.isEmpty) engine
       else new SqlExecutor {
         def execute(sql: String, catalog: Catalog, opts: ExecutionOptions): ExecutedQuery =
