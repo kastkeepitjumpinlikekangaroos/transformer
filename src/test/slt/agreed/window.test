@@ -6,7 +6,7 @@
 # covers: window frames, ROWS and RANGE with numeric offsets, peers, ROW_NUMBER, RANK, DENSE_RANK, LAG and LEAD with defaults
 # quota: 600 records kept
 # seeds: cases 0 to 78 of 0:2000
-# tool commit: 98e672e
+# tool commit: 51bd587
 # references: PostgreSQL 17.11; DuckDB v2.0.0 (d54cbbe3df)
 # normalization: by-value, decimal-exact, decimal-from-double, double-shortest-or-15, float-exact, text-exact, temporal-by-value, binary-bytes, special-floats, row-order
 # records: 604 kept, 0 errors both references and the engine raise, 0 by design

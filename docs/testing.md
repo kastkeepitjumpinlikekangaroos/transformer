@@ -1435,7 +1435,30 @@ and one, a `STDDEV_SAMP` whose 15th digit moved under spill, the order its
 partial results merge in (`double-precision`), was not written. No query both
 references refused. The scripts pass under every whole-suite configuration.
 Their records' 14 executions take 117 s of `slt_test`'s shards' 265 s, and
-its longest shard went from 60.2 s to 74.4 s. `slt/agreed_corpus_test` (W6)
+its longest shard went from 60.2 s to 74.4 s.
+
+It was regenerated on 2026-11-15 at `51bd587`
+([plans/testing/34](../plans/testing/34-more-outside-corpora.md), W5), with
+the generators plans/testing/15 to 29 widened, against the same PostgreSQL
+17.11 and DuckDB 2.0.0, from seeds 0 to 2000: each feature's quota still holds
+(window 604 of 600, decimal 501 of 500, outer_join 400, string 400, datetime
+305 of 300, cte_union_distinct 404, order_limit 400, each counting the
+queries kept and the errors all three raise), from 55 to 88 cases a feature,
+1.0 MB. Today's generators draw what the pipeline had not met: a DATE or
+TIMESTAMP past year 9999 (the engine's last instant is in year 294247), which
+Postgres and DuckDB do not hold as the engine does, is now outside what the
+three share (`PortableSql.pastTheReferencesYears`, 262 queries), and an
+overflow the engine raises while planning a query that binds counts as one
+while it runs, as the runner counts it. Of the 3,766 queries drawn 2,879 are
+kept, 135 are errors all three raise, 54 differ by a rule
+(`decimal-result-type` 52 and two more), 45 are held under the findings above,
+541 are outside, the references disagree on 86, and 26 are findings, reported
+and not written: 20 errors the engine raises on rows the references never
+evaluate (a CAST in one conjunct of a WHERE whose other conjunct removes the
+row first, an aggregate a HAVING or `LIMIT 0` leaves unread, which SQL leaves
+to each engine's order), 3 answers whose last digit of a math function's
+DOUBLE or a zero's sign differs, and 3 the engine answers where neither
+reference has the function or the overload. `slt/agreed_corpus_test` (W6)
 holds each feature to its quota, counting from the `# feature:` line each
 script carries the records the engine runs with the references' answer, not a
 skip, a twin or a statement that makes a table, so a regeneration that
