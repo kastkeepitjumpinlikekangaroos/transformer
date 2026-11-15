@@ -1,6 +1,6 @@
 # Plan 34: more answers from outside the engine
 
-> Status: **not started** · from the 2026-11-09 test survey (outside corpora
+> Status: **in progress** (2026-11-15, on `testing-round-4`) · from the 2026-11-09 test survey (outside corpora
 > not yet ported; the continuation of plans 10 to 14) · Effort: 1-2 weeks ·
 > Risk: low (data and runner extensions; findings are held, never settled by
 > changing semantics) · Depends on: none; shares the SQL logic test runner
@@ -220,6 +220,27 @@ port shows a documented claim to be wrong.
   a thousand skips. Port a subdirectory only when its skip rate under the
   existing ledger rules is known and stated.
 - The repository grows; state each corpus's bytes before vendoring it.
+
+## Budgets and skip rates, stated before vendoring
+
+Measured 2026-11-15 by the corpus binary in the baseline, the sources fetched
+sparse and blob-less into the scratchpad at the commits named, nothing in them
+run. The plan's additions stay under 15 MB, and no corpus past 5 MB.
+
+| corpus | source at | measured before | budget | vendored |
+|---|---|---|---|---|
+| DuckDB's six directories (W2) | tag v2.0.0, `d54cbbe` | 4.0 MB in 490 files; the 456 the runner reads 1.6 MB staged; the 202 that run at least one of DuckDB's answers 0.82 MB | 1.0 MB | 0.95 MB, 202 files (c559b24) |
+| Spark's eleven files and `postgreSQL/` (W1) | `b981235`, the other Spark ports' commit | 0.46 MB of inputs and golden files for the sixteen files | 0.6 MB of converted scripts | |
+| Calcite's `SqlOperatorTest` (W4) | tag calcite-1.42.0, `c01f6b5` | 1,904 checks with literal arguments on the standard fixture, 0.18 MB extracted (2,135 on another library, conformance or parser, 162 with an argument no literal, left out) | 0.4 MB of table | |
+| PostgreSQL's `limit`, `select_distinct`, `union` (W3) | REL_18_6, `724edf9`, the other ports' commit | 0.11 MB of `.sql` and `.out`; `numeric_big` 0.72 MB for 30 SELECTs, left out; `strings` and `aggregates` 0.27 MB | 0.4 MB | |
+
+DuckDB's skip rates under the existing ledger rules (W2's risk), per
+directory, of the records the 202 files hold, counted as written: skipped by a
+rule `types/decimal` 1.4%, `overflow` 1.3%, `function/numeric` 14.8% (most of
+them `cast-truncates` and `math-domain-null`), `function/string` 1.0%,
+`aggregate` 5.4%, `window` 5.6%; held for what the engine lacks 30% to 56%
+(`function/string`'s missing functions the most). docs/testing.md has the
+table.
 
 ## Launch prompt
 
