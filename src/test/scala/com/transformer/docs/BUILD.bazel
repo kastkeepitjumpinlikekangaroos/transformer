@@ -1,0 +1,74 @@
+load("@rules_scala//scala:scala.bzl", "scala_junit_test", "scala_library")
+
+# README's scala blocks, each an object of their own extending ReadmeNames, in
+# one generated source: a block that does not start with its imports reads
+# with the CSV reader's package imported, as the one such block needs.
+genrule(
+    name = "readme_scala_src",
+    srcs = ["//:README.md"],
+    outs = ["ReadmeBlocks.scala"],
+    cmd = """awk '
+BEGIN { n = 0; print "package com.transformer.docs"; print "" }
+/^```scala$$/ { n++; inb = 1; first = 1; next }
+/^```/ { if (inb) { print "}"; print "" }; inb = 0; next }
+inb && first {
+  print "object ReadmeBlock" n " extends ReadmeNames {"
+  if ($$0 !~ /^import /) print "  import com.transformer.read.csv._"
+  first = 0
+}
+inb { print "  " $$0 }
+' $< > $@""",
+)
+
+# The blocks compile against the library, as README shows them; nothing runs
+# them (plans/testing/32, W5).
+scala_library(
+    name = "readme_scala",
+    testonly = True,
+    srcs = [
+        "ReadmeNames.scala",
+        ":readme_scala_src",
+    ],
+    deps = [
+        "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/job",
+        "//src/main/scala/com/transformer/read/csv",
+        "//src/main/scala/com/transformer/sql/exec",
+        "//src/main/scala/com/transformer/sql/plan",
+        "//src/main/scala/com/transformer/temporal",
+    ],
+)
+
+# README's fenced blocks and the site's <pre> blocks, each run, read, parsed
+# or compiled, or saying why not (plans/testing/32, W5): transformer lines are
+# transcripts' commands, SQL runs over the jaffle-shop example, a config.json
+# and an output.json load, the option tables are the usage text's, EXPLAIN's
+# example is what EXPLAIN prints, and the site's copies of the example's files
+# are its files' lines.
+scala_junit_test(
+    name = "readme_blocks_test",
+    size = "medium",
+    srcs = ["ReadmeBlocksTest.scala"],
+    data = [
+        "//:README.md",
+        "//:site/index.html",
+        "//:site/setup.html",
+        "//examples/jaffle_shop:jaffle_job_data",
+        "//src/test/transcripts",
+    ],
+    suffixes = ["Test"],
+    deps = [
+        ":readme_scala",
+        "//src/main/scala/com/transformer/cli",
+        "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/job",
+        "//src/main/scala/com/transformer/sql/exec",
+        "//src/main/scala/com/transformer/sql/parse",
+        "//src/main/scala/com/transformer/temporal",
+        "//src/main/scala/com/transformer/viewer:model",
+        "//src/test/scala/com/transformer/cli:transcript",
+        # The statement SqlParser.parse returns.
+        "@maven//:com_github_jsqlparser_jsqlparser",
+        "@maven//:junit_junit",
+    ],
+)

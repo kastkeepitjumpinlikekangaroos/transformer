@@ -29,8 +29,9 @@ trait History {
 }
 
 object History {
-  /** What no check reads: the plans, the website and the ledger itself. */
-  val Inert: Vector[String] = Vector("plans", "site", "tools/checks/ledger.tsv")
+  /** What no check reads: the plans and the ledger itself. (The website is
+    * read: docs:readme_blocks_test holds its commands and copies.) */
+  val Inert: Vector[String] = Vector("plans", "tools/checks/ledger.tsv")
 
   /** The Markdown files a test reads, each exported by the root BUILD file
     * (README.md's tables, gotchas.md's ledger of rules): every other Markdown

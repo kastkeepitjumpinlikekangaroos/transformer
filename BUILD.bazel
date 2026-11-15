@@ -9,7 +9,9 @@ load("@rules_scala//scala:scala_toolchain.bzl", "scala_toolchain")
 # are held to the catalog by sql/plan:function_catalog_test, its Settings
 # table to core/Settings.scala by core:settings_test, its examples of run
 # records to the readers by job:record_formats_test, and the answers its SQL
-# features state to the engine by sql/plan:stated_answers_test.
+# features state to the engine by sql/plan:stated_answers_test; its fenced
+# blocks and the site's <pre> blocks are run, read, parsed or compiled by
+# docs:readme_blocks_test.
 exports_files(
     [
         "README.md",
@@ -17,6 +19,7 @@ exports_files(
     ],
     visibility = [
         "//src/test/scala/com/transformer/core:__pkg__",
+        "//src/test/scala/com/transformer/docs:__pkg__",
         "//src/test/scala/com/transformer/gui:__pkg__",
         "//src/test/scala/com/transformer/job:__pkg__",
         "//src/test/scala/com/transformer/read/csv:__pkg__",
@@ -25,6 +28,16 @@ exports_files(
         "//src/test/scala/com/transformer/sql/plan:__pkg__",
         "//src/test/scala/com/transformer/temporal:__pkg__",
     ],
+)
+
+# The site's pages, whose commands, output and copies of the example's files
+# docs:readme_blocks_test holds to the program (plans/testing/32, W5).
+exports_files(
+    [
+        "site/index.html",
+        "site/setup.html",
+    ],
+    visibility = ["//src/test/scala/com/transformer/docs:__pkg__"],
 )
 
 # The configurations the opt-in checks' runner reads from .bazelrc, which its

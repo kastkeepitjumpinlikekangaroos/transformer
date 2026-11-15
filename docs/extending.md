@@ -636,6 +636,9 @@ row of its options table for a flag), and a command in a transcript under
 `src/test/transcripts/` that runs it as the program, its output written by
 `bazel run //src/test/scala/com/transformer/cli:transcripts -- --update` and
 read before it is committed (docs/testing.md, "Transcripts").
+`docs:readme_blocks_test` holds README's options table to `Cli.Usage` both
+ways, its dot commands to `QuerySession.DotCommands`, and every command README
+and the site show to a transcript or to `Cli.parse`.
 
 - **An output format**: a case object of `OutputFormat` (its `name`, and
   `setApart` when a result after another wants a blank line), in

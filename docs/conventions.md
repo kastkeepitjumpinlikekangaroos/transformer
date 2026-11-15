@@ -182,7 +182,9 @@ specific traps.
 - **`site/` is user documentation.** Its commands, CLI output samples and
   benchmark numbers make the same claims as README. Update both together, and
   quote output and timings from a real run (with machine and date) rather than
-  writing them by hand.
+  writing them by hand: a command's output from its transcript
+  (`src/test/transcripts/jaffle.txt`), which `docs:readme_blocks_test` holds
+  the page's lines to.
 - **Never use Calcite, DuckDB, or any other embedded SQL engine.** JSqlParser
   is the only SQL dep, and only as an AST source. The whole point of the
   project is that the planner + executor are hand-built — see the opening
@@ -229,6 +231,15 @@ specific traps.
   `Analyzer.condition`, never an implicit cast to one, and a function declares
   what each of its arguments must be beside its arity (its `FunctionCatalog`
   entry), so nothing is read as the type a function wanted.
+- **A README block is one a test runs, or says why not.** Every fenced block
+  of README and every `<pre>` of `site/` has a disposition in
+  `docs/ReadmeBlocksTest.Dispositions`, by its file and its first line: a
+  `transformer` command a transcript runs, or one `Cli.parse` reads; SQL run
+  over the jaffle-shop example or parsed; a config file a loader reads; Scala
+  `docs:readme_scala` compiles; an option table held to the usage text; or text,
+  with why. A new block gets its disposition in the same commit, and a command
+  a user would run over the repository's files a transcript (docs/testing.md,
+  "README and the site as tests").
 - **README states an answer one way.** In "SQL features" an answer is
   `` `expression` gives `answer` `` on one line, the answer as `transformer
   query --format csv` prints it (`NULL` for NULL), and
@@ -831,9 +842,8 @@ specific traps.
   run in `tools/checks/ledger.tsv`; nothing else writes the ledger, and its
   rows are committed with the commits they record. A round of work does not
   close until `tools/checks/checks status` shows every check green at the
-  round's last commit (since its green run nothing changed but `plans/`,
-  `site/`, the ledger and Markdown no test reads), testing.md "The opt-in
-  checks".
+  round's last commit (since its green run nothing changed but `plans/`, the
+  ledger and Markdown no test reads), testing.md "The opt-in checks".
 - **A failing seed is kept until a regression test distils it.** A seed a
   campaign finds failing goes into `src/test/scala/com/transformer/fuzz/regressions.seeds`
   (the runner adds it), and `Props.forAll` replays it before its property's
