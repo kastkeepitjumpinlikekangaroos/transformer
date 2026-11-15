@@ -1,0 +1,489 @@
+# From Apache Spark's SQL query tests (https://github.com/apache/spark):
+# sql/core/src/test/resources/sql-tests/inputs/predicate-functions.sql at
+# commit b98123545915a84403c7fa89e8d977ee0b2f5aed, with every answer from the
+# golden file results/predicate-functions.sql.out at that commit, Spark's
+# answer under ANSI mode, never the engine's. Licensed to the Apache Software
+# Foundation under the Apache License, Version 2.0: LICENSE and NOTICE in
+# src/test/slt/spark/ hold the license and Spark's notice. Written by
+# //src/test/scala/com/transformer/slt:spark_import, which docs/extending.md
+# describes; edit the converter, not this file.
+#
+# The predicates: comparisons, IN, BETWEEN, LIKE, IS NULL and NOT over each
+# type. 71 of the file's 95 statements are here, 11 of them records the engine
+# answers otherwise by a rule of the ledger in docs/gotchas.md, marked skipif
+# transformer <id> and, for a rule that is no refusal, followed by its twin,
+# onlyif transformer <id> with the engine's own answer.
+#
+# A statement is as Spark wrote it but where a rewrite cannot change what it
+# means, which its record names: a decimal literal, a number with a point and
+# no exponent or one with Spark's BD suffix, as the CAST of its text to the
+# DECIMAL(p,s) Spark types it as (here a number with a point is a DOUBLE until
+# it meets a DECIMAL). A column is the engine's type of the name Spark's schema
+# gives it. A result is compared as rowsort unless its query ends in ORDER BY,
+# as Spark sorts every result its plan does not. An error under ANSI is a
+# statement error, Spark's error class in its comment and after ---- the
+# engine's own words for the same reason.
+#
+# Skipped, by rule:
+#     11  refused-text-comparison
+#
+# Left out (24 statements), by what they need:
+#      8  a function the engine has not
+#      7  Spark's function to_timestamp()
+#      5  syntax the parser does not read
+#      2  RAND's numbers, each engine's own
+#      2  Spark's SET of a configuration
+
+# predicate-functions.sql:2
+query BOOLEAN rowsort
+select not true
+----
+false
+
+# predicate-functions.sql:3
+query BOOLEAN rowsort
+select ! true
+----
+false
+
+# predicate-functions.sql:4
+query BOOLEAN rowsort
+select not null::boolean
+----
+NULL
+
+# predicate-functions.sql:7
+query BOOLEAN rowsort
+select true and true
+----
+true
+
+# predicate-functions.sql:8
+query BOOLEAN rowsort
+select true and false
+----
+false
+
+# predicate-functions.sql:9
+query BOOLEAN rowsort
+select false and true
+----
+false
+
+# predicate-functions.sql:10
+query BOOLEAN rowsort
+select false and false
+----
+false
+
+# predicate-functions.sql:11
+query BOOLEAN rowsort
+select true and null::boolean
+----
+NULL
+
+# predicate-functions.sql:12
+query BOOLEAN rowsort
+select false and null::boolean
+----
+false
+
+# predicate-functions.sql:13
+query BOOLEAN rowsort
+select null::boolean and true
+----
+NULL
+
+# predicate-functions.sql:14
+query BOOLEAN rowsort
+select null::boolean and false
+----
+false
+
+# predicate-functions.sql:15
+query BOOLEAN rowsort
+select null::boolean and null::boolean
+----
+NULL
+
+# predicate-functions.sql:18
+query BOOLEAN rowsort
+select true or true
+----
+true
+
+# predicate-functions.sql:19
+query BOOLEAN rowsort
+select true or false
+----
+true
+
+# predicate-functions.sql:20
+query BOOLEAN rowsort
+select false or true
+----
+true
+
+# predicate-functions.sql:21
+query BOOLEAN rowsort
+select false or false
+----
+false
+
+# predicate-functions.sql:22
+query BOOLEAN rowsort
+select true or null::boolean
+----
+true
+
+# predicate-functions.sql:23
+query BOOLEAN rowsort
+select false or null::boolean
+----
+NULL
+
+# predicate-functions.sql:24
+query BOOLEAN rowsort
+select null::boolean or true
+----
+true
+
+# predicate-functions.sql:25
+query BOOLEAN rowsort
+select null::boolean or false
+----
+NULL
+
+# predicate-functions.sql:26
+query BOOLEAN rowsort
+select null::boolean or null::boolean
+----
+NULL
+
+# predicate-functions.sql:29
+query BOOLEAN rowsort
+select 1 = 1
+----
+true
+
+# predicate-functions.sql:30
+query BOOLEAN rowsort
+select 1 = '1'
+----
+true
+
+# predicate-functions.sql:31; each decimal literal written as the CAST to
+# Spark's DECIMAL type for it
+skipif transformer refused-text-comparison # text meets another type only as a string literal, which a DECIMAL reads none of
+query BOOLEAN rowsort
+select CAST('1.0' AS DECIMAL(2,1)) = '1'
+----
+true
+
+# predicate-functions.sql:32; each decimal literal written as the CAST to
+# Spark's DECIMAL type for it
+skipif transformer refused-text-comparison # text meets another type only as a string literal, which a DECIMAL reads none of
+query BOOLEAN rowsort
+select CAST('1.5' AS DECIMAL(2,1)) = '1.51'
+----
+false
+
+# predicate-functions.sql:35
+query BOOLEAN rowsort
+select 1 > '1'
+----
+false
+
+# predicate-functions.sql:36; Spark: CAST_INVALID_INPUT
+statement error
+select 2 > '1.0'
+----
+Cannot cast '1.0' to int
+
+# predicate-functions.sql:37; Spark: CAST_INVALID_INPUT
+statement error
+select 2 > '2.0'
+----
+Cannot cast '2.0' to int
+
+# predicate-functions.sql:38; Spark: CAST_INVALID_INPUT
+statement error
+select 2 > '2.2'
+----
+Cannot cast '2.2' to int
+
+# predicate-functions.sql:39; each decimal literal written as the CAST to
+# Spark's DECIMAL type for it
+skipif transformer refused-text-comparison # text meets another type only as a string literal, which a DECIMAL reads none of
+query BOOLEAN rowsort
+select '1.5' > CAST('0.5' AS DECIMAL(1,1))
+----
+true
+
+# predicate-functions.sql:44
+query BOOLEAN rowsort
+select 1 >= '1'
+----
+true
+
+# predicate-functions.sql:45; Spark: CAST_INVALID_INPUT
+statement error
+select 2 >= '1.0'
+----
+Cannot cast '1.0' to int
+
+# predicate-functions.sql:46; Spark: CAST_INVALID_INPUT
+statement error
+select 2 >= '2.0'
+----
+Cannot cast '2.0' to int
+
+# predicate-functions.sql:47; each decimal literal written as the CAST to
+# Spark's DECIMAL type for it
+skipif transformer refused-text-comparison # text meets another type only as a string literal, which a DECIMAL reads none of
+query BOOLEAN rowsort
+select CAST('2.0' AS DECIMAL(2,1)) >= '2.2'
+----
+false
+
+# predicate-functions.sql:48; each decimal literal written as the CAST to
+# Spark's DECIMAL type for it
+skipif transformer refused-text-comparison # text meets another type only as a string literal, which a DECIMAL reads none of
+query BOOLEAN rowsort
+select '1.5' >= CAST('0.5' AS DECIMAL(1,1))
+----
+true
+
+# predicate-functions.sql:53
+query BOOLEAN rowsort
+select 1 < '1'
+----
+false
+
+# predicate-functions.sql:54; Spark: CAST_INVALID_INPUT
+statement error
+select 2 < '1.0'
+----
+Cannot cast '1.0' to int
+
+# predicate-functions.sql:55; Spark: CAST_INVALID_INPUT
+statement error
+select 2 < '2.0'
+----
+Cannot cast '2.0' to int
+
+# predicate-functions.sql:56; each decimal literal written as the CAST to
+# Spark's DECIMAL type for it
+skipif transformer refused-text-comparison # text meets another type only as a string literal, which a DECIMAL reads none of
+query BOOLEAN rowsort
+select CAST('2.0' AS DECIMAL(2,1)) < '2.2'
+----
+true
+
+# predicate-functions.sql:57; each decimal literal written as the CAST to
+# Spark's DECIMAL type for it
+skipif transformer refused-text-comparison # text meets another type only as a string literal, which a DECIMAL reads none of
+query BOOLEAN rowsort
+select CAST('0.5' AS DECIMAL(1,1)) < '1.5'
+----
+true
+
+# predicate-functions.sql:62
+query BOOLEAN rowsort
+select 1 <= '1'
+----
+true
+
+# predicate-functions.sql:63; Spark: CAST_INVALID_INPUT
+statement error
+select 2 <= '1.0'
+----
+Cannot cast '1.0' to int
+
+# predicate-functions.sql:64; Spark: CAST_INVALID_INPUT
+statement error
+select 2 <= '2.0'
+----
+Cannot cast '2.0' to int
+
+# predicate-functions.sql:65; each decimal literal written as the CAST to
+# Spark's DECIMAL type for it
+skipif transformer refused-text-comparison # text meets another type only as a string literal, which a DECIMAL reads none of
+query BOOLEAN rowsort
+select CAST('2.0' AS DECIMAL(2,1)) <= '2.2'
+----
+true
+
+# predicate-functions.sql:66; each decimal literal written as the CAST to
+# Spark's DECIMAL type for it
+skipif transformer refused-text-comparison # text meets another type only as a string literal, which a DECIMAL reads none of
+query BOOLEAN rowsort
+select CAST('0.5' AS DECIMAL(1,1)) <= '1.5'
+----
+true
+
+# predicate-functions.sql:78
+query BOOLEAN rowsort
+select 1 in (1, 2, 3)
+----
+true
+
+# predicate-functions.sql:79
+query BOOLEAN rowsort
+select 1 in (1, 2, 3, null)
+----
+true
+
+# predicate-functions.sql:80; each decimal literal written as the CAST to
+# Spark's DECIMAL type for it
+query BOOLEAN rowsort
+select 1 in (CAST('1.0' AS DECIMAL(2,1)), CAST('2.0' AS DECIMAL(2,1)), CAST('3.0' AS DECIMAL(2,1)))
+----
+true
+
+# predicate-functions.sql:81; each decimal literal written as the CAST to
+# Spark's DECIMAL type for it
+query BOOLEAN rowsort
+select 1 in (CAST('1.0' AS DECIMAL(2,1)), CAST('2.0' AS DECIMAL(2,1)), CAST('3.0' AS DECIMAL(2,1)), null)
+----
+true
+
+# predicate-functions.sql:82
+query BOOLEAN rowsort
+select 1 in ('2', '3', '4')
+----
+false
+
+# predicate-functions.sql:83
+query BOOLEAN rowsort
+select 1 in ('2', '3', '4', null)
+----
+NULL
+
+# predicate-functions.sql:84
+query BOOLEAN rowsort
+select null in (1, 2, 3)
+----
+NULL
+
+# predicate-functions.sql:85
+query BOOLEAN rowsort
+select null in (1, 2, null)
+----
+NULL
+
+# predicate-functions.sql:88
+query BOOLEAN rowsort
+select 1 not in (1, 2, 3)
+----
+false
+
+# predicate-functions.sql:89
+query BOOLEAN rowsort
+select 1 not in (1, 2, 3, null)
+----
+false
+
+# predicate-functions.sql:90; each decimal literal written as the CAST to
+# Spark's DECIMAL type for it
+query BOOLEAN rowsort
+select 1 not in (CAST('1.0' AS DECIMAL(2,1)), CAST('2.0' AS DECIMAL(2,1)), CAST('3.0' AS DECIMAL(2,1)))
+----
+false
+
+# predicate-functions.sql:91; each decimal literal written as the CAST to
+# Spark's DECIMAL type for it
+query BOOLEAN rowsort
+select 1 not in (CAST('1.0' AS DECIMAL(2,1)), CAST('2.0' AS DECIMAL(2,1)), CAST('3.0' AS DECIMAL(2,1)), null)
+----
+false
+
+# predicate-functions.sql:92
+query BOOLEAN rowsort
+select 1 not in ('2', '3', '4')
+----
+true
+
+# predicate-functions.sql:93
+query BOOLEAN rowsort
+select 1 not in ('2', '3', '4', null)
+----
+NULL
+
+# predicate-functions.sql:94
+query BOOLEAN rowsort
+select null not in (1, 2, 3)
+----
+NULL
+
+# predicate-functions.sql:95
+query BOOLEAN rowsort
+select null not in (1, 2, null)
+----
+NULL
+
+# predicate-functions.sql:98; Spark: INVALID_SQL_SYNTAX.EMPTY_IN_PREDICATE
+statement error
+select 1 in ()
+----
+IN needs at least one value in its list
+
+# predicate-functions.sql:99; Spark: INVALID_SQL_SYNTAX.EMPTY_IN_PREDICATE
+statement error
+select 1 not in ()
+----
+NOT IN needs at least one value in its list
+
+# predicate-functions.sql:102
+query BOOLEAN rowsort
+select 1 between 0 and 2
+----
+true
+
+# predicate-functions.sql:103; each decimal literal written as the CAST to
+# Spark's DECIMAL type for it
+query BOOLEAN rowsort
+select CAST('0.5' AS DECIMAL(1,1)) between 0 and 1
+----
+true
+
+# predicate-functions.sql:104; each decimal literal written as the CAST to
+# Spark's DECIMAL type for it
+skipif transformer refused-text-comparison # text meets another type only as a string literal, which a DECIMAL reads none of
+query BOOLEAN rowsort
+select CAST('2.0' AS DECIMAL(2,1)) between '1.0' and '3.0'
+----
+true
+
+# predicate-functions.sql:105
+query BOOLEAN rowsort
+select 'b' between 'a' and 'c'
+----
+true
+
+# predicate-functions.sql:110
+query BOOLEAN rowsort
+select 1 not between 0 and 2
+----
+false
+
+# predicate-functions.sql:111; each decimal literal written as the CAST to
+# Spark's DECIMAL type for it
+query BOOLEAN rowsort
+select CAST('0.5' AS DECIMAL(1,1)) not between 0 and 1
+----
+false
+
+# predicate-functions.sql:112; each decimal literal written as the CAST to
+# Spark's DECIMAL type for it
+skipif transformer refused-text-comparison # text meets another type only as a string literal, which a DECIMAL reads none of
+query BOOLEAN rowsort
+select CAST('2.0' AS DECIMAL(2,1)) not between '1.0' and '3.0'
+----
+false
+
+# predicate-functions.sql:113
+query BOOLEAN rowsort
+select 'b' not between 'a' and 'c'
+----
+false

@@ -1,0 +1,107 @@
+# From Apache Spark's SQL query tests (https://github.com/apache/spark):
+# sql/core/src/test/resources/sql-tests/inputs/cte.sql at commit
+# b98123545915a84403c7fa89e8d977ee0b2f5aed, with every answer from the golden
+# file results/cte.sql.out at that commit, Spark's answer under ANSI mode,
+# never the engine's. Licensed to the Apache Software Foundation under the
+# Apache License, Version 2.0: LICENSE and NOTICE in src/test/slt/spark/ hold
+# the license and Spark's notice. Written by
+# //src/test/scala/com/transformer/slt:spark_import, which docs/extending.md
+# describes; edit the converter, not this file.
+#
+# WITH: CTEs over CTEs, names that shadow tables, CTEs read twice. 12 of the
+# file's 72 statements are here.
+#
+# A statement is as Spark wrote it but where a rewrite cannot change what it
+# means, which its record names: a temporary view of a VALUES list of literals
+# as a table of the types Spark gives its columns (each column the wider of its
+# values' types, an integer an INT, past it a BIGINT, a number with a point the
+# DECIMAL of its digits, with an exponent a DOUBLE) holding its rows. A column
+# is the engine's type of the name Spark's schema gives it. A result is
+# compared as rowsort unless its query ends in ORDER BY, as Spark sorts every
+# result its plan does not. An error under ANSI is a statement error, Spark's
+# error class in its comment and after ---- the engine's own words for the same
+# reason.
+#
+# Left out (60 statements), by what they need:
+#     37  a construct the engine refuses (a subquery, VALUES in FROM, a named
+#         WINDOW, GROUPING SETS, ANY, ...)
+#     12  a function the engine has not
+#      6  a view left out above
+#      3  a view over arrays, maps or Spark's VALUES
+#      1  RAND's numbers, each engine's own
+#      1  the engine answers otherwise, by no rule of the ledger: held for the user
+
+# cte.sql:1, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+CREATE TABLE t (id INT)
+
+statement ok
+INSERT INTO t VALUES (0), (1), (2)
+
+# cte.sql:2, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+CREATE TABLE t2 (id INT)
+
+statement ok
+INSERT INTO t2 VALUES (0), (1)
+
+# cte.sql:4
+statement ok
+create table t4(col1 TIMESTAMP)
+
+# cte.sql:13
+query INT rowsort
+WITH t AS (SELECT 1 FROM t) SELECT * FROM t
+----
+1
+1
+1
+
+# cte.sql:22
+query INT,INT rowsort
+WITH t1 AS (SELECT * FROM t2), t2 AS (SELECT 2 FROM t1) SELECT * FROM t1 cross join t2
+----
+0	2
+0	2
+1	2
+1	2
+
+# cte.sql:108; Spark: UNRESOLVED_COLUMN.WITH_SUGGESTION
+statement error
+with cte as (select id as id_alias from t)
+select id from cte
+----
+Unknown column 'id'. Available: [cte.id_alias]
+
+# cte.sql:168; Spark: DUPLICATED_CTE_NAMES
+statement error
+with cte1 as (select 42), cte1 as (select 42) select * FROM cte1
+----
+WITH defines 'cte1' twice
+
+# cte.sql:290
+query INT,STRING,STRING,INT,STRING,STRING rowsort
+WITH cte AS (SELECT 1 AS id, 'test' AS COLNAME),
+     cte2 AS (SELECT id, COLNAME, colname FROM cte)
+SELECT * FROM cte2 a JOIN cte2 b ON (a.id = b.id)
+----
+1	test	test	1	test	test
+
+# cte.sql:312
+query INT rowsort
+WITH materialized AS (SELECT 1 AS x)
+SELECT * FROM materialized
+----
+1
+
+# cte.sql:399
+statement ok
+DROP VIEW IF EXISTS t
+
+# cte.sql:400
+statement ok
+DROP VIEW IF EXISTS t2
+
+# cte.sql:402
+statement ok
+DROP TABLE IF EXISTS t4

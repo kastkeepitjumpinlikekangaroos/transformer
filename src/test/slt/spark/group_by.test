@@ -1,0 +1,177 @@
+# From Apache Spark's SQL query tests (https://github.com/apache/spark):
+# sql/core/src/test/resources/sql-tests/inputs/group-by.sql at commit
+# b98123545915a84403c7fa89e8d977ee0b2f5aed, with every answer from the golden
+# file results/group-by.sql.out at that commit, Spark's answer under ANSI mode,
+# never the engine's. Licensed to the Apache Software Foundation under the
+# Apache License, Version 2.0: LICENSE and NOTICE in src/test/slt/spark/ hold
+# the license and Spark's notice. Written by
+# //src/test/scala/com/transformer/slt:spark_import, which docs/extending.md
+# describes; edit the converter, not this file.
+#
+# GROUP BY: keys, aggregates over groups and none, and what a key may be. 18 of
+# the file's 103 statements are here.
+#
+# A statement is as Spark wrote it but where a rewrite cannot change what it
+# means, which its record names: a temporary view of a VALUES list of literals
+# as a table of the types Spark gives its columns (each column the wider of its
+# values' types, an integer an INT, past it a BIGINT, a number with a point the
+# DECIMAL of its digits, with an exponent a DOUBLE) holding its rows. A column
+# is the engine's type of the name Spark's schema gives it. A result is
+# compared as rowsort unless its query ends in ORDER BY, as Spark sorts every
+# result its plan does not. An error under ANSI is a statement error, Spark's
+# error class in its comment and after ---- the engine's own words for the same
+# reason.
+#
+# Left out (85 statements), by what they need:
+#     35  a function the engine has not
+#      9  Spark's function map()
+#      7  the literal suffix L
+#      6  Spark's function range()
+#      4  Spark's function array()
+#      4  a construct the engine refuses (a subquery, VALUES in FROM, a named
+#         WINDOW, GROUPING SETS, ANY, ...)
+#      3  Spark's SET of a configuration
+#      2  INTERVAL
+#      2  Spark's function struct()
+#      2  TINYINT
+#      2  the literal suffix D
+#      2  the literal suffix S
+#      1  RAND's numbers, each engine's own
+#      1  SMALLINT
+#      1  Spark's function double()
+#      1  Spark's function skewness()
+#      1  the literal suffix F
+#      2  the engine answers otherwise, by no rule of the ledger: held for the user
+
+# group-by.sql:7, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS testData
+
+statement ok
+CREATE TABLE testData (a INT, b INT)
+
+statement ok
+INSERT INTO testData VALUES (1, 1), (1, 2), (2, 1), (2, 2), (3, 1), (3, 2), (NULL, 1), (3, NULL), (NULL, NULL)
+
+# group-by.sql:10
+statement ok
+CREATE TABLE t1(col1 TIMESTAMP, col2 STRING)
+
+# group-by.sql:13; Spark: MISSING_GROUP_BY
+statement error
+SELECT a, COUNT(b) FROM testData
+----
+Column 'a' must appear in GROUP BY or inside an aggregate
+
+# group-by.sql:14
+query BIGINT,BIGINT rowsort
+SELECT COUNT(a), COUNT(b) FROM testData
+----
+7	7
+
+# group-by.sql:17
+query INT,BIGINT rowsort
+SELECT a, COUNT(b) FROM testData GROUP BY a
+----
+1	2
+2	2
+3	2
+NULL	1
+
+# group-by.sql:18; Spark: MISSING_AGGREGATION
+statement error
+SELECT a, COUNT(b) FROM testData GROUP BY b
+----
+Column 'a' must appear in GROUP BY or inside an aggregate
+
+# group-by.sql:19
+query BIGINT,BIGINT rowsort
+SELECT COUNT(a), COUNT(b) FROM testData GROUP BY a
+----
+0	1
+2	2
+2	2
+3	2
+
+# group-by.sql:34
+query INT,BIGINT rowsort
+SELECT a + b, COUNT(b) FROM testData GROUP BY a + b
+----
+2	1
+3	2
+4	2
+5	1
+NULL	1
+
+# group-by.sql:35; Spark: MISSING_AGGREGATION
+statement error
+SELECT a + 2, COUNT(b) FROM testData GROUP BY a + 1
+----
+Column 'a' must appear in GROUP BY or inside an aggregate
+
+# group-by.sql:36
+query INT,BIGINT rowsort
+SELECT a + 1 + 1, COUNT(b) FROM testData GROUP BY a + 1
+----
+3	2
+4	2
+5	2
+NULL	1
+
+# group-by.sql:49, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS testDataHasSameNameWithAlias
+
+statement ok
+CREATE TABLE testDataHasSameNameWithAlias (k INT, a INT, v INT)
+
+statement ok
+INSERT INTO testDataHasSameNameWithAlias VALUES (1, 1, 3), (1, 2, 1)
+
+# group-by.sql:51; Spark: MISSING_AGGREGATION
+statement error
+SELECT k AS a, COUNT(v) FROM testDataHasSameNameWithAlias GROUP BY a
+----
+Column 'k' must appear in GROUP BY or inside an aggregate
+
+# group-by.sql:57
+query INT,BIGINT rowsort
+SELECT a, COUNT(1) FROM testData WHERE false GROUP BY a
+----
+
+# group-by.sql:60
+query BIGINT rowsort
+SELECT COUNT(1) FROM testData WHERE false
+----
+0
+
+# group-by.sql:94, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS test_agg
+
+statement ok
+CREATE TABLE test_agg (k INT, v BOOLEAN)
+
+statement ok
+INSERT INTO test_agg VALUES (1, TRUE), (1, FALSE), (2, TRUE), (3, FALSE), (3, NULL), (4, NULL), (4, NULL), (5, NULL), (5, TRUE), (5, FALSE)
+
+# group-by.sql:164
+query INT,BOOLEAN rowsort
+SELECT k, max(v) FROM test_agg GROUP BY k HAVING max(v) = true
+----
+1	true
+2	true
+5	true
+
+# group-by.sql:178
+query BOOLEAN,BIGINT rowsort
+SELECT not(a IS NULL), count(*) AS c
+FROM testData
+GROUP BY a IS NULL
+----
+false	2
+true	7
+
+# group-by.sql:340
+statement ok
+DROP TABLE t1

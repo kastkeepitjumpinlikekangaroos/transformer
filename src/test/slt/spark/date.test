@@ -1,0 +1,110 @@
+# From Apache Spark's SQL query tests (https://github.com/apache/spark):
+# sql/core/src/test/resources/sql-tests/inputs/date.sql at commit
+# b98123545915a84403c7fa89e8d977ee0b2f5aed, with every answer from the golden
+# file results/date.sql.out at that commit, Spark's answer under ANSI mode,
+# never the engine's. Licensed to the Apache Software Foundation under the
+# Apache License, Version 2.0: LICENSE and NOTICE in src/test/slt/spark/ hold
+# the license and Spark's notice. Written by
+# //src/test/scala/com/transformer/slt:spark_import, which docs/extending.md
+# describes; edit the converter, not this file.
+#
+# DATE literals, casts and the date functions. 10 of the file's 102 statements
+# are here, 1 of them records the engine answers otherwise by a rule of the
+# ledger in docs/gotchas.md, marked skipif transformer <id> and, for a rule
+# that is no refusal, followed by its twin, onlyif transformer <id> with the
+# engine's own answer.
+#
+# A statement is as Spark wrote it but where a rewrite cannot change what it
+# means, which its record names: a temporary view of literals as a table of
+# their types holding one row of them. A column is the engine's type of the
+# name Spark's schema gives it. A result is compared as rowsort unless its
+# query ends in ORDER BY, as Spark sorts every result its plan does not. An
+# error under ANSI is a statement error, Spark's error class in its comment and
+# after ---- the engine's own words for the same reason.
+#
+# Skipped, by rule:
+#      1  date-text-iso
+#
+# Left out (92 statements), by what they need:
+#     60  a function the engine has not
+#      8  Spark's function next_day()
+#      7  Spark's type interval day
+#      3  a construct the engine refuses (a subquery, VALUES in FROM, a named
+#         WINDOW, GROUPING SETS, ANY, ...)
+#      3  the literal suffix S
+#      3  the literal suffix Y
+#      2  the literal suffix L
+#      1  INTERVAL
+#      1  Spark's function date()
+#      1  Spark's function from_json()
+#      1  Spark's function map()
+#      1  Spark's function month()
+#      1  Spark's function year()
+
+# date.sql:3, the temporary view as a table of one row
+statement ok
+CREATE TABLE date_view (date_str STRING, int_str STRING)
+
+statement ok
+INSERT INTO date_view VALUES ('2011-11-11', '1')
+
+# date.sql:5
+skipif transformer date-text-iso # text casts to DATE from an ISO date alone
+query DATE rowsort
+select date '2019-01-01\t'
+----
+2019-01-01
+
+onlyif transformer date-text-iso
+statement error
+select date '2019-01-01\t'
+----
+Cannot cast '2019-01-01\t' to date
+
+# date.sql:6; Spark: INVALID_TYPED_LITERAL
+statement error
+select date '2020-01-01中文'
+----
+Cannot cast '2020-01-01中文' to date
+
+# date.sql:15; Spark: INVALID_TYPED_LITERAL
+statement error
+select date'015'
+----
+Cannot cast '015' to date
+
+# date.sql:17; Spark: INVALID_TYPED_LITERAL
+statement error
+select date'2021-4294967297-11'
+----
+Cannot cast '2021-4294967297-11' to date
+
+# date.sql:19
+query BOOLEAN rowsort
+select current_date = current_date
+----
+true
+
+# date.sql:21
+query BOOLEAN rowsort
+select current_date() = current_date()
+----
+true
+
+# date.sql:108; Spark: DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE
+statement error
+select date '2011-11-11' + 1E1
+----
+Arithmetic on DATE is not supported
+
+# date.sql:125; Spark: DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE
+statement error
+select date'2011-11-11' + '1'
+----
+Arithmetic on DATE is not supported
+
+# date.sql:126; Spark: DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE
+statement error
+select '1' + date'2011-11-11'
+----
+Arithmetic on DATE is not supported

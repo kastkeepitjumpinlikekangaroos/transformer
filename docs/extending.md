@@ -1096,9 +1096,14 @@ answers) is skipped under that rule, with its twin; one needing a type, a
 literal or a function the engine lacks is left out and counted
 (`Rewrite.lacks`); and one no rule explains, or that both engines refuse for
 different reasons, is held out and listed in the report, a finding for the
-user rather than a skip. The scripts are vendored, so read the report and the
-diff: each held record is a question, and each new skip should read as its
-rule. A new kind of divergence gets a rule only from a decision, with its
+user rather than a skip. A record the engine refuses for what it lacks (a
+function its catalog has not, syntax, a type in a CAST, a construct it refuses
+by name) is left out by that need, not held; a temporary view of a `VALUES`
+list becomes a table of the types Spark gives its columns; and a record kept
+as Spark's answer is run under every verification mode first, and held where
+a mode answers otherwise, so the script passes `slt_test`. The scripts are
+vendored, so read the report and the diff: each held record is a question,
+and each new skip should read as its rule. A new kind of divergence gets a rule only from a decision, with its
 ledger row and pin. Changing the converter regenerates every script; the
 commit carries the new scripts with it. A file's records keep Spark's answers,
 `slt_test` runs them under every mode, and a rewrite the converter does not

@@ -1,0 +1,269 @@
+# From Apache Spark's SQL query tests (https://github.com/apache/spark):
+# sql/core/src/test/resources/sql-tests/inputs/operators.sql at commit
+# b98123545915a84403c7fa89e8d977ee0b2f5aed, with every answer from the golden
+# file results/operators.sql.out at that commit, Spark's answer under ANSI
+# mode, never the engine's. Licensed to the Apache Software Foundation under
+# the Apache License, Version 2.0: LICENSE and NOTICE in src/test/slt/spark/
+# hold the license and Spark's notice. Written by
+# //src/test/scala/com/transformer/slt:spark_import, which docs/extending.md
+# describes; edit the converter, not this file.
+#
+# The arithmetic, comparison and boolean operators. 27 of the file's 77
+# statements are here, 10 of them records the engine answers otherwise by a
+# rule of the ledger in docs/gotchas.md, marked skipif transformer <id> and,
+# for a rule that is no refusal, followed by its twin, onlyif transformer <id>
+# with the engine's own answer.
+#
+# A statement is as Spark wrote it but where a rewrite cannot change what it
+# means, which its record names: a decimal literal, a number with a point and
+# no exponent or one with Spark's BD suffix, as the CAST of its text to the
+# DECIMAL(p,s) Spark types it as (here a number with a point is a DOUBLE until
+# it meets a DECIMAL). A column is the engine's type of the name Spark's schema
+# gives it. A result is compared as rowsort unless its query ends in ORDER BY,
+# as Spark sorts every result its plan does not. An error under ANSI is a
+# statement error, Spark's error class in its comment and after ---- the
+# engine's own words for the same reason.
+#
+# Skipped, by rule:
+#      4  rounding-keeps-type
+#      3  division-keeps-type
+#      2  div-zero-null
+#      1  refused-implicit-number
+#
+# Left out (50 statements), by what they need:
+#     27  a function the engine has not
+#      8  Spark's operator div
+#      5  a view left out above
+#      5  syntax the parser does not read
+#      2  Spark's function pmod()
+#      2  the literal suffix L
+#      1  SMALLINT
+
+# operators.sql:3
+query INT rowsort
+select -100
+----
+-100
+
+# operators.sql:4
+query INT rowsort
+select +230
+----
+230
+
+# operators.sql:5; each decimal literal written as the CAST to Spark's DECIMAL
+# type for it
+query DECIMAL(2,1) rowsort
+select -CAST('5.2' AS DECIMAL(2,1))
+----
+-5.2
+
+# operators.sql:6
+query DOUBLE rowsort
+select +6.8e0
+----
+6.8
+
+# operators.sql:10
+query INT rowsort
+select - (-10)
+----
+10
+
+# operators.sql:20
+skipif transformer division-keeps-type # / keeps its operands' type
+query DOUBLE rowsort
+select 5 / 2
+----
+2.5
+
+onlyif transformer division-keeps-type
+query INT rowsort
+select 5 / 2
+----
+2
+
+# operators.sql:21; Spark: DIVIDE_BY_ZERO
+skipif transformer div-zero-null # a division or remainder by zero is NULL
+statement error
+select 5 / 0
+
+onlyif transformer div-zero-null
+query INT rowsort
+select 5 / 0
+----
+NULL
+
+# operators.sql:22
+skipif transformer division-keeps-type # / keeps its operands' type
+query DOUBLE rowsort
+select 5 / null
+----
+NULL
+
+onlyif transformer division-keeps-type
+query INT rowsort
+select 5 / null
+----
+NULL
+
+# operators.sql:23
+skipif transformer division-keeps-type # / keeps its operands' type
+query DOUBLE rowsort
+select null / 5
+----
+NULL
+
+onlyif transformer division-keeps-type
+query INT rowsort
+select null / 5
+----
+NULL
+
+# operators.sql:36
+query INT rowsort
+select 1 + 2
+----
+3
+
+# operators.sql:37
+query INT rowsort
+select 1 - 2
+----
+-1
+
+# operators.sql:38
+query INT rowsort
+select 2 * 5
+----
+10
+
+# operators.sql:39
+query INT rowsort
+select 5 % 3
+----
+2
+
+# operators.sql:57
+skipif transformer rounding-keeps-type # the rounding functions keep an integer's type, and a DECIMAL's the digits it needs
+query BIGINT rowsort
+select ceiling(0)
+----
+0
+
+onlyif transformer rounding-keeps-type
+query INT rowsort
+select ceiling(0)
+----
+0
+
+# operators.sql:58
+skipif transformer rounding-keeps-type # the rounding functions keep an integer's type, and a DECIMAL's the digits it needs
+query BIGINT rowsort
+select ceiling(1)
+----
+1
+
+onlyif transformer rounding-keeps-type
+query INT rowsort
+select ceiling(1)
+----
+1
+
+# operators.sql:59
+query BIGINT rowsort
+select ceil(1234567890123456)
+----
+1234567890123456
+
+# operators.sql:60
+query BIGINT rowsort
+select ceiling(1234567890123456)
+----
+1234567890123456
+
+# operators.sql:61; each decimal literal written as the CAST to Spark's DECIMAL
+# type for it
+query DECIMAL(1,0) rowsort
+select ceil(CAST('0.01' AS DECIMAL(2,2)))
+----
+1
+
+# operators.sql:62; each decimal literal written as the CAST to Spark's DECIMAL
+# type for it
+query DECIMAL(1,0) rowsort
+select ceiling(-CAST('0.10' AS DECIMAL(2,2)))
+----
+0
+
+# operators.sql:65
+skipif transformer rounding-keeps-type # the rounding functions keep an integer's type, and a DECIMAL's the digits it needs
+query BIGINT rowsort
+select floor(0)
+----
+0
+
+onlyif transformer rounding-keeps-type
+query INT rowsort
+select floor(0)
+----
+0
+
+# operators.sql:66
+skipif transformer rounding-keeps-type # the rounding functions keep an integer's type, and a DECIMAL's the digits it needs
+query BIGINT rowsort
+select floor(1)
+----
+1
+
+onlyif transformer rounding-keeps-type
+query INT rowsort
+select floor(1)
+----
+1
+
+# operators.sql:67
+query BIGINT rowsort
+select floor(1234567890123456)
+----
+1234567890123456
+
+# operators.sql:68; each decimal literal written as the CAST to Spark's DECIMAL
+# type for it
+query DECIMAL(1,0) rowsort
+select floor(CAST('0.01' AS DECIMAL(2,2)))
+----
+0
+
+# operators.sql:69; each decimal literal written as the CAST to Spark's DECIMAL
+# type for it
+query DECIMAL(1,0) rowsort
+select floor(-CAST('0.10' AS DECIMAL(2,2)))
+----
+-1
+
+# operators.sql:72; each decimal literal written as the CAST to Spark's DECIMAL
+# type for it
+query BOOLEAN rowsort
+select 1 > CAST('0.00001' AS DECIMAL(5,5))
+----
+true
+
+# operators.sql:75; Spark: REMAINDER_BY_ZERO
+skipif transformer div-zero-null # a division or remainder by zero is NULL
+statement error
+select mod(7, 2), mod(7, 0), mod(0, 2), mod(7, null), mod(null, 2), mod(null, null)
+
+onlyif transformer div-zero-null
+query INT,INT,INT,INT,INT,NULL rowsort
+select mod(7, 2), mod(7, 0), mod(0, 2), mod(7, null), mod(null, 2), mod(null, null)
+----
+1	NULL	0	NULL	NULL	NULL
+
+# operators.sql:84; each decimal literal written as the CAST to Spark's DECIMAL
+# type for it
+skipif transformer refused-implicit-number # a math function or an aggregate takes a number
+query DECIMAL(3,2),DOUBLE rowsort
+select abs(-CAST('3.13' AS DECIMAL(3,2))), abs('-2.19')
+----
+3.13	2.19

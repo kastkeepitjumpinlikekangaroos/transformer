@@ -1,0 +1,455 @@
+# From Apache Spark's SQL query tests (https://github.com/apache/spark):
+# sql/core/src/test/resources/sql-tests/inputs/cast.sql at commit
+# b98123545915a84403c7fa89e8d977ee0b2f5aed, with every answer from the golden
+# file results/cast.sql.out at that commit, Spark's answer under ANSI mode,
+# never the engine's. Licensed to the Apache Software Foundation under the
+# Apache License, Version 2.0: LICENSE and NOTICE in src/test/slt/spark/ hold
+# the license and Spark's notice. Written by
+# //src/test/scala/com/transformer/slt:spark_import, which docs/extending.md
+# describes; edit the converter, not this file.
+#
+# CAST between every pair of types the engine has, and text that is no value of
+# its type. 59 of the file's 272 statements are here, 8 of them records the
+# engine answers otherwise by a rule of the ledger in docs/gotchas.md, marked
+# skipif transformer <id> and, for a rule that is no refusal, followed by its
+# twin, onlyif transformer <id> with the engine's own answer.
+#
+# Each statement is as Spark wrote it. A column is the engine's type of the
+# name Spark's schema gives it. A TIMESTAMP Spark prints in the suite's zone is
+# the instant of that local time in UTC, the engine's zone, which keeps every
+# value here, since no record moves a time between zones. A result is compared
+# as rowsort unless its query ends in ORDER BY, as Spark sorts every result its
+# plan does not. An error under ANSI is a statement error, Spark's error class
+# in its comment and after ---- the engine's own words for the same reason.
+#
+# Skipped, by rule:
+#      3  bool-text
+#      3  double-text
+#      2  int-text
+#
+# Left out (213 statements), by what they need:
+#     79  TIME
+#     38  INTERVAL
+#     35  a function the engine has not
+#     21  a type the engine has not, in a CAST
+#     12  TINYINT
+#      7  BINARY, and X'' literals
+#      7  SMALLINT
+#      4  Spark's type timestamp_ntz
+#      4  syntax the parser does not read
+#      2  Spark's function map()
+#      1  Spark's function array()
+#      1  Spark's type timestamp_ltz(9)
+#      1  Spark's type timestamp_ntz(9)
+#      1  both engines refuse it, for different reasons, which is no
+#         agreement: each is held for the user (plans/testing/10)
+
+# cast.sql:2; Spark: CAST_INVALID_INPUT
+statement error
+SELECT CAST('1.23' AS int)
+----
+Cannot cast '1.23' to int
+
+# cast.sql:3; Spark: CAST_INVALID_INPUT
+statement error
+SELECT CAST('1.23' AS long)
+----
+Cannot cast '1.23' to long
+
+# cast.sql:4; Spark: CAST_INVALID_INPUT
+statement error
+SELECT CAST('-4.56' AS int)
+----
+Cannot cast '-4.56' to int
+
+# cast.sql:5; Spark: CAST_INVALID_INPUT
+statement error
+SELECT CAST('-4.56' AS long)
+----
+Cannot cast '-4.56' to long
+
+# cast.sql:8; Spark: CAST_INVALID_INPUT
+statement error
+SELECT CAST('abc' AS int)
+----
+Cannot cast 'abc' to int
+
+# cast.sql:9; Spark: CAST_INVALID_INPUT
+statement error
+SELECT CAST('abc' AS long)
+----
+Cannot cast 'abc' to long
+
+# cast.sql:10; Spark: CAST_INVALID_INPUT
+statement error
+SELECT CAST('abc' AS float)
+----
+Cannot cast 'abc' to float
+
+# cast.sql:11; Spark: CAST_INVALID_INPUT
+statement error
+SELECT CAST('abc' AS double)
+----
+Cannot cast 'abc' to double
+
+# cast.sql:14; Spark: CAST_INVALID_INPUT
+statement error
+SELECT CAST('1234567890123' AS int)
+----
+Cannot cast '1234567890123' to int
+
+# cast.sql:15; Spark: CAST_INVALID_INPUT
+statement error
+SELECT CAST('12345678901234567890123' AS long)
+----
+Cannot cast '12345678901234567890123' to long
+
+# cast.sql:18; Spark: CAST_INVALID_INPUT
+statement error
+SELECT CAST('' AS int)
+----
+Cannot cast '' to int
+
+# cast.sql:19; Spark: CAST_INVALID_INPUT
+statement error
+SELECT CAST('' AS long)
+----
+Cannot cast '' to long
+
+# cast.sql:20; Spark: CAST_INVALID_INPUT
+statement error
+SELECT CAST('' AS float)
+----
+Cannot cast '' to float
+
+# cast.sql:21; Spark: CAST_INVALID_INPUT
+statement error
+SELECT CAST('' AS double)
+----
+Cannot cast '' to double
+
+# cast.sql:24
+query INT rowsort
+SELECT CAST(NULL AS int)
+----
+NULL
+
+# cast.sql:25
+query BIGINT rowsort
+SELECT CAST(NULL AS long)
+----
+NULL
+
+# cast.sql:28; Spark: CAST_INVALID_INPUT
+statement error
+SELECT CAST('123.a' AS int)
+----
+Cannot cast '123.a' to int
+
+# cast.sql:29; Spark: CAST_INVALID_INPUT
+statement error
+SELECT CAST('123.a' AS long)
+----
+Cannot cast '123.a' to long
+
+# cast.sql:30; Spark: CAST_INVALID_INPUT
+statement error
+SELECT CAST('123.a' AS float)
+----
+Cannot cast '123.a' to float
+
+# cast.sql:31; Spark: CAST_INVALID_INPUT
+statement error
+SELECT CAST('123.a' AS double)
+----
+Cannot cast '123.a' to double
+
+# cast.sql:34
+query INT rowsort
+SELECT CAST('-2147483648' AS int)
+----
+-2147483648
+
+# cast.sql:35; Spark: CAST_INVALID_INPUT
+statement error
+SELECT CAST('-2147483649' AS int)
+----
+Cannot cast '-2147483649' to int
+
+# cast.sql:38
+query INT rowsort
+SELECT CAST('2147483647' AS int)
+----
+2147483647
+
+# cast.sql:39; Spark: CAST_INVALID_INPUT
+statement error
+SELECT CAST('2147483648' AS int)
+----
+Cannot cast '2147483648' to int
+
+# cast.sql:42
+query BIGINT rowsort
+SELECT CAST('-9223372036854775808' AS long)
+----
+-9223372036854775808
+
+# cast.sql:43; Spark: CAST_INVALID_INPUT
+statement error
+SELECT CAST('-9223372036854775809' AS long)
+----
+Cannot cast '-9223372036854775809' to long
+
+# cast.sql:46
+query BIGINT rowsort
+SELECT CAST('9223372036854775807' AS long)
+----
+9223372036854775807
+
+# cast.sql:47; Spark: CAST_INVALID_INPUT
+statement error
+SELECT CAST('9223372036854775808' AS long)
+----
+Cannot cast '9223372036854775808' to long
+
+# cast.sql:78
+skipif transformer int-text # text casts to INT or BIGINT by CSV's integer grammar, with no spaces around the number
+query INT rowsort
+select cast(' 1' as INT)
+----
+1
+
+onlyif transformer int-text
+statement error
+select cast(' 1' as INT)
+----
+Cannot cast ' 1' to int
+
+# cast.sql:79
+skipif transformer int-text # text casts to INT or BIGINT by CSV's integer grammar, with no spaces around the number
+query BIGINT rowsort
+select cast(' 1' as bigint)
+----
+1
+
+onlyif transformer int-text
+statement error
+select cast(' 1' as bigint)
+----
+Cannot cast ' 1' to long
+
+# cast.sql:80
+skipif transformer double-text # text casts to FLOAT or DOUBLE by CSV's number grammar, with no spaces around the number
+query FLOAT rowsort
+select cast(' 1' as float)
+----
+1.0
+
+onlyif transformer double-text
+statement error
+select cast(' 1' as float)
+----
+Cannot cast ' 1' to float
+
+# cast.sql:81
+skipif transformer double-text # text casts to FLOAT or DOUBLE by CSV's number grammar, with no spaces around the number
+query DOUBLE rowsort
+select cast(' 1 ' as DOUBLE)
+----
+1.0
+
+onlyif transformer double-text
+statement error
+select cast(' 1 ' as DOUBLE)
+----
+Cannot cast ' 1 ' to double
+
+# cast.sql:85; Spark: CAST_INVALID_INPUT
+statement error
+select cast('1中文' as INT)
+----
+Cannot cast '1中文' to int
+
+# cast.sql:86; Spark: CAST_INVALID_INPUT
+statement error
+select cast('中文1' as bigint)
+----
+Cannot cast '中文1' to long
+
+# cast.sql:87; Spark: CAST_INVALID_INPUT
+statement error
+select cast('1中文' as bigint)
+----
+Cannot cast '1中文' to long
+
+# cast.sql:90
+skipif transformer bool-text # text casts to BOOLEAN from true and false alone
+query BOOLEAN rowsort
+select cast('\t\t true \n\r ' as boolean)
+----
+true
+
+onlyif transformer bool-text
+statement error
+select cast('\t\t true \n\r ' as boolean)
+----
+Cannot cast '\t\t true \n\r ' to boolean
+
+# cast.sql:91
+skipif transformer bool-text # text casts to BOOLEAN from true and false alone
+query BOOLEAN rowsort
+select cast('\t\n false \t\r' as boolean)
+----
+false
+
+onlyif transformer bool-text
+statement error
+select cast('\t\n false \t\r' as boolean)
+----
+Cannot cast '\t\n false \t\r' to boolean
+
+# cast.sql:92; Spark: CAST_INVALID_INPUT
+statement error
+select cast('\t\n xyz \t\r' as boolean)
+----
+Cannot cast '\t\n xyz \t\r' to boolean
+
+# cast.sql:94
+query DECIMAL(4,2) rowsort
+select cast('23.45' as decimal(4, 2))
+----
+23.45
+
+# cast.sql:96; Spark: CAST_INVALID_INPUT
+statement error
+select cast('xyz' as decimal(4, 2))
+----
+Cannot cast 'xyz' to decimal(4,2)
+
+# cast.sql:98
+query DATE rowsort
+select cast('2022-01-01' as date)
+----
+2022-01-01
+
+# cast.sql:99; Spark: CAST_INVALID_INPUT
+statement error
+select cast('a' as date)
+----
+Cannot cast 'a' to date
+
+# cast.sql:100
+query TIMESTAMP rowsort
+select cast('2022-01-01 00:00:00' as timestamp)
+----
+2022-01-01T00:00:00Z
+
+# cast.sql:101; Spark: CAST_INVALID_INPUT
+statement error
+select cast('a' as timestamp)
+----
+Cannot cast 'a' to timestamp
+
+# cast.sql:202; Spark: CAST_INVALID_INPUT
+statement error
+select cast(cast('inf' as double) as timestamp)
+----
+Cannot cast 'inf' to double
+
+# cast.sql:203; Spark: CAST_INVALID_INPUT
+statement error
+select cast(cast('inf' as float) as timestamp)
+----
+Cannot cast 'inf' to float
+
+# cast.sql:269; Spark: CAST_INVALID_INPUT
+statement error
+SELECT '1.23' :: int
+----
+Cannot cast '1.23' to int
+
+# cast.sql:270; Spark: CAST_INVALID_INPUT
+statement error
+SELECT 'abc' :: int
+----
+Cannot cast 'abc' to int
+
+# cast.sql:271; Spark: CAST_INVALID_INPUT
+statement error
+SELECT '12345678901234567890123' :: long
+----
+Cannot cast '12345678901234567890123' to long
+
+# cast.sql:272; Spark: CAST_INVALID_INPUT
+statement error
+SELECT '' :: int
+----
+Cannot cast '' to int
+
+# cast.sql:273
+query INT rowsort
+SELECT NULL :: int
+----
+NULL
+
+# cast.sql:274; Spark: CAST_INVALID_INPUT
+statement error
+SELECT '123.a' :: int
+----
+Cannot cast '123.a' to int
+
+# cast.sql:275
+query INT rowsort
+SELECT '-2147483648' :: int
+----
+-2147483648
+
+# cast.sql:280
+skipif transformer double-text # text casts to FLOAT or DOUBLE by CSV's number grammar, with no spaces around the number
+query DOUBLE rowsort
+select ' 1 ' :: DOUBLE
+----
+1.0
+
+onlyif transformer double-text
+statement error
+select ' 1 ' :: DOUBLE
+----
+Cannot cast ' 1 ' to double
+
+# cast.sql:282
+skipif transformer bool-text # text casts to BOOLEAN from true and false alone
+query BOOLEAN rowsort
+select '\t\t true \n\r ' :: boolean
+----
+true
+
+onlyif transformer bool-text
+statement error
+select '\t\t true \n\r ' :: boolean
+----
+Cannot cast '\t\t true \n\r ' to boolean
+
+# cast.sql:283
+query TIMESTAMP rowsort
+select '2022-01-01 00:00:00' :: timestamp
+----
+2022-01-01T00:00:00Z
+
+# cast.sql:295; Spark: CAST_INVALID_INPUT
+statement error
+SELECT '1.23' :: int :: long
+----
+Cannot cast '1.23' to int
+
+# cast.sql:296; Spark: CAST_OVERFLOW
+statement error
+SELECT '2147483648' :: long :: int
+----
+Integer overflow: 2147483648 does not fit INT
+
+# cast.sql:297; Spark: CAST_OVERFLOW
+statement error
+SELECT CAST('2147483648' :: long AS int)
+----
+Integer overflow: 2147483648 does not fit INT

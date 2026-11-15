@@ -68,6 +68,15 @@ SELECT ROUND(1.005, 2), ROUND(-2.5), ROUND(15, -1), TRUNC(9223372036854775807, -
 ----
 1.01	-3.0	20	9223372036854775800
 
+# The pin of the ledger's rounding-keeps-type (docs/gotchas.md): FLOOR and
+# CEIL of an INT are an INT, of a BIGINT a BIGINT, where Spark makes each a
+# BIGINT (spark/math.test).
+onlyif transformer rounding-keeps-type
+query INT,INT,BIGINT,BIGINT
+SELECT FLOOR(i), CEIL(i), FLOOR(b), CEIL(b) FROM f WHERE id = 2
+----
+15	15	2147483648	2147483648
+
 statement error
 SELECT ROUND(i, -1) FROM f WHERE id = 1
 ----

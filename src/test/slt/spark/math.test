@@ -1,0 +1,150 @@
+# From Apache Spark's SQL query tests (https://github.com/apache/spark):
+# sql/core/src/test/resources/sql-tests/inputs/math.sql at commit
+# b98123545915a84403c7fa89e8d977ee0b2f5aed, with every answer from the golden
+# file results/math.sql.out at that commit, Spark's answer under ANSI mode,
+# never the engine's. Licensed to the Apache Software Foundation under the
+# Apache License, Version 2.0: LICENSE and NOTICE in src/test/slt/spark/ hold
+# the license and Spark's notice. Written by
+# //src/test/scala/com/transformer/slt:spark_import, which docs/extending.md
+# describes; edit the converter, not this file.
+#
+# The math functions over each number type at its edges. 18 of the file's 116
+# statements are here, 1 of them records the engine answers otherwise by a rule
+# of the ledger in docs/gotchas.md, marked skipif transformer <id> and, for a
+# rule that is no refusal, followed by its twin, onlyif transformer <id> with
+# the engine's own answer.
+#
+# A statement is as Spark wrote it but where a rewrite cannot change what it
+# means, which its record names: a decimal literal, a number with a point and
+# no exponent or one with Spark's BD suffix, as the CAST of its text to the
+# DECIMAL(p,s) Spark types it as (here a number with a point is a DOUBLE until
+# it meets a DECIMAL). A column is the engine's type of the name Spark's schema
+# gives it. A result is compared as rowsort unless its query ends in ORDER BY,
+# as Spark sorts every result its plan does not. An error under ANSI is a
+# statement error, Spark's error class in its comment and after ---- the
+# engine's own words for the same reason.
+#
+# Skipped, by rule:
+#      1  rounding-keeps-type
+#
+# Left out (98 statements), by what they need:
+#     27  the literal suffix Y
+#     26  the literal suffix L
+#     24  the literal suffix S
+#     21  a function the engine has not
+
+# math.sql:20
+query INT rowsort
+SELECT round(525, 1)
+----
+525
+
+# math.sql:21
+query INT rowsort
+SELECT round(525, 0)
+----
+525
+
+# math.sql:22
+query INT rowsort
+SELECT round(525, -1)
+----
+530
+
+# math.sql:23
+query INT rowsort
+SELECT round(525, -2)
+----
+500
+
+# math.sql:24
+query INT rowsort
+SELECT round(525, -3)
+----
+1000
+
+# math.sql:25; Spark: ARITHMETIC_OVERFLOW
+statement error
+SELECT round(2147483647, -1)
+----
+Integer overflow: 2147483650 does not fit INT
+
+# math.sql:26; Spark: ARITHMETIC_OVERFLOW
+statement error
+SELECT round(-2147483647, -1)
+----
+Integer overflow: -2147483650 does not fit INT
+
+# math.sql:103
+query INT rowsort
+SELECT truncate(525, 1)
+----
+525
+
+# math.sql:104
+query INT rowsort
+SELECT truncate(525, 0)
+----
+525
+
+# math.sql:105
+query INT rowsort
+SELECT truncate(525, -1)
+----
+520
+
+# math.sql:106
+query INT rowsort
+SELECT truncate(525, -2)
+----
+500
+
+# math.sql:107
+query INT rowsort
+SELECT truncate(525, -3)
+----
+0
+
+# math.sql:109
+query INT rowsort
+SELECT truncate(-525, 1)
+----
+-525
+
+# math.sql:110
+query INT rowsort
+SELECT truncate(-525, 0)
+----
+-525
+
+# math.sql:111
+query INT rowsort
+SELECT truncate(-525, -1)
+----
+-520
+
+# math.sql:112
+query INT rowsort
+SELECT truncate(-525, -2)
+----
+-500
+
+# math.sql:113
+query INT rowsort
+SELECT truncate(-525, -3)
+----
+0
+
+# math.sql:129; each decimal literal written as the CAST to Spark's DECIMAL
+# type for it
+skipif transformer rounding-keeps-type # the rounding functions keep an integer's type, and a DECIMAL's the digits it needs
+query DECIMAL(5,0) rowsort
+SELECT truncate(CAST('1234.5678' AS DECIMAL(8,4)))
+----
+1234
+
+onlyif transformer rounding-keeps-type
+query DECIMAL(4,0) rowsort
+SELECT truncate(CAST('1234.5678' AS DECIMAL(8,4)))
+----
+1234

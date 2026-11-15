@@ -1040,6 +1040,39 @@ not parse under a Turkish default locale. The converter runs every record in
 the `zone` configuration's locale and time zone as well as in the default, so
 a script it writes passes under both.
 
+[plans/testing/34](../plans/testing/34-more-outside-corpora.md) (W1) ported
+sixteen more of the files at the same commit, the ones the 2026-11-09 survey
+found fit best, eleven of them with a record the engine runs:
+`string_functions`, `cast`, `math`, `date`, `predicate_functions`,
+`operators`, `group_by`, `cte`, `null_handling`, `group_by_ordinal` and
+`order_by_nulls_ordering` (`having`, `window`, `like_all`, `like_any` and
+`limit` keep none). For them the converter learned a temporary view of a
+`VALUES` list, made a table of the types Spark gives its columns (each the
+wider of its values' types: an integer an INT, past it a BIGINT, a number with
+a point the DECIMAL of its digits, with an exponent a DOUBLE) holding its
+rows; a record the engine refuses for what it lacks (a function its catalog
+has not, syntax the parser does not read, a type in a CAST, a construct it
+refuses by name, Spark's double-quoted text) is left out by that need rather
+than held; a record the engine answers as Spark does is run under every
+verification mode before it is written, and held where a mode answers
+otherwise; RAND's numbers are left out as each engine's own, and the order
+Spark gives the rows an ORDER BY leaves tied too; and seven more rules
+(`int-text`, `double-text`, `date-text-iso`, `division-keeps-type` for an
+integer quotient, `div-zero-null` beside other values, and
+`rounding-keeps-type`, a rule new to the ledger for the user's decision of
+2026-10-31 that the rounding functions keep their operand's type). Of the
+sixteen files' 1,383 statements 282 are in the scripts: 251 answered as Spark
+answers them or errors both raise, or tables they read, and 31 skipped by a
+rule (`refused-text-comparison` 11, `rounding-keeps-type` 5, `bool-text` 3,
+`double-text` 3, `division-keeps-type` 3, `int-text` 2, `div-zero-null` 2,
+`date-text-iso` 1, `refused-implicit-number` 1), each skip whose rule is no
+refusal followed by its twin. 1,088 are left out by what they need, most a
+function the engine has not (385), Spark's types and literals (`TIME`,
+`INTERVAL`, `BINARY`, the `L`, `Y` and `S` suffixes, `TINYINT`, `SMALLINT`),
+and a construct it refuses (70). 13 are held for the user
+([gotchas](gotchas.md#what-sparks-golden-files-held-out-2026-11-15-held-for-the-user)).
+The eleven scripts are 59 KB and run in `slt_test` as the others do.
+
 **Golden plans** (Spark's PlanStabilitySuite, DuckDB's `EXPLAIN` records) are
 scripts under `src/test/slt/plan/` whose records are `EXPLAIN <query>`, the
 plan the optimizer makes as a tree and as SQL: a comma join's equality
@@ -1453,40 +1486,41 @@ script, as `FrontendFuzzTest`'s known defects fail it once they stop
 reproducing: `line 58: skipped as bool-text, but the engine now gives the
 record's answer, compared as BOOLEAN; remove the skip`. The corpus binary runs
 the same check and reports stale skips in a section of their own, and its
-report tallies the skips by rule. The scripts hold 1,913 skips:
+report tallies the skips by rule. The scripts hold 1,944 skips:
 
 | rule | skips | where |
 |---|---|---|
 | `refused-subquery` | 789 | `sqlite/`: `select1` 85, `evidence/in1` 74, `index/between_10_0` 40, `index/commute_10_0` 20, `index/in_10_0` 15, `index/view_10_1` 13, `evidence/in2` 1; `cockroach/`: `aggregate` 15, `inner-join` 14, `union` 11, `window` 11, `join` 10, `select` 8, `limit` 5, `distsql_agg` 4, `order_by` 4, `distinct` 3, `typing` 3, `postgresjoin` 2, and 1 each in `case_sensitive_names`, `sqllite`, `where` and `with`; `datafusion/` 313; `duckdb/` 134 |
+| `refused-text-comparison` | 177 | `spark/type_coercion/`: `binary_comparison` 72, `in` 31, `decimal_precision` 24, `promote_strings` 22, `implicit_casts` 8, `boolean_equality` 4; `cockroach/`: `decimal` 3, `aggregate` 1; `datafusion/` 1; `spark/` (plans/testing/34) 11 |
 | `refused-except-intersect` | 169 | `sqlite/select4` 114, `cockroach/union` 33; `datafusion/` 21; `duckdb/` 1 |
-| `refused-text-comparison` | 166 | `spark/type_coercion/`: `binary_comparison` 72, `in` 31, `decimal_precision` 24, `promote_strings` 22, `implicit_casts` 8, `boolean_equality` 4; `cockroach/`: `decimal` 3, `aggregate` 1; `datafusion/` 1 |
 | `refused-decimal-beside-float` | 98 | `spark/type_coercion/`: `decimal_precision` 80, `case_when`, `division`, `if` and `union` 4 each; `cockroach/aggregate` 2 |
-| `date-text-iso` | 84 | `postgres/date` |
+| `date-text-iso` | 85 | `postgres/date`; `spark/` (plans/testing/34) 1 |
 | `decimal-result-type` | 60 | `agreed/`: `decimal` 48, `order_limit` 2, `cte_union_distinct` 1; `postgres/numeric` 1, `tpch/tpch` 1; `datafusion/` 2; `duckdb/` 5 |
 | `math-domain-null` | 52 | `postgres/`: `numeric` 18, `float8` 4; `datafusion/` 13; `duckdb/` 17 |
 | `refused-text-branch` | 51 | `spark/type_coercion/`: `case_when`, `if` and `union` 16 each; `cockroach/window` 2; `datafusion/` 1 |
 | `refused-text-arithmetic` | 48 | `sqlite/index/random_10_0` 15; `spark/type_coercion/`: `decimal_precision` 20, `division` 10, `promote_strings` 2; `datafusion/` 1 |
 | `cast-truncates` | 39 | `postgres/`: `numeric` 3, `float8` 2, `int4` 2, `int8` 2, `numerology` 2; `duckdb/` 28 |
 | `bigint-decimal` | 35 | `spark/type_coercion/`: `decimal_precision` 27, `case_when`, `division`, `if` and `union` 2 each |
-| `div-zero-null` | 32 | `postgres/`: `int8` 4, `float8` 2, `numeric` 2, `case` 1, `float4` 1; `spark/decimal_arithmetic` 2; `datafusion/` 18; `duckdb/` 2 |
-| `int-text` | 28 | `postgres/`: `int4` 14, `int8` 14 |
-| `bool-text` | 26 | `postgres/boolean` 12; `spark/type_coercion/`: `promote_strings` 12, `in` 2 |
+| `div-zero-null` | 34 | `postgres/`: `int8` 4, `float8` 2, `numeric` 2, `case` 1, `float4` 1; `spark/decimal_arithmetic` 2; `datafusion/` 18; `duckdb/` 2; `spark/` (plans/testing/34) 2 |
+| `int-text` | 30 | `postgres/`: `int4` 14, `int8` 14; `spark/` (plans/testing/34) 2 |
+| `bool-text` | 29 | `postgres/boolean` 12; `spark/type_coercion/`: `promote_strings` 12, `in` 2; `spark/` (plans/testing/34) 3 |
 | `refused-date-beside-timestamp` | 24 | `spark/type_coercion/`: `in` 4, `case_when`, `if` and `union` 2 each; `cockroach/`: `datetime` 11, `timestamp` 3 |
 | `nulls-sort-low` | 24 | `postgres/select`; `datafusion/` 13; `duckdb/` 2 |
 | `no-timestamptz` | 20 | `cockroach/datetime`; `datafusion/` 1 |
 | `text-literal-typed` | 19 | `spark/type_coercion/`: `promote_strings` 16, `implicit_casts` 3 |
+| `division-keeps-type` | 18 | `spark/type_coercion/`: `promote_strings` 6, `division` 5, `implicit_casts` 1; `cockroach/typing` 3; `spark/` (plans/testing/34) 3 |
 | `window-constant-key` | 16 | `spark/type_coercion/window_frame` 15, `postgres/window` 1 |
 | `refused-implicit-text` | 16 | `spark/type_coercion/implicit_casts`; `datafusion/` 2; `duckdb/` 2 |
-| `division-keeps-type` | 15 | `spark/type_coercion/`: `promote_strings` 6, `division` 5, `implicit_casts` 1; `cockroach/typing` 3 |
-| `refused-implicit-number` | 15 | `spark/type_coercion/promote_strings` 7, `cockroach/aggregate` 5; `datafusion/` 3 |
+| `refused-implicit-number` | 16 | `spark/type_coercion/promote_strings` 7, `cockroach/aggregate` 5; `datafusion/` 3; `spark/` (plans/testing/34) 1 |
 | `refused-parenthesized-join` | 15 | `cockroach/`: `join` 10, `postgresjoin` 2; `sqlite/random/aggregates_0` 1; `datafusion/` 2 |
+| `double-text` | 13 | `postgres/`: `float4` 6, `float8` 4; `spark/` (plans/testing/34) 3 |
 | `refused-hex-literal` | 11 | `postgres/numerology` 9, `sqlite/evidence/in1` 2 |
-| `double-text` | 10 | `postgres/`: `float4` 6, `float8` 4 |
 | `no-interval` | 10 | `cockroach/`: `datetime` 6, `aggregate` 2, `typing` 1, `window` 1 |
 | `refused-empty-in` | 9 | `sqlite/evidence/in2`; `datafusion/` 1 |
 | `names-ignore-case` | 5 | `cockroach/case_sensitive_names`; `datafusion/` 1 |
 | `no-bytes` | 5 | `cockroach/`: `vectorize_agg` 3, `aggregate` 2 |
 | `double-literal` | 5 | `postgres/numeric` 2, `spark/decimal_arithmetic` 1; `duckdb/` 2 |
+| `rounding-keeps-type` | 5 | `spark/`: `operators` 4, `math` 1 |
 | `double-range` | 4 | `postgres/`: `float8` 3, `numeric` 1 |
 | `double-precision` | 3 | `postgres/numeric` 2, `agreed/outer_join` 1 |
 | `no-time` | 3 | `cockroach/datetime` |

@@ -37,10 +37,15 @@ import scala.util.control.NonFatal
   *   - An error under ANSI is a `statement error`, Spark's error class in its
   *     comment, and the engine's own words for the same reason after `----`.
   *   - A record needing a type, a literal or a function the engine lacks is
-  *     left out, and counted by what it needs ([[Rewrite.lacks]]).
+  *     left out, and counted by what it needs ([[Rewrite.lacks]]), and so is
+  *     one the engine refuses for what it lacks ([[lacking]]: a function, a
+  *     construct it refuses by name, syntax the parser does not read).
+  *   - A temporary view of a `VALUES` list is a table of the types Spark gives
+  *     its columns, holding its rows ([[valuesTable]]).
   *
   * The converter then runs each record on the engine ([[Engine]]), in the
-  * baseline. Where the engine answers as Spark does the record is kept. Where
+  * baseline. Where the engine answers as Spark does the record is kept, once
+  * every verification mode answers alike ([[Engine.divergence]]). Where
   * it answers otherwise by a rule of the ledger in `docs/gotchas.md`
   * ([[Rules]]), the record is `skipif transformer <id>`, and, for a rule that
   * is no refusal, followed by its twin, `onlyif transformer <id>` with the
@@ -96,7 +101,26 @@ object SparkImport {
     typeCoercion("arrayJoin", "", ""),
     typeCoercion("elt", "", ""),
     typeCoercion("mapconcat", "", ""),
-    typeCoercion("mapZipWith", "", ""))
+    typeCoercion("mapZipWith", "", ""),
+    // plans/testing/34, W1: the files of the 2026-11-09 survey that most fit.
+    Source("string-functions", "string_functions.test",
+      "the string functions: their arguments' types and edges, and the text each answers with"),
+    Source("cast", "cast.test", "CAST between every pair of types the engine has, and text that is no value of its type"),
+    Source("math", "math.test", "the math functions over each number type at its edges"),
+    Source("date", "date.test", "DATE literals, casts and the date functions"),
+    Source("predicate-functions", "predicate_functions.test",
+      "the predicates: comparisons, IN, BETWEEN, LIKE, IS NULL and NOT over each type"),
+    Source("operators", "operators.test", "the arithmetic, comparison and boolean operators"),
+    Source("group-by", "group_by.test", "GROUP BY: keys, aggregates over groups and none, and what a key may be"),
+    Source("having", "having.test", "HAVING, with and without GROUP BY"),
+    Source("cte", "cte.test", "WITH: CTEs over CTEs, names that shadow tables, CTEs read twice"),
+    Source("window", "window.test", "window functions: frames, peers, ranking and aggregates over a window"),
+    Source("null-handling", "null_handling.test", "NULL in arithmetic, comparison, CASE and aggregates"),
+    Source("group-by-ordinal", "group_by_ordinal.test", "GROUP BY a position in the SELECT list"),
+    Source("like-all", "like_all.test", "LIKE ALL"),
+    Source("like-any", "like_any.test", "LIKE ANY"),
+    Source("limit", "limit.test", "LIMIT: its value, NULL and the rows it keeps"),
+    Source("order-by-nulls-ordering", "order_by_nulls_ordering.test", "ORDER BY with NULLS FIRST and LAST"))
 
   // ---------------------------------------------------------------------------
   // The golden file
@@ -228,12 +252,16 @@ object SparkImport {
   // The rewrites, as a record's comment names them, and as a script's header
   // explains each.
   val ViewNote = "the temporary view as a table of one row"
+  val ValuesNote = "the temporary view of a VALUES list as a table of Spark's types for it"
   val ParquetNote = "USING parquet dropped"
   val DateNote = "a timestamp's text cast to DATE written as the DATE literal of its date"
   val DecimalNote = "each decimal literal written as the CAST to Spark's DECIMAL type for it"
 
   private val Explained: Seq[(String, String)] = Seq(
     ViewNote -> "a temporary view of literals as a table of their types holding one row of them",
+    ValuesNote -> ("a temporary view of a VALUES list of literals as a table of the types Spark gives its columns " +
+      "(each column the wider of its values' types, an integer an INT, past it a BIGINT, a number with a point the " +
+      "DECIMAL of its digits, with an exponent a DOUBLE) holding its rows"),
     ParquetNote -> "USING parquet dropped",
     DateNote -> ("a timestamp's text cast to DATE as the DATE literal of its date (Spark's cast drops the time; " +
       "this engine reads only an ISO date as a DATE, and a test of that cast is no test of its subject)"),
@@ -251,6 +279,17 @@ object SparkImport {
       "to_unix_timestamp", "unix_timestamp", "from_unixtime", "next_day", "trunc", "time_trunc", "year", "month",
       "day", "hour", "minute", "second", "unhex", "sha2", "get_json_object", "json_tuple", "from_json",
       "skewness", "kurtosis")
+
+    /** Words a call's syntax shares with a function's that name none in
+      * the catalog: a cast, a condition's or a clause's own syntax, a
+      * constructor, a literal's type. */
+    private val NotFunctions: Set[String] = Set("CAST", "TRY_CAST", "EXTRACT", "CASE", "IN", "EXISTS", "ANY", "ALL",
+      "SOME", "VALUES", "OVER", "FILTER", "ROW", "ARRAY", "MAP", "STRUCT", "INTERVAL", "DATE", "TIMESTAMP", "AS",
+      "AND", "OR", "NOT", "ON", "USING", "FROM", "WHERE", "SELECT", "JOIN", "BY", "WITH", "LIKE", "ILIKE", "BETWEEN",
+      "PARTITION", "ROWS", "RANGE", "WINDOW", "DECIMAL", "NUMERIC", "VARCHAR", "CHAR", "IS", "THEN", "ELSE", "WHEN",
+      "END", "UNION", "LIMIT", "OFFSET", "HAVING", "GROUP", "ORDER", "TABLE", "VIEW", "INTO", "SET", "RLIKE",
+      "REGEXP", "TRANSFORM", "GROUPING", "CUBE", "ROLLUP", "SETS", "LATERAL", "UNNEST", "SUBSTRING", "POSITION",
+      "TRIM", "OVERLAY")
 
     /** What `sql` needs that the engine lacks, if anything: a type, a
       * literal or a function. */
@@ -283,7 +322,11 @@ object SparkImport {
           case (w, i) if next(i).exists(_.text == "(") && !tokens.lift(i - 1).exists(_.upper == "AS") =>
             w.toLowerCase(Locale.ROOT)
         }
-        calls.find(SparkOnlyFunctions).map(f => s"Spark's function $f()")
+        calls.find(f => f == "rand" || f == "random" || f == "randn").map(_ => "RAND's numbers, each engine's own")
+          .orElse(calls.find(SparkOnlyFunctions).map(f => s"Spark's function $f()"))
+          // A function the engine's catalog has not, by any name.
+          .orElse(calls.find(f => !NotFunctions(f.toUpperCase(Locale.ROOT)) &&
+            com.transformer.sql.plan.FunctionCatalog.lookup(f).isEmpty).map(_ => "a function the engine has not"))
           .orElse(if (tokens.indices.exists(i => tokens(i).text == "<=" && next(i).exists(n => n.text == ">" &&
               n.start == tokens(i).end))) Some("Spark's operator <=>") else None)
           .orElse(if (words.exists(_._1 == "DIV")) Some("Spark's operator div") else None)
@@ -372,6 +415,29 @@ object SparkImport {
 
     def hasTable(name: String): Boolean = db.allTables.exists(_.name.equalsIgnoreCase(name))
 
+    /** The first verification mode ([[Modes.Verification]]) that answers
+      * `sql` otherwise than `base`, the baseline's answer, or fails on it,
+      * with what it did: a record is written only where `slt_test`, which
+      * runs it under every mode, will pass it. A mode that leaves the
+      * optimizer off may meet the nested-loop guard, as the runner allows. */
+    def divergence(sql: String, base: Answer, sort: SortMode): Option[String] =
+      Modes.Verification.iterator.filter(_.runs(sql)).map { m =>
+        val answer =
+          try {
+            val q = Modes.execute(sql, views.catalog(db.allTables, m.layout), m)
+            Right(Answer(q.schema, Runner.drain(q)))
+          } catch { case NonFatal(e) => Left(e) }
+        answer match {
+          case Left(e) if m.optimizer != Modes.Optimizer.Full &&
+              e.isInstanceOf[com.transformer.sql.exec.NestedLoopGuardException] => None
+          case Left(e) => Some(s"the ${m.name} mode fails: ${Runner.describe(e).takeWhile(_ != '\n')}")
+          case Right(a) =>
+            val order = if (m.unordered) SortMode.RowSort else sort
+            if (a.types == base.types && printed(a, order) == printed(base, order)) None
+            else Some(s"the ${m.name} mode answers otherwise")
+        }
+      }.collectFirst { case Some(d) => d }
+
     def query(sql: String): EngineOutcome = {
       val q =
         try Modes.execute(sql, views.catalog(db.allTables, Modes.Baseline.layout), Modes.Baseline)
@@ -432,6 +498,19 @@ object SparkImport {
         }
       case _ => false
     }
+    /** Whether the engine answers with each of Spark's numbers truncated
+      * toward zero, as an integer division keeps an integer. */
+    def truncatedNumbers: Boolean = engine match {
+      case a: Answer if !golden.isError && a.rows.length == sparkRows.length =>
+        val mine = Values.arrangeRows(Values.formatRows(a.rows, a.types.map(Column.Exact)), SortMode.RowSort)
+        mine.zip(Values.arrangeRows(sparkRows, SortMode.RowSort)).forall { case (x, y) =>
+          x.length == y.length && x.zip(y).forall { case (p, q) =>
+            try new java.math.BigDecimal(q).setScale(0, java.math.RoundingMode.DOWN).compareTo(new java.math.BigDecimal(p)) == 0
+            catch { case _: NumberFormatException => p == q }
+          }
+        }
+      case _ => false
+    }
     private def sameNumber(a: String, b: String): Boolean =
       a == b || (try new java.math.BigDecimal(a).compareTo(new java.math.BigDecimal(b)) == 0
                  catch { case _: NumberFormatException => false })
@@ -463,7 +542,7 @@ object SparkImport {
     val All: Seq[Rule] = Seq(
       Rule("div-zero-null", "a division or remainder by zero is NULL",
         c => c.sparkError.exists(e => e == "DIVIDE_BY_ZERO" || e == "REMAINDER_BY_ZERO") && (c.engine match {
-          case a: Answer => a.rows.nonEmpty && a.rows.forall(_.forall(_ == null))
+          case a: Answer => a.rows.nonEmpty && a.rows.exists(_.contains(null))
           case _ => false
         })),
       refusal("refused-decimal-beside-float", "a DECIMAL beside a FLOAT or DOUBLE that is not written in the query",
@@ -476,13 +555,27 @@ object SparkImport {
       refusal("refused-implicit-text", "a function, LIKE or || takes a STRING", "CAST it to STRING"),
       refusal("refused-implicit-number", "a math function or an aggregate takes a number", "CAST it to a number"),
       Rule("bool-text", "text casts to BOOLEAN from true and false alone",
-        c => answered(c) && c.text.contains("as boolean") && c.refusedWith("to boolean")),
+        c => answered(c) && (c.text.contains("as boolean") || c.text.replace(" ", "").contains("::boolean")) &&
+          c.refusedWith("to boolean")),
       Rule("window-constant-key", "a window key that reads no column is refused",
         c => answered(c) && c.text.contains("over") && c.refusedWith("reads no column")),
       Rule("division-keeps-type", "/ keeps its operands' type",
         c => answered(c) && c.text.contains(" / ") && c.sparkTypes == Vector(DataType.DoubleType) &&
           c.engineTypes.exists(_.forall(Set[DataType](DataType.IntType, DataType.LongType, DataType.FloatType))) &&
-          c.sameNumbers),
+          (c.sameNumbers || c.truncatedNumbers)),
+      Rule("rounding-keeps-type", "the rounding functions keep an integer's type, and a DECIMAL's the digits it needs",
+        c => answered(c) && Seq("floor(", "ceil(", "ceiling(", "round(", "trunc(", "truncate(").exists(c.text.contains) &&
+          c.engineTypes.exists(ts => ts.length == c.sparkTypes.length && ts.zip(c.sparkTypes).forall {
+            case (DataType.IntType, DataType.LongType) => true
+            case (_: DataType.DecimalType, _: DataType.DecimalType) => true
+            case (x, y) => x == y
+          }) && c.engineTypes.exists(_ != c.sparkTypes) && c.sameNumbers),
+      Rule("int-text", "text casts to INT or BIGINT by CSV's integer grammar, with no spaces around the number",
+        c => answered(c) && (c.refusedWith("to int") || c.refusedWith("to long"))),
+      Rule("double-text", "text casts to FLOAT or DOUBLE by CSV's number grammar, with no spaces around the number",
+        c => answered(c) && (c.refusedWith("to float") || c.refusedWith("to double"))),
+      Rule("date-text-iso", "text casts to DATE from an ISO date alone",
+        c => answered(c) && c.refusedWith("to date")),
       Rule("text-literal-typed", "a string literal is read as the type beside it",
         c => answered(c) && stringLiteralOperand(c) && c.engineTypes.exists(_ != c.sparkTypes) && c.sameNumbers),
       Rule("bigint-decimal", "a BIGINT beside a DECIMAL counts as a DECIMAL(19,0)",
@@ -501,14 +594,26 @@ object SparkImport {
     * agree; for two reasons, they do not. */
   def sparkReason(errorClass: String): String = errorClass.takeWhile(_ != '.') match {
     case "DATATYPE_MISMATCH" | "INCOMPATIBLE_COLUMN_TYPE" => "types"
-    case "CAST_INVALID_INPUT" => "text"
+    case "CAST_INVALID_INPUT" | "INVALID_TYPED_LITERAL" => "text"
     case "NUMERIC_VALUE_OUT_OF_RANGE" | "ARITHMETIC_OVERFLOW" | "CAST_OVERFLOW" => "range"
+    case "MISSING_GROUP_BY" | "MISSING_AGGREGATION" => "a column outside GROUP BY"
+    case "DUPLICATED_CTE_NAMES" => "a WITH name twice"
+    case "UNRESOLVED_COLUMN" => "a name the query's tables do not have"
+    case "GROUP_BY_POS_AGGREGATE" => "a GROUP BY position of an aggregate"
+    case "GROUP_BY_POS_OUT_OF_RANGE" => "a GROUP BY position past the SELECT list"
+    case "INVALID_SQL_SYNTAX" if errorClass.contains("EMPTY_IN_PREDICATE") => "an empty IN list"
     case other => other
   }
 
   def engineReason(f: Failure): String = {
     val m = f.message
-    if (m.startsWith("Decimal overflow") || m.startsWith("Integer overflow") || m.startsWith("Float overflow")) "range"
+    if (m.contains("must appear in GROUP BY")) "a column outside GROUP BY"
+    else if (m.startsWith("WITH defines '")) "a WITH name twice"
+    else if (m.startsWith("Unknown column '") && !m.endsWith("Available: []")) "a name the query's tables do not have"
+    else if (m.contains("cannot refer to aggregate expression")) "a GROUP BY position of an aggregate"
+    else if (m.matches("GROUP BY position \\d+ is not in select list.*")) "a GROUP BY position past the SELECT list"
+    else if (m.contains("needs at least one value in its list")) "an empty IN list"
+    else if (m.startsWith("Decimal overflow") || m.startsWith("Integer overflow") || m.startsWith("Float overflow")) "range"
     else if (m.startsWith("Cannot cast '")) "text"
     else if (f.atBind && (m.startsWith("Cannot compare") || m.contains(" cannot mix ") || m.startsWith("Arithmetic on") ||
         m.contains(" is not supported") || m.matches("Cannot cast [A-Z].*") || m.contains(" takes a BOOLEAN"))) "types"
@@ -531,6 +636,32 @@ object SparkImport {
   final case class Held(line: Int, sql: String, spark: String, engine: String) extends Port
 
   private val RefusedForAnotherReason = "refused for another reason:"
+
+  /** A record the engine answers as Spark does in the baseline, and
+    * otherwise under a verification mode. */
+  private val InAMode = "answers as Spark does, but"
+
+  /** What the engine lacks, by its refusal of a record as it binds: a
+    * function, syntax the parser reads, a type a CAST names, a construct it
+    * refuses by name, a view left out before; None for a refusal of the
+    * record's values or types, which is a difference to hold. */
+  private def lacking(f: Failure): Option[String] =
+    if (!f.atBind || !f.clean) None
+    else {
+      val m = f.message.takeWhile(_ != '\n')
+      if (m.startsWith("Unknown function") || m.startsWith("Unsupported window function")) Some("a function the engine has not")
+      else if (m.startsWith("SQL parse error")) Some("syntax the parser does not read")
+      else if (m.startsWith("Unsupported CAST target type") || m.startsWith("A type argument in a CAST"))
+        Some("a type the engine has not, in a CAST")
+      else if (m.contains("is not registered")) Some("a view left out above")
+      // A name and no table: Spark's double-quoted text, which is a name
+      // here, or a unit a datetime function takes as a word.
+      else if (m.startsWith("Unknown column") && m.endsWith("Available: []"))
+        Some("a name with no table to read it: Spark's double-quoted text, or a datetime function's unit")
+      else if (m.contains(" is not supported") || m.contains(" are not supported") || m.startsWith("Only the single-argument"))
+        Some("a construct the engine refuses (a subquery, VALUES in FROM, a named WINDOW, GROUPING SETS, ANY, ...)")
+      else None
+    }
 
   private val ZoneDependent = "another outcome under the zone configuration's Turkish locale and St John's time:"
 
@@ -608,7 +739,10 @@ object SparkImport {
           Kept(Seq(comment(notes), "statement error", sql, "----", reasonWords(f.message)).mkString("\n"), None,
             rewritten.notes)
         case (false, a: Answer) if a.types == types && printed(a, sort) == Values.arrangeRows(rows, sort) =>
-          Kept(Seq(comment(notes), sparkRecord).mkString("\n"), None, rewritten.notes)
+          engine.divergence(sql, a, sort) match {
+            case Some(d) => held(s"$InAMode $d")
+            case None => Kept(Seq(comment(notes), sparkRecord).mkString("\n"), None, rewritten.notes)
+          }
         case _ =>
           Rules.All.find(_.explains(c)) match {
             case Some(rule) =>
@@ -617,12 +751,23 @@ object SparkImport {
               val twin = if (ledgerRefuses) "" else
                 "\n\n" + Seq(s"onlyif transformer ${rule.id}", engineRecord(sql, outcome, sort)).mkString("\n")
               Kept(skip + twin, Some(rule.id), rewritten.notes)
-            case None =>
-              held(outcome match {
+            case None => outcome match {
+              // The engine refuses for what it lacks, where Spark answers or
+              // raises its own error: left out by what it needs, as the
+              // types, literals and functions of Rewrite.lacks are.
+              case f: Failure if lacking(f).isDefined => LeftOut(lacking(f).get)
+              // The rows Spark gives, in another order where the query ends
+              // in an ORDER BY: the order of the rows it leaves tied, which a
+              // vendored record cannot fix with a key.
+              case a: Answer if !g.isError && a.types == types && sort == SortMode.NoSort &&
+                  printed(a, SortMode.RowSort) == Values.arrangeRows(rows, SortMode.RowSort) =>
+                LeftOut("the order Spark gives the rows its ORDER BY leaves tied")
+              case _ => held(outcome match {
                 case a: Answer => s"${columnsText(a.types)} ${printed(a, sort).map(_.mkString(" ")).mkString(" | ")}"
                 case f: Failure if g.isError => s"$RefusedForAnotherReason ${f.message}"
                 case f: Failure => s"refused: ${f.message}"
               })
+            }
           }
       }
     }
@@ -630,15 +775,164 @@ object SparkImport {
 
   private val TemporaryView = """(?is)CREATE\s+TEMPORARY\s+VIEW\s+(\w+)\s+AS\s+SELECT\s+(.*)""".r
 
+  /** `CREATE [OR REPLACE] TEMP[ORARY] VIEW name [(columns)] AS [SELECT * FROM]
+    * [(]VALUES ...`: a VALUES list, its rows in parentheses or one value a
+    * row, then `[)] [AS] alias[(columns)]`. */
+  private val ValuesView =
+    """(?is)CREATE\s+(?:OR\s+REPLACE\s+)?TEMP(?:ORARY)?\s+VIEW\s+(\w+)\s*(?:\(([^)]*)\))?\s+AS\s+(?:SELECT\s+\*\s+FROM\s+)?(\(?\s*VALUES\b.*)""".r
+
+  /** The type Spark gives a literal of a VALUES list, and its text as the
+    * engine reads that value: an integer an INT, past it a BIGINT (or with
+    * Spark's `L`), a number with a point the DECIMAL of its digits, one with
+    * an exponent or a `D` a DOUBLE, text a STRING, NULL, TRUE and FALSE, and
+    * a DATE or TIMESTAMP literal; None for anything else. */
+  private def valuesLiteral(item: Vector[Token]): Option[(DataType, String)] = {
+    def number(sign: String, n: Token, suffix: Option[String]): Option[(DataType, String)] = {
+      val text = sign + n.text
+      suffix.map(_.toUpperCase(Locale.ROOT)) match {
+        case Some("L") => Some((DataType.LongType, text))
+        case Some("D") => Some((DataType.DoubleType, text))
+        case Some("BD") =>
+          val (p, sc) = Rewrite.decimalLiteralType(n.text)
+          Some((DataType.DecimalType(p, sc), text))
+        case Some(_) => None
+        case None if n.text.exists(c => c == 'e' || c == 'E') => Some((DataType.DoubleType, text))
+        case None if n.text.contains('.') =>
+          val (p, sc) = Rewrite.decimalLiteralType(n.text)
+          Some((DataType.DecimalType(p, sc), text))
+        case None =>
+          val v = BigInt(text)
+          if (v.isValidInt) Some((DataType.IntType, text))
+          else if (v.isValidLong) Some((DataType.LongType, text))
+          else None
+      }
+    }
+    def adjacent(n: Token, w: Token): Boolean = w.kind == Token.Word && w.start == n.end
+    item match {
+      case Vector(n) if n.kind == Token.Number => number("", n, None)
+      case Vector(n, w) if n.kind == Token.Number && adjacent(n, w) => number("", n, Some(w.text))
+      case Vector(s, n) if n.kind == Token.Number && (s.text == "-" || s.text == "+") =>
+        number(if (s.text == "-") "-" else "", n, None)
+      case Vector(s, n, w) if n.kind == Token.Number && (s.text == "-" || s.text == "+") && adjacent(n, w) =>
+        number(if (s.text == "-") "-" else "", n, Some(w.text))
+      case Vector(t) if t.kind == Token.Text => Some((DataType.StringType, t.text))
+      case Vector(w) if w.kind == Token.Word && w.upper == "NULL" => Some((DataType.NullType, "NULL"))
+      case Vector(w) if w.kind == Token.Word && (w.upper == "TRUE" || w.upper == "FALSE") =>
+        Some((DataType.BooleanType, w.upper))
+      case Vector(w, t) if w.kind == Token.Word && t.kind == Token.Text && w.upper == "DATE" =>
+        Some((DataType.DateType, s"DATE ${t.text}"))
+      case Vector(w, t) if w.kind == Token.Word && t.kind == Token.Text && w.upper == "TIMESTAMP" =>
+        Some((DataType.TimestampType, s"TIMESTAMP ${t.text}"))
+      case _ => None
+    }
+  }
+
+  /** The type of a column of a VALUES list holding values of types `a` and
+    * `b`, as Spark widens them: NULL takes the other; INT and BIGINT a
+    * BIGINT; an integer and a DECIMAL the DECIMAL holding both (an INT as a
+    * DECIMAL(10,0), a BIGINT as a DECIMAL(20,0)); two DECIMALs the one holding
+    * both; a number and a DOUBLE a DOUBLE; a DATE and a TIMESTAMP a
+    * TIMESTAMP; None for types that do not meet. */
+  private def widerValuesType(a: DataType, b: DataType): Option[DataType] = {
+    def asDecimal(t: DataType): Option[DataType.DecimalType] = t match {
+      case d: DataType.DecimalType => Some(d)
+      case DataType.IntType => Some(DataType.DecimalType(10, 0))
+      case DataType.LongType => Some(DataType.DecimalType(20, 0))
+      case _ => None
+    }
+    (a, b) match {
+      case _ if a == b => Some(a)
+      case (DataType.NullType, t) => Some(t)
+      case (t, DataType.NullType) => Some(t)
+      case (DataType.IntType | DataType.LongType, DataType.IntType | DataType.LongType) => Some(DataType.LongType)
+      case (DataType.DoubleType, x) if DataType.isNumeric(x) => Some(DataType.DoubleType)
+      case (x, DataType.DoubleType) if DataType.isNumeric(x) => Some(DataType.DoubleType)
+      case (DataType.DateType, DataType.TimestampType) | (DataType.TimestampType, DataType.DateType) =>
+        Some(DataType.TimestampType)
+      case _ => (asDecimal(a), asDecimal(b)) match {
+        case (Some(x), Some(y)) =>
+          val scale = math.max(x.scale, y.scale)
+          val whole = math.max(x.precision - x.scale, y.precision - y.scale)
+          if (whole + scale > 38) None else Some(DataType.DecimalType(whole + scale, scale))
+        case _ => None
+      }
+    }
+  }
+
+  /** The CREATE TABLE and INSERT that hold a VALUES view's rows (`body`, from
+    * `VALUES` or the parenthesis before it), its columns named by the view
+    * (`viewColumns`), the alias after the list, or Spark's `col1`, `col2`,
+    * ...; None when a value is no literal, the rows' widths differ or a
+    * column's values meet in no type. */
+  private def valuesTable(name: String, viewColumns: Option[String], body: String): Option[(String, String)] = {
+    val t = Lexer.tokens(body)
+    var i = 0
+    val paren = t.headOption.exists(_.text == "(")
+    if (paren) i += 1
+    if (!t.lift(i).exists(_.upper == "VALUES")) return None
+    i += 1
+    // The list runs to a `)` closing the parenthesis before VALUES, to AS, or
+    // to its end.
+    var depth = 0
+    var j = i
+    while (j < t.length && !(depth == 0 && (t(j).text == ")" || t(j).upper == "AS"))) {
+      if (t(j).text == "(") depth += 1 else if (t(j).text == ")") depth -= 1
+      j += 1
+    }
+    val items = Lexer.splitCommas(t.slice(i, j))
+    var k = j
+    if (paren) { if (!t.lift(k).exists(_.text == ")")) return None; k += 1 }
+    if (t.lift(k).exists(_.upper == "AS")) k += 1
+    val aliasColumns: Option[Vector[String]] =
+      if (t.lift(k).exists(_.kind == Token.Word) && t.lift(k + 1).exists(_.text == "(")) {
+        val close = t.indexWhere(_.text == ")", k + 2)
+        if (close < 0) return None
+        Some(Lexer.splitCommas(t.slice(k + 2, close)).map(_.map(_.text).mkString))
+      } else None
+    val rows: Vector[Vector[Vector[Token]]] = items.map { item =>
+      if (item.headOption.exists(_.text == "(") && item.lastOption.exists(_.text == ")")) Lexer.splitCommas(item.slice(1, item.length - 1))
+      else Vector(item)
+    }
+    if (rows.isEmpty || rows.exists(_.length != rows.head.length)) return None
+    val read = rows.map(_.map(valuesLiteral))
+    if (read.exists(_.exists(_.isEmpty))) return None
+    val width = rows.head.length
+    val types = (0 until width).map { c =>
+      read.map(_(c).get._1).foldLeft(Option(DataType.NullType: DataType))((acc, t) => acc.flatMap(widerValuesType(_, t)))
+    }
+    if (types.exists(_.isEmpty)) return None
+    val names = viewColumns.map(_.split(",").map(_.trim).toVector).orElse(aliasColumns)
+      .getOrElse((1 to width).map(c => s"col$c").toVector)
+    if (names.length != width) return None
+    val create = s"CREATE TABLE $name (${names.zip(types).map { case (n, ty) => s"$n ${Script.typeName(ty.get)}" }.mkString(", ")})"
+    val insert = s"INSERT INTO $name VALUES ${read.map(r => r.map(_.get._2).mkString("(", ", ", ")")).mkString(", ")}"
+    Some((create, insert))
+  }
+
   /** A statement that makes or fills a table, carried out on `engine` too: a
     * temporary view of literals becomes a table of their types holding one
     * row of them, and `USING parquet` is dropped. */
   private def statement(g: Golden, where: String, engine: Engine, viewsLeftOut: mutable.Set[String]): Port = g.sql match {
+    case ValuesView(name, columns, body) =>
+      valuesTable(name, Option(columns), body) match {
+        case Some((create, insert)) =>
+          if (engine.hasTable(name)) engine.execute(s"DROP TABLE $name")
+          engine.execute(create)
+          engine.execute(insert)
+          val drop = if (g.sql.toUpperCase(Locale.ROOT).contains(" OR REPLACE ")) Seq(s"DROP TABLE IF EXISTS $name", "",
+            "statement ok") else Nil
+          Kept((Seq(s"# $where, the temporary view of a VALUES list as a table of Spark's types for it", "statement ok") ++
+            drop ++ Seq(create, "", "statement ok", insert)).mkString("\n"), None, Seq(ValuesNote))
+        case None =>
+          viewsLeftOut += name.toLowerCase(Locale.ROOT)
+          LeftOut("a view over arrays, maps or Spark's VALUES")
+      }
     case TemporaryView(name, items) if !items.toUpperCase(Locale.ROOT).contains(" FROM ") && engine.hasTable(name) =>
       Kept(s"# $where makes the view $name again, the table above", None)
     case TemporaryView(name, items) if !items.toUpperCase(Locale.ROOT).contains(" FROM ") =>
       val columns = Lexer.splitCommas(Lexer.tokens(items)).zipWithIndex.map { case (item, i) =>
         val (value, alias) = item.indexWhere(_.upper == "AS") match {
+          case -1 if item.length == 2 && item(1).kind == Token.Word => (item.take(1), item(1).name)
           case -1 => (item, s"c${i + 1}")
           case k => (item.take(k), item(k + 1).name)
         }

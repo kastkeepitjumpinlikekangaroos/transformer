@@ -1,0 +1,61 @@
+# From Apache Spark's SQL query tests (https://github.com/apache/spark):
+# sql/core/src/test/resources/sql-tests/inputs/string-functions.sql at commit
+# b98123545915a84403c7fa89e8d977ee0b2f5aed, with every answer from the golden
+# file results/string-functions.sql.out at that commit, Spark's answer under
+# ANSI mode, never the engine's. Licensed to the Apache Software Foundation
+# under the Apache License, Version 2.0: LICENSE and NOTICE in
+# src/test/slt/spark/ hold the license and Spark's notice. Written by
+# //src/test/scala/com/transformer/slt:spark_import, which docs/extending.md
+# describes; edit the converter, not this file.
+#
+# The string functions: their arguments' types and edges, and the text each
+# answers with. 5 of the file's 300 statements are here.
+#
+# A statement is as Spark wrote it but where a rewrite cannot change what it
+# means, which its record names: a temporary view of a VALUES list of literals
+# as a table of the types Spark gives its columns (each column the wider of its
+# values' types, an integer an INT, past it a BIGINT, a number with a point the
+# DECIMAL of its digits, with an exponent a DOUBLE) holding its rows. A column
+# is the engine's type of the name Spark's schema gives it. A result is
+# compared as rowsort unless its query ends in ORDER BY, as Spark sorts every
+# result its plan does not.
+#
+# Left out (295 statements), by what they need:
+#    186  a function the engine has not
+#     31  BINARY, and X'' literals
+#     28  Spark's function unhex()
+#     18  Spark's function encode()
+#     12  a construct the engine refuses (a subquery, VALUES in FROM, a named
+#         WINDOW, GROUPING SETS, ANY, ...)
+#     11  Spark's function decode()
+#      8  Spark's SET of a configuration
+#      1  the engine answers otherwise, by no rule of the ledger: held for the user
+
+# string-functions.sql:6
+query STRING rowsort
+select 'a' || 'b' || 'c'
+----
+abc
+
+# string-functions.sql:62
+query STRING rowsort
+SELECT substring('Spark SQL', 5)
+----
+k SQL
+
+# string-functions.sql:64
+query STRING rowsort
+SELECT substring('Spark SQL', 5, 1)
+----
+k
+
+# string-functions.sql:274, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+CREATE TABLE fmtTable (fmtField STRING)
+
+statement ok
+INSERT INTO fmtTable VALUES ('invalidFormat')
+
+# string-functions.sql:277
+statement ok
+DROP VIEW IF EXISTS fmtTable

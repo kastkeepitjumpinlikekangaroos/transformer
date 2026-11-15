@@ -4476,6 +4476,42 @@ that it differs; none is settled by changing the engine (decision 4):
   here, where DuckDB skips the argument (`CONCAT('hello', ' ', NULL)` is
   `hello `), as the agreed corpus's references and DataFusion do.
 
+## What Spark's golden files held out (2026-11-15, held for the user)
+
+[plans/testing/34](../plans/testing/34-more-outside-corpora.md) (W1) ported
+sixteen more of Spark's SQL query tests. Thirteen records answer otherwise
+than Spark, or both engines refuse them for different reasons, with no rule of
+the ledger saying why; the converter holds them out of the scripts (decision
+4), as plans/testing/10's 45:
+
+- **S1. A GROUP BY position of a constant** (3): `SELECT 'foo', COUNT(a) FROM
+  testData GROUP BY 1` (group-by.sql:22, and :25) and `select a, 1, sum(b)
+  from data group by 1, 2` (group-by-ordinal.sql:20) answer as Spark does, but
+  a key that reads no column is refused when written (`GROUP BY 'foo'`), so the
+  plan the engine prints back does not bind, or binds the `1` as a position:
+  the `reprinted` mode fails. Refusing a position that names a constant, as the
+  constant is refused, would be one rule.
+- **S2. A constant GROUP BY key** (3): `group by 1 + 0` and `group by -1`
+  (group-by-ordinal.sql:29, :117) and `GROUP BY COALESCE(1, 1)` (having.sql:111)
+  group every row as one in Spark and are refused here, a key that reads no
+  column (a rule Claude chose and reported on 2026-10-31, with no ledger row).
+- **S3. A GROUP BY position out of range, refused as a constant** (2):
+  `group by -1` beside other keys (group-by-ordinal.sql:32, :84), which Spark
+  refuses as a position past the SELECT list and the engine as a key that
+  reads no column.
+- **S4. A GROUP BY position beside a star** (1): `select * from data group
+  by a, b, 1` (group-by-ordinal.sql:46) is refused by Spark
+  (`STAR_GROUP_BY_POS`) and answered here.
+- **S5. GROUP BY an output name** (1): `group by k, 1` (group-by-ordinal.sql:55),
+  plans/testing/11's finding, held in `names.txt`.
+- **S6. Two columns whose names differ by case** (1, cte.sql:295): a CTE of
+  `COLNAME` and `colname` read by name is ambiguous here, where Spark answers.
+- **S7. A text past a DECIMAL's digits** (1, cast.sql:95): `cast('123.45' as
+  decimal(4, 2))` is refused by both, by Spark as a value out of range and by
+  the engine as text that is no `DECIMAL(4,2)`.
+- **A1 of plans/testing/14** (1, string-functions.sql:63): `substring('Spark
+  SQL', -3)` is `SQL` in Spark and `Spark SQL` here.
+
 ## Keys the vim engine answers otherwise than Neovim
 
 The SQL editor's vim engine takes Neovim, with its defaults and
@@ -4551,6 +4587,7 @@ choose it, and "since v1" one the engine has had from the start.
 | `division-keeps-type` | `/` keeps its operands' type, as in Postgres: integer division for an `INT` or a `BIGINT` (`10 / 4` is 2), a `FLOAT` for two `FLOAT`s, where Spark's `/` is always a `DOUBLE` or a `DECIMAL`, and CockroachDB's of two integers a `DECIMAL`. |  | [README](../README.md#sql-features), "`DECIMAL` arithmetic is exact, and declares a type that holds its result" ("`10 / 4` is 2 there as anywhere") | Since v1, as Postgres has it; kept for integer constants beside a `DECIMAL` by the user, 2026-10-04 ([robustness/04](../plans/robustness/04-widen-fuzz-corpus-to-every-type.md)) | `types/integer_overflow.test` |
 | `text-literal-typed` | A string literal beside a value of another type is read as that type when the query is bound, so `'1' + i` over an `INT` is an `INT` and `'1' + f` over a `FLOAT` a `FLOAT`, where Spark reads the text as a `BIGINT` or a `DOUBLE`. |  | [README](../README.md#sql-features), "Values of different types meet only as numbers, or through a string literal" | The user, 2026-10-03 (584995f, [robustness/05](../plans/robustness/05-frontend-robustness-fuzzer.md)) | `types/casts.test` |
 | `bigint-decimal` | A `BIGINT` beside a `DECIMAL` counts as the `DECIMAL(19,0)` its every value fits, as SQL Server has it, where Spark counts it as a `DECIMAL(20,0)`, so each result type has a digit fewer. |  | [README](../README.md#sql-features), "`DECIMAL` arithmetic is exact, and declares a type that holds its result" | The user, 2026-10-04 ([robustness/04](../plans/robustness/04-widen-fuzz-corpus-to-every-type.md)); kept by [testing/10](../plans/testing/10-spark-typing-ports.md)'s decision 3, taken overnight as recommended, not yet confirmed by the user | `types/decimal.test` |
+| `rounding-keeps-type` | `ROUND`, `TRUNC`, `FLOOR` and `CEIL` keep an `INT` and a `BIGINT` their type, and a `DECIMAL` a `DECIMAL` of the scale the query writes and the digits its value needs, where Spark makes `FLOOR` and `CEIL` of an integer a `BIGINT` and gives `TRUNC` of a `DECIMAL` a digit more: the value is the same, its type another. |  | [README](../README.md#sql-features), "`ROUND`, `TRUNC`, `FLOOR` and `CEIL` are exact" | The user, 2026-10-31 ([robustness/19](../plans/robustness/19-rounding-through-double.md)) | `semantics/functions.test` |
 | `avg-sum-int` | `AVG` of integers is a `DOUBLE` and `SUM` of integers a `BIGINT`, where Postgres and CockroachDB make each a numeric: the value is the same where a `DOUBLE` holds it, but prints otherwise. | | [README](../README.md#sql-features), "Aggregates" ("`SUM` is a `BIGINT` over integers", "`AVG` is a `DOUBLE`") | Since v1; a `DECIMAL`'s exact `SUM` and `AVG` by the user, 2026-10-04 ([robustness/04](../plans/robustness/04-widen-fuzz-corpus-to-every-type.md)) | `aggregate/group_by.test` |
 | `names-ignore-case` | Every name, quoted or bare, matches regardless of case, so `"A"` names a column `a`, where Postgres and CockroachDB keep a quoted name's case and refuse it. | | [README](../README.md#sql-features), "Literals and names mean what SQL writes" ("Quotes do not make a name case-sensitive") | The user, 2026-10-30 ([robustness/13](../plans/robustness/13-literals-are-read-as-written.md)) | `select/order_by.test` |
 | `no-interval` | The engine has no `INTERVAL` type: an `INTERVAL` literal or a `CAST` to one is refused, and a table of a script of another engine's leaves its `INTERVAL` columns out, so a record that reads one, or selects `*` from its table, answers otherwise. | | [README](../README.md#sql-features), "SQL outside this grammar is rejected, not ignored" | The type, not implemented since v1; its columns left out by [testing/12](../plans/testing/12-cockroachdb-and-datafusion-corpora.md)'s decision 2, taken overnight as recommended, not yet confirmed by the user | `refused/messages.test` |
