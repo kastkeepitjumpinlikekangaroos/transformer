@@ -4512,6 +4512,26 @@ the ledger saying why; the converter holds them out of the scripts (decision
 - **A1 of plans/testing/14** (1, string-functions.sql:63): `substring('Spark
   SQL', -3)` is `SQL` in Spark and `Spark SQL` here.
 
+## What Calcite's operator checks held out (2026-11-15, held for the user)
+
+[plans/testing/34](../plans/testing/34-more-outside-corpora.md) (W4) holds the
+engine to Apache Calcite's operator checks, `src/test/semantics/calcite.txt`.
+Eight answer otherwise with no rule of the ledger saying why, and stay in the
+table as `differs` or `fails`, so a change of the engine's answer shows;
+none is settled by changing the engine (decision 4):
+
+- **L1. A cast to a DECIMAL of fewer places rounds** (5): `cast('1.29' as
+  decimal(2,1))` is 1.3 here and Calcite's 1.2, `cast('-1.25' as
+  decimal(2,1))` -1.3 and -1.2, `CAST(100.55e0 AS DECIMAL(4, 1))` 100.6 and
+  100.5 (and its negative), and `cast(9.99 as decimal(2,1))` overflows here,
+  rounded to 10.0, where Calcite truncates to 9.9; Postgres and DuckDB round as
+  the engine does.
+- **L2. A CAST to CHAR with no length** (1): `CAST(CAST('32767.4' AS FLOAT) AS
+  CHAR)` is the STRING `32767.4` here and Calcite's CHAR(1) `3`.
+- **L3. A CAST to TIMESTAMP keeps the fraction of a second** (2):
+  `cast('1945-02-24 12:42:25.34' as TIMESTAMP)` keeps `.34` here, where
+  Calcite's TIMESTAMP is TIMESTAMP(0).
+
 ## Keys the vim engine answers otherwise than Neovim
 
 The SQL editor's vim engine takes Neovim, with its defaults and

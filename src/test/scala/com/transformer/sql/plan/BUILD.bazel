@@ -167,6 +167,7 @@ scala_library(
     testonly = True,
     srcs = [
         "AggregateSweep.scala",
+        "CalciteChecks.scala",
         "CastMatrix.scala",
         "CoercionMatrix.scala",
         "ConfigKeyTable.scala",
@@ -181,6 +182,10 @@ scala_library(
         # TaskDag.viewsRead, the views each statement of names.txt reads.
         "//src/main/scala/com/transformer/job",
         "//src/main/scala/com/transformer/sql/exec",
+        # SqlParser.parse, which keeps a Calcite check whose expression parses,
+        # and the statement it returns.
+        "//src/main/scala/com/transformer/sql/parse",
+        "@maven//:com_github_jsqlparser_jsqlparser",
         "//src/main/scala/com/transformer/sql/plan",
         # DirectoryJobLoader's load, which config_keys.txt shows, names a TemporalVariables.
         "//src/main/scala/com/transformer/temporal",
@@ -196,6 +201,17 @@ scala_binary(
     name = "semantics_tables",
     testonly = True,
     main_class = "com.transformer.sql.plan.SemanticsTables",
+    deps = [":semantics"],
+)
+
+# Writes src/test/semantics/calcite.txt from a file of Calcite's operator
+# checks extracted from SqlOperatorTest.java read as text (plans/testing/34,
+# W4), each kept where its expression parses; done once, offline, so no test
+# runs it. semantics_tables regenerates the table from its own lines after.
+scala_binary(
+    name = "calcite_checks",
+    testonly = True,
+    main_class = "com.transformer.sql.plan.CalciteChecks",
     deps = [":semantics"],
 )
 
