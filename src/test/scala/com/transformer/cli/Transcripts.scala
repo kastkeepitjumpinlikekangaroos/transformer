@@ -40,8 +40,13 @@ object Transcripts {
     def diff: Option[String] = Transcript.diff(file.getFileName.toString, expected, actual)
   }
 
+  /** Whether the transcript `file` copies the jaffle-shop example, whose run
+    * needs the default key hash to end in time. */
+  def copiesTheExample(file: Path): Boolean =
+    Transcript.read(file).items.exists { case c: Transcript.Copy => c.from.startsWith("examples/"); case _ => false }
+
   /** Run `files`, [[Threads]] at once, each in a directory of its own under
-    * a new one in `scratch`. */
+    * a new one in `scratch`, which is deleted once they have run. */
   def runAll(files: Seq[Path], scratch: Path): Vector[Outcome] = {
     val root = Files.createTempDirectory(scratch, "transcripts-")
     val runner = new Transcript.Runner(Jar.toAbsolutePath, Paths.get("").toAbsolutePath, root)
@@ -55,7 +60,16 @@ object Transcripts {
         })
       }
       futures.map(_.get()).toVector.sortBy(_.file.getFileName.toString)
-    } finally pool.shutdownNow()
+    } finally {
+      pool.shutdownNow()
+      delete(root)
+    }
+  }
+
+  /** `dir` and everything under it. */
+  private def delete(dir: Path): Unit = if (Files.exists(dir)) {
+    val walk = Files.walk(dir)
+    try walk.iterator.asScala.toVector.reverse.foreach(p => Files.deleteIfExists(p)) finally walk.close()
   }
 
   /** The scratch directory a test has, else the JVM's. */

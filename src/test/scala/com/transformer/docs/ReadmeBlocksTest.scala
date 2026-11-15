@@ -117,6 +117,11 @@ class ReadmeBlocksTest {
     val problems = blocks.filter(b => b.lang == "sql" || disposition(b).exists(_.kind == Kind.SiteSql)).flatMap { b =>
       val sql = b.lines.mkString("\n")
       disposition(b).get.kind match {
+        // Every key hash 0 (--config=hashzero) makes the example's run minutes
+        // long, as jaffle_shop_test's: its SQL is parsed there, and run under
+        // every other configuration.
+        case Kind.JobSql | Kind.ViewerSql if KeyHash.zero =>
+          try { val _ = SqlParser.parse(sql); None } catch { case e: Exception => Some(s"${b.where}: ${e.getMessage}") }
         case Kind.JobSql => runOverJaffle(sql).left.toOption.map(why => s"${b.where}: $why")
         case Kind.ViewerSql => runInViewer(sql).left.toOption.map(why => s"${b.where}: $why")
         case Kind.SiteSql =>

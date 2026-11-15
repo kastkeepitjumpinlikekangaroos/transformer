@@ -495,6 +495,11 @@ in every run. Two tests skip `hashzero` since plans/testing/20, each with
 `jaffle_shop_test`, whose hash maps of up to 90,900 keys took 286 s of its 300
 there, and `SortExecTest.aKeyThatReadsRandIsReadOnceARow`, whose DISTINCTs of
 50,000 keys took 167 s of 300, about a second under every other configuration.
+Since plans/testing/32 the example's runs are left out there in two more:
+`cli:transcript_test` leaves out the transcript that copies the example (a run
+of it passed a command's 120 s in a child JVM), and `docs:readme_blocks_test`
+parses README's SQL over the example rather than running it (the target ran
+out of its 300 s).
 Each takes a few minutes, `batch1` the longest; `hashzero` about as long, its
 hash maps a scan per lookup: `spill_stress_test` takes two minutes alone, its
 DISTINCT of 200,000 distinct rows nearly all of it, and from three and a half

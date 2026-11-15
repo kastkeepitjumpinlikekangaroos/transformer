@@ -56,6 +56,8 @@ scala_junit_test(
     suffixes = ["Test"],
     deps = [
         ":transcript",
+        # KeyHash.zero, under which the example's transcript is not run.
+        "//src/main/scala/com/transformer/core",
         "@maven//:junit_junit",
     ],
 )
