@@ -1589,6 +1589,32 @@ what the ordered baseline runs; the runner takes that refusal
 `optimized-reprinted` mode, which runs the ordered plan's SQL, to the
 baseline's answer.
 
+**What their held records need** ([plans/testing/34](../plans/testing/34-more-outside-corpora.md),
+W6). The 5,665 records the two corpora hold for their engines, `onlyif
+cockroachdb` or `onlyif datafusion` with a comment, sorted by what each needs:
+
+| need | records | CockroachDB | DataFusion | the most |
+|---|---|---|---|---|
+| a clause or construct the engine refuses | 2,000 | 780 | 1,220 | `VALUES` in `FROM` 366, `WITHIN GROUP` 169, `ORDER BY` in a call 140, `JOIN ... USING` 62, `FILTER` 61, a named `WINDOW` 60, `NTH_VALUE` of two arguments 47, `SIMILAR TO` 45, `IGNORE NULLS` 45, a row value 40 |
+| what a held statement makes | 1,101 | 334 | 767 | the table or rows of a statement held above |
+| a function the engine has not | 980 | 266 | 714 | `arrow_cast` 213, `arrow_typeof` 138, `ntile` 33, `digest` 27, `first_value` 20, `last_value` 19, `bit_and` 18, `now` 17, `gcd` 17, `lcm` 16, `median` 14 |
+| the other engine's own plan, an `EXPLAIN` | 518 | 1 | 517 | |
+| a statement the runner does not carry out | 383 | 304 | 79 | `EXECUTE` 61, `RESET` 49, `SET` 46, `PREPARE` 45, `SHOW` 28, `UPSERT` 24, `ALTER` 22 |
+| syntax the parser does not read | 292 | 165 | 127 | `GROUPS` 31, `::` after a parenthesis 25, `COPY` 23, `RETURNING` 10 |
+| a type the engine has not | 284 | 141 | 143 | a cast to `TIMESTAMPTZ` 93, `INTERVAL` 53, an array 45, `B'...'` 12, `AT TIME ZONE` 8 |
+| a finding held for the user | 64 | 29 | 35 | D7 27, C7 15, C2 5 (plans/testing/12) |
+| an error the runner does not raise | 25 | 23 | 2 | a constraint's |
+| rows in an order the engine need not give | 13 | 4 | 9 | a `LIMIT` with no `ORDER BY` |
+| a value or type the dialect reads otherwise | 5 | 5 | 0 | |
+
+None needs nothing the engine lacks. Every held query the parser reads, with
+rows fixed, already runs once to check its hold (`Runner.checkHeld`), so one
+that came to pass would fail its script as stale; and run with every hold
+dropped (the corpus binary over copies of the files, `--keep-going`), two held
+records pass, each kept: a `CREATE TABLE` CockroachDB's file reaches after a
+`DROP` held with the statement that made the table, and a DataFusion `LIMIT`
+whose rows no `ORDER BY` fixes.
+
 CockroachDB's and DataFusion's whole trees were audited the same way on
 2026-11-02 ([plans/testing/12](../plans/testing/12-cockroachdb-and-datafusion-corpora.md),
 W6), each file as its upstream holds it, in the baseline alone, an unconstrained
