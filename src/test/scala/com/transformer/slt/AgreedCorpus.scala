@@ -298,8 +298,12 @@ final class AgreedCorpus(options: AgreedCorpus.Options, ledger: Ledger) {
       PortableSql.createTable(t.name, t.data.schema, engine) +: PortableSql.insert(t.name, t.data.schema, t.data.rows, engine).toVector
     }
     val engineSetup = setup(Engine.Transformer)
+    // A table holding a date or time past the references' years makes every
+    // query of the case outside what the three share.
+    val pastTheYears = tables.exists(t => t.data.rows.exists(_.exists(PortableSql.pastTheReferencesYears)))
     val rendered: Vector[(Shape, Either[String, String])] = c.queries.map { shape =>
-      shape -> (try Right(PortableSql.query(shape)) catch { case o: PortableSql.Outside => Left(o.reason) })
+      shape -> (if (pastTheYears) Left(PortableSql.PastTheYears)
+        else try Right(PortableSql.query(shape)) catch { case o: PortableSql.Outside => Left(o.reason) })
     }
     val db = new Database(Dialect.Transformer, Files.createTempDirectory("agreed-"))
     val views = new Modes.Views
@@ -343,7 +347,16 @@ final class AgreedCorpus(options: AgreedCorpus.Options, ledger: Ledger) {
     db.refreshViews(body => baseline(db, views, body).fold(e => throw e._1, identity))
     val q =
       try Modes.execute(sql, views.catalog(db.allTables, Modes.Baseline.layout), Modes.Baseline)
-      catch { case NonFatal(e) => return Left((e, true)) }
+      catch {
+        // The engine computes some of a query (a keyless aggregate, a
+        // constant) while it plans it: a failure of a query that binds came
+        // while it ran, as the runner counts it (Runner.binds).
+        case NonFatal(e) =>
+          val binds =
+            try { LogicalBuilder.build(sql, views.catalog(db.allTables, Modes.Baseline.layout)); true }
+            catch { case NonFatal(_) => false }
+          return Left((e, !binds))
+      }
     try Right((q.schema, Runner.drain(q)))
     catch { case NonFatal(e) => Left((e, false)) }
   }

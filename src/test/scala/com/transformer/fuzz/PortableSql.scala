@@ -412,6 +412,22 @@ object PortableSql {
     case other => s"CAST(NULL AS ${typeName(other, Engine.Transformer)})"
   }
 
+  /** Whether `v` is a DATE or TIMESTAMP past year 9999 or before year 1:
+    * the engine holds one (its last instant is in year 294247), and Postgres
+    * and DuckDB neither read nor write it as the engine does, so a table or a
+    * query holding one is outside what the three share. */
+  def pastTheReferencesYears(v: Any): Boolean = {
+    val year = v match {
+      case d: java.time.LocalDate => Some(d.getYear)
+      case i: java.time.Instant => Some(java.time.LocalDateTime.ofInstant(i, java.time.ZoneOffset.UTC).getYear)
+      case _ => None
+    }
+    year.exists(y => y < 1 || y > 9999)
+  }
+
+  /** The reason [[pastTheReferencesYears]] gives. */
+  val PastTheYears = "a DATE or TIMESTAMP past year 9999 or before year 1, which Postgres and DuckDB do not hold as the engine does"
+
   private def literal(v: Any, t: DataType): String = t match {
     case DataType.IntType => v.toString
     case DataType.LongType => s"CAST($v AS BIGINT)"
@@ -421,6 +437,7 @@ object PortableSql {
       else s"CAST(${new JBigDecimal(java.lang.Double.toString(d)).toPlainString} AS ${typeName(t, Engine.Transformer)})"
     case DataType.BooleanType => if (v.asInstanceOf[Boolean]) "TRUE" else "FALSE"
     case DataType.StringType => quote(v.toString)
+    case DataType.DateType | DataType.TimestampType if pastTheReferencesYears(v) => throw new Outside(PastTheYears)
     case DataType.DateType => s"DATE '$v'"
     case DataType.TimestampType => s"TIMESTAMP '${SqlRender.temporalText(v)}'"
     case _: DataType.DecimalType =>

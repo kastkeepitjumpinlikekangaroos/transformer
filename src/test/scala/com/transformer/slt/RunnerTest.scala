@@ -483,4 +483,13 @@ class RunnerTest {
       "loop i 0 2", "", "onlyif duckdb # needs a function", "query I", "SELECT {i}", "----", "0", "", "endloop")
     assertEquals(Seq.fill(3)(Skipped("held for duckdb", None)), held.results.map(_.outcome))
   }
+
+  /** A timestamp's text past year 9999 with its sign, the last instant the
+    * engine holds, which the fuzz generators draw into the agreed corpus's
+    * tables (plans/testing/34, W5), reads as SQL's text and ISO's do. */
+  @Test def aTimestampsTextReadsPastYear9999(): Unit = {
+    assertEquals(java.time.Instant.parse("+294247-01-10T04:00:54.775807Z"), Lexer.instant("+294247-01-10 04:00:54.775807"))
+    assertEquals(java.time.Instant.parse("2026-01-31T10:00:00Z"), Lexer.instant("2026-01-31 10:00:00"))
+    assertEquals(java.time.Instant.parse("2026-01-31T10:00:00Z"), Lexer.instant("2026-01-31T10:00:00Z"))
+  }
 }

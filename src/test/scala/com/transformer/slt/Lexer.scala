@@ -177,11 +177,13 @@ object Lexer {
     h.grouped(2).map(p => Integer.parseInt(p, 16).toByte).toArray
   }
 
-  /** A timestamp's text as an instant in UTC: ISO-8601 (`2026-01-31T10:00:00Z`)
-    * or SQL's `2026-01-31 10:00:00[.ffffff]`. */
+  /** A timestamp's text as an instant in UTC: SQL's `2026-01-31 10:00:00[.ffffff]`,
+    * a year past 9999 or before 1 with its sign (`+294247-01-10 04:00:54.775807`,
+    * the last timestamp the engine holds, which the fuzz generators draw), or
+    * ISO-8601 with its zone (`2026-01-31T10:00:00Z`). */
   def instant(s: String): java.time.Instant =
-    if (s.endsWith("Z") || s.contains("+")) java.time.Instant.parse(s)
-    else java.time.LocalDateTime.parse(s.replace(' ', 'T')).toInstant(java.time.ZoneOffset.UTC)
+    try java.time.LocalDateTime.parse(s.replace(' ', 'T')).toInstant(java.time.ZoneOffset.UTC)
+    catch { case _: java.time.format.DateTimeParseException => java.time.Instant.parse(s) }
 
   /** `sql` with every run of two or more `+` / `-` signs written as the one
     * sign it amounts to: `- - 96` as `+ 96`, `a - + b` as `a - b`. Whether the
