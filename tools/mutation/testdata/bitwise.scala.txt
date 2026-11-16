@@ -1,0 +1,12 @@
+object Bitwise {
+  def f(a: Int, b: Int): Int = (a & b) | (a ^ b)
+  def mask(a: Long): Long = a & 0xFFL
+  def low(a: Int): Int = 255 & a
+  def flags(a: Boolean, b: Boolean): Boolean = a & b
+  def notBitwise(a: Boolean, b: Boolean): Boolean = a && b || !a
+  def pattern(x: Any): Int = x match {
+    case 1 | 2 => 0
+    case _ => 1
+  }
+  def one(a: Int): Int = a & 1
+}

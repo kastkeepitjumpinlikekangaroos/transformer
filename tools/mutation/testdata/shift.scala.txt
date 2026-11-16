@@ -1,0 +1,7 @@
+object Shift {
+  def f(a: Int): Int = (a << 2) >> 3
+  def g(a: Long, k: Int): Long = a >>> k
+  def h(a: Int): Int = a << 0x1F
+  def notShifts[A <: AnyRef](a: A, b: List[List[Int]]): Boolean = a == a && b.isEmpty
+  def call(a: Int): Int = a << f(a)
+}

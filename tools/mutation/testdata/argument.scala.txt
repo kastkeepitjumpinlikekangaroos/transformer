@@ -1,0 +1,11 @@
+object Argument {
+  def f(a: Int, b: Int, c: Int): Int = a - b * c
+  def g(x: Int, y: Int): Int = f(x, y, 3)
+  def h(s: String): String = s.replace("a", "b")
+  def same(x: Int): Int = f(x, x, x)
+  def mixed(x: Int): Int = f(x, 1, x)
+  def named(x: Int): Int = f(a = x, b = 2, c = 3)
+  def lines(x: Int, y: Int): Int = f(x,
+    y, 4)
+  def paths(p: java.awt.Point): Int = f(p.x, p.y, 5)
+}

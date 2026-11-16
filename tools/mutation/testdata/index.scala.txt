@@ -1,0 +1,13 @@
+object Index {
+  def at(a: Array[Int], i: Int): Int = a(i)
+  def loop(a: Array[Int], n: Int): Int = {
+    var i = 0
+    var s = 0
+    while (i < n && s >= 0) { s += a(i); i += 1 }
+    while (i <= a.length) i += 1
+    for (j <- 0 until n) s += j
+    s
+  }
+  def notIndexes(a: Int): Option[Int] = Some(a)
+  def call(xs: Seq[Int]): Int = xs.sum + xs.apply(xs.head)
+}

@@ -1782,7 +1782,8 @@ kind of small defect `tools/mutation/Mutator.scala` plants:
 2. Find its sites from the lexer's tokens, never the source's characters, so
    nothing inside a string, a character literal or a comment can change: a
    one-token change is a case in `Sites.at`, and a construct of several
-   tokens a method of its own, as `checked`, `statement` and `refusal` are.
+   tokens a method of its own, as `checked`, `statement`, `refusal`, `index`,
+   `argument` and `copy` are.
    `skipped(i)` marks the tokens no operator touches (types, annotation
    arguments, imports). A mutant that does not compile costs a build and
    tells nothing, so leave out the sites where it would not, as `statement`
@@ -1791,7 +1792,9 @@ kind of small defect `tools/mutation/Mutator.scala` plants:
    sites and the look-alikes it must not take; add it to `MutatorTest`'s
    `fixtures` and a test listing the sites it finds.
    `eachMutantDiffersFromItsSourceInItsSiteAlone` then holds every mutant to
-   its site, and `eachOperatorHasAFixture` fails until the fixture is listed.
+   its site (a site over several tokens, or a replacement of several, names
+   its operator in that test's set), and `eachOperatorHasAFixture` fails until
+   the fixture is listed.
 4. Add its row to docs/testing.md's operator table.
 
 ## Run mutation testing on a new module

@@ -40,13 +40,19 @@ object Site {
   * | checked    | `Math.addExact(a, b)` to `(a + b)`, and each other `*Exact` to its plain operation |
   * | statement  | a call that is a statement of its own line deleted |
   * | refusal    | a `throw` that is the body of an `if` with no `else` to `()` |
+  * | shift      | `<<` to `>>`, `>>` to `>>>`, `>>>` to `>>`; a shift's amount, a number or a name, one more |
+  * | bitwise    | `&` and `|` swapped, `^` to `|`; a mask, a number beside one of them, its highest bit cleared |
+  * | index      | a lone name in parentheses after a name (`a(i)`), and a loop's bound (a `while` header's `<` or `>`, an `until` or `to`), `+ 1` and `- 1` |
+  * | argument   | two adjacent arguments of one kind (names, or literals of one kind) swapped, in a call on one line |
+  * | copy       | an `arraycopy`'s offsets and length, a `copyOfRange`'s bounds and a `copyOf`'s length, `+ 1` and `- 1` |
   *
   * An operator is binary only with an operand on each side, the left one on
   * its own line: a `-` that starts a line starts a new statement in Scala 2.
   */
 object Mutator {
   val Operators: Vector[String] =
-    Vector("relational", "logical", "arithmetic", "constant", "extremum", "checked", "statement", "refusal")
+    Vector("relational", "logical", "arithmetic", "constant", "extremum", "checked", "statement", "refusal", "shift",
+      "bitwise", "index", "argument", "copy")
 
   private val Relational = Map("<" -> "<=", "<=" -> "<", ">" -> ">=", ">=" -> ">", "==" -> "!=", "!=" -> "==")
   private val Logical = Map("&&" -> "||", "||" -> "&&")
@@ -55,6 +61,10 @@ object Mutator {
     "0" -> "1", "1" -> "0", "0L" -> "1L", "1L" -> "0L", "0l" -> "1l", "1l" -> "0l",
     "true" -> "false", "false" -> "true")
   private val Ones = Set("1", "1L", "1l")
+  private val Shifts = Map("<<" -> ">>", ">>" -> ">>>", ">>>" -> ">>")
+  private val Bitwise = Map("&" -> "|", "|" -> "&", "^" -> "|")
+  /** The arguments each copy method takes a number at: its position, from 0. */
+  private val Copies = Map("arraycopy" -> Seq(1, 3, 4), "copyOfRange" -> Seq(1, 2), "copyOf" -> Seq(1))
 
   /** Each checked method of `java.lang.Math`, with its arity, to its plain
     * operation's text over its arguments' text. */
@@ -127,6 +137,14 @@ object Mutator {
           if (t.text == "!" && prefix(i)) found += site("logical", i, i, "")
           if (Arithmetic.contains(t.text) && binary(i) && !besideString(i))
             found += site("arithmetic", i, i, Arithmetic(t.text))
+          if (Shifts.contains(t.text) && binary(i)) {
+            found += site("shift", i, i, Shifts(t.text))
+            found ++= shiftAmount(i)
+          }
+          if (Bitwise.contains(t.text) && binary(i) && !inPattern(i)) {
+            found += site("bitwise", i, i, Bitwise(t.text))
+            found ++= mask(i - 1) ++ mask(i + 1)
+          }
         case Token.IntLit if Constants.contains(t.text) =>
           if (Ones(t.text) && offByOne(i)) found += site("arithmetic", i, i, Constants(t.text))
           else found += site("constant", i, i, Constants(t.text))
@@ -138,6 +156,11 @@ object Mutator {
           if (t.text == "Math" && !isDelim(i - 1, ".") && isDelim(i + 1, ".")) found ++= checked(i)
           if (t.text == "throw") found ++= refusal(i)
           if (firstOnLine(t.line) == i) found ++= statement(i)
+          if ((t.text == "until" || t.text == "to") && operandBefore(i)) found ++= bound(i + 1)
+          if (Copies.contains(t.text) && isDelim(i - 1, ".") && isDelim(i + 1, "(")) found ++= copy(i)
+        case Token.Delimiter if t.text == "(" =>
+          found ++= index(i) ++ argument(i)
+          if (isIdent(i - 1, "while")) found ++= loopBound(i)
         case Token.Backquoted =>
           if (firstOnLine(t.line) == i) found ++= statement(i)
         case _ =>
@@ -180,6 +203,134 @@ object Mutator {
     private def offByOne(i: Int): Boolean = tok(i - 1).exists { p =>
       (p.is(Token.Operator, "+") || p.is(Token.Operator, "-")) && binary(i - 1) && !besideString(i - 1) ||
       (p.is(Token.Operator, "+=") || p.is(Token.Operator, "-=")) && endsOperand(i - 2)
+    }
+
+    /** Whether the token at `i` is in a `case` line's pattern, before its
+      * `=>`, where `|` joins alternatives. */
+    private def inPattern(i: Int): Boolean = {
+      val line = code(i).line
+      isIdent(firstOnLine(line), "case") && (i + 1 to lastOnLine(line)).exists(isOperator(_, "=>"))
+    }
+
+    private def isOperator(i: Int, text: String): Boolean = tok(i).exists(_.is(Token.Operator, text))
+
+    /** A shift's amount, the token after the shift at `i`: a number one
+      * more, or a name with one added. */
+    private def shiftAmount(i: Int): Seq[Site] = {
+      val j = i + 1
+      val continues = tok(j + 1).exists(t => t.is(Token.Delimiter, ".") || t.is(Token.Delimiter, "(") ||
+        t.is(Token.Delimiter, "["))
+      tok(j).toSeq.flatMap { t =>
+        if (continues) Nil
+        else if (t.kind == Token.IntLit) number(t.text).map(v => site("shift", j, j, literal(t.text, v + 1))).toSeq
+        else if (t.kind == Token.Ident && !Token.ReservedWords(t.text)) Seq(site("shift", j, j, s"(${t.text} + 1)"))
+        else Nil
+      }
+    }
+
+    /** A mask beside a bitwise operator: a number other than 0 and 1 (the
+      * constant operator's) with its highest set bit cleared. */
+    private def mask(j: Int): Seq[Site] = tok(j).toSeq.flatMap { t =>
+      if (t.kind != Token.IntLit || skipped(j)) Nil
+      else number(t.text).filter(v => v > 1).map(v => site("bitwise", j, j, literal(t.text, v & ~java.lang.Long.highestOneBit(v)))).toSeq
+    }
+
+    /** An integer literal's value, decimal or hexadecimal, its `L` aside. */
+    private def number(text: String): Option[Long] = {
+      val digits = text.stripSuffix("L").stripSuffix("l").replace("_", "")
+      if (digits.startsWith("0x") || digits.startsWith("0X")) Some(java.lang.Long.parseUnsignedLong(digits.drop(2), 16))
+      else digits.toLongOption
+    }
+
+    /** `v` written as `like` is: in its radix, with its `L`. */
+    private def literal(like: String, v: Long): String = {
+      val suffix = if (like.endsWith("L") || like.endsWith("l")) like.takeRight(1) else ""
+      val hex = like.startsWith("0x") || like.startsWith("0X")
+      (if (hex) like.take(2) + java.lang.Long.toHexString(v).toUpperCase(java.util.Locale.ROOT) else v.toString) + suffix
+    }
+
+    /** A call's opening parenthesis at `open` right after a name that is
+      * no reserved word nor a definition's (`def f(`). */
+    private def callAt(open: Int): Boolean = tok(open - 1).exists { c =>
+      (c.kind == Token.Ident && !Token.ReservedWords(c.text) || c.kind == Token.Backquoted) &&
+        c.end == code(open).start && !isIdent(open - 2, "def") && !isIdent(open - 2, "case")
+    }
+
+    /** `a(i)`: a lone name in a call's parentheses after a name that starts
+      * lower-case (not a constructor or a companion's `apply`), one more and
+      * one less. */
+    private def index(open: Int): Seq[Site] = {
+      val j = open + 1
+      val lone = matching(open) == open + 2 && tok(j).exists(t => t.kind == Token.Ident && !Token.ReservedWords(t.text))
+      if (!lone || !callAt(open) || code(open - 1).text.headOption.exists(_.isUpper) || skipped(j)) Nil
+      else Seq(site("index", j, j, s"${code(j).text} + 1"), site("index", j, j, s"${code(j).text} - 1"))
+    }
+
+    /** A simple bound from `j`: a dotted path of names, `n` or `a.length`,
+      * as its first and last token, or None. */
+    private def path(j: Int): Option[(Int, Int)] =
+      if (!tok(j).exists(t => t.kind == Token.Ident && !Token.ReservedWords(t.text))) None
+      else {
+        var last = j
+        while (isDelim(last + 1, ".") && tok(last + 2).exists(t => t.kind == Token.Ident && !Token.ReservedWords(t.text))) last += 2
+        if (tok(last + 1).exists(t => t.is(Token.Delimiter, "(") || t.is(Token.Delimiter, "["))) None else Some((j, last))
+      }
+
+    /** A bound at `j`, one more and one less. */
+    private def bound(j: Int): Seq[Site] = path(j).toSeq.flatMap { case (a, b) =>
+      val text = src.substring(code(a).start, code(b).end)
+      Seq(site("index", a, b, s"$text + 1"), site("index", a, b, s"$text - 1"))
+    }
+
+    /** A `while` header's comparisons whose right side is a simple bound:
+      * `while (i < n)`, `while (i < a.length && ...)`. */
+    private def loopBound(open: Int): Seq[Site] = {
+      val close = matching(open)
+      (open + 1 until close).flatMap { k =>
+        val t = code(k)
+        val relational = t.kind == Token.Operator && Set("<", "<=", ">", ">=")(t.text) && binary(k)
+        if (!relational) Nil
+        else path(k + 1).toSeq.flatMap { case (a, b) =>
+          val ends = b + 1 == close || tok(b + 1).exists(n => n.is(Token.Operator, "&&") || n.is(Token.Operator, "||"))
+          if (ends) bound(a) else Nil
+        }
+      }
+    }
+
+    /** Two adjacent arguments of a call on one line swapped, each a literal
+      * or a dotted path of names, both of one kind (names, or literals of one
+      * kind), their texts unequal. */
+    private def argument(open: Int): Seq[Site] = {
+      val close = matching(open)
+      if (!callAt(open) || code(open).line != code(close).line) Nil
+      else {
+        val args = arguments(open, close)
+        def kind(a: (Int, Int)): Option[String] = {
+          val (from, to) = a
+          if (from == to && Set[Token.Kind](Token.IntLit, Token.FloatLit, Token.StringLit, Token.CharLit)(code(from).kind))
+            Some(code(from).kind.toString)
+          else path(from).filter(_._2 == to).map(_ => "name")
+        }
+        args.indices.dropRight(1).flatMap { k =>
+          val (a, b) = (args(k), args(k + 1))
+          val (ta, tb) = (src.substring(code(a._1).start, code(a._2).end), src.substring(code(b._1).start, code(b._2).end))
+          if (kind(a).isEmpty || kind(a) != kind(b) || ta == tb) Nil
+          else Seq(site("argument", a._1, b._2, tb + src.substring(code(a._2).end, code(b._1).start) + ta))
+        }
+      }
+    }
+
+    /** `System.arraycopy`'s offsets and length, `Arrays.copyOfRange`'s
+      * bounds, `Arrays.copyOf`'s length, each one more and one less, with
+      * `i` at the method's name. */
+    private def copy(i: Int): Seq[Site] = {
+      val args = arguments(i + 1, matching(i + 1))
+      Copies(code(i).text).filter(_ < args.size).flatMap { k =>
+        val (from, to) = args(k)
+        val text = src.substring(code(from).start, code(to).end)
+        val operand = if (from == to) text else s"($text)"
+        Seq(site("copy", from, to, s"$operand + 1"), site("copy", from, to, s"$operand - 1"))
+      }
     }
 
     /** `Math.<name>Exact(args)`, with `i` at `Math`. */

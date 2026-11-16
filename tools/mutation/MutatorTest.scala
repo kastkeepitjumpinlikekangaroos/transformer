@@ -105,8 +105,38 @@ class MutatorTest {
       "13:37 refusal throw overflow(a) -> ()"),
     sitesOf("refusal", "refusal"))
 
+  @Test def shift(): Unit = assertEquals(
+    Vector("2:27 shift << -> >>", "2:30 shift 2 -> 3", "2:33 shift >> -> >>>", "2:36 shift 3 -> 4",
+      "3:36 shift >>> -> >>", "3:40 shift k -> (k + 1)", "4:26 shift << -> >>", "4:29 shift 0x1F -> 0x20",
+      "6:29 shift << -> >>"),
+    sitesOf("shift", "shift"))
+
+  @Test def bitwise(): Unit = assertEquals(
+    Vector("2:35 bitwise & -> |", "2:40 bitwise | -> &", "2:45 bitwise ^ -> |", "3:31 bitwise & -> |",
+      "3:33 bitwise 0xFFL -> 0x7FL", "4:26 bitwise 255 -> 127", "4:30 bitwise & -> |", "5:50 bitwise & -> |",
+      "11:28 bitwise & -> |"),
+    sitesOf("bitwise", "bitwise"))
+
+  @Test def index(): Unit = assertEquals(
+    Vector("2:42 index i -> i + 1", "2:42 index i -> i - 1", "6:16 index n -> n + 1", "6:16 index n -> n - 1",
+      "6:38 index i -> i + 1", "6:38 index i -> i - 1", "7:17 index a.length -> a.length + 1",
+      "7:17 index a.length -> a.length - 1", "8:23 index n -> n + 1", "8:23 index n -> n - 1"),
+    sitesOf("index", "index"))
+
+  @Test def argument(): Unit = assertEquals(
+    Vector("3:34 argument x, y -> y, x", "4:40 argument \"a\", \"b\" -> \"b\", \"a\"",
+      "10:41 argument p.x, p.y -> p.y, p.x"),
+    sitesOf("argument", "argument"))
+
+  @Test def copy(): Unit = assertEquals(
+    Vector("2:81 copy 0 -> 0 + 1", "2:81 copy 0 -> 0 - 1", "2:89 copy 2 -> 2 + 1", "2:89 copy 2 -> 2 - 1",
+      "2:92 copy n -> n + 1", "2:92 copy n -> n - 1", "3:90 copy from -> from + 1", "3:90 copy from -> from - 1",
+      "3:96 copy to - from -> (to - from) + 1", "3:96 copy to - from -> (to - from) - 1",
+      "4:65 copy a.length * 2 -> (a.length * 2) + 1", "4:65 copy a.length * 2 -> (a.length * 2) - 1"),
+    sitesOf("copy", "copy"))
+
   private val fixtures = Seq("lexer", "relational", "logical", "arithmetic", "constant", "extremum", "checked",
-    "statement", "refusal")
+    "statement", "refusal", "shift", "bitwise", "index", "argument", "copy")
 
   /** A mutant is its source with its site's tokens replaced by the
     * replacement's, and nothing else changed; a site of the token operators
@@ -123,7 +153,7 @@ class MutatorTest {
       val replacement = Lexer.tokens(s.replacement).map(_.text)
       val after = Lexer.tokens(s.applyTo(src)).map(_.text)
       assertEquals(what, before.take(first) ++ replacement ++ before.drop(first + count), after)
-      if (!Set("checked", "statement", "refusal")(s.operator)) {
+      if (!Set("checked", "statement", "refusal", "shift", "index", "argument", "copy")(s.operator)) {
         assertEquals(what, 1, count)
         assertTrue(what, replacement.size <= 1)
       }
@@ -139,7 +169,7 @@ class MutatorTest {
     val sample = Sample.stratified("f.scala", sites, 6, 7L)
     assertEquals(6, sample.size)
     val byOperator = sample.groupBy(_.operator).map { case (op, ss) => op -> ss.size }
-    assertEquals("6 sites over 4 operators: 2, 2, 1, 1", Seq(1, 1, 2, 2), byOperator.values.toSeq.sorted)
+    assertEquals("6 sites over 5 operators: 2, 1, 1, 1, 1", Seq(1, 1, 1, 1, 2), byOperator.values.toSeq.sorted)
     assertEquals(sample, Sample.stratified("f.scala", sites, 6, 7L))
     assertEquals("a quota past the sites takes them all", sites.toSet, Sample.stratified("f.scala", sites, 999, 7L).toSet)
   }

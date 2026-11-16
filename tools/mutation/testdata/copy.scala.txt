@@ -1,0 +1,6 @@
+object Copy {
+  def f(src: Array[Int], dst: Array[Int], n: Int): Unit = System.arraycopy(src, 0, dst, 2, n)
+  def g(a: Array[Int], from: Int, to: Int): Array[Int] = java.util.Arrays.copyOfRange(a, from, to - from)
+  def h(a: Array[Int]): Array[Int] = java.util.Arrays.copyOf(a, a.length * 2)
+  def notCopies(a: Array[Int]): Array[Int] = a.clone()
+}
