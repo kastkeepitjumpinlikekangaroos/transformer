@@ -15,7 +15,10 @@ scala_library(
         "Runner.scala",
         "Status.scala",
     ],
-    deps = ["//tools/mutation:build_events"],
+    deps = [
+        "//tools/coverage:coverage_lib",
+        "//tools/mutation:build_events",
+    ],
 )
 
 scala_binary(

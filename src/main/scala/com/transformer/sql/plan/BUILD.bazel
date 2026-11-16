@@ -10,3 +10,11 @@ scala_library(
         "@maven//:com_github_jsqlparser_jsqlparser",
     ],
 )
+
+# This package's sources, in which tools/coverage:coverage_test finds the
+# line each of unreached.tsv's dispositions names.
+filegroup(
+    name = "sources",
+    srcs = glob(["**/*.scala"]),
+    visibility = ["//tools/coverage:__pkg__"],
+)

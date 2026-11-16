@@ -69,9 +69,11 @@ class ChecksTest {
       entry("batch1", c1, Vector(Red(Slt, "TIMEOUT"), Red("//b:broken_test", "FAILED_TO_BUILD")), dirty = true),
       Entry(Instant.parse("2026-11-10T13:05:07Z"), c2, false, "campaign:metamorphic", Some(20261110000000L), Some(3000),
         None, Vector.empty, 900, None),
-      Entry(Instant.parse("2026-11-10T13:05:07Z"), c2, false, "default", None, None, Some(1), Vector.empty, 3000, None))
+      Entry(Instant.parse("2026-11-10T13:05:07Z"), c2, false, "default", None, None, Some(1), Vector.empty, 3000, None),
+      Entry(Instant.parse("2026-11-10T13:05:07Z"), c2, false, "coverage", None, None, None,
+        Vector(Red("coverage", "UNDISPOSED_3")), 900, None, Some("engine=96.9,cli=96.3,read/csv=99.1,sql/exec=100.0")))
     entries.foreach(e => assertEquals(e, Ledger.parse(Ledger.format(e), 2)))
-    assertEquals("2026-11-10T13:00:00Z\t" + c1 + "\tclean\tdefault\t-\t-\t-\tgreen\t240\t" + s"$Slt 138/300s 46%",
+    assertEquals("2026-11-10T13:00:00Z\t" + c1 + "\tclean\tdefault\t-\t-\t-\tgreen\t240\t" + s"$Slt 138/300s 46%\t-",
       Ledger.format(entries.head))
     assertEquals(s"red $Slt=TIMEOUT //b:broken_test=FAILED_TO_BUILD", entries(1).outcome)
 
@@ -89,7 +91,9 @@ class ChecksTest {
       val e = assertThrows(classOf[IllegalArgumentException], () => { val _ = Ledger.parse(line, 7) })
       assertTrue(e.getMessage, e.getMessage.startsWith("ledger line 7: " + why))
     }
-    refused(good + "\textra", "11 fields")
+    refused(good + "\textra", "12 fields")
+    refused(good.stripSuffix("\t-"), "10 fields")
+    refused(good.stripSuffix("-") + "engine=96%", "a coverage's lines 'engine=96%'")
     refused(good.replace(c1, "abc"), "a commit 'abc'")
     refused(good.replace("\tclean\t", "\tmaybe\t"), "a tree 'maybe'")
     refused(good.replace("\tgreen\t", "\tamber\t"), "an outcome 'amber'")

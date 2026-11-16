@@ -4,7 +4,8 @@ load("@rules_scala//scala:scala.bzl", "scala_binary", "scala_junit_test", "scala
 # mutator that lists every site of each mutation operator in a Scala source,
 # the stratified sample and the ledger of equivalent mutants, and the runner
 # that takes each mutant through Bazel's stages in a worktree. It links
-# nothing of the engine it mutates.
+# nothing of the engine it mutates. The coverage tool reads a source's
+# conditionals with its lexer.
 scala_library(
     name = "mutation",
     srcs = [
@@ -16,6 +17,7 @@ scala_library(
         "Runner.scala",
         "Sample.scala",
     ],
+    visibility = ["//tools/coverage:__pkg__"],
     deps = [":build_events"],
 )
 

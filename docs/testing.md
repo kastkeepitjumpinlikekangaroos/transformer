@@ -256,7 +256,8 @@ manifest that could not reach a Failed or Skipped task's `_run.json` — and, re
 | `bytecode/bytecode_rules_test` | The rules of `BytecodeRules.scala` (plans/testing/18), held under tr-TR over the compiled classes of every module a job runs (core, sql, read, write, job, temporal, cli, gui:session) and of the desktop GUI and the data viewer (gui:vim, gui:chart, gui:components, gui, viewer:model, viewer, read at run time through `runtime_deps`). **R1**: no module a job runs calls a default-locale `toLowerCase()`, `toUpperCase()`, `String.format`, `formatted`, `f"..."`, `DateTimeFormatter.ofPattern(p)` or `NumberFormat.getInstance()`, and no desktop module folds case in the default locale (their display text may format a number in the user's locale, plans/testing/04). In the engine (core, sql, read, write, job, temporal): **R2**, no `Double.compare`, `Float.compare`, boxed `compareTo` or `equals`, and no raw float comparison between two values (`dcmpg` and the rest, neither side a constant), but in `Ops.floatCompare`, `MinMaxState`'s and `pickByOrdering`'s decided tie-breaks and five comparisons of no SQL value; **R3**, no float's raw bits (`doubleToLongBits` and the rest) but in `KeyCodec`'s key bits, `HashPartitioner.decimalHash` and the parquet `ColumnEncoder`'s dictionary, which stores values (-0.0 apart from 0.0); **R4**, no string ordering (`String.compareTo`, `<` on strings) but in `Ops.stringCompare`, which `Ops.cmp` and a sort's typed order call; **R9**, no `toEpochDay`, `getEpochSecond`, `getNano` or `ChronoUnit.between` but in `DateVector.epochDay` and `TimestampVector.epochMicros`. In every module a job runs: **R5**, no wall-clock read (`System.currentTimeMillis`, a `java.time` `now()`, `Clock.system*`) but `CURRENT_DATE`'s statement start, the default execution time (`TemporalVariables`, the CLI's, the GUI session's) and a run's record stamps (`DataJob`); **R6**, no random source (`Random`, `ThreadLocalRandom`, `SplittableRandom`, `Math.random`, `UUID.randomUUID`) but `RAND()`'s, the chaos points' held for the user. In the engine again: **R8**, no `System.getProperty`, `System.getenv`, `Boolean.getBoolean`, `sys.props` or `sys.env`, and no `transformer.*` or `TRANSFORMER_*` name, but in `core/Settings` (decision 3); **R7**, no printing, exiting or sleeping (`System.out`, `System.err`, `println`, `printStackTrace`, `System.exit`, `Runtime.halt`, `Thread.sleep`) but the fault hook's armed halt, the leak audit's exit report held for the user. In every module, the desktop's too: **R10**, no default charset or zone (`String.getBytes()`, `new String(bytes)`, a reader, writer or `PrintStream` without a charset, `Charset.defaultCharset`, `TimeZone.getDefault`, `ZoneId.systemDefault`, `Clock.systemDefaultZone`); **R11**, no string constant holding `://` but in `core/PathScheme`, the one rule for a path's scheme, and parquet-mr's Hadoop configuration (`file:///`) in `ParquetWriter.baseConf` (plans/testing/30, decision 2); **R12**, no `Files.readString`, `readAllLines`, `lines`, `newBufferedReader` or `readAllBytes`, `InputStream.readAllBytes`, `InputStreamReader`, `FileReader` or `scala.io.Source` but in `core/TextFile`, the one door a text file is read by, and the CSV reader's charset decoder (plans/testing/24, W4; with `--file` read by `Files.readString` again it fails naming `Cli.query`); **R13**, no `Files` call that opens, lists, makes, renames or deletes a file, no `FileChannel.open`, `java.io` file stream, `File.delete`, `mkdirs` or `renameTo`, no `FileSystemProvider` operation and no Hadoop file system or parquet-mr `LocalOutputFile`, `LocalInputFile` or Hadoop file but in `core/IoDoor`, the file door (plans/testing/26, W1; with `Spill.operatorDirsLeft` listing by `Files.list` again it fails naming the method and line). A failure names the rule, each site with its source line and what to write instead, and the rule's advice; an allowlist entry whose method no longer does what its rule bans fails as stale. Also: each module is a jar of its own; every `com.transformer` class a scanned class names is in a scanned module, so a new module cannot go unread; every reference a pool holds is found in a method; an entry covers its method's lambdas, and `*` its class |
 | `//tools/mutation:mutator_test` | The [mutation tool](#mutation-testing)'s lexer and mutator over fixtures under `tools/mutation/testdata/`: a string (an escaped quote, a triple-quoted one with quotes before its end, an interpolation with braces and strings of its own and one inside another), a character literal such as `'<'`, a nested block comment and a backquoted name are each one token and hold no site; numbers; an unclosed string fails naming its line; each of the eight operators finds the sites of its fixture and none of the look-alikes beside them (`<-`, `=>`, `<:`, `<<`, a `*` of repeated parameters, a `+` beside a string, a sign after an `if` header, a call that continues on the next line or is a block's value); every mutant is its source with its site's tokens replaced and nothing else, a token operator's site one token; a sample deals each file's quota an operator at a time and is fixed by its seed; the ledger leaves out an equivalent mutant by its line's text, wherever the line moved, and an entry whose line went is stale; the repository's `equivalent.tsv` reads, each entry naming an operator and its reason, one entry per change and line |
 | `//tools/mutation:runner_test` | The mutation runner's decisions over a scripted executor and a file held in memory: a target that fails only on the mutant kills it at its stage, after a rerun on the unmutated file without the cache, and the later stages do not run; a target that fails on the unmutated file too kills nothing; one that fails at random over 400 mutants kills one only when its rerun passes; a timeout, a mutant that does not compile (no test runs) and a test target that does not build with it; the file put back when a test run throws, and by `restore` mid-mutant (a stopped campaign's shutdown hook); a mutant whose site the file no longer holds refused; the build event protocol read for each target's worst shard, its longest attempt, a target that did not build, each target's timeout and each attempt's log, and a `test.xml`'s failed tests |
-| `//tools/checks:checks_test` | [The opt-in checks](#the-opt-in-checks)' runner without Bazel: a recorded build event file (three targets of a default run, `slt_test`'s four shards among them) green, its slowest shard named with its share of its timeout, and edited red (a failed shard, a timeout, a target that did not build, one never reported, and a command that failed with no target to blame); a ledger line read back as written, a scratch ledger appended to under one header, and every malformed line refused, naming it; `status` over a history of three commits (green at HEAD, green before a `src/main` change, a green run on a dirty tree that counts for nothing, a commit on no ancestor of HEAD); a campaign's failing seeds read from `Props`'s message and added to a scratch replay file once; the seed of the day, and every nightly count below a day's block; the configurations held to `.bazelrc`'s nine and the campaigns to the fuzz package's `*_fuzz_campaign` targets and their classes |
+| `//tools/checks:checks_test` | [The opt-in checks](#the-opt-in-checks)' runner without Bazel: a recorded build event file (three targets of a default run, `slt_test`'s four shards among them) green, its slowest shard named with its share of its timeout, and edited red (a failed shard, a timeout, a target that did not build, one never reported, and a command that failed with no target to blame); a ledger line read back as written (a coverage run's with its `lines`), a scratch ledger appended to under one header, and every malformed line refused, naming it; `status` over a history of three commits (green at HEAD, green before a `src/main` change, a green run on a dirty tree that counts for nothing, a commit on no ancestor of HEAD); a campaign's failing seeds read from `Props`'s message and added to a scratch replay file once; the seed of the day, and every nightly count below a day's block; the configurations held to `.bazelrc`'s nine and the campaigns to the fuzz package's `*_fuzz_campaign` targets and their classes |
+| `//tools/coverage:coverage_test` | [Coverage](#coverage)'s analysis over a recorded run: a fixture jar (`tools/coverage/testdata/fixture.jar`, from `Fixture.scala.txt`) and its execution data recorded under the agent twice as two tiers; the recorded data matches the jar's classes; a line is run when either tier ran it; a hand-written conditional is an `if`, a `while`, a `&&` or a `||` in code (not in a comment or a string) or a line going on from one; `which == "a"`'s null test scalac wrote is a raw branch, no side never taken; an item is a run of one method's lines never run or with a side never taken (a condition and the throw it guards one item, two methods never called two); the figures (lines, run, each tier alone, raw branches, sides never taken); a disposition covers the items whose first line has its text, and one that covers none is stale; the report and `items.tsv`, and the ledger's figures by package; a configuration's options read from `.bazelrc` and a pass's flags; and every line of `unreached.tsv` names a line of its file in the engine's sources |
 | `//examples/jaffle_shop:jaffle_shop_test` | The jaffle-shop job as CLAUDE.md's second step runs it by hand (plans/testing/20, W6), in the default suite and so under every whole-suite configuration: the job directory run in-process into the test's temporary directory, its 15 tables and 26 validations loaded, every task Succeeded (so every validation found no row), and each table's rows those the deploy jar made on 2026-11-10 (935 customers, 61,948 orders, 90,900 order items and the rest), since a validation passes over a table that came out empty too. Skipped under `--config=hashzero`, where every key hash 0 makes its hash maps of up to 90,900 keys a scan per lookup on one core (286 s of its 300 there, 2 s under every other configuration), with `assumeTrue` and that reason |
 | `//examples/directory_app:directory_app_test` | The directory example as its deploy jar runs it (plans/testing/20, W6), in the default suite and so under every configuration: both tasks Succeeded, its validation passing, 11 enriched events and the 2 tiers that bought, each table's directory under the output templated `day={{ today }}` at the execution time's day (`day=20260101`) |
 | `core/json_test` | `core/Json`, the one JSON reader and writer (plans/testing/24, W2): scalars, escapes (`\/`, `\b`, hex digits in either case), containers keeping the written order of an object's keys, a config's fields and the option map's scalars as text (`1e3` as `1000`, `2.50` as written); **`Json.escape` writes any string as JSON text UTF-8 holds and `parse` reads back unchanged**: every control character, a surrogate pair as itself, and half of one or a reversed pair as `\u` escapes (written raw, half a pair failed the whole file's write); **a whole number reads back as the integer written** (`aWholeNumberReadsBackAsTheIntegerWritten`: past 2^53, at either end of BIGINT, `1.0` and `1.2e1`, and none for a fraction, a number past BIGINT or an exponent of twelve digits, read at once; both parsers read every number as a DOUBLE); **every refusal is a position in the parser's own words** (`everyRefusalIsAPositionInTheParsersOwnWords`: 28 texts, `1.2.3`, `1e`, `01`, `.5`, `+1`, `NaN`, `\uZZZZ`, `\u-001`, a raw tab in a string, an unclosed string, object and array, a trailing comma, a NUL, text after the value and a key written twice, each with its position and words, where they were Java's, `\u-001` was read as U+FFFF and a truncated object's message held a NUL; plans/robustness/27's key written twice in a nested object too); **nesting past the limit is refused and the limit is read** (`nestingPastTheLimitIsRefusedAndTheLimitIsRead`: 513 and 200,000 levels refused at the bracket that passes 512, where 200,000 overflowed the stack, and 512 levels of arrays and of objects read, written and read back on a thread of 512 KB); written values read back equal; **JSONTestSuite** (`JsonTestSuiteTest`; plans/testing/24, W3): `src/test/data/json/` vendors nst/JSONTestSuite's `test_parsing/` and `test_transform/` at commit `1ef36fa` (MIT, 0.35 MB), each file read through `TextFile.decode` (the one door: a byte-order mark skipped, bytes that are not UTF-8 refused at their offset) and `Json.parse`: 93 of the 95 `y_` files read and written back equal, the two that write a key twice refused by plans/robustness/27's decision, each a line of the directory's `MANIFEST`; all 188 `n_` files refused at a position (176 by the parser, 12 by the encoding rule); the 35 `i_` files (22 read: numbers past a DOUBLE or a BIGINT, kept as their text, half a surrogate pair, 500 nested arrays, a byte-order mark; 13 refused as not UTF-8) and the 22 `test_transform` files (16 read, the value pinned as `Json.write` writes it back; 3 keys written twice and 3 raw invalid code points refused) each as its `MANIFEST` line says, with its reason; **any text is read or refused at a position** (`anyTextIsReadOrRefusedAtAPosition`, 3,000 seeds, `FUZZ_SEEDS` scales it: a corpus file's text, a generated document, a run of the grammar's own characters or nesting about the limit, each cut or mutated a character at a time, read on a 1 MB thread within 5 s, written back equal or refused as `JSON parse error at position N` with N within the text and no control character in the message; against the parser with the old `\u` reading, seed 44 failed, refused in Java's words), its guard `jsonTextReachesEveryKindOfRefusal` (a tenth of the seeds read and a tenth refused, and a refusal nested past the limit, at a string, a number, a literal and a container in a hundredth each) |
@@ -611,9 +612,11 @@ tools/checks/checks run batch1 verify           # the suite under each configura
 tools/checks/checks run campaign:metamorphic    # a campaign at the seed of the day and its nightly count
 tools/checks/checks run campaign:sort_parity --seed 910000 --seeds 20000
 tools/checks/checks run examples                # jaffle-shop's deploy jar; polymarket's when its data is here
+tools/checks/checks run coverage                # the suite under JaCoCo's agent (below, "Coverage")
 tools/checks/checks run default --alone         # one test at a time: each target's time is its own
 tools/checks/checks run all                     # what a night runs
-tools/checks/checks nightly                     # default, every configuration, examples, every campaign
+tools/checks/checks nightly                     # default, every configuration, examples, shell, coverage,
+                                                # every campaign
 tools/checks/checks status [--since <ref>]      # each check's last green commit; src/main commits with no test
 ```
 
@@ -705,7 +708,10 @@ campaign's base seed and count, or `chaos`'s seed), `jobs` (`1` under
 `--alone`), `outcome` (`green`, or `red` and each target that was not,
 `<label>=<status>`), `seconds` (the tests') and `slowest`, the target that
 took the largest share of its timeout: its seconds over its timeout, and the
-share. It is committed with the commits it records (docs/conventions.md).
+share; and `lines`, a coverage run's share of lines run in the engine and in
+each package (`engine=96.9,cli=96.3,...`, [Coverage](#coverage)), `-` for
+every other check. It is committed with the commits it records
+(docs/conventions.md).
 
 **`status`** prints each check's line: whether it is green at HEAD (since its
 last green run on a clean tree nothing has changed but `plans/`, the ledger
@@ -2907,6 +2913,112 @@ Add a new generator /
 property by following the recipe in
 [extending.md](extending.md#add-a-property--generator), or a new metamorphic
 relation via [extending.md](extending.md#add-a-metamorphic-relation).
+
+## Coverage
+
+What the tests run, line by line. `//tools/coverage` (plans/testing/33, W1)
+runs the suite with JaCoCo's agent in every test JVM, then reads each source
+of `src/main` against what ran:
+
+```bash
+tools/coverage/coverage take [--config <name>] [--out <dir>]   # the suite under the agent, then the report
+tools/coverage/coverage report [--out <dir>]                   # the report again from <dir>
+tools/checks/checks run coverage                               # the same run, recorded in the checks' ledger
+tools/checks/checks run coverage:verify                        # under a configuration of .bazelrc
+```
+
+**How it is taken.** Two passes of `bazel test`, a tier each: the
+hand-written tests (`//...` but `fuzz/` and `slt/`) and the generated ones
+(the fuzz properties and SQL logic tests at their default budgets; the
+campaigns stay out, as in `bazel test //...`). Each test JVM takes the agent
+through `JAVA_TOOL_OPTIONS` (`--test_env`, after a configuration's own
+options), appending to the tier's execution data, `hand-written.exec` or
+`generated.exec`; `--sandbox_writable_path` lets it write there and
+`--nocache_test_results` runs every test, since a cached result runs
+nothing. The variable reaches child JVMs too (the transcripts', the crash
+tests'), so their code counts. The agent's session id is given
+(`sessionid=coverage`): it otherwise resolves the host's name, which a JVM on
+the product's deploy jar cannot (plans/testing/32, held for the user). Every
+target stays green under it. A coverage run replaces Bazel's cached test
+results, so the next plain `bazel test //...` runs everything again.
+
+**Where JaCoCo comes from** (decision 1 (a), taken as recommended while the
+user was away, 2026-11-10, not yet confirmed): the agent is
+`jacocoagent-<version>.jar` in Bazel's own Java tools under the output base
+(`external/rules_java~~toolchains~remote_java_tools/java_tools/third_party/java/jacoco/`),
+found at run time, and the analysis links the same JaCoCo (0.8.11) inside
+Bazel's coverage runner, `@bazel_tools//tools/jdk:JacocoCoverage`; the build
+gains no artifact and MODULE.bazel is unchanged. The two must be one version,
+as each lays its probes out its own way: `Take.agent` looks for the agent of
+the version the analysis links. The run keeps the class jars it measured
+(`<dir>/classes/`), since a class rebuilt with other bytes no longer matches
+its execution data (the report counts such classes as never run and says so).
+
+**What it reports**, in `<dir>/report.md` and `<dir>/items.tsv`:
+
+- a line is **run** when any instruction compiled from it ran (JaCoCo's line
+  counter);
+- **raw branches** are every conditional jump the compiler wrote, a
+  `match`'s type tests, a `lazy val`'s check and the null test scalac adds to
+  a `==` between references included;
+- a **side never taken** is a hand-written conditional's (an `if`, a
+  `while`, a `&&` or a `||` in code, or a line that goes on from one ending
+  in `&&` or `||`) whose one side no test took, counted among the jumps
+  someone wrote only: `OwnBranches` (in JaCoCo's internal package, where its
+  instruction builder is) reads the probes an instruction at a time and
+  leaves out `x == y`'s null test (`dup; ifnonnull` and its null path), a
+  pattern's type test (a jump after `instanceof`) and a `match`'s switch, so
+  nobody chases code no line shows (the plan's Risks);
+- an **item** is a run of one method's lines with code, each never run or
+  with a side never taken, no other line of code between them. Each of the
+  engine's items has a disposition (below).
+
+Each is given for the engine (everything but `gui/` and `viewer/`), for
+`gui/` and `viewer/`, for each package and each file, with the lines each
+tier ran and ran alone. A JVM that halts dumps nothing: code run only in a
+child that `Faults`' `halt` ends, that `job:sigterm_test` kills or that runs
+out of memory, and the leak audit's exit under `--config=leaks`, shows as
+never run though the suite runs it.
+
+**At the plan's start** (68bfe9d, 2026-11-15, the default suite, 140
+targets, 10.5 minutes at loads of 3 to 103):
+
+| scope | lines | run | hand-written tests | generated tests | hand-written alone | generated alone | raw branches taken | sides never taken | lines never run | items |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| the engine | 19,530 | 18,920 (96.9%) | 18,641 | 16,975 | 1,945 | 279 | 66.6% | 555 | 610 | 826 |
+| `gui/` | 6,731 | 5,262 (78.2%) | 5,252 | 381 | 4,881 | 10 | 49.8% | 337 | 1,469 | 543 |
+| `viewer/` | 1,838 | 1,258 (68.4%) | 1,258 | 0 | 1,258 | 0 | 27.9% | 92 | 580 | 200 |
+
+By package: `cli` 96.3%, `core` 94.1%, `core/metrics` 99.1%, `job` 98.6%,
+`read/csv` 99.1%, `read/parquet` 95.7%, `sql/exec` 96.7%, `sql/parse` 98.0%,
+`sql/plan` 97.7%, `temporal` 100%, `write/csv` 97.6%, `write/parquet` 98.6%.
+The lines hand-written tests alone run are the CLI's (`QuerySession` 372 of
+383, `Cli` 217 of 230, `SqlScript` 190 of 245, `ResultPrinter` 165 of 336),
+`ParallelDrain` (87 of 130), `Explain` (75 of 106) and `JobFiles` (67 of
+142). The lines never run were most in `AggregateExec` (102), `Ops` (69),
+`ColumnarBatch` (59), `PageCodecs` (33) and `HashKeys` (32). The 2026-11-09
+survey's figures (96.0%, 736 lines never run, 580 conditionals) were taken
+by hand at c1540f4 with a coarser count of conditionals.
+
+**Dispositions.** `tools/coverage/unreached.tsv` holds a line an item no
+test can reach: its file under `src/main/scala/com/transformer/`, the text of
+the item's first line (not its number, so the line survives edits elsewhere)
+and the reason, such as an exhaustive match's fallthrough or a guard against
+a state another rule forbids. Every other item of the engine gets a test or
+is deleted. A line that covers no item of a run is stale and makes the run
+red, as a stale skip does; `//tools/coverage:coverage_test` holds without a
+run that each line's text is on a line of its file. Coverage gates nothing
+else (decision 2 (a), taken as recommended while the user was away,
+2026-11-10, not yet confirmed): the checks' ledger keeps the figures, and a
+round does not close while the engine has an item with no disposition.
+
+**In the checks' ledger** the `coverage` check (`tools/checks/checks run
+coverage`, in `all` and the nightly run) records the engine's and each
+package's share of lines run in its line's `lines` column, and is red when a
+test is, when the engine has an item with no disposition
+(`coverage=UNDISPOSED_<n>`) or when `unreached.tsv` has a stale line
+(`unreached.tsv=STALE_<n>`). Its report is in the run's directory under
+`--logs`.
 
 ## Mutation testing
 

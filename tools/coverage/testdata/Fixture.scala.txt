@@ -1,0 +1,52 @@
+package com.transformer.fixture
+
+/** What tools/coverage:coverage_test reads a coverage run of: compiled into
+  * fixture.jar and run under JaCoCo's agent twice, `Fixture a` recorded in
+  * fixture-a.exec and `Fixture b` in fixture-b.exec. */
+object Fixture {
+
+  def main(args: Array[String]): Unit = {
+    val which = args.headOption.getOrElse("a")
+    sign(5)
+    both(true, true)
+    if (which == "a") {
+      kind(1)
+      sum(3)
+    } else {
+      kind("x")
+    }
+  }
+
+  def sign(x: Int): Int = if (x > 0) 1 else -1
+
+  def both(a: Boolean, b: Boolean): Boolean = a && b
+
+  def kind(v: Any): String = v match {
+    case _: Int => "int"
+    case _: String => "string"
+    case _ => "other"
+  }
+
+  def sum(n: Int): Int = {
+    var i = 0
+    var s = 0
+    while (i < n) {
+      s += i
+      i += 1
+    }
+    if (s < 0)
+      throw new IllegalStateException("negative")
+    s
+  }
+
+  def guarded(x: Int): Int = {
+    if (x > 1 &&
+      x < 10) x
+    else 0
+  }
+
+  def neverCalled(x: Int): Int = {
+    val y = x * 2
+    y + 1
+  }
+}

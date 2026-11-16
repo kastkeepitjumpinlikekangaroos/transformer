@@ -16,7 +16,8 @@ object Main {
   private val Usage =
     """usage: tools/checks/checks <command> [options]
       |  run <check>...         default, a configuration of .bazelrc (batch1, ..., metamorphic, scramble),
-      |                         campaign:<name>, examples, shell, or all of them
+      |                         campaign:<name>, examples, shell, coverage (coverage:<configuration> under
+      |                         one), or all of them
       |      --seed N           a campaign's base seed (by default the seed of the day), or chaos's or
       |                         metamorphic's seed (by default .bazelrc's)
       |      --seeds N          a campaign's seed count (by default its nightly count)
@@ -93,8 +94,9 @@ object Main {
     val bazelrc = Files.readString(repo.resolve(".bazelrc"), StandardCharsets.UTF_8)
     val configurations = Catalog.configurations(bazelrc)
     val history = new Git(repo, Main.LedgerPath)
-    val everyCheck = Vector(Catalog.Default.name) ++ configurations ++ Vector(Check.Examples.name, Check.Shell.name) ++
-      Catalog.Campaigns.map(c => s"campaign:${c.name}")
+    val everyCheck = Vector(Catalog.Default.name) ++ configurations ++ Vector(Check.Examples.name, Check.Shell.name,
+      Check.Coverage(None).name) ++ Catalog.Campaigns.map(c => s"campaign:${c.name}")
+    val coverageUnder = configurations.map(c => Check.Coverage(Some(c)).name)
 
     o.positional match {
       case Vector("list") =>
@@ -102,6 +104,8 @@ object Main {
         configurations.foreach(c => println(s"$c\tbazel test //... --config=$c"))
         println(s"${Check.Examples.name}\tjaffle-shop's deploy jar, and polymarket's when its data is here")
         println(s"${Check.Shell.name}\tthe query shell on a pseudo-terminal, tools/checks/shell_pty.py")
+        println(s"${Check.Coverage(None).name}\tbazel test //... under JaCoCo's agent, a pass a tier, and the report " +
+          "(coverage:<configuration> under one)")
         Catalog.Campaigns.foreach(c => println(s"campaign:${c.name}\t${c.target} --test_filter=${c.filter}, ${c.nightly} seeds a night"))
         0
 
@@ -116,8 +120,9 @@ object Main {
           case n => Vector(n)
         }.distinct
         checks.foreach { n =>
-          if (!everyCheck.contains(n))
-            throw new IllegalArgumentException(s"no check '$n'; the checks are ${everyCheck.mkString(", ")} and all")
+          if (!everyCheck.contains(n) && !coverageUnder.contains(n))
+            throw new IllegalArgumentException(s"no check '$n'; the checks are ${everyCheck.mkString(", ")}, " +
+              "coverage:<configuration> and all")
         }
         val today = LocalDate.now(ZoneOffset.UTC)
         val runner = start(repo, o.logs, ledger, seedsFile, history)
@@ -168,6 +173,9 @@ object Main {
     if (name == Catalog.Default.name) runner.suite(Catalog.Default, None, alone)
     else if (name == Check.Examples.name) runner.examples()
     else if (name == Check.Shell.name) runner.shell()
+    else if (name == Check.Coverage(None).name) runner.coverage(Check.Coverage(None), bazelrc)
+    else if (name.startsWith(Check.Coverage(None).name + ":"))
+      runner.coverage(Check.Coverage(Some(name.stripPrefix(Check.Coverage(None).name + ":"))), bazelrc)
     else if (name.startsWith("campaign:")) {
       val c = Catalog.campaign(name.stripPrefix("campaign:")).get
       val count = seeds.getOrElse(c.nightly)

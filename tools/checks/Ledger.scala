@@ -23,8 +23,9 @@ final case class Slowest(label: String, seconds: Long, timeoutSeconds: Long) {
   * commit, whether the tree held changes other than the ledger's, the check,
   * a campaign's base seed and seed count (a chaos run's seed), the test jobs
   * Bazel ran at once when the runner set them (`--alone`: one), the targets
-  * that were not green, the seconds the tests took, and the target nearest
-  * its timeout. */
+  * that were not green, the seconds the tests took, the target nearest its
+  * timeout, and a coverage run's share of lines run by scope
+  * (`engine=96.4,cli=96.3,...`). */
 final case class Entry(
     utc: Instant,
     commit: String,
@@ -35,7 +36,8 @@ final case class Entry(
     jobs: Option[Int],
     red: Vector[Red],
     seconds: Long,
-    slowest: Option[Slowest]) {
+    slowest: Option[Slowest],
+    lines: Option[String] = None) {
   def green: Boolean = red.isEmpty
   def outcome: String = if (green) "green" else "red " + red.map(r => s"${r.label}=${r.status}").mkString(" ")
 }
@@ -45,7 +47,8 @@ final case class Entry(
   * opt-in checks"). */
 object Ledger {
 
-  val Columns: Vector[String] = Vector("utc", "commit", "tree", "check", "seed", "seeds", "jobs", "outcome", "seconds", "slowest")
+  val Columns: Vector[String] =
+    Vector("utc", "commit", "tree", "check", "seed", "seeds", "jobs", "outcome", "seconds", "slowest", "lines")
   val Header: String = Columns.mkString("\t")
 
   def format(e: Entry): String = Vector(
@@ -58,9 +61,11 @@ object Ledger {
     e.jobs.fold("-")(_.toString),
     e.outcome,
     e.seconds.toString,
-    e.slowest.fold("-")(_.text)).mkString("\t")
+    e.slowest.fold("-")(_.text),
+    e.lines.getOrElse("-")).mkString("\t")
 
   private val SlowestText = """(\S+) (\d+)/(\d+)s (\d+)%""".r
+  private val LinesText = """[a-z][a-z/]*=(\d+\.\d|-)(,[a-z][a-z/]*=(\d+\.\d|-))*""".r
   private val Commit = "[0-9a-f]{40}".r
 
   /** Line `number` of a ledger, read strictly: a line that is not what
@@ -93,8 +98,14 @@ object Ledger {
       case SlowestText(label, s, t, _) => Some(Slowest(label, s.toLong, t.toLong))
       case other => bad(s"a slowest target '$other'")
     }
+    val lines = f(10) match {
+      case "-" => None
+      case l @ LinesText(_*) => Some(l)
+      case other => bad(s"a coverage's lines '$other'")
+    }
     Entry(utc, f(1), dirty, f(3), optional(f(4), _.toLongOption, "a seed"), optional(f(5), _.toIntOption, "a seed count"),
-      optional(f(6), _.toIntOption, "a job count"), red, f(8).toLongOption.getOrElse(bad(s"seconds '${f(8)}'")), slowest)
+      optional(f(6), _.toIntOption, "a job count"), red, f(8).toLongOption.getOrElse(bad(s"seconds '${f(8)}'")), slowest,
+      lines)
   }
 
   /** Every entry of `file`, none when it does not exist; a file whose first

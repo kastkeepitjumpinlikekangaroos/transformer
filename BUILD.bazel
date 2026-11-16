@@ -42,13 +42,17 @@ exports_files(
 
 # The configurations the opt-in checks' runner reads from .bazelrc, which its
 # test holds to the nine docs/testing.md lists, and this file, whose exported
-# Markdown its test holds to the docs the runner counts as test data.
+# Markdown its test holds to the docs the runner counts as test data. The
+# coverage tool reads a configuration's options from .bazelrc too.
 exports_files(
     [
         ".bazelrc",
         "BUILD.bazel",
     ],
-    visibility = ["//tools/checks:__pkg__"],
+    visibility = [
+        "//tools/checks:__pkg__",
+        "//tools/coverage:__pkg__",
+    ],
 )
 
 # The one jar a user needs: `bazel build //:transformer_deploy.jar`, then

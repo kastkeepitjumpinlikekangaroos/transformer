@@ -1,5 +1,6 @@
 package com.transformer.tools.checks
 
+import com.transformer.tools.coverage.{Run, Take}
 import com.transformer.tools.mutation.BuildEvents
 
 import java.nio.charset.StandardCharsets
@@ -124,8 +125,8 @@ final class Runner(repo: Path, logs: Path, ledger: Path, seedsFile: Path, histor
   }
 
   private def record(check: String, seed: Option[Long], seeds: Option[Int], jobs: Option[Int], o: Outcome, seconds: Long,
-      commit: String, dirty: Boolean, dir: Path): Entry = {
-    val e = Entry(Instant.now(), commit, dirty, check, seed, seeds, jobs, o.red, seconds, o.slowest)
+      commit: String, dirty: Boolean, dir: Path, lines: Option[String] = None): Entry = {
+    val e = Entry(Instant.now(), commit, dirty, check, seed, seeds, jobs, o.red, seconds, o.slowest, lines)
     Ledger.append(ledger, e)
     say(s"$check: ${e.outcome} in ${seconds}s${o.slowest.fold("")(s => s", nearest its timeout ${s.text}")}")
     say(s"  logs: $dir")
@@ -143,6 +144,47 @@ final class Runner(repo: Path, logs: Path, ledger: Path, seedsFile: Path, histor
     val (code, events, seconds) = bazelTest(dir, Vector("//..."), suite.flags ++ jobs, 6L * 3600)
     writeTargets(dir, events)
     record(suite.name, seed, None, if (alone) Some(1) else None, Outcome.of(events, code, Nil), seconds, commit, dirty, dir)
+  }
+
+  /** The suite under JaCoCo's agent (docs/testing.md, "Coverage"), a pass a
+    * tier, under `c`'s configuration (its `.bazelrc` options, which
+    * `bazelrc` holds): then the report, `report.md` and `items.tsv`, in the
+    * run's directory, and the engine's and each package's share of lines run
+    * in the ledger. Red when a test is, when the engine has an item with no
+    * disposition, or when unreached.tsv has a stale line; a share gates
+    * nothing (plans/testing/33, decision 2 (a)). */
+  def coverage(c: Check.Coverage, bazelrc: String): Entry = {
+    val commit = history.head
+    val dirty = history.dirty
+    val dir = runDir(c.name)
+    val options = Take.configurationOptions(bazelrc, c.config)
+    val info = dir.resolve("info.log")
+    if (process(Vector("bazel", "info", "output_base"), info, 600) != 0)
+      throw new IllegalStateException(s"bazel info output_base failed: $info")
+    val outputBase = Paths.get(Files.readString(info, StandardCharsets.UTF_8).linesIterator.toVector.last.trim)
+    val agent = Files.copy(Take.agent(outputBase), dir.resolve("jacocoagent.jar"))
+    val red = Vector.newBuilder[Red]
+    var slowest = Option.empty[Slowest]
+    var seconds = 0L
+    Take.Tiers.foreach { tier =>
+      val tierDir = Files.createDirectories(dir.resolve(tier.exec.stripSuffix(".exec")))
+      say(s"${c.name}, ${tier.name}: bazel test ${tier.targets.drop(1).mkString(" ")}")
+      val (code, events, secs) = bazelTest(tierDir, tier.targets, Take.flags(agent, dir.resolve(tier.exec), options),
+        6L * 3600)
+      writeTargets(tierDir, events)
+      val o = Outcome.of(events, code, Nil)
+      red ++= o.red
+      o.slowest.foreach(s => if (slowest.forall(_.percent < s.percent)) slowest = Some(s))
+      seconds += secs
+    }
+    val _ = Take.keepClasses(repo, dir.resolve("classes"))
+    val cov = Run.read(repo, dir, line => say(s"  $line"))
+    Run.write(cov, dir, s"Coverage at ${commit.take(10)}${c.config.fold("")(n => s" under --config=$n")}")
+    Run.summary(cov).foreach(l => say(s"  $l"))
+    say(s"  report: ${dir.resolve("report.md")}")
+    if (cov.undisposed.nonEmpty) red += Red("coverage", s"UNDISPOSED_${cov.undisposed.size}")
+    if (cov.stale.nonEmpty) red += Red("unreached.tsv", s"STALE_${cov.stale.size}")
+    record(c.name, None, None, None, Outcome(red.result(), slowest), seconds, commit, dirty, dir, Some(cov.ledgerFigures))
   }
 
   /** One campaign at base seed `seed` for `seeds` seeds; a property it finds

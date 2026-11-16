@@ -30,6 +30,14 @@ object Check {
     val name = "examples"
   }
 
+  /** The suite under JaCoCo's agent (`//tools/coverage`, docs/testing.md
+    * "Coverage"), a pass a tier, under a `.bazelrc` configuration or none:
+    * its ledger line gives the engine's and each package's share of lines
+    * run. Its name is `coverage`, or `coverage:<configuration>`. */
+  final case class Coverage(config: Option[String]) extends Check {
+    val name: String = config.fold("coverage")(c => s"coverage:$c")
+  }
+
   /** The `transformer query` shell on a real terminal
     * (`tools/checks/shell_pty.py`, plans/testing/32, W4): what JLine needs a
     * pseudo-terminal for, its home directory a scratch one. */

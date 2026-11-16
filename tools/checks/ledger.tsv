@@ -1,439 +1,441 @@
-utc	commit	tree	check	seed	seeds	jobs	outcome	seconds	slowest
-2026-11-10T14:05:02Z	392d062f3555b868116f6792c08c2a19c85b8ece	clean	default	-	-	1	green	482	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 61/300s 20%
-2026-11-10T14:13:10Z	392d062f3555b868116f6792c08c2a19c85b8ece	clean	verify	-	-	1	green	487	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 60/300s 20%
-2026-11-10T14:22:02Z	392d062f3555b868116f6792c08c2a19c85b8ece	clean	serial	-	-	1	green	532	//src/test/scala/com/transformer/slt:slt_test 65/300s 22%
-2026-11-10T15:01:49Z	988882929410a6597d87c4d5e20a2f246e293ce2	clean	default	-	-	1	green	490	//src/test/scala/com/transformer/slt:slt_test 41/300s 14%
-2026-11-10T15:10:10Z	988882929410a6597d87c4d5e20a2f246e293ce2	clean	verify	-	-	1	green	500	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 41/300s 14%
-2026-11-10T15:19:14Z	988882929410a6597d87c4d5e20a2f246e293ce2	clean	serial	-	-	1	green	543	//src/test/scala/com/transformer/slt:slt_test 66/300s 22%
-2026-11-10T15:23:47Z	988882929410a6597d87c4d5e20a2f246e293ce2	clean	default	-	-	-	green	255	//src/test/scala/com/transformer/slt:slt_test 173/300s 58%
-2026-11-10T15:56:47Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	default	-	-	-	green	268	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 123/300s 41%
-2026-11-10T16:02:14Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	batch1	-	-	-	green	326	//src/test/scala/com/transformer/slt:slt_test 191/300s 64%
-2026-11-10T16:07:08Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	batch2	-	-	-	green	293	//src/test/scala/com/transformer/slt:slt_test 137/300s 46%
-2026-11-10T16:11:47Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	sharded	-	-	-	green	278	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 129/300s 43%
-2026-11-10T16:16:45Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	serial	-	-	-	green	297	//src/test/scala/com/transformer/slt:slt_test 220/300s 73%
-2026-11-10T16:21:33Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	zone	-	-	-	green	287	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 163/300s 54%
-2026-11-10T16:27:44Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	hashzero	-	-	-	green	370	//src/test/scala/com/transformer/sql/exec:sort_exec_test 169/300s 56%
-2026-11-10T16:32:17Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	verify	-	-	-	green	272	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 145/300s 48%
-2026-11-10T16:37:01Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	leaks	-	-	-	green	283	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 139/300s 46%
-2026-11-10T16:42:13Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	chaos	20261110	-	-	green	311	//src/test/scala/com/transformer/slt:slt_test 155/300s 52%
-2026-11-10T16:42:35Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	examples	-	-	-	green	21	polymarket 17/1800s 1%
-2026-11-10T16:49:41Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	campaign:expr_parity	20261110000000	900000	-	green	425	//src/test/scala/com/transformer/fuzz:expr_parity_fuzz_campaign 426/3600s 12%
-2026-11-10T16:58:49Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	campaign:sort_parity	20261110000000	120000	-	green	547	//src/test/scala/com/transformer/fuzz:sort_parity_fuzz_campaign 548/3600s 15%
-2026-11-10T17:07:56Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	campaign:mode_differential	20261110000000	12000	-	green	546	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_campaign 546/3600s 15%
-2026-11-10T17:16:00Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	campaign:plan_roundtrip	20261110000000	30000	-	red //src/test/scala/com/transformer/fuzz:plan_roundtrip_fuzz_campaign=FAILED	483	//src/test/scala/com/transformer/fuzz:plan_roundtrip_fuzz_campaign 484/3600s 13%
-2026-11-10T17:24:53Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	dirty	campaign:eet	20261110000000	15000	-	green	529	//src/test/scala/com/transformer/fuzz:eet_fuzz_campaign 529/3600s 15%
-2026-11-10T17:32:10Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	dirty	campaign:forced_plan	20261110000000	40000	-	red //src/test/scala/com/transformer/fuzz:forced_plan_fuzz_campaign=FAILED	437	//src/test/scala/com/transformer/fuzz:forced_plan_fuzz_campaign 437/3600s 12%
-2026-11-10T17:42:02Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	dirty	campaign:join_truth	20261110000000	360000	-	green	588	//src/test/scala/com/transformer/fuzz:join_truth_fuzz_campaign 589/3600s 16%
-2026-11-10T17:50:54Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	dirty	campaign:metamorphic	20261110000000	25000	-	green	531	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_campaign 531/3600s 15%
-2026-11-10T18:00:08Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	dirty	campaign:sharded_mode	20261110000000	30000	-	green	553	//src/test/scala/com/transformer/fuzz:sharded_mode_fuzz_campaign 554/3600s 15%
-2026-11-10T18:09:13Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	dirty	campaign:frontend	20261110000000	150000	-	green	545	//src/test/scala/com/transformer/fuzz:frontend_fuzz_campaign 545/3600s 15%
-2026-11-10T18:19:21Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	dirty	campaign:parquet	20261110000000	15000	-	green	607	//src/test/scala/com/transformer/fuzz:parquet_fuzz_campaign 607/3600s 17%
-2026-11-10T18:28:43Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	dirty	campaign:csv	20261110000000	120000	-	green	562	//src/test/scala/com/transformer/fuzz:csv_fuzz_campaign 562/3600s 16%
-2026-11-10T18:38:05Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	dirty	campaign:dag_scheduler	20261110000000	24000	-	green	561	//src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign 561/3600s 16%
-2026-11-10T18:47:34Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	dirty	campaign:sharded_dag_scheduler	20261110000000	24000	-	green	568	//src/test/scala/com/transformer/fuzz:sharded_dag_scheduler_fuzz_campaign 569/3600s 16%
-2026-11-10T18:56:52Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	dirty	campaign:starved_dag_scheduler	20261110000000	24000	-	green	558	//src/test/scala/com/transformer/fuzz:starved_dag_scheduler_fuzz_campaign 558/3600s 16%
-2026-11-10T19:06:51Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	dirty	campaign:dag_crash	20261110000000	1300	-	green	598	//src/test/scala/com/transformer/fuzz:dag_crash_fuzz_campaign 599/3600s 17%
-2026-11-10T19:24:21Z	b01ff3660b740c6ce68d7fa9a9fe9c846a92d108	clean	default	-	-	-	green	274	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 135/300s 45%
-2026-11-10T19:29:45Z	b01ff3660b740c6ce68d7fa9a9fe9c846a92d108	clean	batch1	-	-	-	green	323	//src/test/scala/com/transformer/slt:slt_test 207/300s 69%
-2026-11-10T19:34:30Z	b01ff3660b740c6ce68d7fa9a9fe9c846a92d108	clean	batch2	-	-	-	green	284	//src/test/scala/com/transformer/slt:slt_test 125/300s 42%
-2026-11-10T19:39:31Z	b01ff3660b740c6ce68d7fa9a9fe9c846a92d108	clean	sharded	-	-	-	green	300	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 156/300s 52%
-2026-11-10T19:44:15Z	b01ff3660b740c6ce68d7fa9a9fe9c846a92d108	clean	serial	-	-	-	green	283	//src/test/scala/com/transformer/slt:slt_test 174/300s 58%
-2026-11-10T19:48:55Z	b01ff3660b740c6ce68d7fa9a9fe9c846a92d108	clean	zone	-	-	-	green	279	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 146/300s 49%
-2026-11-10T19:55:00Z	b01ff3660b740c6ce68d7fa9a9fe9c846a92d108	clean	hashzero	-	-	-	green	364	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 121/300s 40%
-2026-11-10T19:59:38Z	b01ff3660b740c6ce68d7fa9a9fe9c846a92d108	clean	verify	-	-	-	green	277	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 134/300s 45%
-2026-11-10T20:04:18Z	b01ff3660b740c6ce68d7fa9a9fe9c846a92d108	clean	leaks	-	-	-	green	279	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 134/300s 45%
-2026-11-10T20:09:34Z	b01ff3660b740c6ce68d7fa9a9fe9c846a92d108	clean	chaos	1	-	-	green	315	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 180/300s 60%
-2026-11-10T20:09:57Z	b01ff3660b740c6ce68d7fa9a9fe9c846a92d108	clean	examples	-	-	-	green	22	polymarket 19/1800s 1%
-2026-11-10T20:18:18Z	b01ff3660b740c6ce68d7fa9a9fe9c846a92d108	clean	campaign:plan_roundtrip	20261110000000	30000	-	green	501	//src/test/scala/com/transformer/fuzz:plan_roundtrip_fuzz_campaign 501/3600s 14%
-2026-11-10T20:27:45Z	b01ff3660b740c6ce68d7fa9a9fe9c846a92d108	clean	campaign:forced_plan	20261110000000	40000	-	green	566	//src/test/scala/com/transformer/fuzz:forced_plan_fuzz_campaign 567/3600s 16%
-2026-11-10T22:58:27Z	a5a0859156dbdeecf6b0b9b4798975a8bc430a58	clean	examples	-	-	-	green	26	polymarket 23/1800s 1%
-2026-11-10T22:58:52Z	a5a0859156dbdeecf6b0b9b4798975a8bc430a58	clean	examples	-	-	-	green	17	polymarket 14/1800s 1%
-2026-11-11T13:53:43Z	e9bbe1e89e9865f558476d82704cef279be7ddce	clean	examples	-	-	-	green	32	polymarket 28/1800s 2%
-2026-11-11T13:54:08Z	e9bbe1e89e9865f558476d82704cef279be7ddce	clean	examples	-	-	-	green	23	polymarket 19/1800s 1%
-2026-11-11T14:09:03Z	e9bbe1e89e9865f558476d82704cef279be7ddce	clean	default	-	-	-	green	330	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 153/300s 51%
-2026-11-11T14:14:53Z	e9bbe1e89e9865f558476d82704cef279be7ddce	clean	batch1	-	-	-	green	349	//src/test/scala/com/transformer/slt:slt_test 209/300s 70%
-2026-11-11T14:19:54Z	e9bbe1e89e9865f558476d82704cef279be7ddce	clean	batch2	-	-	-	green	300	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 183/300s 61%
-2026-11-11T14:24:56Z	e9bbe1e89e9865f558476d82704cef279be7ddce	clean	sharded	-	-	-	green	301	//src/test/scala/com/transformer/slt:slt_test 125/300s 42%
-2026-11-11T14:29:57Z	e9bbe1e89e9865f558476d82704cef279be7ddce	clean	serial	-	-	-	green	300	//src/test/scala/com/transformer/slt:slt_test 191/300s 64%
-2026-11-11T14:34:33Z	e9bbe1e89e9865f558476d82704cef279be7ddce	clean	zone	-	-	-	green	275	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 157/300s 52%
-2026-11-11T14:40:39Z	e9bbe1e89e9865f558476d82704cef279be7ddce	clean	hashzero	-	-	-	green	365	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 124/300s 41%
-2026-11-11T14:45:31Z	e9bbe1e89e9865f558476d82704cef279be7ddce	clean	verify	-	-	-	green	291	//src/test/scala/com/transformer/fuzz:eet_fuzz_test 120/300s 40%
-2026-11-11T14:50:16Z	e9bbe1e89e9865f558476d82704cef279be7ddce	clean	leaks	-	-	-	green	285	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 168/300s 56%
-2026-11-11T14:55:48Z	e9bbe1e89e9865f558476d82704cef279be7ddce	clean	chaos	1	-	-	green	331	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 189/300s 63%
-2026-11-11T15:06:04Z	e9bbe1e89e9865f558476d82704cef279be7ddce	clean	campaign:parquet	20261111000000	15000	-	green	615	//src/test/scala/com/transformer/fuzz:parquet_fuzz_campaign 616/3600s 17%
-2026-11-11T15:15:21Z	e9bbe1e89e9865f558476d82704cef279be7ddce	clean	campaign:parquet_pushdown	20261111000000	20000	-	green	556	//src/test/scala/com/transformer/fuzz:parquet_pushdown_fuzz_campaign 556/3600s 15%
-2026-11-12T15:47:39Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	clean	batch1	-	-	-	green	363	//src/test/scala/com/transformer/slt:slt_test 220/300s 73%
-2026-11-12T15:54:24Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	clean	batch2	-	-	-	green	403	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 274/300s 91%
-2026-11-12T15:59:17Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	clean	sharded	-	-	-	green	293	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 139/300s 46%
-2026-11-12T16:04:27Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	clean	serial	-	-	-	green	309	//src/test/scala/com/transformer/slt:slt_test 158/300s 53%
-2026-11-12T16:10:37Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	clean	zone	-	-	-	green	369	//src/test/scala/com/transformer/slt:slt_test 157/300s 52%
-2026-11-12T16:17:51Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	clean	hashzero	-	-	-	green	433	//src/test/scala/com/transformer/slt:slt_test 126/300s 42%
-2026-11-12T16:23:06Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	clean	verify	-	-	-	green	314	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 171/300s 57%
-2026-11-12T16:28:09Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	clean	leaks	-	-	-	green	302	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 177/300s 59%
-2026-11-12T16:34:32Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	clean	chaos	1	-	-	green	382	//src/test/scala/com/transformer/slt:slt_test 149/300s 50%
-2026-11-12T16:42:57Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	clean	campaign:plan_roundtrip	20261112000000	30000	-	green	504	//src/test/scala/com/transformer/fuzz:plan_roundtrip_fuzz_campaign 505/3600s 14%
-2026-11-12T16:46:39Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	clean	campaign:frontend	20261112000000	150000	-	red //src/test/scala/com/transformer/fuzz:frontend_fuzz_campaign=FAILED	220	//src/test/scala/com/transformer/fuzz:frontend_fuzz_campaign 221/3600s 6%
-2026-11-12T16:55:28Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	dirty	campaign:metamorphic	20261112000000	25000	-	green	526	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_campaign 527/3600s 15%
-2026-11-12T17:05:15Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	dirty	campaign:dag_scheduler	20261112000000	24000	-	green	586	//src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign 586/3600s 16%
-2026-11-12T17:13:45Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	dirty	campaign:eet	20261112000000	15000	-	green	508	//src/test/scala/com/transformer/fuzz:eet_fuzz_campaign 509/3600s 14%
-2026-11-12T17:22:34Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	dirty	campaign:mode_differential	20261112000000	12000	-	green	528	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_campaign 528/3600s 15%
-2026-11-12T17:55:16Z	d53caaa146cfc2deaba94863ac5f8782914c65ff	clean	campaign:frontend	20261112000000	150000	-	green	486	//src/test/scala/com/transformer/fuzz:frontend_fuzz_campaign 486/3600s 14%
-2026-11-12T20:45:10Z	78381829d40a5e78830872a7df0a330a4838052e	clean	batch1	-	-	-	green	340	//src/test/scala/com/transformer/slt:slt_test 198/300s 66%
-2026-11-12T20:50:14Z	78381829d40a5e78830872a7df0a330a4838052e	clean	batch2	-	-	-	green	303	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 157/300s 52%
-2026-11-12T20:55:08Z	78381829d40a5e78830872a7df0a330a4838052e	clean	sharded	-	-	-	green	293	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 135/300s 45%
-2026-11-12T21:00:18Z	78381829d40a5e78830872a7df0a330a4838052e	clean	serial	-	-	-	green	310	//src/test/scala/com/transformer/slt:slt_test 224/300s 75%
-2026-11-12T21:05:24Z	78381829d40a5e78830872a7df0a330a4838052e	clean	zone	-	-	-	green	305	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 159/300s 53%
-2026-11-12T21:11:40Z	78381829d40a5e78830872a7df0a330a4838052e	clean	hashzero	-	-	-	green	375	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 144/300s 48%
-2026-11-12T21:16:31Z	78381829d40a5e78830872a7df0a330a4838052e	clean	verify	-	-	-	green	290	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 140/300s 47%
-2026-11-12T21:21:33Z	78381829d40a5e78830872a7df0a330a4838052e	clean	leaks	-	-	-	green	301	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 139/300s 46%
-2026-11-12T21:27:38Z	78381829d40a5e78830872a7df0a330a4838052e	clean	chaos	1	-	-	green	364	//src/test/scala/com/transformer/slt:slt_test 154/300s 51%
-2026-11-12T21:31:47Z	78381829d40a5e78830872a7df0a330a4838052e	clean	campaign:dag_scheduler	20261112300000	24000	-	red //src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign=FAILED	193	//src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign 194/3600s 5%
-2026-11-12T21:59:07Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	batch1	-	-	-	green	343	//src/test/scala/com/transformer/slt:slt_test 211/300s 70%
-2026-11-12T22:04:35Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	batch2	-	-	-	green	327	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 168/300s 56%
-2026-11-12T22:09:57Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	sharded	-	-	-	green	321	//src/test/scala/com/transformer/fuzz:eet_fuzz_test 132/300s 44%
-2026-11-12T22:15:05Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	serial	-	-	-	green	307	//src/test/scala/com/transformer/slt:slt_test 178/300s 59%
-2026-11-12T22:20:06Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	zone	-	-	-	green	301	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 159/300s 53%
-2026-11-12T22:26:44Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	hashzero	-	-	-	green	398	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 142/300s 47%
-2026-11-12T22:31:48Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	verify	-	-	-	green	302	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 169/300s 56%
-2026-11-12T22:36:57Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	leaks	-	-	-	green	309	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 131/300s 44%
-2026-11-12T22:43:06Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	chaos	1	-	-	green	367	//src/test/scala/com/transformer/slt:slt_test 156/300s 52%
-2026-11-12T22:53:28Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	campaign:dag_scheduler	20261112300000	24000	-	green	621	//src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign 622/3600s 17%
-2026-11-12T23:03:48Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	campaign:sharded_dag_scheduler	20261112300000	24000	-	green	619	//src/test/scala/com/transformer/fuzz:sharded_dag_scheduler_fuzz_campaign 620/3600s 17%
-2026-11-12T23:13:18Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	campaign:starved_dag_scheduler	20261112300000	24000	-	green	569	//src/test/scala/com/transformer/fuzz:starved_dag_scheduler_fuzz_campaign 570/3600s 16%
-2026-11-12T23:24:22Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	campaign:dag_crash	20261112300000	1300	-	green	663	//src/test/scala/com/transformer/fuzz:dag_crash_fuzz_campaign 663/3600s 18%
-2026-11-12T23:33:35Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	campaign:frontend	20261112300000	150000	-	green	553	//src/test/scala/com/transformer/fuzz:frontend_fuzz_campaign 553/3600s 15%
-2026-11-12T23:38:45Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	default	-	-	-	green	279	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 153/300s 51%
-2026-11-12T23:39:13Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	examples	-	-	-	green	28	polymarket 24/1800s 1%
-2026-11-12T23:48:33Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	campaign:mode_differential	20261112300000	12000	-	green	540	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_campaign 541/3600s 15%
-2026-11-12T23:57:46Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	campaign:sharded_mode	20261112300000	30000	-	green	553	//src/test/scala/com/transformer/fuzz:sharded_mode_fuzz_campaign 553/3600s 15%
-2026-11-13T00:40:44Z	81a709e2feb272a4fb007665acfc3636aadf0b55	clean	campaign:csv	21000000	20000	-	green	352	//src/test/scala/com/transformer/fuzz:csv_fuzz_campaign 353/3600s 10%
-2026-11-13T00:48:35Z	516f95382a92053af23242ecb1ce20274e339c8a	clean	campaign:csv	21100000	20000	-	green	108	//src/test/scala/com/transformer/fuzz:csv_fuzz_campaign 108/3600s 3%
-2026-11-13T01:55:14Z	88ee51da9fbf534c1669f179cea8f787f7fc8d42	clean	metamorphic	20261113	-	-	red //src/test/scala/com/transformer/read/parquet:parquet_roundtrip_test=FAILED	416	//src/test/scala/com/transformer/slt:slt_test 282/300s 94%
-2026-11-13T02:10:17Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	metamorphic	20261113	-	-	green	302	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 134/300s 45%
-2026-11-13T02:21:37Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	batch1	-	-	-	green	325	//src/test/scala/com/transformer/slt:slt_test 180/300s 60%
-2026-11-13T02:26:56Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	batch2	-	-	-	green	318	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 123/300s 41%
-2026-11-13T02:31:51Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	sharded	-	-	-	green	294	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 141/300s 47%
-2026-11-13T02:36:51Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	serial	-	-	-	green	299	//src/test/scala/com/transformer/slt:slt_test 192/300s 64%
-2026-11-13T02:41:48Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	zone	-	-	-	green	296	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 133/300s 44%
-2026-11-13T02:48:38Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	hashzero	-	-	-	red //src/test/scala/com/transformer/sql/exec:exchange_exec_test=FAILED	409	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 145/300s 48%
-2026-11-13T02:53:46Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	verify	-	-	-	green	307	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 130/300s 43%
-2026-11-13T02:59:12Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	leaks	-	-	-	green	325	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 136/300s 45%
-2026-11-13T03:04:45Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	chaos	1	-	-	green	333	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 163/300s 54%
-2026-11-13T03:19:49Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	campaign:mode_differential	20261113210000	20000	-	green	903	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_campaign 904/3600s 25%
-2026-11-13T03:29:28Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	campaign:sort_parity	20261113210000	120000	-	green	578	//src/test/scala/com/transformer/fuzz:sort_parity_fuzz_campaign 578/3600s 16%
-2026-11-13T03:38:03Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	campaign:metamorphic	20261113210000	25000	-	green	514	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_campaign 514/3600s 14%
-2026-11-13T03:46:47Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	campaign:sharded_mode	20261113210000	30000	-	green	524	//src/test/scala/com/transformer/fuzz:sharded_mode_fuzz_campaign 524/3600s 15%
-2026-11-13T03:57:08Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	campaign:dag_scheduler	20261113210000	24000	-	green	620	//src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign 620/3600s 17%
-2026-11-13T04:08:54Z	13f41bb207531baddd56454490172245ae8fc22f	clean	hashzero	-	-	-	green	369	//src/test/scala/com/transformer/fuzz:eet_fuzz_test 115/300s 38%
-2026-11-13T04:14:05Z	13f41bb207531baddd56454490172245ae8fc22f	clean	metamorphic	2112	-	-	green	310	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 132/300s 44%
-2026-11-13T04:20:08Z	547739dbf7f3c4b702f4da6b253be0d2c6d2e82d	clean	default	-	-	-	green	292	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 123/300s 41%
-2026-11-13T04:20:36Z	547739dbf7f3c4b702f4da6b253be0d2c6d2e82d	clean	examples	-	-	-	green	27	polymarket 23/1800s 1%
-2026-11-13T04:55:40Z	ee900ef4f1d2682581564d872eff5acfea9286d8	dirty	default	-	-	-	green	282	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 122/300s 41%
-2026-11-13T05:10:46Z	dbdd15916c10db0e69f8d0f42af9f1f66ea41f07	dirty	default	-	-	-	green	290	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 120/300s 40%
-2026-11-13T05:19:46Z	8edf30894a6d493f7ef6c528802b346ab30fde03	dirty	default	-	-	-	green	289	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 120/300s 40%
-2026-11-13T05:31:56Z	e53e6b23bd17c7232c181f71a9a77bed3b9b6490	dirty	default	-	-	-	red //src/test/scala/com/transformer/sql/plan:semantics_tables_test=FAILED	280	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 118/300s 39%
-2026-11-13T05:38:13Z	e53e6b23bd17c7232c181f71a9a77bed3b9b6490	dirty	default	-	-	-	green	303	//src/test/scala/com/transformer/slt:slt_test 114/300s 38%
-2026-11-13T05:46:53Z	a2ad0678d06f818aabd755130056656a70fc9c72	dirty	default	-	-	-	green	304	//src/test/scala/com/transformer/slt:slt_test 108/300s 36%
-2026-11-13T05:55:12Z	6b090fcff4b2108a5fb75931305d34bafe8b5ca3	dirty	default	-	-	-	green	295	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 121/300s 40%
-2026-11-13T06:09:39Z	d663c630107d587aa458f223f187d2486ce2911f	dirty	default	-	-	-	green	295	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 125/300s 42%
-2026-11-13T06:19:38Z	c052b87e04cac06272c7983e41f45dba41c5f6ca	dirty	default	-	-	-	green	282	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 121/300s 40%
-2026-11-13T06:25:22Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	batch1	-	-	-	green	318	//src/test/scala/com/transformer/slt:slt_test 135/300s 45%
-2026-11-13T06:30:28Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	batch2	-	-	-	green	305	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 124/300s 41%
-2026-11-13T06:35:43Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	sharded	-	-	-	green	314	//src/test/scala/com/transformer/fuzz:eet_fuzz_test 117/300s 39%
-2026-11-13T06:40:52Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	serial	-	-	-	green	308	//src/test/scala/com/transformer/slt:slt_test 127/300s 42%
-2026-11-13T06:45:59Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	zone	-	-	-	green	306	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 126/300s 42%
-2026-11-13T06:52:16Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	hashzero	-	-	-	green	376	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 128/300s 43%
-2026-11-13T06:57:21Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	verify	-	-	-	green	304	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 128/300s 43%
-2026-11-13T07:02:43Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	leaks	-	-	-	green	321	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 111/300s 37%
-2026-11-13T07:08:27Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	chaos	1	-	-	green	344	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 142/300s 47%
-2026-11-13T07:13:38Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	metamorphic	1	-	-	green	310	//src/test/scala/com/transformer/slt:slt_test 121/300s 40%
-2026-11-13T07:19:34Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	metamorphic	2424	-	-	red //src/test/scala/com/transformer/sql/exec:sort_memory_test=FAILED	337	//src/test/scala/com/transformer/fuzz:eet_fuzz_test 133/300s 44%
-2026-11-13T07:21:46Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	campaign:csv	20261113240000	20000	-	green	131	//src/test/scala/com/transformer/fuzz:csv_fuzz_campaign 131/3600s 4%
-2026-11-13T07:30:11Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	campaign:dag_scheduler	20261113240000	20000	-	green	504	//src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign 504/3600s 14%
-2026-11-13T07:31:39Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	campaign:frontend	20261113240000	20000	-	green	87	//src/test/scala/com/transformer/fuzz:frontend_fuzz_campaign 87/3600s 2%
-2026-11-13T07:31:51Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	campaign:expr_parity	20261113240000	20000	-	green	12	//src/test/scala/com/transformer/fuzz:expr_parity_fuzz_campaign 12/3600s 0%
-2026-11-13T07:37:29Z	c08bbe2d9368e1ed0cb916cdb322f37a53e0637e	clean	metamorphic	2424	-	-	green	297	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 122/300s 41%
-2026-11-13T07:42:32Z	c08bbe2d9368e1ed0cb916cdb322f37a53e0637e	clean	default	-	-	-	green	302	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 118/300s 39%
-2026-11-13T07:42:57Z	c08bbe2d9368e1ed0cb916cdb322f37a53e0637e	clean	examples	-	-	-	green	24	polymarket 22/1800s 1%
-2026-11-13T08:40:06Z	e417f92f16aa53a68d5ae191353f1bea813288aa	dirty	default	-	-	-	green	304	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 120/300s 40%
-2026-11-13T08:50:21Z	e417f92f16aa53a68d5ae191353f1bea813288aa	dirty	examples	-	-	-	green	19	polymarket 16/1800s 1%
-2026-11-13T08:58:39Z	f21b4a59820f4bc4154611a7aca70230cc25a41c	dirty	default	-	-	-	green	315	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 141/300s 47%
-2026-11-13T15:42:40Z	decbd1ed7bf84b79fb1f43b0b867204b754ca539	dirty	campaign:parquet_mutation	23000000	30000	-	red //src/test/scala/com/transformer/fuzz:parquet_mutation_fuzz_campaign=FAILED	10	//src/test/scala/com/transformer/fuzz:parquet_mutation_fuzz_campaign 10/3600s 0%
-2026-11-13T15:45:00Z	decbd1ed7bf84b79fb1f43b0b867204b754ca539	dirty	campaign:parquet_mutation	23000000	30000	-	red //src/test/scala/com/transformer/fuzz:parquet_mutation_fuzz_campaign=FAILED	10	//src/test/scala/com/transformer/fuzz:parquet_mutation_fuzz_campaign 10/3600s 0%
-2026-11-13T15:45:30Z	decbd1ed7bf84b79fb1f43b0b867204b754ca539	dirty	campaign:parquet_mutation	23000000	30000	-	green	13	//src/test/scala/com/transformer/fuzz:parquet_mutation_fuzz_campaign 13/3600s 0%
-2026-11-13T15:47:10Z	decbd1ed7bf84b79fb1f43b0b867204b754ca539	dirty	campaign:parquet_mutation	20261113300000	300000	-	green	87	//src/test/scala/com/transformer/fuzz:parquet_mutation_fuzz_campaign 87/3600s 2%
-2026-11-13T15:53:01Z	decbd1ed7bf84b79fb1f43b0b867204b754ca539	dirty	default	-	-	-	green	303	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 124/300s 41%
-2026-11-13T16:05:57Z	7b8a488b5311fd7aa6e0425df0ac8b430d2136f9	dirty	default	-	-	-	green	348	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 152/300s 51%
-2026-11-13T16:12:39Z	57dbe80445ab726ff89ca74e1798092c7542bcd2	dirty	default	-	-	-	green	333	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 148/300s 49%
-2026-11-13T16:20:27Z	d498b607b08560e45af739ca72eafd324c1cf4ef	dirty	default	-	-	-	green	323	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 136/300s 45%
-2026-11-13T16:26:40Z	ed9b96b62aa6c6b553e6f5b136d76ae90e76a1ac	dirty	batch1	-	-	-	green	356	//src/test/scala/com/transformer/slt:slt_test 159/300s 53%
-2026-11-13T16:32:30Z	ed9b96b62aa6c6b553e6f5b136d76ae90e76a1ac	dirty	batch2	-	-	-	green	348	//src/test/scala/com/transformer/slt:slt_test 130/300s 43%
-2026-11-13T16:37:50Z	ed9b96b62aa6c6b553e6f5b136d76ae90e76a1ac	dirty	sharded	-	-	-	green	319	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 145/300s 48%
-2026-11-13T16:43:09Z	ed9b96b62aa6c6b553e6f5b136d76ae90e76a1ac	dirty	serial	-	-	-	green	318	//src/test/scala/com/transformer/slt:slt_test 166/300s 55%
-2026-11-13T16:48:19Z	ed9b96b62aa6c6b553e6f5b136d76ae90e76a1ac	dirty	zone	-	-	-	green	310	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 136/300s 45%
-2026-11-13T16:55:04Z	ed9b96b62aa6c6b553e6f5b136d76ae90e76a1ac	dirty	hashzero	-	-	-	green	404	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 124/300s 41%
-2026-11-13T17:00:13Z	ed9b96b62aa6c6b553e6f5b136d76ae90e76a1ac	dirty	verify	-	-	-	green	307	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 126/300s 42%
-2026-11-13T17:05:35Z	ed9b96b62aa6c6b553e6f5b136d76ae90e76a1ac	dirty	leaks	-	-	-	red //src/test/scala/com/transformer/fuzz:parquet_mutation_fuzz_test=FAILED	321	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 149/300s 50%
-2026-11-13T17:12:03Z	ed9b96b62aa6c6b553e6f5b136d76ae90e76a1ac	dirty	chaos	1	-	-	green	387	//src/test/scala/com/transformer/slt:slt_test 163/300s 54%
-2026-11-13T17:17:06Z	ed9b96b62aa6c6b553e6f5b136d76ae90e76a1ac	dirty	metamorphic	1	-	-	green	303	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 120/300s 40%
-2026-11-13T17:23:32Z	ed9b96b62aa6c6b553e6f5b136d76ae90e76a1ac	dirty	default	-	-	-	green	303	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 116/300s 39%
-2026-11-13T17:28:55Z	ed9b96b62aa6c6b553e6f5b136d76ae90e76a1ac	dirty	leaks	-	-	-	green	323	//src/test/scala/com/transformer/slt:slt_test 118/300s 39%
-2026-11-13T17:34:18Z	734f8f782db1bda79bf8cfc366e31e3ed682eb90	dirty	metamorphic	2323	-	-	green	303	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 132/300s 44%
-2026-11-13T17:38:30Z	734f8f782db1bda79bf8cfc366e31e3ed682eb90	dirty	campaign:parquet_mutation	20261113230000	900000	-	green	250	//src/test/scala/com/transformer/fuzz:parquet_mutation_fuzz_campaign 250/3600s 7%
-2026-11-13T17:48:43Z	734f8f782db1bda79bf8cfc366e31e3ed682eb90	dirty	campaign:parquet	20261113230000	15000	-	green	612	//src/test/scala/com/transformer/fuzz:parquet_fuzz_campaign 613/3600s 17%
-2026-11-13T17:58:05Z	734f8f782db1bda79bf8cfc366e31e3ed682eb90	dirty	campaign:parquet_pushdown	20261113230000	20000	-	green	561	//src/test/scala/com/transformer/fuzz:parquet_pushdown_fuzz_campaign 561/3600s 16%
-2026-11-13T18:08:33Z	734f8f782db1bda79bf8cfc366e31e3ed682eb90	dirty	campaign:dag_scheduler	20261113230000	24000	-	green	628	//src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign 628/3600s 17%
-2026-11-13T18:09:05Z	734f8f782db1bda79bf8cfc366e31e3ed682eb90	dirty	examples	-	-	-	green	23	polymarket 22/1800s 1%
-2026-11-13T18:57:20Z	d5539ce9ac00bce39228e195ca3703fb9bbf3cb2	dirty	default	-	-	-	green	301	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 136/300s 45%
-2026-11-13T19:04:04Z	15b7d41dde95f2355a19b1092bed237aef846e14	dirty	default	-	-	-	green	306	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 127/300s 42%
-2026-11-13T19:09:28Z	15b7d41dde95f2355a19b1092bed237aef846e14	dirty	default	-	-	-	green	313	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 134/300s 45%
-2026-11-13T19:15:20Z	f8382e4a971950c7615b467b9caa0c0bb8663ad3	dirty	default	-	-	-	green	322	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 142/300s 47%
-2026-11-13T19:22:17Z	d9d23e64ba6ef7f6c6f3d898d19ce4982b6ed01e	dirty	default	-	-	-	red //src/test/scala/com/transformer/read/parquet:parquet_roundtrip_test=FAILED	304	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 124/300s 41%
-2026-11-13T19:28:25Z	d9d23e64ba6ef7f6c6f3d898d19ce4982b6ed01e	dirty	default	-	-	-	green	302	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 132/300s 44%
-2026-11-13T19:45:48Z	48d74360518156425dadd39ae85bf004e33f8aa8	dirty	campaign:parquet_writer	25000000	3000	-	green	117	//src/test/scala/com/transformer/fuzz:parquet_writer_fuzz_campaign 118/3600s 3%
-2026-11-13T19:52:45Z	48d74360518156425dadd39ae85bf004e33f8aa8	dirty	default	-	-	-	green	349	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 138/300s 46%
-2026-11-13T20:00:19Z	8bfb04ec8f8fecb4dc4abb0018d6b2f0484436b3	dirty	default	-	-	-	green	352	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 149/300s 50%
-2026-11-13T20:13:20Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	clean	batch1	-	-	-	green	381	//src/test/scala/com/transformer/slt:slt_test 158/300s 53%
-2026-11-13T20:19:33Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	batch2	-	-	-	green	373	//src/test/scala/com/transformer/slt:slt_test 150/300s 50%
-2026-11-13T20:25:27Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	sharded	-	-	-	green	352	//src/test/scala/com/transformer/slt:slt_test 137/300s 46%
-2026-11-13T20:31:21Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	serial	-	-	-	green	353	//src/test/scala/com/transformer/slt:slt_test 165/300s 55%
-2026-11-13T20:37:32Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	zone	-	-	-	green	371	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 168/300s 56%
-2026-11-13T20:44:35Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	hashzero	-	-	-	green	422	//src/test/scala/com/transformer/slt:slt_test 125/300s 42%
-2026-11-13T20:50:07Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	verify	-	-	-	green	331	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 138/300s 46%
-2026-11-13T20:55:37Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	leaks	-	-	-	green	329	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 120/300s 40%
-2026-11-13T21:01:28Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	chaos	1	-	-	green	351	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 161/300s 54%
-2026-11-13T21:06:46Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	metamorphic	1	-	-	green	316	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 123/300s 41%
-2026-11-13T21:12:36Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	metamorphic	2525	-	-	green	335	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 139/300s 46%
-2026-11-13T21:22:18Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	campaign:parquet_writer	20261113250000	15000	-	green	581	//src/test/scala/com/transformer/fuzz:parquet_writer_fuzz_campaign 581/3600s 16%
-2026-11-13T21:31:31Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	campaign:parquet_pushdown	20261113250000	20000	-	green	552	//src/test/scala/com/transformer/fuzz:parquet_pushdown_fuzz_campaign 552/3600s 15%
-2026-11-13T21:41:42Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	campaign:parquet	20261113250000	15000	-	green	610	//src/test/scala/com/transformer/fuzz:parquet_fuzz_campaign 611/3600s 17%
-2026-11-13T21:45:55Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	campaign:parquet_mutation	20261113250000	900000	-	green	252	//src/test/scala/com/transformer/fuzz:parquet_mutation_fuzz_campaign 252/3600s 7%
-2026-11-13T21:56:40Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	campaign:mode_differential	20261113250000	12000	-	green	644	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_campaign 645/3600s 18%
-2026-11-13T22:07:31Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	campaign:sort_parity	20261113250000	120000	-	green	650	//src/test/scala/com/transformer/fuzz:sort_parity_fuzz_campaign 651/3600s 18%
-2026-11-13T22:18:16Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	campaign:dag_scheduler	20261113250000	24000	-	green	644	//src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign 645/3600s 18%
-2026-11-13T22:25:02Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	default	-	-	-	green	394	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 171/300s 57%
-2026-11-13T22:25:29Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	examples	-	-	-	green	27	polymarket 25/1800s 1%
-2026-11-13T22:42:05Z	f480a85789b65b9645e7b7452005be1e1de1301a	dirty	default	-	-	-	green	305	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 123/300s 41%
-2026-11-13T22:53:08Z	045267af448d57a14f44df75e36a9a71a9e162a8	dirty	default	-	-	-	green	312	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 119/300s 40%
-2026-11-13T23:07:02Z	d8cf83d8dc1b5ea37d21e18524781fdd0b9116ac	dirty	scramble	-	-	-	red //src/test/scala/com/transformer/sql/exec:metrics_plan_wrap_test=FAILED //src/test/scala/com/transformer/sql/exec:verify_test=FAILED	357	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 133/300s 44%
-2026-11-13T23:21:20Z	d8cf83d8dc1b5ea37d21e18524781fdd0b9116ac	dirty	default	-	-	-	green	364	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 134/300s 45%
-2026-11-13T23:27:25Z	d8cf83d8dc1b5ea37d21e18524781fdd0b9116ac	dirty	scramble	-	-	-	green	364	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 142/300s 47%
-2026-11-13T23:37:23Z	2f9ed1dd8cdee7725b50f5cdabaea9ace388c5fe	dirty	default	-	-	-	red //src/test/scala/com/transformer/fuzz:forced_plan_fuzz_test=FAILED //src/test/scala/com/transformer/fuzz:names_fuzz_test=FAILED //src/test/scala/com/transformer/fuzz:vector_forms_fuzz_test=FAILED //src/test/scala/com/transformer/slt:slt_test=FAILED	357	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 134/300s 45%
-2026-11-13T23:53:26Z	2f9ed1dd8cdee7725b50f5cdabaea9ace388c5fe	dirty	default	-	-	-	green	341	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 137/300s 46%
-2026-11-14T00:01:28Z	0cfc603675066164220b32b1910915bff357d679	dirty	default	-	-	-	green	368	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 129/300s 43%
-2026-11-14T00:15:51Z	4d95185d57a55485732b6bb83d3900c85d59276f	dirty	default	-	-	-	red //src/test/scala/com/transformer/fuzz:frontend_fuzz_test=FAILED //src/test/scala/com/transformer/fuzz:vector_forms_fuzz_test=FAILED	459	//src/test/scala/com/transformer/fuzz:vector_forms_fuzz_test 154/300s 51%
-2026-11-14T00:18:46Z	4d95185d57a55485732b6bb83d3900c85d59276f	dirty	campaign:vector_forms	27000000	1000	-	green	38	//src/test/scala/com/transformer/fuzz:vector_forms_fuzz_campaign 38/3600s 1%
-2026-11-14T00:26:31Z	4d95185d57a55485732b6bb83d3900c85d59276f	dirty	default	-	-	-	green	446	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 154/300s 51%
-2026-11-14T00:34:32Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	batch1	-	-	-	green	447	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 192/300s 64%
-2026-11-14T00:42:21Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	batch2	-	-	-	green	468	//src/test/scala/com/transformer/slt:slt_test 188/300s 63%
-2026-11-14T00:49:53Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	sharded	-	-	-	green	451	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 179/300s 60%
-2026-11-14T00:56:40Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	serial	-	-	-	green	406	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 120/300s 40%
-2026-11-14T01:02:54Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	zone	-	-	-	green	373	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 128/300s 43%
-2026-11-14T01:13:03Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	hashzero	-	-	-	green	608	//src/test/scala/com/transformer/sql/exec:spill_stress_test 593/900s 66%
-2026-11-14T01:19:34Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	verify	-	-	-	green	390	//src/test/scala/com/transformer/slt:slt_test 115/300s 38%
-2026-11-14T01:25:47Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	leaks	-	-	-	green	372	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 138/300s 46%
-2026-11-14T01:32:39Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	chaos	1	-	-	green	411	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 166/300s 55%
-2026-11-14T01:38:52Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	metamorphic	1	-	-	green	373	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 129/300s 43%
-2026-11-14T01:45:14Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	scramble	-	-	-	green	381	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 148/300s 49%
-2026-11-14T01:51:39Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	metamorphic	2727	-	-	green	375	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 155/300s 52%
-2026-11-14T02:01:30Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	campaign:vector_forms	20261113270000	15000	-	green	540	//src/test/scala/com/transformer/fuzz:vector_forms_fuzz_campaign 540/3600s 15%
-2026-11-14T02:11:50Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	campaign:mode_differential	20261113270000	12000	-	green	620	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_campaign 620/3600s 17%
-2026-11-14T02:21:17Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	campaign:metamorphic	20261113270000	25000	-	green	566	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_campaign 566/3600s 16%
-2026-11-14T02:25:09Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	campaign:expr_parity	20261113270000	900000	-	red //src/test/scala/com/transformer/fuzz:expr_parity_fuzz_campaign=FAILED	231	//src/test/scala/com/transformer/fuzz:expr_parity_fuzz_campaign 232/3600s 6%
-2026-11-14T02:30:03Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	dirty	campaign:plan_roundtrip	20261113270000	30000	-	red //src/test/scala/com/transformer/fuzz:plan_roundtrip_fuzz_campaign=FAILED	290	//src/test/scala/com/transformer/fuzz:plan_roundtrip_fuzz_campaign 290/3600s 8%
-2026-11-14T02:41:00Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	dirty	campaign:eet	20261113270000	15000	-	green	652	//src/test/scala/com/transformer/fuzz:eet_fuzz_campaign 653/3600s 18%
-2026-11-14T02:49:54Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	dirty	campaign:frontend	20261113270000	150000	-	green	533	//src/test/scala/com/transformer/fuzz:frontend_fuzz_campaign 533/3600s 15%
-2026-11-14T03:00:09Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	dirty	default	-	-	-	green	537	//src/test/scala/com/transformer/slt:slt_test 226/300s 75%
-2026-11-14T03:12:37Z	2b2df03bc4483ac0b8849b5e28fb9f9511ed12eb	dirty	default	-	-	-	green	468	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 166/300s 55%
-2026-11-14T03:23:35Z	c220a65519f160cc72a875a7fed6a6f8b05bee9f	dirty	default	-	-	-	green	591	//src/test/scala/com/transformer/slt:slt_test 237/300s 79%
-2026-11-14T03:32:33Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	campaign:expr_parity	20261114500000	900000	-	green	459	//src/test/scala/com/transformer/fuzz:expr_parity_fuzz_campaign 459/3600s 13%
-2026-11-14T03:41:28Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	campaign:plan_roundtrip	20261114500000	30000	-	green	535	//src/test/scala/com/transformer/fuzz:plan_roundtrip_fuzz_campaign 535/3600s 15%
-2026-11-14T03:51:02Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	campaign:eet	20261114500000	15000	-	green	573	//src/test/scala/com/transformer/fuzz:eet_fuzz_campaign 573/3600s 16%
-2026-11-14T04:03:13Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	campaign:mode_differential	20261114500000	12000	-	green	730	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_campaign 730/3600s 20%
-2026-11-14T04:11:14Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	campaign:vector_forms	20261114500000	15000	-	green	480	//src/test/scala/com/transformer/fuzz:vector_forms_fuzz_campaign 480/3600s 13%
-2026-11-14T04:19:59Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	campaign:frontend	20261114500000	150000	-	green	525	//src/test/scala/com/transformer/fuzz:frontend_fuzz_campaign 525/3600s 15%
-2026-11-14T04:29:52Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	campaign:metamorphic	20261114500000	25000	-	green	592	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_campaign 592/3600s 16%
-2026-11-14T04:38:45Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	batch1	-	-	-	green	516	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 203/300s 68%
-2026-11-14T04:46:06Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	batch2	-	-	-	green	440	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 162/300s 54%
-2026-11-14T04:53:09Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	sharded	-	-	-	green	422	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 155/300s 52%
-2026-11-14T05:00:25Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	serial	-	-	-	green	435	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 146/300s 49%
-2026-11-14T05:07:23Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	zone	-	-	-	green	417	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 141/300s 47%
-2026-11-14T05:18:27Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	hashzero	-	-	-	green	663	//src/test/scala/com/transformer/sql/exec:spill_stress_test 585/900s 65%
-2026-11-14T05:24:34Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	verify	-	-	-	green	366	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 111/300s 37%
-2026-11-14T05:30:36Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	leaks	-	-	-	green	361	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 127/300s 42%
-2026-11-14T05:37:11Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	chaos	1	-	-	green	394	//src/test/scala/com/transformer/slt:slt_test 141/300s 47%
-2026-11-14T05:43:28Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	metamorphic	1	-	-	green	376	//src/test/scala/com/transformer/fuzz:eet_fuzz_test 138/300s 46%
-2026-11-14T05:49:56Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	scramble	-	-	-	green	386	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 128/300s 43%
-2026-11-14T05:56:23Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	metamorphic	271114	-	-	green	386	//src/test/scala/com/transformer/slt:slt_test 130/300s 43%
-2026-11-14T06:04:20Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	dirty	default	-	-	-	green	367	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 146/300s 49%
-2026-11-14T06:04:48Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	dirty	examples	-	-	-	green	27	polymarket 25/1800s 1%
-2026-11-14T06:55:00Z	d4c3221adbfd644ede5538178bbf84bfd5867a01	dirty	default	-	-	-	green	362	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 124/300s 41%
-2026-11-14T07:08:33Z	85fb9698332325fe38e218fc9d49c100b99823ed	dirty	default	-	-	-	green	367	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 177/300s 59%
-2026-11-14T07:20:12Z	32f39715f7c7a74091bf6813464b5b041afc5813	dirty	default	-	-	-	green	393	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 138/300s 46%
-2026-11-14T07:29:29Z	9e5e122101d9498418702b0aa5d9985c45f2b615	dirty	default	-	-	-	green	398	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 139/300s 46%
-2026-11-14T07:37:16Z	ef832c9df240cae2ae4be183ffaf677fbf5ea261	dirty	campaign:metamorphic	29000000	1000	-	green	33	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_campaign 33/3600s 1%
-2026-11-14T07:37:51Z	ef832c9df240cae2ae4be183ffaf677fbf5ea261	dirty	campaign:sharded_mode	29000000	1000	-	green	34	//src/test/scala/com/transformer/fuzz:sharded_mode_fuzz_campaign 34/3600s 1%
-2026-11-14T07:38:56Z	ef832c9df240cae2ae4be183ffaf677fbf5ea261	dirty	campaign:metamorphic	29000000	1000	-	green	32	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_campaign 32/3600s 1%
-2026-11-14T07:39:25Z	ef832c9df240cae2ae4be183ffaf677fbf5ea261	dirty	campaign:sharded_mode	29000000	1000	-	green	29	//src/test/scala/com/transformer/fuzz:sharded_mode_fuzz_campaign 29/3600s 1%
-2026-11-14T07:46:52Z	ef832c9df240cae2ae4be183ffaf677fbf5ea261	dirty	default	-	-	-	green	420	//src/test/scala/com/transformer/fuzz:eet_fuzz_test 121/300s 40%
-2026-11-14T07:58:59Z	127eaa4439f0b6fe5588728ba28e5f6e96f9b0f0	dirty	default	-	-	-	green	404	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 130/300s 43%
-2026-11-14T08:12:18Z	318f23ad013912192a968be2962208924ec426b3	dirty	default	-	-	-	green	441	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 136/300s 45%
-2026-11-14T08:35:55Z	b7025790b08f4cc6f5bb19b05efa46151aceae63	clean	default	-	-	-	green	447	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 137/300s 46%
-2026-11-14T08:44:08Z	df7406d06f7b0051be73919b5bf73c44df02aa85	clean	default	-	-	-	green	455	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 156/300s 52%
-2026-11-14T08:56:40Z	df7406d06f7b0051be73919b5bf73c44df02aa85	clean	campaign:metamorphic	20261114290000	20000	-	green	749	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_campaign 750/3600s 21%
-2026-11-14T09:04:11Z	df7406d06f7b0051be73919b5bf73c44df02aa85	clean	campaign:sharded_mode	20261114290000	20000	-	green	451	//src/test/scala/com/transformer/fuzz:sharded_mode_fuzz_campaign 451/3600s 13%
-2026-11-14T09:15:21Z	df7406d06f7b0051be73919b5bf73c44df02aa85	clean	campaign:mode_differential	20261114290000	12000	-	green	668	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_campaign 669/3600s 19%
-2026-11-14T09:23:15Z	df7406d06f7b0051be73919b5bf73c44df02aa85	clean	batch1	-	-	-	green	473	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 143/300s 48%
-2026-11-14T09:30:57Z	df7406d06f7b0051be73919b5bf73c44df02aa85	clean	batch2	-	-	-	green	461	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 147/300s 49%
-2026-11-14T09:38:20Z	df7406d06f7b0051be73919b5bf73c44df02aa85	clean	sharded	-	-	-	red //src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test=FAILED	442	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 153/300s 51%
-2026-11-14T09:45:52Z	df7406d06f7b0051be73919b5bf73c44df02aa85	clean	serial	-	-	-	green	451	//src/test/scala/com/transformer/slt:slt_test 173/300s 58%
-2026-11-14T09:52:20Z	ac8b2df4695aaa70de0047145d4a6578c923c4f0	clean	zone	-	-	-	red //src/test/scala/com/transformer/fuzz:metamorphic_fuzz_campaign=FAILED_TO_BUILD //src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test=FAILED_TO_BUILD	387	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 143/300s 48%
-2026-11-14T10:00:58Z	ac8b2df4695aaa70de0047145d4a6578c923c4f0	clean	hashzero	-	-	-	red //src/test/scala/com/transformer/fuzz:metamorphic_fuzz_campaign=FAILED_TO_BUILD	516	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 136/300s 45%
-2026-11-14T10:08:18Z	e60f2c3888c1c8008a99fd6b65e486ea8fa958c9	clean	verify	-	-	-	green	438	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 142/300s 47%
-2026-11-14T10:16:00Z	e60f2c3888c1c8008a99fd6b65e486ea8fa958c9	clean	leaks	-	-	-	green	460	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 168/300s 56%
-2026-11-14T10:24:08Z	e60f2c3888c1c8008a99fd6b65e486ea8fa958c9	clean	chaos	1	-	-	green	487	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 238/300s 79%
-2026-11-14T10:31:24Z	e60f2c3888c1c8008a99fd6b65e486ea8fa958c9	clean	metamorphic	1	-	-	green	435	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 136/300s 45%
-2026-11-14T10:38:48Z	e60f2c3888c1c8008a99fd6b65e486ea8fa958c9	clean	scramble	-	-	-	green	443	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 142/300s 47%
-2026-11-14T10:46:04Z	e60f2c3888c1c8008a99fd6b65e486ea8fa958c9	clean	metamorphic	291114	-	-	green	435	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 142/300s 47%
-2026-11-14T11:54:34Z	e60f2c3888c1c8008a99fd6b65e486ea8fa958c9	clean	examples	-	-	-	green	26	polymarket 24/1800s 1%
-2026-11-14T11:54:59Z	e60f2c3888c1c8008a99fd6b65e486ea8fa958c9	clean	examples	-	-	-	green	23	polymarket 21/1800s 1%
-2026-11-14T12:26:24Z	a7605cf322ae7d3248760e33a46a1d43b76fe3ab	clean	default	-	-	-	green	447	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 127/300s 42%
-2026-11-14T12:34:24Z	a7605cf322ae7d3248760e33a46a1d43b76fe3ab	clean	sharded	-	-	-	green	477	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 129/300s 43%
-2026-11-14T12:41:56Z	a7605cf322ae7d3248760e33a46a1d43b76fe3ab	clean	zone	-	-	-	green	451	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 142/300s 47%
-2026-11-14T12:51:06Z	a7605cf322ae7d3248760e33a46a1d43b76fe3ab	clean	hashzero	-	-	-	green	548	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 144/300s 48%
-2026-11-14T12:59:15Z	a7605cf322ae7d3248760e33a46a1d43b76fe3ab	clean	chaos	1	-	-	green	488	//src/test/scala/com/transformer/slt:slt_test 180/300s 60%
-2026-11-14T13:07:47Z	a7605cf322ae7d3248760e33a46a1d43b76fe3ab	clean	batch1	-	-	-	green	512	//src/test/scala/com/transformer/slt:slt_test 157/300s 52%
-2026-11-14T13:15:24Z	a7605cf322ae7d3248760e33a46a1d43b76fe3ab	clean	leaks	-	-	-	green	455	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 137/300s 46%
-2026-11-14T13:23:01Z	a7605cf322ae7d3248760e33a46a1d43b76fe3ab	clean	serial	-	-	-	green	456	//src/test/scala/com/transformer/slt:slt_test 179/300s 60%
-2026-11-14T13:52:36Z	2d316e8f837151dabe771a5972c4686584f867b7	clean	default	-	-	-	green	445	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 143/300s 48%
-2026-11-14T14:04:16Z	421d3d86ec41a6b5a06bdf5d82186661d6ada538	clean	default	-	-	-	green	443	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 151/300s 50%
-2026-11-14T14:16:13Z	4a8034ea85c62987c593a630f4107a3b822a3ccd	dirty	default	-	-	-	green	447	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 139/300s 46%
-2026-11-14T14:48:45Z	0a68b09c1ad645139fd03ec18b5890ad29ea90b0	clean	default	-	-	-	green	547	//src/test/scala/com/transformer/slt:slt_test 148/300s 49%
-2026-11-14T14:58:54Z	95c2033a63527cae1b2969f6e9f41f4079af1a74	clean	default	-	-	-	green	571	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 168/300s 56%
-2026-11-14T15:08:54Z	5df4f9934a03e2554a327ba683def0c4c975e025	clean	default	-	-	-	green	540	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 157/300s 52%
-2026-11-14T15:21:08Z	270157fb734628e0270374a568bd2a43d46e7561	clean	default	-	-	-	green	573	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 149/300s 50%
-2026-11-14T15:30:16Z	a9e923505617d809200a6a071383b5de2ab8921d	clean	default	-	-	-	green	487	//src/test/scala/com/transformer/fuzz:eet_fuzz_test 142/300s 47%
-2026-11-14T15:38:38Z	9818efefd666177bd7d6eea59f239ee1761f8cdd	clean	default	-	-	-	green	453	//src/test/scala/com/transformer/slt:slt_test 131/300s 44%
-2026-11-14T15:56:02Z	19fd7fb96b69e7180b18714921159be2d5c73fb3	clean	default	-	-	-	green	443	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 140/300s 47%
-2026-11-14T16:08:36Z	9cde7d484db822d62323f3934f164c955c44576a	clean	default	-	-	-	green	519	//src/test/scala/com/transformer/slt:slt_test 158/300s 53%
-2026-11-14T16:19:22Z	0c5f00e39c89bbea62a2b8f39e7ab20b77f817a3	clean	default	-	-	-	green	613	//src/test/scala/com/transformer/fuzz:eet_fuzz_test 164/300s 55%
-2026-11-14T16:36:00Z	859017547fcdf5b0694fc085678c46b557bf6fdc	clean	default	-	-	-	green	596	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 186/300s 62%
-2026-11-14T16:47:06Z	5071ee1620e8752170eb2d588f16a9882c707832	clean	batch1	-	-	-	green	649	//src/test/scala/com/transformer/slt:slt_test 185/300s 62%
-2026-11-14T16:56:04Z	5071ee1620e8752170eb2d588f16a9882c707832	clean	batch2	-	-	-	green	537	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 140/300s 47%
-2026-11-14T17:06:14Z	5071ee1620e8752170eb2d588f16a9882c707832	clean	sharded	-	-	-	green	609	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 149/300s 50%
-2026-11-14T17:16:15Z	5071ee1620e8752170eb2d588f16a9882c707832	clean	serial	-	-	-	green	600	//src/test/scala/com/transformer/slt:slt_test 227/300s 76%
-2026-11-14T17:25:15Z	5071ee1620e8752170eb2d588f16a9882c707832	clean	zone	-	-	-	green	539	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 151/300s 50%
-2026-11-14T17:34:18Z	5071ee1620e8752170eb2d588f16a9882c707832	clean	hashzero	-	-	-	green	542	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 128/300s 43%
-2026-11-14T17:42:21Z	5071ee1620e8752170eb2d588f16a9882c707832	clean	verify	-	-	-	green	482	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 138/300s 46%
-2026-11-14T17:50:14Z	5071ee1620e8752170eb2d588f16a9882c707832	clean	leaks	-	-	-	green	472	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 131/300s 44%
-2026-11-14T17:59:04Z	5071ee1620e8752170eb2d588f16a9882c707832	clean	chaos	1	-	-	green	529	//src/test/scala/com/transformer/slt:slt_test 180/300s 60%
-2026-11-14T18:06:57Z	5071ee1620e8752170eb2d588f16a9882c707832	clean	metamorphic	1	-	-	green	471	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 141/300s 47%
-2026-11-14T18:15:02Z	5071ee1620e8752170eb2d588f16a9882c707832	clean	scramble	-	-	-	green	484	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 133/300s 44%
-2026-11-14T18:23:19Z	5071ee1620e8752170eb2d588f16a9882c707832	clean	metamorphic	2611140	-	-	green	480	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 132/300s 44%
-2026-11-14T18:27:28Z	5071ee1620e8752170eb2d588f16a9882c707832	clean	campaign:io_fault_loop	26111400	2500	-	red //src/test/scala/com/transformer/fuzz:io_fault_loop_fuzz_campaign=FAILED	248	//src/test/scala/com/transformer/fuzz:io_fault_loop_fuzz_campaign 249/3600s 7%
-2026-11-14T18:30:25Z	5071ee1620e8752170eb2d588f16a9882c707832	dirty	campaign:dag_scheduler	26111400	6000	-	green	173	//src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign 173/3600s 5%
-2026-11-14T18:33:03Z	5071ee1620e8752170eb2d588f16a9882c707832	dirty	campaign:starved_dag_scheduler	26111400	6000	-	green	157	//src/test/scala/com/transformer/fuzz:starved_dag_scheduler_fuzz_campaign 157/3600s 4%
-2026-11-14T18:35:57Z	5071ee1620e8752170eb2d588f16a9882c707832	dirty	campaign:sharded_dag_scheduler	26111400	6000	-	green	173	//src/test/scala/com/transformer/fuzz:sharded_dag_scheduler_fuzz_campaign 173/3600s 5%
-2026-11-14T18:38:37Z	5071ee1620e8752170eb2d588f16a9882c707832	dirty	campaign:dag_crash	26111400	300	-	green	159	//src/test/scala/com/transformer/fuzz:dag_crash_fuzz_campaign 159/3600s 4%
-2026-11-14T18:41:56Z	5071ee1620e8752170eb2d588f16a9882c707832	dirty	campaign:csv	26111400	30000	-	green	198	//src/test/scala/com/transformer/fuzz:csv_fuzz_campaign 198/3600s 6%
-2026-11-14T18:44:09Z	5071ee1620e8752170eb2d588f16a9882c707832	dirty	campaign:parquet_writer	26111400	3000	-	green	132	//src/test/scala/com/transformer/fuzz:parquet_writer_fuzz_campaign 132/3600s 4%
-2026-11-14T18:46:12Z	5071ee1620e8752170eb2d588f16a9882c707832	dirty	campaign:parquet	26111400	3000	-	green	122	//src/test/scala/com/transformer/fuzz:parquet_fuzz_campaign 122/3600s 3%
-2026-11-14T18:50:46Z	cf6028b23053cabea36e71b48f595225de890381	clean	campaign:io_fault_loop	26111410	2500	-	red //src/test/scala/com/transformer/fuzz:io_fault_loop_fuzz_campaign=FAILED	233	//src/test/scala/com/transformer/fuzz:io_fault_loop_fuzz_campaign 233/3600s 6%
-2026-11-14T19:24:23Z	0842ea700cc05a40dc198f69c9c4286c2675d576	clean	default	-	-	-	red //src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_test=FAILED	473	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 138/300s 46%
-2026-11-14T19:33:48Z	0842ea700cc05a40dc198f69c9c4286c2675d576	clean	default	-	-	-	green	476	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 143/300s 48%
-2026-11-14T19:36:37Z	0842ea700cc05a40dc198f69c9c4286c2675d576	clean	campaign:parquet_writer	26111450	3000	-	green	136	//src/test/scala/com/transformer/fuzz:parquet_writer_fuzz_campaign 136/3600s 4%
-2026-11-14T19:52:35Z	0842ea700cc05a40dc198f69c9c4286c2675d576	clean	campaign:io_fault_loop	26111450	2500	-	green	952	//src/test/scala/com/transformer/fuzz:io_fault_loop_fuzz_campaign 952/3600s 26%
-2026-11-14T20:19:58Z	958a273d8114ab84838d77a07cb44ae44454cc79	clean	default	-	-	-	green	482	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 151/300s 50%
-2026-11-14T20:29:47Z	e18b12691ab9d7c32d6fd676b31948d72077a49d	clean	default	-	-	-	green	480	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 138/300s 46%
-2026-11-14T21:16:28Z	63545a6a39298b55c0fc46b8850d4d3ee4aa9864	clean	default	-	-	-	green	479	//src/test/scala/com/transformer/slt:slt_test 114/300s 38%
-2026-11-14T21:47:21Z	fe7f01bc239a70c054bb71f5a9358500e17a7dfb	clean	default	-	-	-	green	527	//src/test/scala/com/transformer/slt:slt_test 144/300s 48%
-2026-11-14T22:07:55Z	ac9239ff43d32e22ed74698f78d153428bf4b1b2	clean	default	-	-	-	red //src/test/scala/com/transformer/bytecode:bytecode_rules_test=FAILED	506	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 155/300s 52%
-2026-11-14T22:16:29Z	03a1639ae4fc392b32ba4f8a8cd90f3e11a3f923	clean	default	-	-	-	green	472	//src/test/scala/com/transformer/fuzz:eet_fuzz_test 119/300s 40%
-2026-11-14T22:25:29Z	81e1b1a5d7c6d4b63416fec5028dd760a218514f	clean	default	-	-	-	green	474	//src/test/scala/com/transformer/slt:slt_test 117/300s 39%
-2026-11-14T22:45:11Z	f801853cbec2a16b00736f1b490912a8de38fc15	clean	default	-	-	-	green	485	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 120/300s 40%
-2026-11-14T23:01:41Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	default	-	-	-	green	475	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 131/300s 44%
-2026-11-14T23:19:37Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	batch1	-	-	-	green	545	//src/test/scala/com/transformer/slt:slt_test 155/300s 52%
-2026-11-14T23:28:06Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	batch2	-	-	-	green	508	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 150/300s 50%
-2026-11-14T23:36:17Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	sharded	-	-	-	green	490	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 143/300s 48%
-2026-11-14T23:44:29Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	serial	-	-	-	green	492	//src/test/scala/com/transformer/slt:slt_test 180/300s 60%
-2026-11-14T23:52:32Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	zone	-	-	-	green	482	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 142/300s 47%
-2026-11-15T00:02:09Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	hashzero	-	-	-	green	575	//src/test/scala/com/transformer/sql/exec:spill_stress_test 381/900s 42%
-2026-11-15T00:10:34Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	verify	-	-	-	green	505	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 131/300s 44%
-2026-11-15T00:18:41Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	leaks	-	-	-	green	485	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 136/300s 45%
-2026-11-15T00:27:48Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	chaos	1	-	-	green	546	//src/test/scala/com/transformer/slt:slt_test 196/300s 65%
-2026-11-15T00:35:48Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	metamorphic	1	-	-	green	480	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 130/300s 43%
-2026-11-15T00:44:25Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	scramble	-	-	-	green	516	//src/test/scala/com/transformer/fuzz:eet_fuzz_test 126/300s 42%
-2026-11-15T00:53:17Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	metamorphic	3111140	-	-	green	519	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 158/300s 53%
-2026-11-15T00:53:37Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	campaign:dag_scheduler	31111400	6000	-	red //src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign=FAILED	18	//src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign 18/3600s 1%
-2026-11-15T00:53:47Z	525cbf7dc243db13c4480021bb980798d7487bce	dirty	campaign:sharded_dag_scheduler	31111400	6000	-	red //src/test/scala/com/transformer/fuzz:sharded_dag_scheduler_fuzz_campaign=FAILED	3	//src/test/scala/com/transformer/fuzz:sharded_dag_scheduler_fuzz_campaign 3/3600s 0%
-2026-11-15T00:53:51Z	525cbf7dc243db13c4480021bb980798d7487bce	dirty	campaign:starved_dag_scheduler	31111400	6000	-	red //src/test/scala/com/transformer/fuzz:starved_dag_scheduler_fuzz_campaign=FAILED	3	//src/test/scala/com/transformer/fuzz:starved_dag_scheduler_fuzz_campaign 3/3600s 0%
-2026-11-15T00:56:50Z	525cbf7dc243db13c4480021bb980798d7487bce	dirty	campaign:dag_crash	31111400	300	-	green	177	//src/test/scala/com/transformer/fuzz:dag_crash_fuzz_campaign 178/3600s 5%
-2026-11-15T01:08:28Z	b599f0f05fca96e8eaa333d763f322a5bfe270cc	clean	default	-	-	-	green	578	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 147/300s 49%
-2026-11-15T01:11:51Z	b599f0f05fca96e8eaa333d763f322a5bfe270cc	clean	campaign:dag_scheduler	31111400	6000	-	green	201	//src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign 201/3600s 6%
-2026-11-15T01:15:21Z	b599f0f05fca96e8eaa333d763f322a5bfe270cc	clean	campaign:sharded_dag_scheduler	31111400	6000	-	green	210	//src/test/scala/com/transformer/fuzz:sharded_dag_scheduler_fuzz_campaign 210/3600s 6%
-2026-11-15T01:18:38Z	b599f0f05fca96e8eaa333d763f322a5bfe270cc	clean	campaign:starved_dag_scheduler	31111400	6000	-	green	196	//src/test/scala/com/transformer/fuzz:starved_dag_scheduler_fuzz_campaign 197/3600s 5%
-2026-11-15T01:21:48Z	b599f0f05fca96e8eaa333d763f322a5bfe270cc	clean	campaign:dag_crash	31111400	300	-	green	189	//src/test/scala/com/transformer/fuzz:dag_crash_fuzz_campaign 189/3600s 5%
-2026-11-15T14:35:02Z	2d7940f7560c4ccfda5f1f42f6587c0bb2b57f2e	clean	default	-	-	-	green	633	//src/test/scala/com/transformer/fuzz:vector_forms_fuzz_test 209/300s 70%
-2026-11-15T14:48:08Z	17827ed9da8702eb0ae78eb529b3184612427ced	clean	default	-	-	-	green	509	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 135/300s 45%
-2026-11-15T14:55:45Z	17827ed9da8702eb0ae78eb529b3184612427ced	dirty	shell	-	-	-	green	5	shell 5/600s 1%
-2026-11-15T15:07:40Z	87c4ecc6dd15a849b9a6c6a631e815aa35d91aa4	clean	default	-	-	-	green	623	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 162/300s 54%
-2026-11-15T15:19:52Z	5fa9379a953ad5a61fb7a9d66bd498aa1721dbe8	clean	default	-	-	-	green	598	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 138/300s 46%
-2026-11-15T15:34:58Z	5fa9379a953ad5a61fb7a9d66bd498aa1721dbe8	dirty	batch1	-	-	-	red //src/test/scala/com/transformer/slt:slt_test=TIMEOUT	880	//src/test/scala/com/transformer/slt:slt_test 301/300s 100%
-2026-11-15T15:47:54Z	5fa9379a953ad5a61fb7a9d66bd498aa1721dbe8	dirty	batch2	-	-	-	green	775	//src/test/scala/com/transformer/slt:slt_test 193/300s 64%
-2026-11-15T16:00:08Z	5fa9379a953ad5a61fb7a9d66bd498aa1721dbe8	clean	sharded	-	-	-	green	732	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 218/300s 73%
-2026-11-15T16:13:31Z	5fa9379a953ad5a61fb7a9d66bd498aa1721dbe8	clean	serial	-	-	-	red //src/test/scala/com/transformer/slt:slt_test=TIMEOUT	802	//src/test/scala/com/transformer/slt:slt_test 301/300s 100%
-2026-11-15T16:27:16Z	5fa9379a953ad5a61fb7a9d66bd498aa1721dbe8	clean	zone	-	-	-	green	824	//src/test/scala/com/transformer/fuzz:eet_fuzz_test 230/300s 77%
-2026-11-15T16:44:02Z	1a7ef5d9ba208641d5945e0d2109c519354008d6	clean	hashzero	-	-	-	red //src/test/scala/com/transformer/cli:transcript_test=FAILED //src/test/scala/com/transformer/docs:readme_blocks_test=TIMEOUT //src/test/scala/com/transformer/sql/exec:spill_stress_test=TIMEOUT	1004	//src/test/scala/com/transformer/sql/exec:spill_stress_test 900/900s 100%
-2026-11-15T16:56:42Z	1a7ef5d9ba208641d5945e0d2109c519354008d6	clean	verify	-	-	-	green	758	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 186/300s 62%
-2026-11-15T17:09:28Z	1a7ef5d9ba208641d5945e0d2109c519354008d6	clean	leaks	-	-	-	green	764	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 195/300s 65%
-2026-11-15T17:26:06Z	1a7ef5d9ba208641d5945e0d2109c519354008d6	clean	chaos	1	-	-	green	997	//src/test/scala/com/transformer/fuzz:io_fault_loop_fuzz_test 258/300s 86%
-2026-11-15T17:37:49Z	1a7ef5d9ba208641d5945e0d2109c519354008d6	clean	metamorphic	1	-	-	green	702	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 170/300s 57%
-2026-11-15T17:50:09Z	1a7ef5d9ba208641d5945e0d2109c519354008d6	clean	scramble	-	-	-	green	739	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 184/300s 61%
-2026-11-15T18:03:44Z	1a7ef5d9ba208641d5945e0d2109c519354008d6	clean	metamorphic	3211150	-	-	green	813	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 186/300s 62%
-2026-11-15T18:07:05Z	1a7ef5d9ba208641d5945e0d2109c519354008d6	clean	campaign:print_read_back	20261115320000	200000	-	green	198	//src/test/scala/com/transformer/fuzz:print_read_back_fuzz_campaign 199/3600s 6%
-2026-11-15T18:16:20Z	970788a4a96f839bd4b44c2b1e078ab6bd451d29	clean	default	-	-	-	green	508	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 144/300s 48%
-2026-11-15T18:28:55Z	970788a4a96f839bd4b44c2b1e078ab6bd451d29	clean	hashzero	-	-	-	green	755	//src/test/scala/com/transformer/sql/exec:spill_stress_test 690/900s 77%
-2026-11-15T18:37:47Z	970788a4a96f839bd4b44c2b1e078ab6bd451d29	clean	batch1	-	-	-	green	530	//src/test/scala/com/transformer/slt:slt_passes_test 149/300s 50%
-2026-11-15T18:45:55Z	970788a4a96f839bd4b44c2b1e078ab6bd451d29	clean	serial	-	-	-	green	487	//src/test/scala/com/transformer/slt:slt_test 161/300s 54%
-2026-11-15T18:56:43Z	970788a4a96f839bd4b44c2b1e078ab6bd451d29	clean	batch2	-	-	-	green	508	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 138/300s 46%
-2026-11-15T18:56:49Z	970788a4a96f839bd4b44c2b1e078ab6bd451d29	clean	shell	-	-	-	green	5	shell 5/600s 1%
-2026-11-15T20:12:56Z	c559b247911639f34f2444f120bf5bb3822dc4e0	clean	default	-	-	-	green	516	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 149/300s 50%
-2026-11-15T20:50:05Z	0e6a0d570049c5a704909c022862c2f5ec42c03b	clean	default	-	-	-	green	527	//src/test/scala/com/transformer/slt:slt_test 133/300s 44%
-2026-11-15T21:05:16Z	a4d5366e998ea9ce6635feed539d9b73a2d82c1e	clean	default	-	-	-	green	524	//src/test/scala/com/transformer/slt:slt_test 145/300s 48%
-2026-11-15T21:15:04Z	a4d5366e998ea9ce6635feed539d9b73a2d82c1e	clean	batch1	-	-	-	green	587	//src/test/scala/com/transformer/slt:slt_test 259/300s 86%
-2026-11-15T21:23:51Z	a4d5366e998ea9ce6635feed539d9b73a2d82c1e	clean	batch2	-	-	-	green	526	//src/test/scala/com/transformer/slt:slt_test 171/300s 57%
-2026-11-15T21:34:11Z	a4d5366e998ea9ce6635feed539d9b73a2d82c1e	clean	sharded	-	-	-	green	619	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 173/300s 58%
-2026-11-15T21:44:32Z	a4d5366e998ea9ce6635feed539d9b73a2d82c1e	clean	serial	-	-	-	red //src/test/scala/com/transformer/slt:slt_test=TIMEOUT	620	//src/test/scala/com/transformer/slt:slt_test 300/300s 100%
-2026-11-15T21:56:35Z	a4d5366e998ea9ce6635feed539d9b73a2d82c1e	clean	zone	-	-	-	green	721	//src/test/scala/com/transformer/slt:slt_test 214/300s 71%
-2026-11-15T22:07:31Z	71b6936d22aa525b4924dc094df107aeec51c421	clean	serial	-	-	-	green	607	//src/test/scala/com/transformer/slt:slt_test 155/300s 52%
-2026-11-15T22:17:47Z	71b6936d22aa525b4924dc094df107aeec51c421	clean	batch1	-	-	-	green	615	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 148/300s 49%
-2026-11-15T22:27:43Z	71b6936d22aa525b4924dc094df107aeec51c421	clean	hashzero	-	-	-	green	595	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 145/300s 48%
-2026-11-15T22:37:26Z	71b6936d22aa525b4924dc094df107aeec51c421	dirty	verify	-	-	-	green	583	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 192/300s 64%
-2026-11-15T22:47:35Z	71b6936d22aa525b4924dc094df107aeec51c421	dirty	leaks	-	-	-	green	608	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 157/300s 52%
-2026-11-15T22:57:47Z	71b6936d22aa525b4924dc094df107aeec51c421	dirty	chaos	1	-	-	green	611	//src/test/scala/com/transformer/slt:slt_test 194/300s 65%
-2026-11-15T23:08:22Z	71b6936d22aa525b4924dc094df107aeec51c421	dirty	metamorphic	1	-	-	green	634	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 165/300s 55%
-2026-11-15T23:18:13Z	71b6936d22aa525b4924dc094df107aeec51c421	dirty	scramble	-	-	-	green	590	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 155/300s 52%
-2026-11-15T23:27:42Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	metamorphic	3411150	-	-	green	522	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 139/300s 46%
-2026-11-15T23:37:08Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	campaign:plan_roundtrip	20261115340000	30000	-	green	564	//src/test/scala/com/transformer/fuzz:plan_roundtrip_fuzz_campaign 565/3600s 16%
-2026-11-15T23:47:25Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	campaign:frontend	20261115340000	150000	-	green	616	//src/test/scala/com/transformer/fuzz:frontend_fuzz_campaign 616/3600s 17%
-2026-11-15T23:47:53Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	examples	-	-	-	green	26	polymarket 24/1800s 1%
-2026-11-15T23:56:50Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	verify	-	-	-	green	519	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 145/300s 48%
-2026-11-16T00:05:37Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	leaks	-	-	-	green	526	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 148/300s 49%
-2026-11-16T00:15:11Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	chaos	1	-	-	green	573	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 156/300s 52%
-2026-11-16T00:24:20Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	metamorphic	1	-	-	green	548	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 151/300s 50%
-2026-11-16T00:37:22Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	scramble	-	-	-	green	781	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 199/300s 66%
-2026-11-16T01:53:44Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	default	-	-	-	green	648	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 175/300s 58%
-2026-11-16T02:06:30Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	batch1	-	-	-	green	765	//src/test/scala/com/transformer/slt:slt_test 224/300s 75%
-2026-11-16T02:17:01Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	batch2	-	-	-	green	630	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 172/300s 57%
-2026-11-16T02:25:48Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	sharded	-	-	-	green	526	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 138/300s 46%
-2026-11-16T02:34:30Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	serial	-	-	-	green	521	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 137/300s 46%
-2026-11-16T02:43:06Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	zone	-	-	-	green	515	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 137/300s 46%
-2026-11-16T02:54:24Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	hashzero	-	-	-	green	677	//src/test/scala/com/transformer/sql/exec:spill_stress_test 539/900s 60%
-2026-11-16T03:04:47Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	verify	-	-	-	red //src/test/scala/com/transformer/cli:cli_test=FAILED	621	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 171/300s 57%
-2026-11-16T03:15:49Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	leaks	-	-	-	green	662	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 150/300s 50%
-2026-11-16T03:26:43Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	chaos	1	-	-	green	653	//src/test/scala/com/transformer/slt:slt_test 180/300s 60%
-2026-11-16T03:36:43Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	metamorphic	1	-	-	green	598	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 158/300s 53%
-2026-11-16T03:46:42Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	scramble	-	-	-	green	598	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 162/300s 54%
-2026-11-16T03:55:18Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	metamorphic	3411152	-	-	green	514	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 138/300s 46%
-2026-11-16T03:55:48Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	examples	-	-	-	green	29	polymarket 26/1800s 1%
-2026-11-16T04:05:42Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	verify	-	-	-	green	558	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 120/300s 40%
+utc	commit	tree	check	seed	seeds	jobs	outcome	seconds	slowest	lines
+2026-11-10T14:05:02Z	392d062f3555b868116f6792c08c2a19c85b8ece	clean	default	-	-	1	green	482	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 61/300s 20%	-
+2026-11-10T14:13:10Z	392d062f3555b868116f6792c08c2a19c85b8ece	clean	verify	-	-	1	green	487	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 60/300s 20%	-
+2026-11-10T14:22:02Z	392d062f3555b868116f6792c08c2a19c85b8ece	clean	serial	-	-	1	green	532	//src/test/scala/com/transformer/slt:slt_test 65/300s 22%	-
+2026-11-10T15:01:49Z	988882929410a6597d87c4d5e20a2f246e293ce2	clean	default	-	-	1	green	490	//src/test/scala/com/transformer/slt:slt_test 41/300s 14%	-
+2026-11-10T15:10:10Z	988882929410a6597d87c4d5e20a2f246e293ce2	clean	verify	-	-	1	green	500	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 41/300s 14%	-
+2026-11-10T15:19:14Z	988882929410a6597d87c4d5e20a2f246e293ce2	clean	serial	-	-	1	green	543	//src/test/scala/com/transformer/slt:slt_test 66/300s 22%	-
+2026-11-10T15:23:47Z	988882929410a6597d87c4d5e20a2f246e293ce2	clean	default	-	-	-	green	255	//src/test/scala/com/transformer/slt:slt_test 173/300s 58%	-
+2026-11-10T15:56:47Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	default	-	-	-	green	268	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 123/300s 41%	-
+2026-11-10T16:02:14Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	batch1	-	-	-	green	326	//src/test/scala/com/transformer/slt:slt_test 191/300s 64%	-
+2026-11-10T16:07:08Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	batch2	-	-	-	green	293	//src/test/scala/com/transformer/slt:slt_test 137/300s 46%	-
+2026-11-10T16:11:47Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	sharded	-	-	-	green	278	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 129/300s 43%	-
+2026-11-10T16:16:45Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	serial	-	-	-	green	297	//src/test/scala/com/transformer/slt:slt_test 220/300s 73%	-
+2026-11-10T16:21:33Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	zone	-	-	-	green	287	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 163/300s 54%	-
+2026-11-10T16:27:44Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	hashzero	-	-	-	green	370	//src/test/scala/com/transformer/sql/exec:sort_exec_test 169/300s 56%	-
+2026-11-10T16:32:17Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	verify	-	-	-	green	272	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 145/300s 48%	-
+2026-11-10T16:37:01Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	leaks	-	-	-	green	283	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 139/300s 46%	-
+2026-11-10T16:42:13Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	chaos	20261110	-	-	green	311	//src/test/scala/com/transformer/slt:slt_test 155/300s 52%	-
+2026-11-10T16:42:35Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	examples	-	-	-	green	21	polymarket 17/1800s 1%	-
+2026-11-10T16:49:41Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	campaign:expr_parity	20261110000000	900000	-	green	425	//src/test/scala/com/transformer/fuzz:expr_parity_fuzz_campaign 426/3600s 12%	-
+2026-11-10T16:58:49Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	campaign:sort_parity	20261110000000	120000	-	green	547	//src/test/scala/com/transformer/fuzz:sort_parity_fuzz_campaign 548/3600s 15%	-
+2026-11-10T17:07:56Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	campaign:mode_differential	20261110000000	12000	-	green	546	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_campaign 546/3600s 15%	-
+2026-11-10T17:16:00Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	clean	campaign:plan_roundtrip	20261110000000	30000	-	red //src/test/scala/com/transformer/fuzz:plan_roundtrip_fuzz_campaign=FAILED	483	//src/test/scala/com/transformer/fuzz:plan_roundtrip_fuzz_campaign 484/3600s 13%	-
+2026-11-10T17:24:53Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	dirty	campaign:eet	20261110000000	15000	-	green	529	//src/test/scala/com/transformer/fuzz:eet_fuzz_campaign 529/3600s 15%	-
+2026-11-10T17:32:10Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	dirty	campaign:forced_plan	20261110000000	40000	-	red //src/test/scala/com/transformer/fuzz:forced_plan_fuzz_campaign=FAILED	437	//src/test/scala/com/transformer/fuzz:forced_plan_fuzz_campaign 437/3600s 12%	-
+2026-11-10T17:42:02Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	dirty	campaign:join_truth	20261110000000	360000	-	green	588	//src/test/scala/com/transformer/fuzz:join_truth_fuzz_campaign 589/3600s 16%	-
+2026-11-10T17:50:54Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	dirty	campaign:metamorphic	20261110000000	25000	-	green	531	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_campaign 531/3600s 15%	-
+2026-11-10T18:00:08Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	dirty	campaign:sharded_mode	20261110000000	30000	-	green	553	//src/test/scala/com/transformer/fuzz:sharded_mode_fuzz_campaign 554/3600s 15%	-
+2026-11-10T18:09:13Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	dirty	campaign:frontend	20261110000000	150000	-	green	545	//src/test/scala/com/transformer/fuzz:frontend_fuzz_campaign 545/3600s 15%	-
+2026-11-10T18:19:21Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	dirty	campaign:parquet	20261110000000	15000	-	green	607	//src/test/scala/com/transformer/fuzz:parquet_fuzz_campaign 607/3600s 17%	-
+2026-11-10T18:28:43Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	dirty	campaign:csv	20261110000000	120000	-	green	562	//src/test/scala/com/transformer/fuzz:csv_fuzz_campaign 562/3600s 16%	-
+2026-11-10T18:38:05Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	dirty	campaign:dag_scheduler	20261110000000	24000	-	green	561	//src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign 561/3600s 16%	-
+2026-11-10T18:47:34Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	dirty	campaign:sharded_dag_scheduler	20261110000000	24000	-	green	568	//src/test/scala/com/transformer/fuzz:sharded_dag_scheduler_fuzz_campaign 569/3600s 16%	-
+2026-11-10T18:56:52Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	dirty	campaign:starved_dag_scheduler	20261110000000	24000	-	green	558	//src/test/scala/com/transformer/fuzz:starved_dag_scheduler_fuzz_campaign 558/3600s 16%	-
+2026-11-10T19:06:51Z	4bb3d89ef72729bb9e23db21cfbb7b38390ab290	dirty	campaign:dag_crash	20261110000000	1300	-	green	598	//src/test/scala/com/transformer/fuzz:dag_crash_fuzz_campaign 599/3600s 17%	-
+2026-11-10T19:24:21Z	b01ff3660b740c6ce68d7fa9a9fe9c846a92d108	clean	default	-	-	-	green	274	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 135/300s 45%	-
+2026-11-10T19:29:45Z	b01ff3660b740c6ce68d7fa9a9fe9c846a92d108	clean	batch1	-	-	-	green	323	//src/test/scala/com/transformer/slt:slt_test 207/300s 69%	-
+2026-11-10T19:34:30Z	b01ff3660b740c6ce68d7fa9a9fe9c846a92d108	clean	batch2	-	-	-	green	284	//src/test/scala/com/transformer/slt:slt_test 125/300s 42%	-
+2026-11-10T19:39:31Z	b01ff3660b740c6ce68d7fa9a9fe9c846a92d108	clean	sharded	-	-	-	green	300	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 156/300s 52%	-
+2026-11-10T19:44:15Z	b01ff3660b740c6ce68d7fa9a9fe9c846a92d108	clean	serial	-	-	-	green	283	//src/test/scala/com/transformer/slt:slt_test 174/300s 58%	-
+2026-11-10T19:48:55Z	b01ff3660b740c6ce68d7fa9a9fe9c846a92d108	clean	zone	-	-	-	green	279	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 146/300s 49%	-
+2026-11-10T19:55:00Z	b01ff3660b740c6ce68d7fa9a9fe9c846a92d108	clean	hashzero	-	-	-	green	364	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 121/300s 40%	-
+2026-11-10T19:59:38Z	b01ff3660b740c6ce68d7fa9a9fe9c846a92d108	clean	verify	-	-	-	green	277	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 134/300s 45%	-
+2026-11-10T20:04:18Z	b01ff3660b740c6ce68d7fa9a9fe9c846a92d108	clean	leaks	-	-	-	green	279	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 134/300s 45%	-
+2026-11-10T20:09:34Z	b01ff3660b740c6ce68d7fa9a9fe9c846a92d108	clean	chaos	1	-	-	green	315	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 180/300s 60%	-
+2026-11-10T20:09:57Z	b01ff3660b740c6ce68d7fa9a9fe9c846a92d108	clean	examples	-	-	-	green	22	polymarket 19/1800s 1%	-
+2026-11-10T20:18:18Z	b01ff3660b740c6ce68d7fa9a9fe9c846a92d108	clean	campaign:plan_roundtrip	20261110000000	30000	-	green	501	//src/test/scala/com/transformer/fuzz:plan_roundtrip_fuzz_campaign 501/3600s 14%	-
+2026-11-10T20:27:45Z	b01ff3660b740c6ce68d7fa9a9fe9c846a92d108	clean	campaign:forced_plan	20261110000000	40000	-	green	566	//src/test/scala/com/transformer/fuzz:forced_plan_fuzz_campaign 567/3600s 16%	-
+2026-11-10T22:58:27Z	a5a0859156dbdeecf6b0b9b4798975a8bc430a58	clean	examples	-	-	-	green	26	polymarket 23/1800s 1%	-
+2026-11-10T22:58:52Z	a5a0859156dbdeecf6b0b9b4798975a8bc430a58	clean	examples	-	-	-	green	17	polymarket 14/1800s 1%	-
+2026-11-11T13:53:43Z	e9bbe1e89e9865f558476d82704cef279be7ddce	clean	examples	-	-	-	green	32	polymarket 28/1800s 2%	-
+2026-11-11T13:54:08Z	e9bbe1e89e9865f558476d82704cef279be7ddce	clean	examples	-	-	-	green	23	polymarket 19/1800s 1%	-
+2026-11-11T14:09:03Z	e9bbe1e89e9865f558476d82704cef279be7ddce	clean	default	-	-	-	green	330	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 153/300s 51%	-
+2026-11-11T14:14:53Z	e9bbe1e89e9865f558476d82704cef279be7ddce	clean	batch1	-	-	-	green	349	//src/test/scala/com/transformer/slt:slt_test 209/300s 70%	-
+2026-11-11T14:19:54Z	e9bbe1e89e9865f558476d82704cef279be7ddce	clean	batch2	-	-	-	green	300	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 183/300s 61%	-
+2026-11-11T14:24:56Z	e9bbe1e89e9865f558476d82704cef279be7ddce	clean	sharded	-	-	-	green	301	//src/test/scala/com/transformer/slt:slt_test 125/300s 42%	-
+2026-11-11T14:29:57Z	e9bbe1e89e9865f558476d82704cef279be7ddce	clean	serial	-	-	-	green	300	//src/test/scala/com/transformer/slt:slt_test 191/300s 64%	-
+2026-11-11T14:34:33Z	e9bbe1e89e9865f558476d82704cef279be7ddce	clean	zone	-	-	-	green	275	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 157/300s 52%	-
+2026-11-11T14:40:39Z	e9bbe1e89e9865f558476d82704cef279be7ddce	clean	hashzero	-	-	-	green	365	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 124/300s 41%	-
+2026-11-11T14:45:31Z	e9bbe1e89e9865f558476d82704cef279be7ddce	clean	verify	-	-	-	green	291	//src/test/scala/com/transformer/fuzz:eet_fuzz_test 120/300s 40%	-
+2026-11-11T14:50:16Z	e9bbe1e89e9865f558476d82704cef279be7ddce	clean	leaks	-	-	-	green	285	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 168/300s 56%	-
+2026-11-11T14:55:48Z	e9bbe1e89e9865f558476d82704cef279be7ddce	clean	chaos	1	-	-	green	331	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 189/300s 63%	-
+2026-11-11T15:06:04Z	e9bbe1e89e9865f558476d82704cef279be7ddce	clean	campaign:parquet	20261111000000	15000	-	green	615	//src/test/scala/com/transformer/fuzz:parquet_fuzz_campaign 616/3600s 17%	-
+2026-11-11T15:15:21Z	e9bbe1e89e9865f558476d82704cef279be7ddce	clean	campaign:parquet_pushdown	20261111000000	20000	-	green	556	//src/test/scala/com/transformer/fuzz:parquet_pushdown_fuzz_campaign 556/3600s 15%	-
+2026-11-12T15:47:39Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	clean	batch1	-	-	-	green	363	//src/test/scala/com/transformer/slt:slt_test 220/300s 73%	-
+2026-11-12T15:54:24Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	clean	batch2	-	-	-	green	403	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 274/300s 91%	-
+2026-11-12T15:59:17Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	clean	sharded	-	-	-	green	293	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 139/300s 46%	-
+2026-11-12T16:04:27Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	clean	serial	-	-	-	green	309	//src/test/scala/com/transformer/slt:slt_test 158/300s 53%	-
+2026-11-12T16:10:37Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	clean	zone	-	-	-	green	369	//src/test/scala/com/transformer/slt:slt_test 157/300s 52%	-
+2026-11-12T16:17:51Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	clean	hashzero	-	-	-	green	433	//src/test/scala/com/transformer/slt:slt_test 126/300s 42%	-
+2026-11-12T16:23:06Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	clean	verify	-	-	-	green	314	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 171/300s 57%	-
+2026-11-12T16:28:09Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	clean	leaks	-	-	-	green	302	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 177/300s 59%	-
+2026-11-12T16:34:32Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	clean	chaos	1	-	-	green	382	//src/test/scala/com/transformer/slt:slt_test 149/300s 50%	-
+2026-11-12T16:42:57Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	clean	campaign:plan_roundtrip	20261112000000	30000	-	green	504	//src/test/scala/com/transformer/fuzz:plan_roundtrip_fuzz_campaign 505/3600s 14%	-
+2026-11-12T16:46:39Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	clean	campaign:frontend	20261112000000	150000	-	red //src/test/scala/com/transformer/fuzz:frontend_fuzz_campaign=FAILED	220	//src/test/scala/com/transformer/fuzz:frontend_fuzz_campaign 221/3600s 6%	-
+2026-11-12T16:55:28Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	dirty	campaign:metamorphic	20261112000000	25000	-	green	526	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_campaign 527/3600s 15%	-
+2026-11-12T17:05:15Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	dirty	campaign:dag_scheduler	20261112000000	24000	-	green	586	//src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign 586/3600s 16%	-
+2026-11-12T17:13:45Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	dirty	campaign:eet	20261112000000	15000	-	green	508	//src/test/scala/com/transformer/fuzz:eet_fuzz_campaign 509/3600s 14%	-
+2026-11-12T17:22:34Z	455c37c8e81a30f6a5edb48e6caa36feadc38874	dirty	campaign:mode_differential	20261112000000	12000	-	green	528	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_campaign 528/3600s 15%	-
+2026-11-12T17:55:16Z	d53caaa146cfc2deaba94863ac5f8782914c65ff	clean	campaign:frontend	20261112000000	150000	-	green	486	//src/test/scala/com/transformer/fuzz:frontend_fuzz_campaign 486/3600s 14%	-
+2026-11-12T20:45:10Z	78381829d40a5e78830872a7df0a330a4838052e	clean	batch1	-	-	-	green	340	//src/test/scala/com/transformer/slt:slt_test 198/300s 66%	-
+2026-11-12T20:50:14Z	78381829d40a5e78830872a7df0a330a4838052e	clean	batch2	-	-	-	green	303	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 157/300s 52%	-
+2026-11-12T20:55:08Z	78381829d40a5e78830872a7df0a330a4838052e	clean	sharded	-	-	-	green	293	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 135/300s 45%	-
+2026-11-12T21:00:18Z	78381829d40a5e78830872a7df0a330a4838052e	clean	serial	-	-	-	green	310	//src/test/scala/com/transformer/slt:slt_test 224/300s 75%	-
+2026-11-12T21:05:24Z	78381829d40a5e78830872a7df0a330a4838052e	clean	zone	-	-	-	green	305	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 159/300s 53%	-
+2026-11-12T21:11:40Z	78381829d40a5e78830872a7df0a330a4838052e	clean	hashzero	-	-	-	green	375	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 144/300s 48%	-
+2026-11-12T21:16:31Z	78381829d40a5e78830872a7df0a330a4838052e	clean	verify	-	-	-	green	290	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 140/300s 47%	-
+2026-11-12T21:21:33Z	78381829d40a5e78830872a7df0a330a4838052e	clean	leaks	-	-	-	green	301	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 139/300s 46%	-
+2026-11-12T21:27:38Z	78381829d40a5e78830872a7df0a330a4838052e	clean	chaos	1	-	-	green	364	//src/test/scala/com/transformer/slt:slt_test 154/300s 51%	-
+2026-11-12T21:31:47Z	78381829d40a5e78830872a7df0a330a4838052e	clean	campaign:dag_scheduler	20261112300000	24000	-	red //src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign=FAILED	193	//src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign 194/3600s 5%	-
+2026-11-12T21:59:07Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	batch1	-	-	-	green	343	//src/test/scala/com/transformer/slt:slt_test 211/300s 70%	-
+2026-11-12T22:04:35Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	batch2	-	-	-	green	327	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 168/300s 56%	-
+2026-11-12T22:09:57Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	sharded	-	-	-	green	321	//src/test/scala/com/transformer/fuzz:eet_fuzz_test 132/300s 44%	-
+2026-11-12T22:15:05Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	serial	-	-	-	green	307	//src/test/scala/com/transformer/slt:slt_test 178/300s 59%	-
+2026-11-12T22:20:06Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	zone	-	-	-	green	301	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 159/300s 53%	-
+2026-11-12T22:26:44Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	hashzero	-	-	-	green	398	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 142/300s 47%	-
+2026-11-12T22:31:48Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	verify	-	-	-	green	302	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 169/300s 56%	-
+2026-11-12T22:36:57Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	leaks	-	-	-	green	309	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 131/300s 44%	-
+2026-11-12T22:43:06Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	chaos	1	-	-	green	367	//src/test/scala/com/transformer/slt:slt_test 156/300s 52%	-
+2026-11-12T22:53:28Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	campaign:dag_scheduler	20261112300000	24000	-	green	621	//src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign 622/3600s 17%	-
+2026-11-12T23:03:48Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	campaign:sharded_dag_scheduler	20261112300000	24000	-	green	619	//src/test/scala/com/transformer/fuzz:sharded_dag_scheduler_fuzz_campaign 620/3600s 17%	-
+2026-11-12T23:13:18Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	campaign:starved_dag_scheduler	20261112300000	24000	-	green	569	//src/test/scala/com/transformer/fuzz:starved_dag_scheduler_fuzz_campaign 570/3600s 16%	-
+2026-11-12T23:24:22Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	campaign:dag_crash	20261112300000	1300	-	green	663	//src/test/scala/com/transformer/fuzz:dag_crash_fuzz_campaign 663/3600s 18%	-
+2026-11-12T23:33:35Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	campaign:frontend	20261112300000	150000	-	green	553	//src/test/scala/com/transformer/fuzz:frontend_fuzz_campaign 553/3600s 15%	-
+2026-11-12T23:38:45Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	default	-	-	-	green	279	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 153/300s 51%	-
+2026-11-12T23:39:13Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	examples	-	-	-	green	28	polymarket 24/1800s 1%	-
+2026-11-12T23:48:33Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	campaign:mode_differential	20261112300000	12000	-	green	540	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_campaign 541/3600s 15%	-
+2026-11-12T23:57:46Z	24f6f8c7fe208baa693dcfd7e04306535bef9a27	clean	campaign:sharded_mode	20261112300000	30000	-	green	553	//src/test/scala/com/transformer/fuzz:sharded_mode_fuzz_campaign 553/3600s 15%	-
+2026-11-13T00:40:44Z	81a709e2feb272a4fb007665acfc3636aadf0b55	clean	campaign:csv	21000000	20000	-	green	352	//src/test/scala/com/transformer/fuzz:csv_fuzz_campaign 353/3600s 10%	-
+2026-11-13T00:48:35Z	516f95382a92053af23242ecb1ce20274e339c8a	clean	campaign:csv	21100000	20000	-	green	108	//src/test/scala/com/transformer/fuzz:csv_fuzz_campaign 108/3600s 3%	-
+2026-11-13T01:55:14Z	88ee51da9fbf534c1669f179cea8f787f7fc8d42	clean	metamorphic	20261113	-	-	red //src/test/scala/com/transformer/read/parquet:parquet_roundtrip_test=FAILED	416	//src/test/scala/com/transformer/slt:slt_test 282/300s 94%	-
+2026-11-13T02:10:17Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	metamorphic	20261113	-	-	green	302	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 134/300s 45%	-
+2026-11-13T02:21:37Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	batch1	-	-	-	green	325	//src/test/scala/com/transformer/slt:slt_test 180/300s 60%	-
+2026-11-13T02:26:56Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	batch2	-	-	-	green	318	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 123/300s 41%	-
+2026-11-13T02:31:51Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	sharded	-	-	-	green	294	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 141/300s 47%	-
+2026-11-13T02:36:51Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	serial	-	-	-	green	299	//src/test/scala/com/transformer/slt:slt_test 192/300s 64%	-
+2026-11-13T02:41:48Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	zone	-	-	-	green	296	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 133/300s 44%	-
+2026-11-13T02:48:38Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	hashzero	-	-	-	red //src/test/scala/com/transformer/sql/exec:exchange_exec_test=FAILED	409	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 145/300s 48%	-
+2026-11-13T02:53:46Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	verify	-	-	-	green	307	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 130/300s 43%	-
+2026-11-13T02:59:12Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	leaks	-	-	-	green	325	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 136/300s 45%	-
+2026-11-13T03:04:45Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	chaos	1	-	-	green	333	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 163/300s 54%	-
+2026-11-13T03:19:49Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	campaign:mode_differential	20261113210000	20000	-	green	903	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_campaign 904/3600s 25%	-
+2026-11-13T03:29:28Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	campaign:sort_parity	20261113210000	120000	-	green	578	//src/test/scala/com/transformer/fuzz:sort_parity_fuzz_campaign 578/3600s 16%	-
+2026-11-13T03:38:03Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	campaign:metamorphic	20261113210000	25000	-	green	514	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_campaign 514/3600s 14%	-
+2026-11-13T03:46:47Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	campaign:sharded_mode	20261113210000	30000	-	green	524	//src/test/scala/com/transformer/fuzz:sharded_mode_fuzz_campaign 524/3600s 15%	-
+2026-11-13T03:57:08Z	8c1db2982f59fd3ce7223657b84579a93eea3d9d	clean	campaign:dag_scheduler	20261113210000	24000	-	green	620	//src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign 620/3600s 17%	-
+2026-11-13T04:08:54Z	13f41bb207531baddd56454490172245ae8fc22f	clean	hashzero	-	-	-	green	369	//src/test/scala/com/transformer/fuzz:eet_fuzz_test 115/300s 38%	-
+2026-11-13T04:14:05Z	13f41bb207531baddd56454490172245ae8fc22f	clean	metamorphic	2112	-	-	green	310	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 132/300s 44%	-
+2026-11-13T04:20:08Z	547739dbf7f3c4b702f4da6b253be0d2c6d2e82d	clean	default	-	-	-	green	292	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 123/300s 41%	-
+2026-11-13T04:20:36Z	547739dbf7f3c4b702f4da6b253be0d2c6d2e82d	clean	examples	-	-	-	green	27	polymarket 23/1800s 1%	-
+2026-11-13T04:55:40Z	ee900ef4f1d2682581564d872eff5acfea9286d8	dirty	default	-	-	-	green	282	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 122/300s 41%	-
+2026-11-13T05:10:46Z	dbdd15916c10db0e69f8d0f42af9f1f66ea41f07	dirty	default	-	-	-	green	290	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 120/300s 40%	-
+2026-11-13T05:19:46Z	8edf30894a6d493f7ef6c528802b346ab30fde03	dirty	default	-	-	-	green	289	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 120/300s 40%	-
+2026-11-13T05:31:56Z	e53e6b23bd17c7232c181f71a9a77bed3b9b6490	dirty	default	-	-	-	red //src/test/scala/com/transformer/sql/plan:semantics_tables_test=FAILED	280	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 118/300s 39%	-
+2026-11-13T05:38:13Z	e53e6b23bd17c7232c181f71a9a77bed3b9b6490	dirty	default	-	-	-	green	303	//src/test/scala/com/transformer/slt:slt_test 114/300s 38%	-
+2026-11-13T05:46:53Z	a2ad0678d06f818aabd755130056656a70fc9c72	dirty	default	-	-	-	green	304	//src/test/scala/com/transformer/slt:slt_test 108/300s 36%	-
+2026-11-13T05:55:12Z	6b090fcff4b2108a5fb75931305d34bafe8b5ca3	dirty	default	-	-	-	green	295	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 121/300s 40%	-
+2026-11-13T06:09:39Z	d663c630107d587aa458f223f187d2486ce2911f	dirty	default	-	-	-	green	295	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 125/300s 42%	-
+2026-11-13T06:19:38Z	c052b87e04cac06272c7983e41f45dba41c5f6ca	dirty	default	-	-	-	green	282	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 121/300s 40%	-
+2026-11-13T06:25:22Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	batch1	-	-	-	green	318	//src/test/scala/com/transformer/slt:slt_test 135/300s 45%	-
+2026-11-13T06:30:28Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	batch2	-	-	-	green	305	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 124/300s 41%	-
+2026-11-13T06:35:43Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	sharded	-	-	-	green	314	//src/test/scala/com/transformer/fuzz:eet_fuzz_test 117/300s 39%	-
+2026-11-13T06:40:52Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	serial	-	-	-	green	308	//src/test/scala/com/transformer/slt:slt_test 127/300s 42%	-
+2026-11-13T06:45:59Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	zone	-	-	-	green	306	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 126/300s 42%	-
+2026-11-13T06:52:16Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	hashzero	-	-	-	green	376	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 128/300s 43%	-
+2026-11-13T06:57:21Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	verify	-	-	-	green	304	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 128/300s 43%	-
+2026-11-13T07:02:43Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	leaks	-	-	-	green	321	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 111/300s 37%	-
+2026-11-13T07:08:27Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	chaos	1	-	-	green	344	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 142/300s 47%	-
+2026-11-13T07:13:38Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	metamorphic	1	-	-	green	310	//src/test/scala/com/transformer/slt:slt_test 121/300s 40%	-
+2026-11-13T07:19:34Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	metamorphic	2424	-	-	red //src/test/scala/com/transformer/sql/exec:sort_memory_test=FAILED	337	//src/test/scala/com/transformer/fuzz:eet_fuzz_test 133/300s 44%	-
+2026-11-13T07:21:46Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	campaign:csv	20261113240000	20000	-	green	131	//src/test/scala/com/transformer/fuzz:csv_fuzz_campaign 131/3600s 4%	-
+2026-11-13T07:30:11Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	campaign:dag_scheduler	20261113240000	20000	-	green	504	//src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign 504/3600s 14%	-
+2026-11-13T07:31:39Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	campaign:frontend	20261113240000	20000	-	green	87	//src/test/scala/com/transformer/fuzz:frontend_fuzz_campaign 87/3600s 2%	-
+2026-11-13T07:31:51Z	de7aeab13c98db6aa3e9355451ccdffdbe63b112	clean	campaign:expr_parity	20261113240000	20000	-	green	12	//src/test/scala/com/transformer/fuzz:expr_parity_fuzz_campaign 12/3600s 0%	-
+2026-11-13T07:37:29Z	c08bbe2d9368e1ed0cb916cdb322f37a53e0637e	clean	metamorphic	2424	-	-	green	297	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 122/300s 41%	-
+2026-11-13T07:42:32Z	c08bbe2d9368e1ed0cb916cdb322f37a53e0637e	clean	default	-	-	-	green	302	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 118/300s 39%	-
+2026-11-13T07:42:57Z	c08bbe2d9368e1ed0cb916cdb322f37a53e0637e	clean	examples	-	-	-	green	24	polymarket 22/1800s 1%	-
+2026-11-13T08:40:06Z	e417f92f16aa53a68d5ae191353f1bea813288aa	dirty	default	-	-	-	green	304	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 120/300s 40%	-
+2026-11-13T08:50:21Z	e417f92f16aa53a68d5ae191353f1bea813288aa	dirty	examples	-	-	-	green	19	polymarket 16/1800s 1%	-
+2026-11-13T08:58:39Z	f21b4a59820f4bc4154611a7aca70230cc25a41c	dirty	default	-	-	-	green	315	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 141/300s 47%	-
+2026-11-13T15:42:40Z	decbd1ed7bf84b79fb1f43b0b867204b754ca539	dirty	campaign:parquet_mutation	23000000	30000	-	red //src/test/scala/com/transformer/fuzz:parquet_mutation_fuzz_campaign=FAILED	10	//src/test/scala/com/transformer/fuzz:parquet_mutation_fuzz_campaign 10/3600s 0%	-
+2026-11-13T15:45:00Z	decbd1ed7bf84b79fb1f43b0b867204b754ca539	dirty	campaign:parquet_mutation	23000000	30000	-	red //src/test/scala/com/transformer/fuzz:parquet_mutation_fuzz_campaign=FAILED	10	//src/test/scala/com/transformer/fuzz:parquet_mutation_fuzz_campaign 10/3600s 0%	-
+2026-11-13T15:45:30Z	decbd1ed7bf84b79fb1f43b0b867204b754ca539	dirty	campaign:parquet_mutation	23000000	30000	-	green	13	//src/test/scala/com/transformer/fuzz:parquet_mutation_fuzz_campaign 13/3600s 0%	-
+2026-11-13T15:47:10Z	decbd1ed7bf84b79fb1f43b0b867204b754ca539	dirty	campaign:parquet_mutation	20261113300000	300000	-	green	87	//src/test/scala/com/transformer/fuzz:parquet_mutation_fuzz_campaign 87/3600s 2%	-
+2026-11-13T15:53:01Z	decbd1ed7bf84b79fb1f43b0b867204b754ca539	dirty	default	-	-	-	green	303	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 124/300s 41%	-
+2026-11-13T16:05:57Z	7b8a488b5311fd7aa6e0425df0ac8b430d2136f9	dirty	default	-	-	-	green	348	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 152/300s 51%	-
+2026-11-13T16:12:39Z	57dbe80445ab726ff89ca74e1798092c7542bcd2	dirty	default	-	-	-	green	333	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 148/300s 49%	-
+2026-11-13T16:20:27Z	d498b607b08560e45af739ca72eafd324c1cf4ef	dirty	default	-	-	-	green	323	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 136/300s 45%	-
+2026-11-13T16:26:40Z	ed9b96b62aa6c6b553e6f5b136d76ae90e76a1ac	dirty	batch1	-	-	-	green	356	//src/test/scala/com/transformer/slt:slt_test 159/300s 53%	-
+2026-11-13T16:32:30Z	ed9b96b62aa6c6b553e6f5b136d76ae90e76a1ac	dirty	batch2	-	-	-	green	348	//src/test/scala/com/transformer/slt:slt_test 130/300s 43%	-
+2026-11-13T16:37:50Z	ed9b96b62aa6c6b553e6f5b136d76ae90e76a1ac	dirty	sharded	-	-	-	green	319	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 145/300s 48%	-
+2026-11-13T16:43:09Z	ed9b96b62aa6c6b553e6f5b136d76ae90e76a1ac	dirty	serial	-	-	-	green	318	//src/test/scala/com/transformer/slt:slt_test 166/300s 55%	-
+2026-11-13T16:48:19Z	ed9b96b62aa6c6b553e6f5b136d76ae90e76a1ac	dirty	zone	-	-	-	green	310	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 136/300s 45%	-
+2026-11-13T16:55:04Z	ed9b96b62aa6c6b553e6f5b136d76ae90e76a1ac	dirty	hashzero	-	-	-	green	404	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 124/300s 41%	-
+2026-11-13T17:00:13Z	ed9b96b62aa6c6b553e6f5b136d76ae90e76a1ac	dirty	verify	-	-	-	green	307	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 126/300s 42%	-
+2026-11-13T17:05:35Z	ed9b96b62aa6c6b553e6f5b136d76ae90e76a1ac	dirty	leaks	-	-	-	red //src/test/scala/com/transformer/fuzz:parquet_mutation_fuzz_test=FAILED	321	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 149/300s 50%	-
+2026-11-13T17:12:03Z	ed9b96b62aa6c6b553e6f5b136d76ae90e76a1ac	dirty	chaos	1	-	-	green	387	//src/test/scala/com/transformer/slt:slt_test 163/300s 54%	-
+2026-11-13T17:17:06Z	ed9b96b62aa6c6b553e6f5b136d76ae90e76a1ac	dirty	metamorphic	1	-	-	green	303	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 120/300s 40%	-
+2026-11-13T17:23:32Z	ed9b96b62aa6c6b553e6f5b136d76ae90e76a1ac	dirty	default	-	-	-	green	303	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 116/300s 39%	-
+2026-11-13T17:28:55Z	ed9b96b62aa6c6b553e6f5b136d76ae90e76a1ac	dirty	leaks	-	-	-	green	323	//src/test/scala/com/transformer/slt:slt_test 118/300s 39%	-
+2026-11-13T17:34:18Z	734f8f782db1bda79bf8cfc366e31e3ed682eb90	dirty	metamorphic	2323	-	-	green	303	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 132/300s 44%	-
+2026-11-13T17:38:30Z	734f8f782db1bda79bf8cfc366e31e3ed682eb90	dirty	campaign:parquet_mutation	20261113230000	900000	-	green	250	//src/test/scala/com/transformer/fuzz:parquet_mutation_fuzz_campaign 250/3600s 7%	-
+2026-11-13T17:48:43Z	734f8f782db1bda79bf8cfc366e31e3ed682eb90	dirty	campaign:parquet	20261113230000	15000	-	green	612	//src/test/scala/com/transformer/fuzz:parquet_fuzz_campaign 613/3600s 17%	-
+2026-11-13T17:58:05Z	734f8f782db1bda79bf8cfc366e31e3ed682eb90	dirty	campaign:parquet_pushdown	20261113230000	20000	-	green	561	//src/test/scala/com/transformer/fuzz:parquet_pushdown_fuzz_campaign 561/3600s 16%	-
+2026-11-13T18:08:33Z	734f8f782db1bda79bf8cfc366e31e3ed682eb90	dirty	campaign:dag_scheduler	20261113230000	24000	-	green	628	//src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign 628/3600s 17%	-
+2026-11-13T18:09:05Z	734f8f782db1bda79bf8cfc366e31e3ed682eb90	dirty	examples	-	-	-	green	23	polymarket 22/1800s 1%	-
+2026-11-13T18:57:20Z	d5539ce9ac00bce39228e195ca3703fb9bbf3cb2	dirty	default	-	-	-	green	301	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 136/300s 45%	-
+2026-11-13T19:04:04Z	15b7d41dde95f2355a19b1092bed237aef846e14	dirty	default	-	-	-	green	306	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 127/300s 42%	-
+2026-11-13T19:09:28Z	15b7d41dde95f2355a19b1092bed237aef846e14	dirty	default	-	-	-	green	313	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 134/300s 45%	-
+2026-11-13T19:15:20Z	f8382e4a971950c7615b467b9caa0c0bb8663ad3	dirty	default	-	-	-	green	322	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 142/300s 47%	-
+2026-11-13T19:22:17Z	d9d23e64ba6ef7f6c6f3d898d19ce4982b6ed01e	dirty	default	-	-	-	red //src/test/scala/com/transformer/read/parquet:parquet_roundtrip_test=FAILED	304	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 124/300s 41%	-
+2026-11-13T19:28:25Z	d9d23e64ba6ef7f6c6f3d898d19ce4982b6ed01e	dirty	default	-	-	-	green	302	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 132/300s 44%	-
+2026-11-13T19:45:48Z	48d74360518156425dadd39ae85bf004e33f8aa8	dirty	campaign:parquet_writer	25000000	3000	-	green	117	//src/test/scala/com/transformer/fuzz:parquet_writer_fuzz_campaign 118/3600s 3%	-
+2026-11-13T19:52:45Z	48d74360518156425dadd39ae85bf004e33f8aa8	dirty	default	-	-	-	green	349	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 138/300s 46%	-
+2026-11-13T20:00:19Z	8bfb04ec8f8fecb4dc4abb0018d6b2f0484436b3	dirty	default	-	-	-	green	352	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 149/300s 50%	-
+2026-11-13T20:13:20Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	clean	batch1	-	-	-	green	381	//src/test/scala/com/transformer/slt:slt_test 158/300s 53%	-
+2026-11-13T20:19:33Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	batch2	-	-	-	green	373	//src/test/scala/com/transformer/slt:slt_test 150/300s 50%	-
+2026-11-13T20:25:27Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	sharded	-	-	-	green	352	//src/test/scala/com/transformer/slt:slt_test 137/300s 46%	-
+2026-11-13T20:31:21Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	serial	-	-	-	green	353	//src/test/scala/com/transformer/slt:slt_test 165/300s 55%	-
+2026-11-13T20:37:32Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	zone	-	-	-	green	371	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 168/300s 56%	-
+2026-11-13T20:44:35Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	hashzero	-	-	-	green	422	//src/test/scala/com/transformer/slt:slt_test 125/300s 42%	-
+2026-11-13T20:50:07Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	verify	-	-	-	green	331	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 138/300s 46%	-
+2026-11-13T20:55:37Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	leaks	-	-	-	green	329	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 120/300s 40%	-
+2026-11-13T21:01:28Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	chaos	1	-	-	green	351	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 161/300s 54%	-
+2026-11-13T21:06:46Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	metamorphic	1	-	-	green	316	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 123/300s 41%	-
+2026-11-13T21:12:36Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	metamorphic	2525	-	-	green	335	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 139/300s 46%	-
+2026-11-13T21:22:18Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	campaign:parquet_writer	20261113250000	15000	-	green	581	//src/test/scala/com/transformer/fuzz:parquet_writer_fuzz_campaign 581/3600s 16%	-
+2026-11-13T21:31:31Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	campaign:parquet_pushdown	20261113250000	20000	-	green	552	//src/test/scala/com/transformer/fuzz:parquet_pushdown_fuzz_campaign 552/3600s 15%	-
+2026-11-13T21:41:42Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	campaign:parquet	20261113250000	15000	-	green	610	//src/test/scala/com/transformer/fuzz:parquet_fuzz_campaign 611/3600s 17%	-
+2026-11-13T21:45:55Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	campaign:parquet_mutation	20261113250000	900000	-	green	252	//src/test/scala/com/transformer/fuzz:parquet_mutation_fuzz_campaign 252/3600s 7%	-
+2026-11-13T21:56:40Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	campaign:mode_differential	20261113250000	12000	-	green	644	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_campaign 645/3600s 18%	-
+2026-11-13T22:07:31Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	campaign:sort_parity	20261113250000	120000	-	green	650	//src/test/scala/com/transformer/fuzz:sort_parity_fuzz_campaign 651/3600s 18%	-
+2026-11-13T22:18:16Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	campaign:dag_scheduler	20261113250000	24000	-	green	644	//src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign 645/3600s 18%	-
+2026-11-13T22:25:02Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	default	-	-	-	green	394	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 171/300s 57%	-
+2026-11-13T22:25:29Z	8dcf968c5d4dd1eb4927015e0153ab11c4a3d9fe	dirty	examples	-	-	-	green	27	polymarket 25/1800s 1%	-
+2026-11-13T22:42:05Z	f480a85789b65b9645e7b7452005be1e1de1301a	dirty	default	-	-	-	green	305	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 123/300s 41%	-
+2026-11-13T22:53:08Z	045267af448d57a14f44df75e36a9a71a9e162a8	dirty	default	-	-	-	green	312	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 119/300s 40%	-
+2026-11-13T23:07:02Z	d8cf83d8dc1b5ea37d21e18524781fdd0b9116ac	dirty	scramble	-	-	-	red //src/test/scala/com/transformer/sql/exec:metrics_plan_wrap_test=FAILED //src/test/scala/com/transformer/sql/exec:verify_test=FAILED	357	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 133/300s 44%	-
+2026-11-13T23:21:20Z	d8cf83d8dc1b5ea37d21e18524781fdd0b9116ac	dirty	default	-	-	-	green	364	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 134/300s 45%	-
+2026-11-13T23:27:25Z	d8cf83d8dc1b5ea37d21e18524781fdd0b9116ac	dirty	scramble	-	-	-	green	364	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 142/300s 47%	-
+2026-11-13T23:37:23Z	2f9ed1dd8cdee7725b50f5cdabaea9ace388c5fe	dirty	default	-	-	-	red //src/test/scala/com/transformer/fuzz:forced_plan_fuzz_test=FAILED //src/test/scala/com/transformer/fuzz:names_fuzz_test=FAILED //src/test/scala/com/transformer/fuzz:vector_forms_fuzz_test=FAILED //src/test/scala/com/transformer/slt:slt_test=FAILED	357	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 134/300s 45%	-
+2026-11-13T23:53:26Z	2f9ed1dd8cdee7725b50f5cdabaea9ace388c5fe	dirty	default	-	-	-	green	341	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 137/300s 46%	-
+2026-11-14T00:01:28Z	0cfc603675066164220b32b1910915bff357d679	dirty	default	-	-	-	green	368	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 129/300s 43%	-
+2026-11-14T00:15:51Z	4d95185d57a55485732b6bb83d3900c85d59276f	dirty	default	-	-	-	red //src/test/scala/com/transformer/fuzz:frontend_fuzz_test=FAILED //src/test/scala/com/transformer/fuzz:vector_forms_fuzz_test=FAILED	459	//src/test/scala/com/transformer/fuzz:vector_forms_fuzz_test 154/300s 51%	-
+2026-11-14T00:18:46Z	4d95185d57a55485732b6bb83d3900c85d59276f	dirty	campaign:vector_forms	27000000	1000	-	green	38	//src/test/scala/com/transformer/fuzz:vector_forms_fuzz_campaign 38/3600s 1%	-
+2026-11-14T00:26:31Z	4d95185d57a55485732b6bb83d3900c85d59276f	dirty	default	-	-	-	green	446	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 154/300s 51%	-
+2026-11-14T00:34:32Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	batch1	-	-	-	green	447	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 192/300s 64%	-
+2026-11-14T00:42:21Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	batch2	-	-	-	green	468	//src/test/scala/com/transformer/slt:slt_test 188/300s 63%	-
+2026-11-14T00:49:53Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	sharded	-	-	-	green	451	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 179/300s 60%	-
+2026-11-14T00:56:40Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	serial	-	-	-	green	406	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 120/300s 40%	-
+2026-11-14T01:02:54Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	zone	-	-	-	green	373	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 128/300s 43%	-
+2026-11-14T01:13:03Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	hashzero	-	-	-	green	608	//src/test/scala/com/transformer/sql/exec:spill_stress_test 593/900s 66%	-
+2026-11-14T01:19:34Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	verify	-	-	-	green	390	//src/test/scala/com/transformer/slt:slt_test 115/300s 38%	-
+2026-11-14T01:25:47Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	leaks	-	-	-	green	372	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 138/300s 46%	-
+2026-11-14T01:32:39Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	chaos	1	-	-	green	411	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 166/300s 55%	-
+2026-11-14T01:38:52Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	metamorphic	1	-	-	green	373	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 129/300s 43%	-
+2026-11-14T01:45:14Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	scramble	-	-	-	green	381	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 148/300s 49%	-
+2026-11-14T01:51:39Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	metamorphic	2727	-	-	green	375	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 155/300s 52%	-
+2026-11-14T02:01:30Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	campaign:vector_forms	20261113270000	15000	-	green	540	//src/test/scala/com/transformer/fuzz:vector_forms_fuzz_campaign 540/3600s 15%	-
+2026-11-14T02:11:50Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	campaign:mode_differential	20261113270000	12000	-	green	620	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_campaign 620/3600s 17%	-
+2026-11-14T02:21:17Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	campaign:metamorphic	20261113270000	25000	-	green	566	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_campaign 566/3600s 16%	-
+2026-11-14T02:25:09Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	clean	campaign:expr_parity	20261113270000	900000	-	red //src/test/scala/com/transformer/fuzz:expr_parity_fuzz_campaign=FAILED	231	//src/test/scala/com/transformer/fuzz:expr_parity_fuzz_campaign 232/3600s 6%	-
+2026-11-14T02:30:03Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	dirty	campaign:plan_roundtrip	20261113270000	30000	-	red //src/test/scala/com/transformer/fuzz:plan_roundtrip_fuzz_campaign=FAILED	290	//src/test/scala/com/transformer/fuzz:plan_roundtrip_fuzz_campaign 290/3600s 8%	-
+2026-11-14T02:41:00Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	dirty	campaign:eet	20261113270000	15000	-	green	652	//src/test/scala/com/transformer/fuzz:eet_fuzz_campaign 653/3600s 18%	-
+2026-11-14T02:49:54Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	dirty	campaign:frontend	20261113270000	150000	-	green	533	//src/test/scala/com/transformer/fuzz:frontend_fuzz_campaign 533/3600s 15%	-
+2026-11-14T03:00:09Z	52ffa0eb26049c428ae2d3bc09569c7ee77dbe6b	dirty	default	-	-	-	green	537	//src/test/scala/com/transformer/slt:slt_test 226/300s 75%	-
+2026-11-14T03:12:37Z	2b2df03bc4483ac0b8849b5e28fb9f9511ed12eb	dirty	default	-	-	-	green	468	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 166/300s 55%	-
+2026-11-14T03:23:35Z	c220a65519f160cc72a875a7fed6a6f8b05bee9f	dirty	default	-	-	-	green	591	//src/test/scala/com/transformer/slt:slt_test 237/300s 79%	-
+2026-11-14T03:32:33Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	campaign:expr_parity	20261114500000	900000	-	green	459	//src/test/scala/com/transformer/fuzz:expr_parity_fuzz_campaign 459/3600s 13%	-
+2026-11-14T03:41:28Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	campaign:plan_roundtrip	20261114500000	30000	-	green	535	//src/test/scala/com/transformer/fuzz:plan_roundtrip_fuzz_campaign 535/3600s 15%	-
+2026-11-14T03:51:02Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	campaign:eet	20261114500000	15000	-	green	573	//src/test/scala/com/transformer/fuzz:eet_fuzz_campaign 573/3600s 16%	-
+2026-11-14T04:03:13Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	campaign:mode_differential	20261114500000	12000	-	green	730	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_campaign 730/3600s 20%	-
+2026-11-14T04:11:14Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	campaign:vector_forms	20261114500000	15000	-	green	480	//src/test/scala/com/transformer/fuzz:vector_forms_fuzz_campaign 480/3600s 13%	-
+2026-11-14T04:19:59Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	campaign:frontend	20261114500000	150000	-	green	525	//src/test/scala/com/transformer/fuzz:frontend_fuzz_campaign 525/3600s 15%	-
+2026-11-14T04:29:52Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	campaign:metamorphic	20261114500000	25000	-	green	592	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_campaign 592/3600s 16%	-
+2026-11-14T04:38:45Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	batch1	-	-	-	green	516	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 203/300s 68%	-
+2026-11-14T04:46:06Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	batch2	-	-	-	green	440	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 162/300s 54%	-
+2026-11-14T04:53:09Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	sharded	-	-	-	green	422	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 155/300s 52%	-
+2026-11-14T05:00:25Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	serial	-	-	-	green	435	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 146/300s 49%	-
+2026-11-14T05:07:23Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	zone	-	-	-	green	417	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 141/300s 47%	-
+2026-11-14T05:18:27Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	hashzero	-	-	-	green	663	//src/test/scala/com/transformer/sql/exec:spill_stress_test 585/900s 65%	-
+2026-11-14T05:24:34Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	verify	-	-	-	green	366	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 111/300s 37%	-
+2026-11-14T05:30:36Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	leaks	-	-	-	green	361	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 127/300s 42%	-
+2026-11-14T05:37:11Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	chaos	1	-	-	green	394	//src/test/scala/com/transformer/slt:slt_test 141/300s 47%	-
+2026-11-14T05:43:28Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	metamorphic	1	-	-	green	376	//src/test/scala/com/transformer/fuzz:eet_fuzz_test 138/300s 46%	-
+2026-11-14T05:49:56Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	scramble	-	-	-	green	386	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 128/300s 43%	-
+2026-11-14T05:56:23Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	clean	metamorphic	271114	-	-	green	386	//src/test/scala/com/transformer/slt:slt_test 130/300s 43%	-
+2026-11-14T06:04:20Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	dirty	default	-	-	-	green	367	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 146/300s 49%	-
+2026-11-14T06:04:48Z	b84e678d894f30ffb3264f1dbe0ec427512dd992	dirty	examples	-	-	-	green	27	polymarket 25/1800s 1%	-
+2026-11-14T06:55:00Z	d4c3221adbfd644ede5538178bbf84bfd5867a01	dirty	default	-	-	-	green	362	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 124/300s 41%	-
+2026-11-14T07:08:33Z	85fb9698332325fe38e218fc9d49c100b99823ed	dirty	default	-	-	-	green	367	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 177/300s 59%	-
+2026-11-14T07:20:12Z	32f39715f7c7a74091bf6813464b5b041afc5813	dirty	default	-	-	-	green	393	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 138/300s 46%	-
+2026-11-14T07:29:29Z	9e5e122101d9498418702b0aa5d9985c45f2b615	dirty	default	-	-	-	green	398	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 139/300s 46%	-
+2026-11-14T07:37:16Z	ef832c9df240cae2ae4be183ffaf677fbf5ea261	dirty	campaign:metamorphic	29000000	1000	-	green	33	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_campaign 33/3600s 1%	-
+2026-11-14T07:37:51Z	ef832c9df240cae2ae4be183ffaf677fbf5ea261	dirty	campaign:sharded_mode	29000000	1000	-	green	34	//src/test/scala/com/transformer/fuzz:sharded_mode_fuzz_campaign 34/3600s 1%	-
+2026-11-14T07:38:56Z	ef832c9df240cae2ae4be183ffaf677fbf5ea261	dirty	campaign:metamorphic	29000000	1000	-	green	32	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_campaign 32/3600s 1%	-
+2026-11-14T07:39:25Z	ef832c9df240cae2ae4be183ffaf677fbf5ea261	dirty	campaign:sharded_mode	29000000	1000	-	green	29	//src/test/scala/com/transformer/fuzz:sharded_mode_fuzz_campaign 29/3600s 1%	-
+2026-11-14T07:46:52Z	ef832c9df240cae2ae4be183ffaf677fbf5ea261	dirty	default	-	-	-	green	420	//src/test/scala/com/transformer/fuzz:eet_fuzz_test 121/300s 40%	-
+2026-11-14T07:58:59Z	127eaa4439f0b6fe5588728ba28e5f6e96f9b0f0	dirty	default	-	-	-	green	404	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 130/300s 43%	-
+2026-11-14T08:12:18Z	318f23ad013912192a968be2962208924ec426b3	dirty	default	-	-	-	green	441	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 136/300s 45%	-
+2026-11-14T08:35:55Z	b7025790b08f4cc6f5bb19b05efa46151aceae63	clean	default	-	-	-	green	447	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 137/300s 46%	-
+2026-11-14T08:44:08Z	df7406d06f7b0051be73919b5bf73c44df02aa85	clean	default	-	-	-	green	455	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 156/300s 52%	-
+2026-11-14T08:56:40Z	df7406d06f7b0051be73919b5bf73c44df02aa85	clean	campaign:metamorphic	20261114290000	20000	-	green	749	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_campaign 750/3600s 21%	-
+2026-11-14T09:04:11Z	df7406d06f7b0051be73919b5bf73c44df02aa85	clean	campaign:sharded_mode	20261114290000	20000	-	green	451	//src/test/scala/com/transformer/fuzz:sharded_mode_fuzz_campaign 451/3600s 13%	-
+2026-11-14T09:15:21Z	df7406d06f7b0051be73919b5bf73c44df02aa85	clean	campaign:mode_differential	20261114290000	12000	-	green	668	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_campaign 669/3600s 19%	-
+2026-11-14T09:23:15Z	df7406d06f7b0051be73919b5bf73c44df02aa85	clean	batch1	-	-	-	green	473	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 143/300s 48%	-
+2026-11-14T09:30:57Z	df7406d06f7b0051be73919b5bf73c44df02aa85	clean	batch2	-	-	-	green	461	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 147/300s 49%	-
+2026-11-14T09:38:20Z	df7406d06f7b0051be73919b5bf73c44df02aa85	clean	sharded	-	-	-	red //src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test=FAILED	442	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 153/300s 51%	-
+2026-11-14T09:45:52Z	df7406d06f7b0051be73919b5bf73c44df02aa85	clean	serial	-	-	-	green	451	//src/test/scala/com/transformer/slt:slt_test 173/300s 58%	-
+2026-11-14T09:52:20Z	ac8b2df4695aaa70de0047145d4a6578c923c4f0	clean	zone	-	-	-	red //src/test/scala/com/transformer/fuzz:metamorphic_fuzz_campaign=FAILED_TO_BUILD //src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test=FAILED_TO_BUILD	387	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 143/300s 48%	-
+2026-11-14T10:00:58Z	ac8b2df4695aaa70de0047145d4a6578c923c4f0	clean	hashzero	-	-	-	red //src/test/scala/com/transformer/fuzz:metamorphic_fuzz_campaign=FAILED_TO_BUILD	516	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 136/300s 45%	-
+2026-11-14T10:08:18Z	e60f2c3888c1c8008a99fd6b65e486ea8fa958c9	clean	verify	-	-	-	green	438	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 142/300s 47%	-
+2026-11-14T10:16:00Z	e60f2c3888c1c8008a99fd6b65e486ea8fa958c9	clean	leaks	-	-	-	green	460	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 168/300s 56%	-
+2026-11-14T10:24:08Z	e60f2c3888c1c8008a99fd6b65e486ea8fa958c9	clean	chaos	1	-	-	green	487	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 238/300s 79%	-
+2026-11-14T10:31:24Z	e60f2c3888c1c8008a99fd6b65e486ea8fa958c9	clean	metamorphic	1	-	-	green	435	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 136/300s 45%	-
+2026-11-14T10:38:48Z	e60f2c3888c1c8008a99fd6b65e486ea8fa958c9	clean	scramble	-	-	-	green	443	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 142/300s 47%	-
+2026-11-14T10:46:04Z	e60f2c3888c1c8008a99fd6b65e486ea8fa958c9	clean	metamorphic	291114	-	-	green	435	//src/test/scala/com/transformer/fuzz:metamorphic_fuzz_test 142/300s 47%	-
+2026-11-14T11:54:34Z	e60f2c3888c1c8008a99fd6b65e486ea8fa958c9	clean	examples	-	-	-	green	26	polymarket 24/1800s 1%	-
+2026-11-14T11:54:59Z	e60f2c3888c1c8008a99fd6b65e486ea8fa958c9	clean	examples	-	-	-	green	23	polymarket 21/1800s 1%	-
+2026-11-14T12:26:24Z	a7605cf322ae7d3248760e33a46a1d43b76fe3ab	clean	default	-	-	-	green	447	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 127/300s 42%	-
+2026-11-14T12:34:24Z	a7605cf322ae7d3248760e33a46a1d43b76fe3ab	clean	sharded	-	-	-	green	477	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 129/300s 43%	-
+2026-11-14T12:41:56Z	a7605cf322ae7d3248760e33a46a1d43b76fe3ab	clean	zone	-	-	-	green	451	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 142/300s 47%	-
+2026-11-14T12:51:06Z	a7605cf322ae7d3248760e33a46a1d43b76fe3ab	clean	hashzero	-	-	-	green	548	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 144/300s 48%	-
+2026-11-14T12:59:15Z	a7605cf322ae7d3248760e33a46a1d43b76fe3ab	clean	chaos	1	-	-	green	488	//src/test/scala/com/transformer/slt:slt_test 180/300s 60%	-
+2026-11-14T13:07:47Z	a7605cf322ae7d3248760e33a46a1d43b76fe3ab	clean	batch1	-	-	-	green	512	//src/test/scala/com/transformer/slt:slt_test 157/300s 52%	-
+2026-11-14T13:15:24Z	a7605cf322ae7d3248760e33a46a1d43b76fe3ab	clean	leaks	-	-	-	green	455	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 137/300s 46%	-
+2026-11-14T13:23:01Z	a7605cf322ae7d3248760e33a46a1d43b76fe3ab	clean	serial	-	-	-	green	456	//src/test/scala/com/transformer/slt:slt_test 179/300s 60%	-
+2026-11-14T13:52:36Z	2d316e8f837151dabe771a5972c4686584f867b7	clean	default	-	-	-	green	445	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 143/300s 48%	-
+2026-11-14T14:04:16Z	421d3d86ec41a6b5a06bdf5d82186661d6ada538	clean	default	-	-	-	green	443	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 151/300s 50%	-
+2026-11-14T14:16:13Z	4a8034ea85c62987c593a630f4107a3b822a3ccd	dirty	default	-	-	-	green	447	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 139/300s 46%	-
+2026-11-14T14:48:45Z	0a68b09c1ad645139fd03ec18b5890ad29ea90b0	clean	default	-	-	-	green	547	//src/test/scala/com/transformer/slt:slt_test 148/300s 49%	-
+2026-11-14T14:58:54Z	95c2033a63527cae1b2969f6e9f41f4079af1a74	clean	default	-	-	-	green	571	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 168/300s 56%	-
+2026-11-14T15:08:54Z	5df4f9934a03e2554a327ba683def0c4c975e025	clean	default	-	-	-	green	540	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 157/300s 52%	-
+2026-11-14T15:21:08Z	270157fb734628e0270374a568bd2a43d46e7561	clean	default	-	-	-	green	573	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 149/300s 50%	-
+2026-11-14T15:30:16Z	a9e923505617d809200a6a071383b5de2ab8921d	clean	default	-	-	-	green	487	//src/test/scala/com/transformer/fuzz:eet_fuzz_test 142/300s 47%	-
+2026-11-14T15:38:38Z	9818efefd666177bd7d6eea59f239ee1761f8cdd	clean	default	-	-	-	green	453	//src/test/scala/com/transformer/slt:slt_test 131/300s 44%	-
+2026-11-14T15:56:02Z	19fd7fb96b69e7180b18714921159be2d5c73fb3	clean	default	-	-	-	green	443	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 140/300s 47%	-
+2026-11-14T16:08:36Z	9cde7d484db822d62323f3934f164c955c44576a	clean	default	-	-	-	green	519	//src/test/scala/com/transformer/slt:slt_test 158/300s 53%	-
+2026-11-14T16:19:22Z	0c5f00e39c89bbea62a2b8f39e7ab20b77f817a3	clean	default	-	-	-	green	613	//src/test/scala/com/transformer/fuzz:eet_fuzz_test 164/300s 55%	-
+2026-11-14T16:36:00Z	859017547fcdf5b0694fc085678c46b557bf6fdc	clean	default	-	-	-	green	596	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 186/300s 62%	-
+2026-11-14T16:47:06Z	5071ee1620e8752170eb2d588f16a9882c707832	clean	batch1	-	-	-	green	649	//src/test/scala/com/transformer/slt:slt_test 185/300s 62%	-
+2026-11-14T16:56:04Z	5071ee1620e8752170eb2d588f16a9882c707832	clean	batch2	-	-	-	green	537	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 140/300s 47%	-
+2026-11-14T17:06:14Z	5071ee1620e8752170eb2d588f16a9882c707832	clean	sharded	-	-	-	green	609	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 149/300s 50%	-
+2026-11-14T17:16:15Z	5071ee1620e8752170eb2d588f16a9882c707832	clean	serial	-	-	-	green	600	//src/test/scala/com/transformer/slt:slt_test 227/300s 76%	-
+2026-11-14T17:25:15Z	5071ee1620e8752170eb2d588f16a9882c707832	clean	zone	-	-	-	green	539	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 151/300s 50%	-
+2026-11-14T17:34:18Z	5071ee1620e8752170eb2d588f16a9882c707832	clean	hashzero	-	-	-	green	542	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 128/300s 43%	-
+2026-11-14T17:42:21Z	5071ee1620e8752170eb2d588f16a9882c707832	clean	verify	-	-	-	green	482	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 138/300s 46%	-
+2026-11-14T17:50:14Z	5071ee1620e8752170eb2d588f16a9882c707832	clean	leaks	-	-	-	green	472	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 131/300s 44%	-
+2026-11-14T17:59:04Z	5071ee1620e8752170eb2d588f16a9882c707832	clean	chaos	1	-	-	green	529	//src/test/scala/com/transformer/slt:slt_test 180/300s 60%	-
+2026-11-14T18:06:57Z	5071ee1620e8752170eb2d588f16a9882c707832	clean	metamorphic	1	-	-	green	471	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 141/300s 47%	-
+2026-11-14T18:15:02Z	5071ee1620e8752170eb2d588f16a9882c707832	clean	scramble	-	-	-	green	484	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 133/300s 44%	-
+2026-11-14T18:23:19Z	5071ee1620e8752170eb2d588f16a9882c707832	clean	metamorphic	2611140	-	-	green	480	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 132/300s 44%	-
+2026-11-14T18:27:28Z	5071ee1620e8752170eb2d588f16a9882c707832	clean	campaign:io_fault_loop	26111400	2500	-	red //src/test/scala/com/transformer/fuzz:io_fault_loop_fuzz_campaign=FAILED	248	//src/test/scala/com/transformer/fuzz:io_fault_loop_fuzz_campaign 249/3600s 7%	-
+2026-11-14T18:30:25Z	5071ee1620e8752170eb2d588f16a9882c707832	dirty	campaign:dag_scheduler	26111400	6000	-	green	173	//src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign 173/3600s 5%	-
+2026-11-14T18:33:03Z	5071ee1620e8752170eb2d588f16a9882c707832	dirty	campaign:starved_dag_scheduler	26111400	6000	-	green	157	//src/test/scala/com/transformer/fuzz:starved_dag_scheduler_fuzz_campaign 157/3600s 4%	-
+2026-11-14T18:35:57Z	5071ee1620e8752170eb2d588f16a9882c707832	dirty	campaign:sharded_dag_scheduler	26111400	6000	-	green	173	//src/test/scala/com/transformer/fuzz:sharded_dag_scheduler_fuzz_campaign 173/3600s 5%	-
+2026-11-14T18:38:37Z	5071ee1620e8752170eb2d588f16a9882c707832	dirty	campaign:dag_crash	26111400	300	-	green	159	//src/test/scala/com/transformer/fuzz:dag_crash_fuzz_campaign 159/3600s 4%	-
+2026-11-14T18:41:56Z	5071ee1620e8752170eb2d588f16a9882c707832	dirty	campaign:csv	26111400	30000	-	green	198	//src/test/scala/com/transformer/fuzz:csv_fuzz_campaign 198/3600s 6%	-
+2026-11-14T18:44:09Z	5071ee1620e8752170eb2d588f16a9882c707832	dirty	campaign:parquet_writer	26111400	3000	-	green	132	//src/test/scala/com/transformer/fuzz:parquet_writer_fuzz_campaign 132/3600s 4%	-
+2026-11-14T18:46:12Z	5071ee1620e8752170eb2d588f16a9882c707832	dirty	campaign:parquet	26111400	3000	-	green	122	//src/test/scala/com/transformer/fuzz:parquet_fuzz_campaign 122/3600s 3%	-
+2026-11-14T18:50:46Z	cf6028b23053cabea36e71b48f595225de890381	clean	campaign:io_fault_loop	26111410	2500	-	red //src/test/scala/com/transformer/fuzz:io_fault_loop_fuzz_campaign=FAILED	233	//src/test/scala/com/transformer/fuzz:io_fault_loop_fuzz_campaign 233/3600s 6%	-
+2026-11-14T19:24:23Z	0842ea700cc05a40dc198f69c9c4286c2675d576	clean	default	-	-	-	red //src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_test=FAILED	473	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 138/300s 46%	-
+2026-11-14T19:33:48Z	0842ea700cc05a40dc198f69c9c4286c2675d576	clean	default	-	-	-	green	476	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 143/300s 48%	-
+2026-11-14T19:36:37Z	0842ea700cc05a40dc198f69c9c4286c2675d576	clean	campaign:parquet_writer	26111450	3000	-	green	136	//src/test/scala/com/transformer/fuzz:parquet_writer_fuzz_campaign 136/3600s 4%	-
+2026-11-14T19:52:35Z	0842ea700cc05a40dc198f69c9c4286c2675d576	clean	campaign:io_fault_loop	26111450	2500	-	green	952	//src/test/scala/com/transformer/fuzz:io_fault_loop_fuzz_campaign 952/3600s 26%	-
+2026-11-14T20:19:58Z	958a273d8114ab84838d77a07cb44ae44454cc79	clean	default	-	-	-	green	482	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 151/300s 50%	-
+2026-11-14T20:29:47Z	e18b12691ab9d7c32d6fd676b31948d72077a49d	clean	default	-	-	-	green	480	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 138/300s 46%	-
+2026-11-14T21:16:28Z	63545a6a39298b55c0fc46b8850d4d3ee4aa9864	clean	default	-	-	-	green	479	//src/test/scala/com/transformer/slt:slt_test 114/300s 38%	-
+2026-11-14T21:47:21Z	fe7f01bc239a70c054bb71f5a9358500e17a7dfb	clean	default	-	-	-	green	527	//src/test/scala/com/transformer/slt:slt_test 144/300s 48%	-
+2026-11-14T22:07:55Z	ac9239ff43d32e22ed74698f78d153428bf4b1b2	clean	default	-	-	-	red //src/test/scala/com/transformer/bytecode:bytecode_rules_test=FAILED	506	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 155/300s 52%	-
+2026-11-14T22:16:29Z	03a1639ae4fc392b32ba4f8a8cd90f3e11a3f923	clean	default	-	-	-	green	472	//src/test/scala/com/transformer/fuzz:eet_fuzz_test 119/300s 40%	-
+2026-11-14T22:25:29Z	81e1b1a5d7c6d4b63416fec5028dd760a218514f	clean	default	-	-	-	green	474	//src/test/scala/com/transformer/slt:slt_test 117/300s 39%	-
+2026-11-14T22:45:11Z	f801853cbec2a16b00736f1b490912a8de38fc15	clean	default	-	-	-	green	485	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 120/300s 40%	-
+2026-11-14T23:01:41Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	default	-	-	-	green	475	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 131/300s 44%	-
+2026-11-14T23:19:37Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	batch1	-	-	-	green	545	//src/test/scala/com/transformer/slt:slt_test 155/300s 52%	-
+2026-11-14T23:28:06Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	batch2	-	-	-	green	508	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 150/300s 50%	-
+2026-11-14T23:36:17Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	sharded	-	-	-	green	490	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 143/300s 48%	-
+2026-11-14T23:44:29Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	serial	-	-	-	green	492	//src/test/scala/com/transformer/slt:slt_test 180/300s 60%	-
+2026-11-14T23:52:32Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	zone	-	-	-	green	482	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 142/300s 47%	-
+2026-11-15T00:02:09Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	hashzero	-	-	-	green	575	//src/test/scala/com/transformer/sql/exec:spill_stress_test 381/900s 42%	-
+2026-11-15T00:10:34Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	verify	-	-	-	green	505	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 131/300s 44%	-
+2026-11-15T00:18:41Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	leaks	-	-	-	green	485	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 136/300s 45%	-
+2026-11-15T00:27:48Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	chaos	1	-	-	green	546	//src/test/scala/com/transformer/slt:slt_test 196/300s 65%	-
+2026-11-15T00:35:48Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	metamorphic	1	-	-	green	480	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 130/300s 43%	-
+2026-11-15T00:44:25Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	scramble	-	-	-	green	516	//src/test/scala/com/transformer/fuzz:eet_fuzz_test 126/300s 42%	-
+2026-11-15T00:53:17Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	metamorphic	3111140	-	-	green	519	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 158/300s 53%	-
+2026-11-15T00:53:37Z	525cbf7dc243db13c4480021bb980798d7487bce	clean	campaign:dag_scheduler	31111400	6000	-	red //src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign=FAILED	18	//src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign 18/3600s 1%	-
+2026-11-15T00:53:47Z	525cbf7dc243db13c4480021bb980798d7487bce	dirty	campaign:sharded_dag_scheduler	31111400	6000	-	red //src/test/scala/com/transformer/fuzz:sharded_dag_scheduler_fuzz_campaign=FAILED	3	//src/test/scala/com/transformer/fuzz:sharded_dag_scheduler_fuzz_campaign 3/3600s 0%	-
+2026-11-15T00:53:51Z	525cbf7dc243db13c4480021bb980798d7487bce	dirty	campaign:starved_dag_scheduler	31111400	6000	-	red //src/test/scala/com/transformer/fuzz:starved_dag_scheduler_fuzz_campaign=FAILED	3	//src/test/scala/com/transformer/fuzz:starved_dag_scheduler_fuzz_campaign 3/3600s 0%	-
+2026-11-15T00:56:50Z	525cbf7dc243db13c4480021bb980798d7487bce	dirty	campaign:dag_crash	31111400	300	-	green	177	//src/test/scala/com/transformer/fuzz:dag_crash_fuzz_campaign 178/3600s 5%	-
+2026-11-15T01:08:28Z	b599f0f05fca96e8eaa333d763f322a5bfe270cc	clean	default	-	-	-	green	578	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 147/300s 49%	-
+2026-11-15T01:11:51Z	b599f0f05fca96e8eaa333d763f322a5bfe270cc	clean	campaign:dag_scheduler	31111400	6000	-	green	201	//src/test/scala/com/transformer/fuzz:dag_scheduler_fuzz_campaign 201/3600s 6%	-
+2026-11-15T01:15:21Z	b599f0f05fca96e8eaa333d763f322a5bfe270cc	clean	campaign:sharded_dag_scheduler	31111400	6000	-	green	210	//src/test/scala/com/transformer/fuzz:sharded_dag_scheduler_fuzz_campaign 210/3600s 6%	-
+2026-11-15T01:18:38Z	b599f0f05fca96e8eaa333d763f322a5bfe270cc	clean	campaign:starved_dag_scheduler	31111400	6000	-	green	196	//src/test/scala/com/transformer/fuzz:starved_dag_scheduler_fuzz_campaign 197/3600s 5%	-
+2026-11-15T01:21:48Z	b599f0f05fca96e8eaa333d763f322a5bfe270cc	clean	campaign:dag_crash	31111400	300	-	green	189	//src/test/scala/com/transformer/fuzz:dag_crash_fuzz_campaign 189/3600s 5%	-
+2026-11-15T14:35:02Z	2d7940f7560c4ccfda5f1f42f6587c0bb2b57f2e	clean	default	-	-	-	green	633	//src/test/scala/com/transformer/fuzz:vector_forms_fuzz_test 209/300s 70%	-
+2026-11-15T14:48:08Z	17827ed9da8702eb0ae78eb529b3184612427ced	clean	default	-	-	-	green	509	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 135/300s 45%	-
+2026-11-15T14:55:45Z	17827ed9da8702eb0ae78eb529b3184612427ced	dirty	shell	-	-	-	green	5	shell 5/600s 1%	-
+2026-11-15T15:07:40Z	87c4ecc6dd15a849b9a6c6a631e815aa35d91aa4	clean	default	-	-	-	green	623	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 162/300s 54%	-
+2026-11-15T15:19:52Z	5fa9379a953ad5a61fb7a9d66bd498aa1721dbe8	clean	default	-	-	-	green	598	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 138/300s 46%	-
+2026-11-15T15:34:58Z	5fa9379a953ad5a61fb7a9d66bd498aa1721dbe8	dirty	batch1	-	-	-	red //src/test/scala/com/transformer/slt:slt_test=TIMEOUT	880	//src/test/scala/com/transformer/slt:slt_test 301/300s 100%	-
+2026-11-15T15:47:54Z	5fa9379a953ad5a61fb7a9d66bd498aa1721dbe8	dirty	batch2	-	-	-	green	775	//src/test/scala/com/transformer/slt:slt_test 193/300s 64%	-
+2026-11-15T16:00:08Z	5fa9379a953ad5a61fb7a9d66bd498aa1721dbe8	clean	sharded	-	-	-	green	732	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 218/300s 73%	-
+2026-11-15T16:13:31Z	5fa9379a953ad5a61fb7a9d66bd498aa1721dbe8	clean	serial	-	-	-	red //src/test/scala/com/transformer/slt:slt_test=TIMEOUT	802	//src/test/scala/com/transformer/slt:slt_test 301/300s 100%	-
+2026-11-15T16:27:16Z	5fa9379a953ad5a61fb7a9d66bd498aa1721dbe8	clean	zone	-	-	-	green	824	//src/test/scala/com/transformer/fuzz:eet_fuzz_test 230/300s 77%	-
+2026-11-15T16:44:02Z	1a7ef5d9ba208641d5945e0d2109c519354008d6	clean	hashzero	-	-	-	red //src/test/scala/com/transformer/cli:transcript_test=FAILED //src/test/scala/com/transformer/docs:readme_blocks_test=TIMEOUT //src/test/scala/com/transformer/sql/exec:spill_stress_test=TIMEOUT	1004	//src/test/scala/com/transformer/sql/exec:spill_stress_test 900/900s 100%	-
+2026-11-15T16:56:42Z	1a7ef5d9ba208641d5945e0d2109c519354008d6	clean	verify	-	-	-	green	758	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 186/300s 62%	-
+2026-11-15T17:09:28Z	1a7ef5d9ba208641d5945e0d2109c519354008d6	clean	leaks	-	-	-	green	764	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 195/300s 65%	-
+2026-11-15T17:26:06Z	1a7ef5d9ba208641d5945e0d2109c519354008d6	clean	chaos	1	-	-	green	997	//src/test/scala/com/transformer/fuzz:io_fault_loop_fuzz_test 258/300s 86%	-
+2026-11-15T17:37:49Z	1a7ef5d9ba208641d5945e0d2109c519354008d6	clean	metamorphic	1	-	-	green	702	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 170/300s 57%	-
+2026-11-15T17:50:09Z	1a7ef5d9ba208641d5945e0d2109c519354008d6	clean	scramble	-	-	-	green	739	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 184/300s 61%	-
+2026-11-15T18:03:44Z	1a7ef5d9ba208641d5945e0d2109c519354008d6	clean	metamorphic	3211150	-	-	green	813	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 186/300s 62%	-
+2026-11-15T18:07:05Z	1a7ef5d9ba208641d5945e0d2109c519354008d6	clean	campaign:print_read_back	20261115320000	200000	-	green	198	//src/test/scala/com/transformer/fuzz:print_read_back_fuzz_campaign 199/3600s 6%	-
+2026-11-15T18:16:20Z	970788a4a96f839bd4b44c2b1e078ab6bd451d29	clean	default	-	-	-	green	508	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 144/300s 48%	-
+2026-11-15T18:28:55Z	970788a4a96f839bd4b44c2b1e078ab6bd451d29	clean	hashzero	-	-	-	green	755	//src/test/scala/com/transformer/sql/exec:spill_stress_test 690/900s 77%	-
+2026-11-15T18:37:47Z	970788a4a96f839bd4b44c2b1e078ab6bd451d29	clean	batch1	-	-	-	green	530	//src/test/scala/com/transformer/slt:slt_passes_test 149/300s 50%	-
+2026-11-15T18:45:55Z	970788a4a96f839bd4b44c2b1e078ab6bd451d29	clean	serial	-	-	-	green	487	//src/test/scala/com/transformer/slt:slt_test 161/300s 54%	-
+2026-11-15T18:56:43Z	970788a4a96f839bd4b44c2b1e078ab6bd451d29	clean	batch2	-	-	-	green	508	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 138/300s 46%	-
+2026-11-15T18:56:49Z	970788a4a96f839bd4b44c2b1e078ab6bd451d29	clean	shell	-	-	-	green	5	shell 5/600s 1%	-
+2026-11-15T20:12:56Z	c559b247911639f34f2444f120bf5bb3822dc4e0	clean	default	-	-	-	green	516	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 149/300s 50%	-
+2026-11-15T20:50:05Z	0e6a0d570049c5a704909c022862c2f5ec42c03b	clean	default	-	-	-	green	527	//src/test/scala/com/transformer/slt:slt_test 133/300s 44%	-
+2026-11-15T21:05:16Z	a4d5366e998ea9ce6635feed539d9b73a2d82c1e	clean	default	-	-	-	green	524	//src/test/scala/com/transformer/slt:slt_test 145/300s 48%	-
+2026-11-15T21:15:04Z	a4d5366e998ea9ce6635feed539d9b73a2d82c1e	clean	batch1	-	-	-	green	587	//src/test/scala/com/transformer/slt:slt_test 259/300s 86%	-
+2026-11-15T21:23:51Z	a4d5366e998ea9ce6635feed539d9b73a2d82c1e	clean	batch2	-	-	-	green	526	//src/test/scala/com/transformer/slt:slt_test 171/300s 57%	-
+2026-11-15T21:34:11Z	a4d5366e998ea9ce6635feed539d9b73a2d82c1e	clean	sharded	-	-	-	green	619	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 173/300s 58%	-
+2026-11-15T21:44:32Z	a4d5366e998ea9ce6635feed539d9b73a2d82c1e	clean	serial	-	-	-	red //src/test/scala/com/transformer/slt:slt_test=TIMEOUT	620	//src/test/scala/com/transformer/slt:slt_test 300/300s 100%	-
+2026-11-15T21:56:35Z	a4d5366e998ea9ce6635feed539d9b73a2d82c1e	clean	zone	-	-	-	green	721	//src/test/scala/com/transformer/slt:slt_test 214/300s 71%	-
+2026-11-15T22:07:31Z	71b6936d22aa525b4924dc094df107aeec51c421	clean	serial	-	-	-	green	607	//src/test/scala/com/transformer/slt:slt_test 155/300s 52%	-
+2026-11-15T22:17:47Z	71b6936d22aa525b4924dc094df107aeec51c421	clean	batch1	-	-	-	green	615	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 148/300s 49%	-
+2026-11-15T22:27:43Z	71b6936d22aa525b4924dc094df107aeec51c421	clean	hashzero	-	-	-	green	595	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 145/300s 48%	-
+2026-11-15T22:37:26Z	71b6936d22aa525b4924dc094df107aeec51c421	dirty	verify	-	-	-	green	583	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 192/300s 64%	-
+2026-11-15T22:47:35Z	71b6936d22aa525b4924dc094df107aeec51c421	dirty	leaks	-	-	-	green	608	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 157/300s 52%	-
+2026-11-15T22:57:47Z	71b6936d22aa525b4924dc094df107aeec51c421	dirty	chaos	1	-	-	green	611	//src/test/scala/com/transformer/slt:slt_test 194/300s 65%	-
+2026-11-15T23:08:22Z	71b6936d22aa525b4924dc094df107aeec51c421	dirty	metamorphic	1	-	-	green	634	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 165/300s 55%	-
+2026-11-15T23:18:13Z	71b6936d22aa525b4924dc094df107aeec51c421	dirty	scramble	-	-	-	green	590	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 155/300s 52%	-
+2026-11-15T23:27:42Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	metamorphic	3411150	-	-	green	522	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 139/300s 46%	-
+2026-11-15T23:37:08Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	campaign:plan_roundtrip	20261115340000	30000	-	green	564	//src/test/scala/com/transformer/fuzz:plan_roundtrip_fuzz_campaign 565/3600s 16%	-
+2026-11-15T23:47:25Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	campaign:frontend	20261115340000	150000	-	green	616	//src/test/scala/com/transformer/fuzz:frontend_fuzz_campaign 616/3600s 17%	-
+2026-11-15T23:47:53Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	examples	-	-	-	green	26	polymarket 24/1800s 1%	-
+2026-11-15T23:56:50Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	verify	-	-	-	green	519	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 145/300s 48%	-
+2026-11-16T00:05:37Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	leaks	-	-	-	green	526	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 148/300s 49%	-
+2026-11-16T00:15:11Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	chaos	1	-	-	green	573	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 156/300s 52%	-
+2026-11-16T00:24:20Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	metamorphic	1	-	-	green	548	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 151/300s 50%	-
+2026-11-16T00:37:22Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	scramble	-	-	-	green	781	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 199/300s 66%	-
+2026-11-16T01:53:44Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	default	-	-	-	green	648	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 175/300s 58%	-
+2026-11-16T02:06:30Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	batch1	-	-	-	green	765	//src/test/scala/com/transformer/slt:slt_test 224/300s 75%	-
+2026-11-16T02:17:01Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	batch2	-	-	-	green	630	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 172/300s 57%	-
+2026-11-16T02:25:48Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	sharded	-	-	-	green	526	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 138/300s 46%	-
+2026-11-16T02:34:30Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	serial	-	-	-	green	521	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 137/300s 46%	-
+2026-11-16T02:43:06Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	zone	-	-	-	green	515	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 137/300s 46%	-
+2026-11-16T02:54:24Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	hashzero	-	-	-	green	677	//src/test/scala/com/transformer/sql/exec:spill_stress_test 539/900s 60%	-
+2026-11-16T03:04:47Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	verify	-	-	-	red //src/test/scala/com/transformer/cli:cli_test=FAILED	621	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 171/300s 57%	-
+2026-11-16T03:15:49Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	leaks	-	-	-	green	662	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 150/300s 50%	-
+2026-11-16T03:26:43Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	chaos	1	-	-	green	653	//src/test/scala/com/transformer/slt:slt_test 180/300s 60%	-
+2026-11-16T03:36:43Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	metamorphic	1	-	-	green	598	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 158/300s 53%	-
+2026-11-16T03:46:42Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	scramble	-	-	-	green	598	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 162/300s 54%	-
+2026-11-16T03:55:18Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	metamorphic	3411152	-	-	green	514	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 138/300s 46%	-
+2026-11-16T03:55:48Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	examples	-	-	-	green	29	polymarket 26/1800s 1%	-
+2026-11-16T04:05:42Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	verify	-	-	-	green	558	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 120/300s 40%	-
+2026-11-16T04:52:15Z	68bfe9d0e525b3424431283de62e1701718d5ec8	dirty	default	-	-	-	green	629	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 160/300s 53%	-
+2026-11-16T04:52:58Z	68bfe9d0e525b3424431283de62e1701718d5ec8	dirty	examples	-	-	-	green	43	polymarket 37/1800s 2%	-

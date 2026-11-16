@@ -1,0 +1,72 @@
+load("@rules_scala//scala:scala.bzl", "scala_binary", "scala_junit_test", "scala_library")
+
+# Line coverage (docs/testing.md, "Coverage"): the suite in two passes, the
+# hand-written tests and the generated ones (fuzz properties, SQL logic
+# tests), each test JVM with JaCoCo's agent through JAVA_TOOL_OPTIONS; then
+# each source's lines run, its branches, the items (runs of lines never run
+# or with a hand-written conditional's side never taken) and their
+# dispositions in unreached.tsv. The agent is found at run time in Bazel's
+# own Java tools, and the analysis links the same JaCoCo inside Bazel's
+# coverage runner, so the build gains no artifact (plans/testing/33,
+# decision 1 (a)). It links nothing of the engine it measures.
+scala_library(
+    name = "coverage_lib",
+    srcs = [
+        "Analysis.scala",
+        "Items.scala",
+        "OwnBranches.scala",
+        "Report.scala",
+        "Run.scala",
+        "Take.scala",
+        "Unreached.scala",
+    ],
+    visibility = ["//tools/checks:__pkg__"],
+    deps = [
+        "//tools/mutation",
+        "@bazel_tools//tools/jdk:JacocoCoverage",
+    ],
+)
+
+# tools/coverage/coverage take|report, which builds this jar and runs it.
+scala_binary(
+    name = "coverage",
+    srcs = ["Main.scala"],
+    main_class = "com.transformer.tools.coverage.Main",
+    deps = [":coverage_lib"],
+)
+
+# The analysis over a recorded execution file and a fixture jar
+# (testdata/fixture.jar, compiled from testdata/Fixture.scala.txt and run
+# under the agent twice to record testdata/fixture-a.exec and fixture-b.exec,
+# as two tiers), the items and the report made from them, the
+# configurations' options read from .bazelrc, and unreached.tsv: each line
+# names a line its file holds, in the engine's sources.
+scala_junit_test(
+    name = "coverage_test",
+    srcs = ["CoverageTest.scala"],
+    data = [
+        "testdata/Fixture.scala.txt",
+        "testdata/fixture-a.exec",
+        "testdata/fixture-b.exec",
+        "testdata/fixture.jar",
+        "unreached.tsv",
+        "//:.bazelrc",
+    ] + ["//src/main/scala/com/transformer/%s:sources" % p for p in [
+        "cli",
+        "core",
+        "job",
+        "read/csv",
+        "read/parquet",
+        "sql/exec",
+        "sql/parse",
+        "sql/plan",
+        "temporal",
+        "write/csv",
+        "write/parquet",
+    ]],
+    suffixes = ["Test"],
+    deps = [
+        ":coverage_lib",
+        "@maven//:junit_junit",
+    ],
+)

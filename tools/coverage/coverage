@@ -1,0 +1,26 @@
+#!/bin/sh
+# The coverage tool (docs/testing.md, "Coverage"):
+#
+#   tools/coverage/coverage take [--config NAME] [--out DIR] | report [--out DIR]
+#
+# Builds //tools/coverage:coverage_deploy.jar, copies it out of bazel-bin,
+# since a run rebuilds the tree it measures, and runs it from the repo's root
+# with the output base's JDK 21 (the system java may be older).
+# `tools/checks/checks run coverage` takes the same run and records it.
+set -eu
+cd "$(dirname "$0")/../.."
+bazel build --color=no --curses=no --noshow_progress --ui_event_filters=-info --show_result=0 //tools/coverage:coverage_deploy.jar >&2
+java=java
+for j in "$(bazel info output_base)"/external/rules_java~~toolchains~remotejdk21_*/bin/java; do
+  if [ -x "$j" ]; then java=$j; break; fi
+done
+cache="${TMPDIR:-/tmp}/transformer-coverage-jars"
+mkdir -p "$cache"
+find "$cache" -name 'coverage-*.jar' -mtime +7 -exec rm -f {} + 2>/dev/null || true
+sum=$(shasum -a 256 bazel-bin/tools/coverage/coverage_deploy.jar | cut -c1-16)
+jar="$cache/coverage-$sum.jar"
+if [ ! -f "$jar" ]; then
+  cp bazel-bin/tools/coverage/coverage_deploy.jar "$jar.tmp.$$"
+  mv "$jar.tmp.$$" "$jar"
+fi
+exec "$java" -jar "$jar" "$@"
