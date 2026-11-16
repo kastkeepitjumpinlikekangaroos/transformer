@@ -357,13 +357,25 @@ object Modes {
             val view = data.evenPartitions(files, 2)
             val paths = (0 until view.numPartitions).map { p =>
               val path = tableDir.resolve(f"part-$p%05d.parquet")
-              ParquetWriter.writeAll(path, t.schema, view.readPartition(p), Map("parquet_row_group_size" -> "1024"))
+              ParquetWriter.writeAll(path, t.schema, view.readPartition(p),
+                Map("parquet_row_group_size" -> rowGroupBytes(t, files).toString))
               path
             }
             ParquetReader.fromFiles(paths, batchSize = 2, targetBytesPerPartition = 1L)
           }
       }
     }
+
+    /** The bytes of a row group of `t`'s files in the parquet layout: about
+      * 1 KB, so a script's small table spans several row groups and its
+      * reads cross them, but no fewer than a file's values (at 8 bytes each)
+      * over eight, so a table as large as Postgres's tenk1 is read in about
+      * eight row groups a file, a partition each, not a thousand: at 1 KB,
+      * each query over tenk1 took a second in this mode alone, and under
+      * --config=serial a script of a dozen took past half its target's
+      * timeout (plans/testing/34). */
+    private def rowGroupBytes(t: Database.Table, files: Int): Long =
+      math.max(1024L, (t.rows.length.toLong / math.max(1, files)) * t.schema.length * 8 / 8)
 
     def close(): Unit = {
       cache.clear()
