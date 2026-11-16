@@ -120,7 +120,71 @@ object SparkImport {
     Source("like-all", "like_all.test", "LIKE ALL"),
     Source("like-any", "like_any.test", "LIKE ANY"),
     Source("limit", "limit.test", "LIMIT: its value, NULL and the rows it keeps"),
-    Source("order-by-nulls-ordering", "order_by_nulls_ordering.test", "ORDER BY with NULLS FIRST and LAST"))
+    Source("order-by-nulls-ordering", "order_by_nulls_ordering.test", "ORDER BY with NULLS FIRST and LAST"),
+    // plans/testing/34, W1: Spark's ports of PostgreSQL's regression tests.
+    postgres("aggregates_part1", "the aggregates over onek, tenk1 and aggtest: avg, sum, max and the statistics, " +
+      "over NULL, NaN and infinite inputs and over groups (aggregates.sql's first part)"),
+    postgres("aggregates_part2", "the aggregates' second part: bit and boolean aggregates, and min and max over " +
+      "tenk1's columns"),
+    postgres("aggregates_part3", "the aggregates' third part: DISTINCT and FILTER inside an aggregate"),
+    postgres("aggregates_part4", "the aggregates' fourth part: ordered-set and hypothetical-set aggregates"),
+    postgres("boolean", "BOOLEAN: literals, text cast to it, comparisons and the boolean operators"),
+    postgres("case", "CASE, simple and searched, over constants and tables, and NULLIF and COALESCE"),
+    postgres("comments", "comments in SQL text, nested and at a statement's ends"),
+    postgres("create_view", "views: made, made again, over joins and aggregates, and read"),
+    postgres("date", "DATE: text read as dates, comparisons, and the date functions"),
+    postgres("float4", "FLOAT: text read as it, arithmetic, casts to and from it, and its edges"),
+    postgres("float8", "DOUBLE: text read as it, arithmetic, the math functions, casts and its edges"),
+    postgres("groupingsets", "GROUPING SETS, ROLLUP and CUBE"),
+    postgres("insert", "INSERT: of literals, defaults and a SELECT's rows"),
+    postgres("int2", "SMALLINT: comparisons, arithmetic and its edges"),
+    postgres("int4", "INT: comparisons, arithmetic, casts and its edges"),
+    postgres("int8", "BIGINT: comparisons, arithmetic, casts and its edges"),
+    postgres("interval", "INTERVAL"),
+    postgres("join", "joins of every kind, over the test tables and tenk1"),
+    postgres("limit", "LIMIT and OFFSET over onek and tenk1"),
+    postgres("numeric", "DECIMAL: arithmetic at many digits, the math functions over it, and casts"),
+    postgres("select_distinct", "SELECT DISTINCT over tenk1"),
+    postgres("select_having", "HAVING over a table's groups"),
+    postgres("select_implicit", "GROUP BY and ORDER BY a column the SELECT list does not name"),
+    postgres("select", "SELECT over onek: ORDER BY in each direction, WHERE, and a VALUES list"),
+    postgres("strings", "the string functions and operators: SUBSTRING, LIKE, concatenation and more"),
+    postgres("text", "text: concatenation, the string functions over it, and casts to it"),
+    postgres("timestamp", "TIMESTAMP: text read as it, comparisons, and the timestamp functions"),
+    postgres("union", "UNION and UNION ALL, and INTERSECT and EXCEPT, over constants and tables"),
+    postgres("window_part1", "window functions over empsalary and tenk1 (window.sql's first part)"),
+    postgres("window_part2", "window frames: ROWS and RANGE, their offsets and exclusions"),
+    postgres("window_part3", "window frames' error cases and RANGE over every type"),
+    postgres("window_part4", "the window functions' fourth part: aggregates as window functions"),
+    postgres("with", "WITH: CTEs, recursive ones, and CTEs in subqueries"))
+
+  /** A file of `postgreSQL/`, Spark's port of a file of PostgreSQL's
+    * regression suite, and its script under `postgresql/`. */
+  private def postgres(file: String, about: String): Source =
+    Source(s"postgreSQL/$file", s"postgresql/$file.test", about)
+
+  /** Whether a source is one of Spark's ports of PostgreSQL's tests, which
+    * read the tables [[SuiteTables]] makes. */
+  def portOfPostgres(source: Source): Boolean = source.name.startsWith("postgreSQL/")
+
+  /** A table Spark's `SQLQueryTestSuite` makes before a file of
+    * `postgreSQL/` runs (`createTestTables`): its name and the statements
+    * that make it here. */
+  final case class SuiteTable(name: String, statements: Seq[String])
+
+  private val TenkColumns = "unique1 INT, unique2 INT, two INT, four INT, ten INT, twenty INT, hundred INT, " +
+    "thousand INT, twothousand INT, fivethous INT, tenthous INT, odd INT, even INT, stringu1 STRING, " +
+    "stringu2 STRING, string4 STRING"
+
+  /** onek and tenk1, read by Spark from `test-data/postgresql/onek.data` and
+    * `tenk.data`, PostgreSQL's own files, which are `postgres/data/`'s byte
+    * for byte; and aggtest, read from `agg.data`, whose four lines are its
+    * INSERT's rows. Each in the schema Spark gives it. */
+  val SuiteTables: Seq[SuiteTable] = Seq(
+    SuiteTable("onek", Seq(s"CREATE TABLE onek ($TenkColumns)", "COPY onek FROM '../../postgres/data/onek.data'")),
+    SuiteTable("tenk1", Seq(s"CREATE TABLE tenk1 ($TenkColumns)", "COPY tenk1 FROM '../../postgres/data/tenk.data'")),
+    SuiteTable("aggtest", Seq("CREATE TABLE aggtest (a INT, b FLOAT)",
+      "INSERT INTO aggtest VALUES (56, 7.8), (100, 99.097), (0, 0.09561), (42, 324.78)")))
 
   // ---------------------------------------------------------------------------
   // The golden file
@@ -404,8 +468,8 @@ object SparkImport {
 
   /** The tables a script builds, and its queries run on them in the
     * baseline, as [[Runner]] runs a record. */
-  final class Engine extends AutoCloseable {
-    private val db = new Database(Dialect.Transformer, Paths.get("."))
+  final class Engine(dir: Path = Paths.get(".")) extends AutoCloseable {
+    private val db = new Database(Dialect.Transformer, dir)
     private val views = new Modes.Views
 
     def execute(sql: String): Unit = db.execute(sql, q => query(q) match {
@@ -420,7 +484,7 @@ object SparkImport {
       * with what it did: a record is written only where `slt_test`, which
       * runs it under every mode, will pass it. A mode that leaves the
       * optimizer off may meet the nested-loop guard, as the runner allows. */
-    def divergence(sql: String, base: Answer, sort: SortMode): Option[String] =
+    def divergence(sql: String, base: Answer, sort: SortMode, loose: Boolean = false): Option[String] =
       Modes.Verification.iterator.filter(_.runs(sql)).map { m =>
         val answer =
           try {
@@ -433,7 +497,7 @@ object SparkImport {
           case Left(e) => Some(s"the ${m.name} mode fails: ${Runner.describe(e).takeWhile(_ != '\n')}")
           case Right(a) =>
             val order = if (m.unordered) SortMode.RowSort else sort
-            if (a.types == base.types && printed(a, order) == printed(base, order)) None
+            if (a.types == base.types && printed(a, order, loose) == printed(base, order, loose)) None
             else Some(s"the ${m.name} mode answers otherwise")
         }
       }.collectFirst { case Some(d) => d }
@@ -476,7 +540,7 @@ object SparkImport {
     * the engine is given it, Spark's answer (None for an error) and the
     * engine's. */
   final case class Case(golden: Golden, sql: String, sparkTypes: Vector[DataType], sparkRows: Vector[Vector[String]],
-      engine: EngineOutcome) {
+      engine: EngineOutcome, doubled: Option[EngineOutcome] = None) {
     val text: String = golden.sql.toLowerCase(Locale.ROOT)
     def sparkError: Option[String] = if (golden.isError) Some(golden.errorClass) else None
     def refusedWith(words: String): Boolean = engine match {
@@ -511,6 +575,14 @@ object SparkImport {
         }
       case _ => false
     }
+    /** Whether the engine, each `/` of the query dividing DOUBLEs as Spark's
+      * does ([[divideDoubles]]), answers with Spark's types and rows. */
+    def sparkOnceDividingDoubles: Boolean = !golden.isError && (doubled match {
+      case Some(a: Answer) => a.types == sparkTypes &&
+        Values.arrangeRows(Values.formatRows(a.rows, a.types.map(Column.Exact)), SortMode.RowSort) ==
+          Values.arrangeRows(sparkRows, SortMode.RowSort)
+      case _ => false
+    })
     private def sameNumber(a: String, b: String): Boolean =
       a == b || (try new java.math.BigDecimal(a).compareTo(new java.math.BigDecimal(b)) == 0
                  catch { case _: NumberFormatException => false })
@@ -560,9 +632,9 @@ object SparkImport {
       Rule("window-constant-key", "a window key that reads no column is refused",
         c => answered(c) && c.text.contains("over") && c.refusedWith("reads no column")),
       Rule("division-keeps-type", "/ keeps its operands' type",
-        c => answered(c) && c.text.contains(" / ") && c.sparkTypes == Vector(DataType.DoubleType) &&
+        c => answered(c) && ((c.text.contains(" / ") && c.sparkTypes == Vector(DataType.DoubleType) &&
           c.engineTypes.exists(_.forall(Set[DataType](DataType.IntType, DataType.LongType, DataType.FloatType))) &&
-          (c.sameNumbers || c.truncatedNumbers)),
+          (c.sameNumbers || c.truncatedNumbers)) || c.sparkOnceDividingDoubles)),
       Rule("rounding-keeps-type", "the rounding functions keep an integer's type, and a DECIMAL's the digits it needs",
         c => answered(c) && Seq("floor(", "ceil(", "ceiling(", "round(", "trunc(", "truncate(").exists(c.text.contains) &&
           c.engineTypes.exists(ts => ts.length == c.sparkTypes.length && ts.zip(c.sparkTypes).forall {
@@ -588,11 +660,30 @@ object SparkImport {
           c.engineTypes.exists(_.forall(_.isInstanceOf[DataType.DecimalType])) && c.sameNumbers))
   }
 
+  /** `sql` with each `/` dividing DOUBLEs, as Spark's `/` does: `a / b`
+    * written `a * 1.0 / b`, which multiplies by a DOUBLE first (an integer
+    * or a FLOAT; a DECIMAL stays one, as Spark's does), and binds as `/` did,
+    * `*` and `/` binding alike from the left. None where it has no `/`. */
+  def divideDoubles(sql: String): Option[String] = {
+    val tokens = try Lexer.tokens(sql) catch { case NonFatal(_) => return None }
+    val slashes = tokens.filter(t => t.kind != Token.Text && t.text == "/")
+    if (slashes.isEmpty) None
+    else {
+      val out = new StringBuilder
+      var copied = 0
+      slashes.foreach { t => out ++= sql.substring(copied, t.start) ++= "* 1.0 /"; copied = t.end }
+      out ++= sql.substring(copied)
+      Some(out.result())
+    }
+  }
+
   /** Why an error is raised, by Spark's error class or the engine's words:
     * the types do not meet, a text is no value of the type, a value is past
     * its type, or another. Two engines refusing a record for one reason
     * agree; for two reasons, they do not. */
-  def sparkReason(errorClass: String): String = errorClass.takeWhile(_ != '.') match {
+  def sparkReason(errorClass: String): String =
+    if (errorClass.contains("RANGE_FRAME_WITHOUT_ORDER")) "a RANGE frame's offset with no ORDER BY"
+    else errorClass.takeWhile(_ != '.') match {
     case "DATATYPE_MISMATCH" | "INCOMPATIBLE_COLUMN_TYPE" => "types"
     case "CAST_INVALID_INPUT" | "INVALID_TYPED_LITERAL" => "text"
     case "NUMERIC_VALUE_OUT_OF_RANGE" | "ARITHMETIC_OVERFLOW" | "CAST_OVERFLOW" => "range"
@@ -602,6 +693,9 @@ object SparkImport {
     case "GROUP_BY_POS_AGGREGATE" => "a GROUP BY position of an aggregate"
     case "GROUP_BY_POS_OUT_OF_RANGE" => "a GROUP BY position past the SELECT list"
     case "INVALID_SQL_SYNTAX" if errorClass.contains("EMPTY_IN_PREDICATE") => "an empty IN list"
+    case "NESTED_AGGREGATE_FUNCTION" => "an aggregate inside another"
+    case "AMBIGUOUS_REFERENCE" => "an ambiguous name"
+    case "WINDOW_FUNCTION_NOT_ALLOWED_IN_CLAUSE" | "UNSUPPORTED_EXPR_FOR_OPERATOR" => "a window function where none may be"
     case other => other
   }
 
@@ -613,6 +707,11 @@ object SparkImport {
     else if (m.contains("cannot refer to aggregate expression")) "a GROUP BY position of an aggregate"
     else if (m.matches("GROUP BY position \\d+ is not in select list.*")) "a GROUP BY position past the SELECT list"
     else if (m.contains("needs at least one value in its list")) "an empty IN list"
+    else if (m.matches("Aggregate '.*' used in non-aggregating position.*")) "an aggregate inside another"
+    else if (m.startsWith("Ambiguous column reference")) "an ambiguous name"
+    else if (m.matches("Window function '.*' used in non-window position.*")) "a window function where none may be"
+    else if (m.startsWith("A RANGE frame with an offset") && m.contains("needs exactly one ORDER BY key"))
+      "a RANGE frame's offset with no ORDER BY"
     else if (m.startsWith("Decimal overflow") || m.startsWith("Integer overflow") || m.startsWith("Float overflow")) "range"
     else if (m.startsWith("Cannot cast '")) "text"
     else if (f.atBind && (m.startsWith("Cannot compare") || m.contains(" cannot mix ") || m.startsWith("Arithmetic on") ||
@@ -649,7 +748,8 @@ object SparkImport {
     if (!f.atBind || !f.clean) None
     else {
       val m = f.message.takeWhile(_ != '\n')
-      if (m.startsWith("Unknown function") || m.startsWith("Unsupported window function")) Some("a function the engine has not")
+      if (m.startsWith("Unknown function") || m.startsWith("Unsupported window function") ||
+          m.startsWith("Unsupported aggregate")) Some("a function the engine has not")
       else if (m.startsWith("SQL parse error")) Some("syntax the parser does not read")
       else if (m.startsWith("Unsupported CAST target type") || m.startsWith("A type argument in a CAST"))
         Some("a type the engine has not, in a CAST")
@@ -686,8 +786,11 @@ object SparkImport {
 
   /** The engine's answer printed as an exact column of each of its types
     * prints it, in the order `sort` compares rows in. */
-  private def printed(a: Answer, sort: SortMode): Vector[Vector[String]] =
-    Values.arrangeRows(Values.formatRows(a.rows, a.types.map(Column.Exact)), sort)
+  private def printed(a: Answer, sort: SortMode, loose: Boolean = false): Vector[Vector[String]] =
+    Values.arrangeRows(Values.formatRows(a.rows, a.types.map {
+      case DataType.DoubleType | DataType.FloatType if loose => Column.Text
+      case t => Column.Exact(t)
+    }), sort)
 
   private def engineRecord(sql: String, outcome: EngineOutcome, sort: SortMode): String = outcome match {
     case a: Answer =>
@@ -697,13 +800,16 @@ object SparkImport {
 
   /** One statement of a golden file as a record of the script, run on
     * `engine`: `line` is its line in the input file. */
-  def port(source: Source, g: Golden, line: Int, engine: Engine, viewsLeftOut: mutable.Set[String]): Port = {
+  def port(source: Source, g: Golden, line: Int, engine: Engine, leftOut: mutable.Map[String, String]): Port = {
     val where = s"${source.name.split('/').last}.sql:$line"
     def comment(notes: Seq[String]): String = wrap((where +: notes).mkString("; ")).mkString("\n")
     if (g.sql.trim.toLowerCase(Locale.ROOT).startsWith("set ")) return LeftOut("Spark's SET of a configuration")
-    val reads = Lexer.tokens(g.sql).filter(_.kind == Token.Word).map(_.text.toLowerCase(Locale.ROOT))
-    if (reads.exists(viewsLeftOut)) return LeftOut("a view over arrays, maps or Spark's VALUES")
-    if (g.isStatement) return statement(g, where, engine, viewsLeftOut)
+    val reads =
+      try Lexer.tokens(g.sql).filter(_.kind == Token.Word).map(_.text.toLowerCase(Locale.ROOT))
+      catch { case NonFatal(_) => return LeftOut(Unlexed) }
+    if (g.isStatement) return statement(g, where, engine, reads, leftOut)
+    reads.collectFirst(leftOut).foreach(r => return LeftOut(r))
+    if (g.isError && !query(reads)) return LeftOut(RefusedStatement)
     Rewrite.lacks(g.sql).map(LeftOut).getOrElse {
       val names = if (g.isError) Vector.empty else schemaTypes(g.schema)
       val missing = names.filter(n => engineType(n).isEmpty)
@@ -716,12 +822,17 @@ object SparkImport {
         if (g.isError || g.output.isEmpty) Vector.empty
         else g.output.split("\n", -1).toVector.map { row =>
           val cells = row.split("\t", -1).toVector
-          if (cells.length != types.length) throw new IllegalArgumentException(s"$where: a row of ${cells.length} values")
+          if (cells.length != types.length) return LeftOut(UncutRows)
           cells.zip(types).map { case (v, t) => sparkValue(v, t) }
         }
       val outcome = engine.query(sql)
       val zoned = inZoneConfig(engine.query(sql))
-      val c = Case(g, sql, types, rows, outcome)
+      val doubled = outcome match {
+        case a: Answer if !g.isError && !(a.types == types && printed(a, sort) == Values.arrangeRows(rows, sort)) =>
+          divideDoubles(sql).map(engine.query)
+        case _ => None
+      }
+      val c = Case(g, sql, types, rows, outcome, doubled)
       val sparkRecord =
         if (g.isError) Seq("statement error", sql).mkString("\n")
         else queryRecord(sql, types, sort, rows)
@@ -740,6 +851,7 @@ object SparkImport {
             rewritten.notes)
         case (false, a: Answer) if a.types == types && printed(a, sort) == Values.arrangeRows(rows, sort) =>
           engine.divergence(sql, a, sort) match {
+            case Some(_) if engine.divergence(sql, a, sort, loose = true).isEmpty => LeftOut(FloatLastDigits)
             case Some(d) => held(s"$InAMode $d")
             case None => Kept(Seq(comment(notes), sparkRecord).mkString("\n"), None, rewritten.notes)
           }
@@ -900,7 +1012,7 @@ object SparkImport {
     val types = (0 until width).map { c =>
       read.map(_(c).get._1).foldLeft(Option(DataType.NullType: DataType))((acc, t) => acc.flatMap(widerValuesType(_, t)))
     }
-    if (types.exists(_.isEmpty)) return None
+    if (types.exists(t => t.isEmpty || t.contains(DataType.NullType))) return None
     val names = viewColumns.map(_.split(",").map(_.trim).toVector).orElse(aliasColumns)
       .getOrElse((1 to width).map(c => s"col$c").toVector)
     if (names.length != width) return None
@@ -912,7 +1024,8 @@ object SparkImport {
   /** A statement that makes or fills a table, carried out on `engine` too: a
     * temporary view of literals becomes a table of their types holding one
     * row of them, and `USING parquet` is dropped. */
-  private def statement(g: Golden, where: String, engine: Engine, viewsLeftOut: mutable.Set[String]): Port = g.sql match {
+  private def statement(g: Golden, where: String, engine: Engine, reads: Seq[String],
+      leftOut: mutable.Map[String, String]): Port = g.sql match {
     case ValuesView(name, columns, body) =>
       valuesTable(name, Option(columns), body) match {
         case Some((create, insert)) =>
@@ -924,12 +1037,12 @@ object SparkImport {
           Kept((Seq(s"# $where, the temporary view of a VALUES list as a table of Spark's types for it", "statement ok") ++
             drop ++ Seq(create, "", "statement ok", insert)).mkString("\n"), None, Seq(ValuesNote))
         case None =>
-          viewsLeftOut += name.toLowerCase(Locale.ROOT)
-          LeftOut("a view over arrays, maps or Spark's VALUES")
+          leftOut(name.toLowerCase(Locale.ROOT)) = ViewLeftOut
+          LeftOut(ViewLeftOut)
       }
-    case TemporaryView(name, items) if !items.toUpperCase(Locale.ROOT).contains(" FROM ") && engine.hasTable(name) =>
+    case TemporaryView(name, items) if !readsFrom(items) && engine.hasTable(name) =>
       Kept(s"# $where makes the view $name again, the table above", None)
-    case TemporaryView(name, items) if !items.toUpperCase(Locale.ROOT).contains(" FROM ") =>
+    case TemporaryView(name, items) if !readsFrom(items) =>
       val columns = Lexer.splitCommas(Lexer.tokens(items)).zipWithIndex.map { case (item, i) =>
         val (value, alias) = item.indexWhere(_.upper == "AS") match {
           case -1 if item.length == 2 && item(1).kind == Token.Word => (item.take(1), item(1).name)
@@ -954,35 +1067,93 @@ object SparkImport {
       Kept(Seq(s"# $where, the temporary view as a table of one row", "statement ok", create, "", "statement ok",
         insert).mkString("\n"), None, Seq(ViewNote))
     case TemporaryView(name, _) =>
-      viewsLeftOut += name.toLowerCase(Locale.ROOT)
-      LeftOut("a view over arrays, maps or Spark's VALUES")
+      leftOut(name.toLowerCase(Locale.ROOT)) = ViewLeftOut
+      LeftOut(ViewLeftOut)
     case sql =>
+      // The table or view the statement makes or changes; a statement left
+      // out leaves it out, with every statement and query after that reads
+      // it, until a statement makes it again.
+      val target = Target.findFirstMatchIn(sql).orElse(InsertTarget.findFirstMatchIn(sql))
+        .map(_.group(1).split('.').last.toLowerCase(Locale.ROOT))
+      val makes = sql.trim.toUpperCase(Locale.ROOT).startsWith("CREATE")
+      def leaveOut(reason: String): Port = {
+        target.foreach(t => if (!leftOut.contains(t)) leftOut(t) = TableLeftOut)
+        LeftOut(reason)
+      }
+      // A CREATE names its table before anything reads it.
+      val read = if (makes) reads.filterNot(r => target.contains(r)) else reads
+      read.collectFirst(leftOut).foreach(r => return leaveOut(r))
       val written = sql.replaceAll("(?i)\\s+using\\s+parquet\\s*$", "")
-      engine.execute(written)
+      try engine.execute(written)
+      catch {
+        case _: Database.Unsupported => return leaveOut(NotCarriedOut)
+        case NonFatal(e) if Runner.message(e).contains("without rounding") => return leaveOut(RoundedOnInsert)
+        case NonFatal(e) => return leaveOut(lacking(Failure(e, atBind = true)).getOrElse(NotCarriedOut))
+      }
+      if (makes) target.foreach(leftOut.remove)
       val note = if (written != sql) ", USING parquet dropped" else ""
       Kept(Seq(s"# $where$note", "statement ok", written).mkString("\n"), None,
         if (written != sql) Seq(ParquetNote) else Nil)
   }
 
+  /** Whether a view's SELECT list goes on to a FROM. */
+  private def readsFrom(items: String): Boolean = """(?i)\bFROM\b""".r.findFirstIn(items).isDefined
+
+  /** The table or view a statement makes or changes. */
+  private val Target = ("""(?is)^\s*(?:CREATE\s+(?:OR\s+REPLACE\s+)?(?:GLOBAL\s+)?(?:TEMP(?:ORARY)?\s+)?(?:TABLE|VIEW)""" +
+    """\s+(?:IF\s+NOT\s+EXISTS\s+)?|INSERT\s+(?:INTO|OVERWRITE)\s+(?:TABLE\s+)?|TRUNCATE\s+TABLE\s+|""" +
+    """ALTER\s+(?:TABLE|VIEW)\s+|DROP\s+(?:TABLE|VIEW)\s+(?:IF\s+EXISTS\s+)?|DELETE\s+FROM\s+|UPDATE\s+)""" +
+    """([\w.]+)""").r
+
+  /** The table an INSERT after a WITH fills. */
+  private val InsertTarget = """(?is)\bINSERT\s+(?:INTO|OVERWRITE)\s+(?:TABLE\s+)?([\w.]+)""".r
+
+  /** Whether a statement, by its words, is a query. */
+  private def query(words: Seq[String]): Boolean =
+    words.headOption.exists(w => w == "select" || w == "with" || w == "values" || w == "table" || w == "from") &&
+      !words.exists(w => w == "insert" || w == "update" || w == "delete" || w == "merge")
+
+  // Why a statement is left out, as a script's header counts it.
+  private val ViewLeftOut = "a view over arrays, maps or Spark's VALUES"
+  private val TableLeftOut = "a table or view a statement left out above makes or fills"
+  private val NotCarriedOut =
+    "a statement the runner does not carry out (TRUNCATE, ALTER TABLE, CREATE OR REPLACE TABLE, INSERT OVERWRITE, ...)"
+  private val RoundedOnInsert =
+    "an INSERT of a value its DECIMAL column holds only rounded: Spark rounds it, the runner refuses to"
+  private val RefusedStatement =
+    "a statement making or changing a table that Spark refuses, which the engine, running queries alone, has no part in"
+  private val UncutRows = "an answer whose rows the golden file does not cut into its columns (a cell over lines)"
+  private val Unlexed = "text the runner's lexer does not read (a comment inside another)"
+  private val FloatLastDigits = "a statistic over FLOATs whose last digits follow the order a layout merges its " +
+    "partial results in, which a column compared exactly cannot hold"
+
   // ---------------------------------------------------------------------------
   // A script
   // ---------------------------------------------------------------------------
 
-  /** What became of every statement of the sources a script gathers. */
-  final case class Ported(source: Source, ports: Vector[(Int, Golden, Port)])
+  /** What became of every statement of the sources a script gathers, and
+    * the tables of Spark's suite its statements read ([[SuiteTables]]). */
+  final case class Ported(source: Source, ports: Vector[(Int, Golden, Port)], tables: Seq[SuiteTable] = Nil)
 
   def portSource(source: Source, sqlTests: Path, engine: Engine): Ported = {
     val golden = parseGolden(read(sqlTests.resolve(s"results/${source.name}.sql.out")))
     val lines = sourceLines(read(sqlTests.resolve(s"inputs/${source.name}.sql")), golden.map(_.sql))
+    // A table a statement names, read from its text: a statement the lexer
+    // cannot read (a comment nested in another) is one of those the port
+    // leaves out.
+    val tables = if (!portOfPostgres(source)) Nil else SuiteTables.filter { t =>
+      golden.exists(g => s"(?i)\\b${t.name}\\b".r.findFirstIn(g.sql).isDefined)
+    }
+    tables.foreach(_.statements.foreach(engine.execute))
     val stop = source.stopAt.map(_._1).map(s => golden.indexWhere(_.sql.trim == s)).getOrElse(-1)
-    val viewsLeftOut = mutable.Set.empty[String]
+    val leftOut = mutable.Map.empty[String, String]
     Ported(source, golden.zip(lines).zipWithIndex.map { case ((g, line), i) =>
       val p =
         if (stop >= 0 && i >= stop) LeftOut(source.stopAt.get._2)
-        else try port(source, g, line, engine, viewsLeftOut)
+        else try port(source, g, line, engine, leftOut)
         catch { case NonFatal(e) => Held(line, g.sql, "", s"the converter failed: ${Runner.describe(e)}") }
       (line, g, p)
-    })
+    }, tables)
   }
 
   private def read(p: Path): String = new String(Files.readAllBytes(p), StandardCharsets.UTF_8)
@@ -998,13 +1169,18 @@ object SparkImport {
     val leftOut = all.collect { case (_, _, LeftOut(r)) => r }.groupMapReduce(identity)(_ => 1)(_ + _)
     val held = all.count(_._3.isInstanceOf[Held])
     val files = parts.map(p => s"${p.source.name}.sql")
+    val tables = parts.flatMap(_.tables).distinct
     val header = mutable.ArrayBuffer.empty[String]
     header += "# From Apache Spark's SQL query tests (https://github.com/apache/spark):"
     header ++= wrap(s"sql/core/src/test/resources/sql-tests/inputs/${files.mkString(" and ")} at commit $commit, " +
       s"with every answer from the golden file results/${parts.map(p => s"${p.source.name}.sql.out").mkString(" and ")} " +
       "at that commit, Spark's answer under ANSI mode, never the engine's. Licensed to the Apache Software Foundation " +
       "under the Apache License, Version 2.0: LICENSE and NOTICE in src/test/slt/spark/ hold the license and " +
-      "Spark's notice. Written by //src/test/scala/com/transformer/slt:spark_import, which docs/extending.md " +
+      "Spark's notice. " +
+      (if (portOfPostgres(main)) "Spark's file is its port of a file of PostgreSQL's regression suite, Portions " +
+        "Copyright (c) 1996-2019, PostgreSQL Global Development Group, under the PostgreSQL License, whose text is " +
+        "src/test/slt/postgres/COPYRIGHT. " else "") +
+      "Written by //src/test/scala/com/transformer/slt:spark_import, which docs/extending.md " +
       "describes; edit the converter, not this file.")
     header += "#"
     header ++= wrap(s"${capitalize(main.about)}. $records of the file's ${all.length} statements are here" +
@@ -1026,6 +1202,18 @@ object SparkImport {
       "does not." +
       (if (errors) " An error under ANSI is a statement error, Spark's error class in its comment and after ---- the " +
         "engine's own words for the same reason." else ""))
+    val made = tables.map { t =>
+      (Seq(s"# ${t.name}, which Spark's SQLQueryTestSuite makes before the file runs (createTestTables), in the " +
+        "schema it gives it") ++ t.statements.flatMap(st => Seq("statement ok", st, "")).dropRight(1)).mkString("\n")
+    }
+    if (tables.nonEmpty) {
+      header += "#"
+      header ++= wrap(s"${tables.map(_.name).mkString(", ")} ${if (tables.length == 1) "is" else "are"} the " +
+        "suite's own tables, which Spark makes before each file runs, in the schema it gives them: onek and tenk1 " +
+        "read from test-data/postgresql/onek.data and tenk.data, PostgreSQL's files, which are " +
+        "src/test/slt/postgres/data/'s byte for byte and are loaded from there, and aggtest from agg.data, whose " +
+        "four lines its INSERT holds.")
+    }
     if (skips.nonEmpty) {
       header += "#"
       header += "# Skipped, by rule:"
@@ -1059,7 +1247,7 @@ object SparkImport {
         header += f"#   ${held - refusedByBoth - zoneDependent}%4d  the engine answers otherwise, by no rule of the ledger: held for the user"
 
     }
-    (header.mkString("\n") +: kept.map(_.text)).mkString("\n\n") + "\n"
+    (header.mkString("\n") +: (made ++ kept.map(_.text))).mkString("\n\n") + "\n"
   }
 
   private def capitalize(s: String): String = if (s.isEmpty) s else s.head.toUpper.toString + s.tail
@@ -1100,8 +1288,12 @@ object SparkImport {
     val tests = sqlTests.getOrElse(throw new IllegalArgumentException("--sql-tests names the sql-tests directory"))
     val sha = commit.getOrElse(throw new IllegalArgumentException("--commit names Spark's commit"))
     // The sources of one script share its tables, as its records do.
-    val ported = Sources.groupBy(_.script).toSeq.flatMap { case (_, sources) =>
-      val engine = new Engine
+    val ported = Sources.groupBy(_.script).toSeq.flatMap { case (name, sources) =>
+      // A COPY names its file relative to the script, whose directory the
+      // file's path goes up from, so it is made first.
+      val dir = if (name.isEmpty) out else out.resolve(name).getParent
+      Files.createDirectories(dir)
+      val engine = new Engine(dir)
       try sources.sortBy(s => if (s.about.nonEmpty) 0 else 1).map(portSource(_, tests, engine))
       finally engine.close()
     }
@@ -1110,7 +1302,9 @@ object SparkImport {
       val parts = parts0.sortBy(p => if (p.source.about.nonEmpty) 0 else 1)
       val all = parts.flatMap(_.ports)
       val kept = all.count(_._3.isInstanceOf[Kept])
-      if (name.nonEmpty && kept > all.count(_._2.isStatement)) {
+      // A script is written where a query or an error is kept, not only the
+      // statements that make its tables.
+      if (name.nonEmpty && all.exists { case (_, g, _: Kept) => !g.isStatement; case _ => false }) {
         val path = out.resolve(name)
         Files.createDirectories(path.getParent)
         Files.write(path, script(parts, sha).getBytes(StandardCharsets.UTF_8))

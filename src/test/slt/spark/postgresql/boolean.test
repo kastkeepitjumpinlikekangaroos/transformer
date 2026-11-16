@@ -1,0 +1,155 @@
+# From Apache Spark's SQL query tests (https://github.com/apache/spark):
+# sql/core/src/test/resources/sql-tests/inputs/postgreSQL/boolean.sql at commit
+# b98123545915a84403c7fa89e8d977ee0b2f5aed, with every answer from the golden
+# file results/postgreSQL/boolean.sql.out at that commit, Spark's answer under
+# ANSI mode, never the engine's. Licensed to the Apache Software Foundation
+# under the Apache License, Version 2.0: LICENSE and NOTICE in
+# src/test/slt/spark/ hold the license and Spark's notice. Spark's file is its
+# port of a file of PostgreSQL's regression suite, Portions Copyright (c)
+# 1996-2019, PostgreSQL Global Development Group, under the PostgreSQL License,
+# whose text is src/test/slt/postgres/COPYRIGHT. Written by
+# //src/test/scala/com/transformer/slt:spark_import, which docs/extending.md
+# describes; edit the converter, not this file.
+#
+# BOOLEAN: literals, text cast to it, comparisons and the boolean operators. 24
+# of the file's 92 statements are here.
+#
+# A statement is as Spark wrote it but where a rewrite cannot change what it
+# means, which its record names: USING parquet dropped. A column is the
+# engine's type of the name Spark's schema gives it. A result is compared as
+# rowsort unless its query ends in ORDER BY, as Spark sorts every result its
+# plan does not.
+#
+# Left out (68 statements), by what they need:
+#     33  a function the engine has not
+#     27  a table or view a statement left out above makes or fills
+#      5  Spark's function string()
+#      1  a construct the engine refuses (a subquery, VALUES in FROM, a named
+#         WINDOW, GROUPING SETS, ANY, ...)
+#      1  a statement the runner does not carry out (TRUNCATE, ALTER TABLE,
+#         CREATE OR REPLACE TABLE, INSERT OVERWRITE, ...)
+#      1  syntax the parser does not read
+
+# boolean.sql:11
+query INT rowsort
+SELECT 1 AS one
+----
+1
+
+# boolean.sql:21
+query BOOLEAN rowsort
+SELECT false AS `false`
+----
+false
+
+# boolean.sql:110, USING parquet dropped
+statement ok
+CREATE TABLE BOOLTBL1 (f1 boolean)
+
+# boolean.sql:143, USING parquet dropped
+statement ok
+CREATE TABLE BOOLTBL2 (f1 boolean)
+
+# boolean.sql:225, USING parquet dropped
+statement ok
+CREATE TABLE BOOLTBL3 (d string, b boolean, o int)
+
+# boolean.sql:226
+statement ok
+INSERT INTO BOOLTBL3 VALUES ('true', true, 1)
+
+# boolean.sql:227
+statement ok
+INSERT INTO BOOLTBL3 VALUES ('false', false, 2)
+
+# boolean.sql:228
+statement ok
+INSERT INTO BOOLTBL3 VALUES ('null', null, 3)
+
+# boolean.sql:245, USING parquet dropped
+statement ok
+CREATE TABLE booltbl4(isfalse boolean, istrue boolean, isnul boolean)
+
+# boolean.sql:246
+statement ok
+INSERT INTO booltbl4 VALUES (false, true, null)
+
+# boolean.sql:251
+query BOOLEAN rowsort
+SELECT istrue AND isnul AND istrue FROM booltbl4
+----
+NULL
+
+# boolean.sql:252
+query BOOLEAN rowsort
+SELECT istrue AND istrue AND isnul FROM booltbl4
+----
+NULL
+
+# boolean.sql:253
+query BOOLEAN rowsort
+SELECT isnul AND istrue AND istrue FROM booltbl4
+----
+NULL
+
+# boolean.sql:254
+query BOOLEAN rowsort
+SELECT isfalse AND isnul AND istrue FROM booltbl4
+----
+false
+
+# boolean.sql:255
+query BOOLEAN rowsort
+SELECT istrue AND isfalse AND isnul FROM booltbl4
+----
+false
+
+# boolean.sql:256
+query BOOLEAN rowsort
+SELECT isnul AND istrue AND isfalse FROM booltbl4
+----
+false
+
+# boolean.sql:260
+query BOOLEAN rowsort
+SELECT isfalse OR isnul OR isfalse FROM booltbl4
+----
+NULL
+
+# boolean.sql:261
+query BOOLEAN rowsort
+SELECT isfalse OR isfalse OR isnul FROM booltbl4
+----
+NULL
+
+# boolean.sql:262
+query BOOLEAN rowsort
+SELECT isnul OR isfalse OR isfalse FROM booltbl4
+----
+NULL
+
+# boolean.sql:263
+query BOOLEAN rowsort
+SELECT isfalse OR isnul OR istrue FROM booltbl4
+----
+true
+
+# boolean.sql:264
+query BOOLEAN rowsort
+SELECT istrue OR isfalse OR isnul FROM booltbl4
+----
+true
+
+# boolean.sql:265
+query BOOLEAN rowsort
+SELECT isnul OR istrue OR isfalse FROM booltbl4
+----
+true
+
+# boolean.sql:279
+statement ok
+DROP TABLE  BOOLTBL3
+
+# boolean.sql:281
+statement ok
+DROP TABLE  BOOLTBL4

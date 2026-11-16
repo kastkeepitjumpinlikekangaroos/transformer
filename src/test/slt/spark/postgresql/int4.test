@@ -1,0 +1,93 @@
+# From Apache Spark's SQL query tests (https://github.com/apache/spark):
+# sql/core/src/test/resources/sql-tests/inputs/postgreSQL/int4.sql at commit
+# b98123545915a84403c7fa89e8d977ee0b2f5aed, with every answer from the golden
+# file results/postgreSQL/int4.sql.out at that commit, Spark's answer under
+# ANSI mode, never the engine's. Licensed to the Apache Software Foundation
+# under the Apache License, Version 2.0: LICENSE and NOTICE in
+# src/test/slt/spark/ hold the license and Spark's notice. Spark's file is its
+# port of a file of PostgreSQL's regression suite, Portions Copyright (c)
+# 1996-2019, PostgreSQL Global Development Group, under the PostgreSQL License,
+# whose text is src/test/slt/postgres/COPYRIGHT. Written by
+# //src/test/scala/com/transformer/slt:spark_import, which docs/extending.md
+# describes; edit the converter, not this file.
+#
+# INT: comparisons, arithmetic, casts and its edges. 8 of the file's 53
+# statements are here, 2 of them records the engine answers otherwise by a rule
+# of the ledger in docs/gotchas.md, marked skipif transformer <id> and, for a
+# rule that is no refusal, followed by its twin, onlyif transformer <id> with
+# the engine's own answer.
+#
+# A statement is as Spark wrote it but where a rewrite cannot change what it
+# means, which its record names: USING parquet dropped. A column is the
+# engine's type of the name Spark's schema gives it. A result is compared as
+# rowsort unless its query ends in ORDER BY, as Spark sorts every result its
+# plan does not.
+#
+# Skipped, by rule:
+#      2  division-keeps-type
+#
+# Left out (45 statements), by what they need:
+#     34  a table or view a statement left out above makes or fills
+#      7  Spark's function int()
+#      2  Spark's function string()
+#      2  a function the engine has not
+
+# int4.sql:9, USING parquet dropped
+statement ok
+CREATE TABLE INT4_TBL(f1 int)
+
+# int4.sql:117
+query INT rowsort
+SELECT -2+3 AS one
+----
+1
+
+# int4.sql:119
+query INT rowsort
+SELECT 4-2 AS two
+----
+2
+
+# int4.sql:121
+query INT rowsort
+SELECT 2- -1 AS three
+----
+3
+
+# int4.sql:123
+query INT rowsort
+SELECT 2 - -2 AS four
+----
+4
+
+# int4.sql:139
+query INT rowsort
+SELECT 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 AS ten
+----
+10
+
+# int4.sql:141
+skipif transformer division-keeps-type # / keeps its operands' type
+query DOUBLE rowsort
+SELECT 2 + 2 / 2 AS three
+----
+3.0
+
+onlyif transformer division-keeps-type
+query INT rowsort
+SELECT 2 + 2 / 2 AS three
+----
+3
+
+# int4.sql:143
+skipif transformer division-keeps-type # / keeps its operands' type
+query DOUBLE rowsort
+SELECT (2 + 2) / 2 AS two
+----
+2.0
+
+onlyif transformer division-keeps-type
+query INT rowsort
+SELECT (2 + 2) / 2 AS two
+----
+2

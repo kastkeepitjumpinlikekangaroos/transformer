@@ -1,0 +1,326 @@
+# From Apache Spark's SQL query tests (https://github.com/apache/spark):
+# sql/core/src/test/resources/sql-tests/inputs/postgreSQL/window_part1.sql at
+# commit b98123545915a84403c7fa89e8d977ee0b2f5aed, with every answer from the
+# golden file results/postgreSQL/window_part1.sql.out at that commit, Spark's
+# answer under ANSI mode, never the engine's. Licensed to the Apache Software
+# Foundation under the Apache License, Version 2.0: LICENSE and NOTICE in
+# src/test/slt/spark/ hold the license and Spark's notice. Spark's file is its
+# port of a file of PostgreSQL's regression suite, Portions Copyright (c)
+# 1996-2019, PostgreSQL Global Development Group, under the PostgreSQL License,
+# whose text is src/test/slt/postgres/COPYRIGHT. Written by
+# //src/test/scala/com/transformer/slt:spark_import, which docs/extending.md
+# describes; edit the converter, not this file.
+#
+# Window functions over empsalary and tenk1 (window.sql's first part). 18 of
+# the file's 43 statements are here.
+#
+# A statement is as Spark wrote it but where a rewrite cannot change what it
+# means, which its record names: a temporary view of a VALUES list of literals
+# as a table of the types Spark gives its columns (each column the wider of its
+# values' types, an integer an INT, past it a BIGINT, a number with a point the
+# DECIMAL of its digits, with an exponent a DOUBLE) holding its rows. A column
+# is the engine's type of the name Spark's schema gives it. A result is
+# compared as rowsort unless its query ends in ORDER BY, as Spark sorts every
+# result its plan does not.
+#
+# tenk1 is the suite's own tables, which Spark makes before each file runs, in
+# the schema it gives them: onek and tenk1 read from
+# test-data/postgresql/onek.data and tenk.data, PostgreSQL's files, which are
+# src/test/slt/postgres/data/'s byte for byte and are loaded from there, and
+# aggtest from agg.data, whose four lines its INSERT holds.
+#
+# Left out (25 statements), by what they need:
+#      9  a function the engine has not
+#      7  a construct the engine refuses (a subquery, VALUES in FROM, a named
+#         WINDOW, GROUPING SETS, ANY, ...)
+#      2  a table or view a statement left out above makes or fills
+#      2  a view over arrays, maps or Spark's VALUES
+#      1  a statement the runner does not carry out (TRUNCATE, ALTER TABLE,
+#         CREATE OR REPLACE TABLE, INSERT OVERWRITE, ...)
+#      4  the engine answers otherwise, by no rule of the ledger: held for the user
+
+# tenk1, which Spark's SQLQueryTestSuite makes before the file runs (createTestTables), in the schema it gives it
+statement ok
+CREATE TABLE tenk1 (unique1 INT, unique2 INT, two INT, four INT, ten INT, twenty INT, hundred INT, thousand INT, twothousand INT, fivethous INT, tenthous INT, odd INT, even INT, stringu1 STRING, stringu2 STRING, string4 STRING)
+
+statement ok
+COPY tenk1 FROM '../../postgres/data/tenk.data'
+
+# window_part1.sql:40
+query INT,INT,BIGINT,DOUBLE nosort
+SELECT four, ten, SUM(SUM(four)) OVER (PARTITION BY four), AVG(ten) FROM tenk1
+GROUP BY four, ten ORDER BY four, ten
+----
+0	0	0	0.0
+0	2	0	2.0
+0	4	0	4.0
+0	6	0	6.0
+0	8	0	8.0
+1	1	2500	1.0
+1	3	2500	3.0
+1	5	2500	5.0
+1	7	2500	7.0
+1	9	2500	9.0
+2	0	5000	0.0
+2	2	5000	2.0
+2	4	5000	4.0
+2	6	5000	6.0
+2	8	5000	8.0
+3	1	7500	1.0
+3	3	7500	3.0
+3	5	7500	5.0
+3	7	7500	7.0
+3	9	7500	9.0
+
+# window_part1.sql:50
+query BIGINT rowsort
+SELECT COUNT(*) OVER () FROM tenk1 WHERE unique2 < 10
+----
+10
+10
+10
+10
+10
+10
+10
+10
+10
+10
+
+# window_part1.sql:58
+query BIGINT,INT,INT rowsort
+SELECT sum(four) OVER (PARTITION BY ten ORDER BY unique2) AS sum_1, ten, four FROM tenk1 WHERE unique2 < 10
+----
+0	0	0
+0	0	0
+0	4	0
+1	7	1
+1	9	1
+2	0	2
+3	1	3
+3	3	3
+4	1	1
+5	1	1
+
+# window_part1.sql:75
+query INT,INT,INT rowsort
+SELECT lag(ten) OVER (PARTITION BY four ORDER BY ten), ten, four FROM tenk1 WHERE unique2 < 10
+----
+0	0	0
+0	4	0
+1	1	1
+1	3	3
+1	7	1
+7	9	1
+NULL	0	0
+NULL	0	2
+NULL	1	1
+NULL	1	3
+
+# window_part1.sql:83
+query INT,INT,INT rowsort
+SELECT lead(ten) OVER (PARTITION BY four ORDER BY ten), ten, four FROM tenk1 WHERE unique2 < 10
+----
+0	0	0
+1	1	1
+3	1	3
+4	0	0
+7	1	1
+9	7	1
+NULL	0	2
+NULL	3	3
+NULL	4	0
+NULL	9	1
+
+# window_part1.sql:85
+query INT,INT,INT rowsort
+SELECT lead(ten * 2, 1) OVER (PARTITION BY four ORDER BY ten), ten, four FROM tenk1 WHERE unique2 < 10
+----
+0	0	0
+14	1	1
+18	7	1
+2	1	1
+6	1	3
+8	0	0
+NULL	0	2
+NULL	3	3
+NULL	4	0
+NULL	9	1
+
+# window_part1.sql:87
+query INT,INT,INT rowsort
+SELECT lead(ten * 2, 1, -1) OVER (PARTITION BY four ORDER BY ten), ten, four FROM tenk1 WHERE unique2 < 10
+----
+-1	0	2
+-1	3	3
+-1	4	0
+-1	9	1
+0	0	0
+14	1	1
+18	7	1
+2	1	1
+6	1	3
+8	0	0
+
+# window_part1.sql:102
+query INT,INT,BIGINT,BIGINT rowsort
+SELECT ten, two, sum(hundred) AS gsum, sum(sum(hundred)) OVER (PARTITION BY two ORDER BY ten) AS wsum
+FROM tenk1 GROUP BY ten, two
+----
+0	0	45000	45000
+1	1	46000	46000
+2	0	47000	92000
+3	1	48000	94000
+4	0	49000	141000
+5	1	50000	144000
+6	0	51000	192000
+7	1	52000	196000
+8	0	53000	245000
+9	1	54000	250000
+
+# window_part1.sql:107
+query BIGINT rowsort
+SELECT (count(*) OVER (PARTITION BY four ORDER BY ten) +
+  sum(hundred) OVER (PARTITION BY four ORDER BY ten)) AS cntsum
+  FROM tenk1 WHERE unique2 < 10
+----
+136
+22
+22
+24
+24
+51
+82
+87
+92
+92
+
+# window_part1.sql:120
+query DOUBLE rowsort
+SELECT avg(four) OVER (PARTITION BY four ORDER BY thousand / 100) FROM tenk1 WHERE unique2 < 10
+----
+0.0
+0.0
+0.0
+1.0
+1.0
+1.0
+1.0
+2.0
+3.0
+3.0
+
+# window_part1.sql:158, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+CREATE TABLE int4_tbl (f1 INT)
+
+statement ok
+INSERT INTO int4_tbl VALUES (0), (123456), (-123456), (2147483647), (-2147483647)
+
+# window_part1.sql:167
+query BIGINT rowsort
+SELECT SUM(COUNT(f1)) OVER () FROM int4_tbl WHERE f1=42
+----
+0
+
+# window_part1.sql:210
+query BIGINT,INT,INT rowsort
+SELECT sum(unique1) over (order by four range between current row and unbounded following),
+unique1, four
+FROM tenk1 WHERE unique1 < 10
+----
+10	3	3
+10	7	3
+18	2	2
+18	6	2
+33	1	1
+33	5	1
+33	9	1
+45	0	0
+45	4	0
+45	8	0
+
+# window_part1.sql:214
+query BIGINT,INT,INT rowsort
+SELECT sum(unique1) over (rows between current row and unbounded following),
+unique1, four
+FROM tenk1 WHERE unique1 < 10
+----
+0	0	0
+10	3	3
+15	5	1
+23	8	0
+32	9	1
+38	6	2
+39	1	1
+41	2	2
+45	4	0
+7	7	3
+
+# window_part1.sql:218
+query BIGINT,INT,INT rowsort
+SELECT sum(unique1) over (rows between 2 preceding and 2 following),
+unique1, four
+FROM tenk1 WHERE unique1 < 10
+----
+10	0	0
+13	2	2
+15	7	3
+22	1	1
+23	3	3
+26	6	2
+29	9	1
+31	8	0
+32	5	1
+7	4	0
+
+# window_part1.sql:272
+query BIGINT,INT,INT rowsort
+SELECT sum(unique1) over (rows between 2 preceding and 1 preceding),
+unique1, four
+FROM tenk1 WHERE unique1 < 10
+----
+10	0	0
+13	3	3
+15	8	0
+17	5	1
+3	6	2
+4	2	2
+6	1	1
+7	9	1
+8	7	3
+NULL	4	0
+
+# window_part1.sql:276
+query BIGINT,INT,INT rowsort
+SELECT sum(unique1) over (rows between 1 following and 3 following),
+unique1, four
+FROM tenk1 WHERE unique1 < 10
+----
+0	7	3
+10	5	1
+15	8	0
+16	2	2
+16	9	1
+22	6	2
+23	1	1
+7	3	3
+9	4	0
+NULL	0	0
+
+# window_part1.sql:280
+query BIGINT,INT,INT rowsort
+SELECT sum(unique1) over (rows between unbounded preceding and 1 following),
+unique1, four
+FROM tenk1 WHERE unique1 < 10
+----
+13	1	1
+22	6	2
+30	9	1
+35	8	0
+38	5	1
+45	0	0
+45	3	3
+45	7	3
+6	4	0
+7	2	2

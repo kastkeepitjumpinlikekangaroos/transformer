@@ -1,0 +1,162 @@
+# From Apache Spark's SQL query tests (https://github.com/apache/spark):
+# sql/core/src/test/resources/sql-tests/inputs/postgreSQL/aggregates_part2.sql
+# at commit b98123545915a84403c7fa89e8d977ee0b2f5aed, with every answer from
+# the golden file results/postgreSQL/aggregates_part2.sql.out at that commit,
+# Spark's answer under ANSI mode, never the engine's. Licensed to the Apache
+# Software Foundation under the Apache License, Version 2.0: LICENSE and NOTICE
+# in src/test/slt/spark/ hold the license and Spark's notice. Spark's file is
+# its port of a file of PostgreSQL's regression suite, Portions Copyright (c)
+# 1996-2019, PostgreSQL Global Development Group, under the PostgreSQL License,
+# whose text is src/test/slt/postgres/COPYRIGHT. Written by
+# //src/test/scala/com/transformer/slt:spark_import, which docs/extending.md
+# describes; edit the converter, not this file.
+#
+# The aggregates' second part: bit and boolean aggregates, and min and max over
+# tenk1's columns. 16 of the file's 29 statements are here.
+#
+# A statement is as Spark wrote it but where a rewrite cannot change what it
+# means, which its record names: a temporary view of a VALUES list of literals
+# as a table of the types Spark gives its columns (each column the wider of its
+# values' types, an integer an INT, past it a BIGINT, a number with a point the
+# DECIMAL of its digits, with an exponent a DOUBLE) holding its rows. A column
+# is the engine's type of the name Spark's schema gives it. A result is
+# compared as rowsort unless its query ends in ORDER BY, as Spark sorts every
+# result its plan does not.
+#
+# tenk1 is the suite's own tables, which Spark makes before each file runs, in
+# the schema it gives them: onek and tenk1 read from
+# test-data/postgresql/onek.data and tenk.data, PostgreSQL's files, which are
+# src/test/slt/postgres/data/'s byte for byte and are loaded from there, and
+# aggtest from agg.data, whose four lines its INSERT holds.
+#
+# Left out (13 statements), by what they need:
+#      6  a function the engine has not
+#      5  a view over arrays, maps or Spark's VALUES
+#      1  Spark's function array()
+#      1  TINYINT
+
+# tenk1, which Spark's SQLQueryTestSuite makes before the file runs (createTestTables), in the schema it gives it
+statement ok
+CREATE TABLE tenk1 (unique1 INT, unique2 INT, two INT, four INT, ten INT, twenty INT, hundred INT, thousand INT, twothousand INT, fivethous INT, tenthous INT, odd INT, even INT, stringu1 STRING, stringu2 STRING, string4 STRING)
+
+statement ok
+COPY tenk1 FROM '../../postgres/data/tenk.data'
+
+# aggregates_part2.sql:13, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+CREATE TABLE int4_tbl (f1 INT)
+
+statement ok
+INSERT INTO int4_tbl VALUES (0), (123456), (-123456), (2147483647), (-2147483647)
+
+# aggregates_part2.sql:49, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS bitwise_test
+
+statement ok
+CREATE TABLE bitwise_test (b1 INT, b2 INT, b3 INT, b4 BIGINT)
+
+statement ok
+INSERT INTO bitwise_test VALUES (1, 1, 1, 1), (3, 3, 3, NULL), (7, 7, 7, 3)
+
+# aggregates_part2.sql:87
+query BOOLEAN,BOOLEAN,BOOLEAN,BOOLEAN,BOOLEAN,BOOLEAN,BOOLEAN,BOOLEAN,BOOLEAN rowsort
+SELECT
+  (NULL AND NULL) IS NULL AS `t`,
+  (TRUE AND NULL) IS NULL AS `t`,
+  (FALSE AND NULL) IS NULL AS `t`,
+  (NULL AND TRUE) IS NULL AS `t`,
+  (NULL AND FALSE) IS NULL AS `t`,
+  (TRUE AND TRUE) AS `t`,
+  NOT (TRUE AND FALSE) AS `t`,
+  NOT (FALSE AND TRUE) AS `t`,
+  NOT (FALSE AND FALSE) AS `t`
+----
+true	true	false	true	false	true	true	true	true
+
+# aggregates_part2.sql:102
+query BOOLEAN,BOOLEAN,BOOLEAN,BOOLEAN,BOOLEAN,BOOLEAN,BOOLEAN,BOOLEAN,BOOLEAN rowsort
+SELECT
+  (NULL OR NULL) IS NULL AS `t`,
+  (TRUE OR NULL) IS NULL AS `t`,
+  (FALSE OR NULL) IS NULL AS `t`,
+  (NULL OR TRUE) IS NULL AS `t`,
+  (NULL OR FALSE) IS NULL AS `t`,
+  (TRUE OR TRUE) AS `t`,
+  (TRUE OR FALSE) AS `t`,
+  (FALSE OR TRUE) AS `t`,
+  NOT (FALSE OR FALSE) AS `t`
+----
+true	false	true	false	true	true	true	true	true
+
+# aggregates_part2.sql:160
+query INT rowsort
+select min(unique1) from tenk1
+----
+0
+
+# aggregates_part2.sql:163
+query INT rowsort
+select max(unique1) from tenk1
+----
+9999
+
+# aggregates_part2.sql:166
+query INT rowsort
+select max(unique1) from tenk1 where unique1 < 42
+----
+41
+
+# aggregates_part2.sql:169
+query INT rowsort
+select max(unique1) from tenk1 where unique1 > 42
+----
+9999
+
+# aggregates_part2.sql:179
+query INT rowsort
+select max(unique1) from tenk1 where unique1 > 42000
+----
+NULL
+
+# aggregates_part2.sql:185
+query INT rowsort
+select max(tenthous) from tenk1 where thousand = 33
+----
+9033
+
+# aggregates_part2.sql:188
+query INT rowsort
+select min(tenthous) from tenk1 where thousand = 33
+----
+33
+
+# aggregates_part2.sql:201
+query INT rowsort
+select distinct max(unique2) from tenk1
+----
+9999
+
+# aggregates_part2.sql:204
+query INT nosort
+select max(unique2) from tenk1 order by 1
+----
+9999
+
+# aggregates_part2.sql:207
+query INT rowsort
+select max(unique2) from tenk1 order by max(unique2)
+----
+9999
+
+# aggregates_part2.sql:210
+query INT rowsort
+select max(unique2) from tenk1 order by max(unique2)+1
+----
+9999
+
+# aggregates_part2.sql:218
+query INT rowsort
+select max(100) from tenk1
+----
+100

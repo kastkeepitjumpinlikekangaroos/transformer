@@ -1,0 +1,52 @@
+# From Apache Spark's SQL query tests (https://github.com/apache/spark):
+# sql/core/src/test/resources/sql-tests/inputs/postgreSQL/aggregates_part3.sql
+# at commit b98123545915a84403c7fa89e8d977ee0b2f5aed, with every answer from
+# the golden file results/postgreSQL/aggregates_part3.sql.out at that commit,
+# Spark's answer under ANSI mode, never the engine's. Licensed to the Apache
+# Software Foundation under the Apache License, Version 2.0: LICENSE and NOTICE
+# in src/test/slt/spark/ hold the license and Spark's notice. Spark's file is
+# its port of a file of PostgreSQL's regression suite, Portions Copyright (c)
+# 1996-2019, PostgreSQL Global Development Group, under the PostgreSQL License,
+# whose text is src/test/slt/postgres/COPYRIGHT. Written by
+# //src/test/scala/com/transformer/slt:spark_import, which docs/extending.md
+# describes; edit the converter, not this file.
+#
+# The aggregates' third part: DISTINCT and FILTER inside an aggregate. 1 of the
+# file's 5 statements are here.
+#
+# Each statement is as Spark wrote it. A column is the engine's type of the
+# name Spark's schema gives it. A result is compared as rowsort unless its
+# query ends in ORDER BY, as Spark sorts every result its plan does not. An
+# error under ANSI is a statement error, Spark's error class in its comment and
+# after ---- the engine's own words for the same reason.
+#
+# onek, tenk1 are the suite's own tables, which Spark makes before each file
+# runs, in the schema it gives them: onek and tenk1 read from
+# test-data/postgresql/onek.data and tenk.data, PostgreSQL's files, which are
+# src/test/slt/postgres/data/'s byte for byte and are loaded from there, and
+# aggtest from agg.data, whose four lines its INSERT holds.
+#
+# Left out (4 statements), by what they need:
+#      3  a construct the engine refuses (a subquery, VALUES in FROM, a named
+#         WINDOW, GROUPING SETS, ANY, ...)
+#      1  a function the engine has not
+
+# onek, which Spark's SQLQueryTestSuite makes before the file runs (createTestTables), in the schema it gives it
+statement ok
+CREATE TABLE onek (unique1 INT, unique2 INT, two INT, four INT, ten INT, twenty INT, hundred INT, thousand INT, twothousand INT, fivethous INT, tenthous INT, odd INT, even INT, stringu1 STRING, stringu2 STRING, string4 STRING)
+
+statement ok
+COPY onek FROM '../../postgres/data/onek.data'
+
+# tenk1, which Spark's SQLQueryTestSuite makes before the file runs (createTestTables), in the schema it gives it
+statement ok
+CREATE TABLE tenk1 (unique1 INT, unique2 INT, two INT, four INT, ten INT, twenty INT, hundred INT, thousand INT, twothousand INT, fivethous INT, tenthous INT, odd INT, even INT, stringu1 STRING, stringu2 STRING, string4 STRING)
+
+statement ok
+COPY tenk1 FROM '../../postgres/data/tenk.data'
+
+# aggregates_part3.sql:41; Spark: NESTED_AGGREGATE_FUNCTION
+statement error
+select max(min(unique1)) from tenk1
+----
+Aggregate 'min' used in non-aggregating position

@@ -27,10 +27,11 @@ scala_library(
     ],
 )
 
-# Every script under src/test/slt (but duckdb/, slt_duckdb_test's), each a
-# JUnit case, each query under every verification mode, each skipped record
-# once in the baseline to check that it still diverges as the rule its skip
-# cites in docs/gotchas.md's ledger says. Twelve shards split the scripts
+# Every script under src/test/slt (but duckdb/, slt_duckdb_test's, and
+# spark/postgresql/, slt_spark_postgresql_test's), each a JUnit case, each
+# query under every verification mode, each skipped record once in the
+# baseline to check that it still diverges as the rule its skip cites in
+# docs/gotchas.md's ledger says. Twelve shards split the scripts
 # between twelve JVMs, a script a shard in turn, in the order of their paths:
 # at four, the slowest shard took from 110 to 173 s of its 300 in the parallel
 # suite on a quiet machine, 41 s alone (plans/testing/20, W5); eight until
@@ -66,6 +67,28 @@ scala_junit_test(
     suffixes = ["Test"],
     shard_count = 2,
     jvm_flags = ["-Dslt.only=duckdb/"],
+    data = [
+        "//:docs/gotchas.md",
+        "//src/test/slt:scripts",
+    ],
+    deps = [
+        ":slt",
+        "@maven//:junit_junit",
+    ],
+)
+
+# Spark's ports of PostgreSQL's regression tests under
+# src/test/slt/spark/postgresql (plans/testing/34, W1), each a JUnit case run
+# as slt_test runs its scripts, under every verification mode: a target of
+# their own (SltTest.OwnTargets), so their 21 scripts leave slt_test's split of
+# its scripts between shards as it was. 85 s summed under --config=serial at a
+# load of 23 to 37, the slowest script 10 s. Part of `bazel test //...`.
+scala_junit_test(
+    name = "slt_spark_postgresql_test",
+    srcs = ["SltTest.scala"],
+    suffixes = ["Test"],
+    shard_count = 2,
+    jvm_flags = ["-Dslt.only=spark/postgresql/"],
     data = [
         "//:docs/gotchas.md",
         "//src/test/slt:scripts",

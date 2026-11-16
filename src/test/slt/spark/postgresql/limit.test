@@ -1,0 +1,152 @@
+# From Apache Spark's SQL query tests (https://github.com/apache/spark):
+# sql/core/src/test/resources/sql-tests/inputs/postgreSQL/limit.sql at commit
+# b98123545915a84403c7fa89e8d977ee0b2f5aed, with every answer from the golden
+# file results/postgreSQL/limit.sql.out at that commit, Spark's answer under
+# ANSI mode, never the engine's. Licensed to the Apache Software Foundation
+# under the Apache License, Version 2.0: LICENSE and NOTICE in
+# src/test/slt/spark/ hold the license and Spark's notice. Spark's file is its
+# port of a file of PostgreSQL's regression suite, Portions Copyright (c)
+# 1996-2019, PostgreSQL Global Development Group, under the PostgreSQL License,
+# whose text is src/test/slt/postgres/COPYRIGHT. Written by
+# //src/test/scala/com/transformer/slt:spark_import, which docs/extending.md
+# describes; edit the converter, not this file.
+#
+# LIMIT and OFFSET over onek and tenk1. 9 of the file's 13 statements are here.
+#
+# A statement is as Spark wrote it but where a rewrite cannot change what it
+# means, which its record names: a temporary view of a VALUES list of literals
+# as a table of the types Spark gives its columns (each column the wider of its
+# values' types, an integer an INT, past it a BIGINT, a number with a point the
+# DECIMAL of its digits, with an exponent a DOUBLE) holding its rows. A column
+# is the engine's type of the name Spark's schema gives it. A result is
+# compared as rowsort unless its query ends in ORDER BY, as Spark sorts every
+# result its plan does not.
+#
+# onek, tenk1 are the suite's own tables, which Spark makes before each file
+# runs, in the schema it gives them: onek and tenk1 read from
+# test-data/postgresql/onek.data and tenk.data, PostgreSQL's files, which are
+# src/test/slt/postgres/data/'s byte for byte and are loaded from there, and
+# aggtest from agg.data, whose four lines its INSERT holds.
+#
+# Left out (4 statements), by what they need:
+#      3  RAND's numbers, each engine's own
+#      1  a statement the runner does not carry out (TRUNCATE, ALTER TABLE,
+#         CREATE OR REPLACE TABLE, INSERT OVERWRITE, ...)
+
+# onek, which Spark's SQLQueryTestSuite makes before the file runs (createTestTables), in the schema it gives it
+statement ok
+CREATE TABLE onek (unique1 INT, unique2 INT, two INT, four INT, ten INT, twenty INT, hundred INT, thousand INT, twothousand INT, fivethous INT, tenthous INT, odd INT, even INT, stringu1 STRING, stringu2 STRING, string4 STRING)
+
+statement ok
+COPY onek FROM '../../postgres/data/onek.data'
+
+# tenk1, which Spark's SQLQueryTestSuite makes before the file runs (createTestTables), in the schema it gives it
+statement ok
+CREATE TABLE tenk1 (unique1 INT, unique2 INT, two INT, four INT, ten INT, twenty INT, hundred INT, thousand INT, twothousand INT, fivethous INT, tenthous INT, odd INT, even INT, stringu1 STRING, stringu2 STRING, string4 STRING)
+
+statement ok
+COPY tenk1 FROM '../../postgres/data/tenk.data'
+
+# limit.sql:6
+query STRING,INT,INT,STRING nosort
+SELECT '' AS two, unique1, unique2, stringu1
+		FROM onek WHERE unique1 > 50
+		ORDER BY unique1 LIMIT 2
+----
+(empty)	51	76	ZBAAAA
+(empty)	52	985	ACAAAA
+
+# limit.sql:9
+query STRING,INT,INT,STRING nosort
+SELECT '' AS five, unique1, unique2, stringu1
+		FROM onek WHERE unique1 > 60
+		ORDER BY unique1 LIMIT 5
+----
+(empty)	61	560	JCAAAA
+(empty)	62	633	KCAAAA
+(empty)	63	296	LCAAAA
+(empty)	64	479	MCAAAA
+(empty)	65	64	NCAAAA
+
+# limit.sql:12
+query STRING,INT,INT,STRING nosort
+SELECT '' AS two, unique1, unique2, stringu1
+		FROM onek WHERE unique1 > 60 AND unique1 < 63
+		ORDER BY unique1 LIMIT 5
+----
+(empty)	61	560	JCAAAA
+(empty)	62	633	KCAAAA
+
+# limit.sql:15
+query STRING,INT,INT,STRING nosort
+SELECT '' AS three, unique1, unique2, stringu1
+ 		FROM onek WHERE unique1 > 100
+ 		ORDER BY unique1 LIMIT 3 OFFSET 20
+----
+(empty)	121	700	REAAAA
+(empty)	122	519	SEAAAA
+(empty)	123	777	TEAAAA
+
+# limit.sql:18
+query STRING,INT,INT,STRING nosort
+SELECT '' AS zero, unique1, unique2, stringu1
+		FROM onek WHERE unique1 < 50
+		ORDER BY unique1 DESC LIMIT 8 OFFSET 99
+----
+
+# limit.sql:21
+query STRING,INT,INT,STRING nosort
+SELECT '' AS eleven, unique1, unique2, stringu1
+		FROM onek WHERE unique1 < 50
+ 		ORDER BY unique1 DESC LIMIT 20 OFFSET 39
+----
+(empty)	10	520	KAAAAA
+(empty)	9	49	JAAAAA
+(empty)	8	653	IAAAAA
+(empty)	7	647	HAAAAA
+(empty)	6	978	GAAAAA
+(empty)	5	541	FAAAAA
+(empty)	4	833	EAAAAA
+(empty)	3	431	DAAAAA
+(empty)	2	326	CAAAAA
+(empty)	1	214	BAAAAA
+(empty)	0	998	AAAAAA
+
+# limit.sql:24
+query STRING,INT,INT,STRING nosort
+SELECT '' AS ten, unique1, unique2, stringu1
+ 		FROM onek
+ 		ORDER BY unique1 OFFSET 990
+----
+(empty)	990	369	CMAAAA
+(empty)	991	426	DMAAAA
+(empty)	992	363	EMAAAA
+(empty)	993	661	FMAAAA
+(empty)	994	695	GMAAAA
+(empty)	995	144	HMAAAA
+(empty)	996	258	IMAAAA
+(empty)	997	21	JMAAAA
+(empty)	998	549	KMAAAA
+(empty)	999	152	LMAAAA
+
+# limit.sql:30
+query STRING,INT,INT,STRING nosort
+SELECT '' AS five, unique1, unique2, stringu1
+ 		FROM onek
+ 		ORDER BY unique1 LIMIT 5 OFFSET 900
+----
+(empty)	900	913	QIAAAA
+(empty)	901	931	RIAAAA
+(empty)	902	702	SIAAAA
+(empty)	903	641	TIAAAA
+(empty)	904	793	UIAAAA
+
+# limit.sql:34, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS INT8_TBL
+
+statement ok
+CREATE TABLE INT8_TBL (q1 BIGINT, q2 BIGINT)
+
+statement ok
+INSERT INTO INT8_TBL VALUES (123, 456), (123, 4567890123456789), (4567890123456789, 123), (4567890123456789, 4567890123456789), (4567890123456789, -4567890123456789)

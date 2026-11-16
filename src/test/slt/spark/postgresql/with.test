@@ -1,0 +1,190 @@
+# From Apache Spark's SQL query tests (https://github.com/apache/spark):
+# sql/core/src/test/resources/sql-tests/inputs/postgreSQL/with.sql at commit
+# b98123545915a84403c7fa89e8d977ee0b2f5aed, with every answer from the golden
+# file results/postgreSQL/with.sql.out at that commit, Spark's answer under
+# ANSI mode, never the engine's. Licensed to the Apache Software Foundation
+# under the Apache License, Version 2.0: LICENSE and NOTICE in
+# src/test/slt/spark/ hold the license and Spark's notice. Spark's file is its
+# port of a file of PostgreSQL's regression suite, Portions Copyright (c)
+# 1996-2019, PostgreSQL Global Development Group, under the PostgreSQL License,
+# whose text is src/test/slt/postgres/COPYRIGHT. Written by
+# //src/test/scala/com/transformer/slt:spark_import, which docs/extending.md
+# describes; edit the converter, not this file.
+#
+# WITH: CTEs, recursive ones, and CTEs in subqueries. 29 of the file's 111
+# statements are here.
+#
+# A statement is as Spark wrote it but where a rewrite cannot change what it
+# means, which its record names: USING parquet dropped. A column is the
+# engine's type of the name Spark's schema gives it. A result is compared as
+# rowsort unless its query ends in ORDER BY, as Spark sorts every result its
+# plan does not.
+#
+# tenk1 is the suite's own tables, which Spark makes before each file runs, in
+# the schema it gives them: onek and tenk1 read from
+# test-data/postgresql/onek.data and tenk.data, PostgreSQL's files, which are
+# src/test/slt/postgres/data/'s byte for byte and are loaded from there, and
+# aggtest from agg.data, whose four lines its INSERT holds.
+#
+# Left out (82 statements), by what they need:
+#     40  a function the engine has not
+#     22  a table or view a statement left out above makes or fills
+#      5  a construct the engine refuses (a subquery, VALUES in FROM, a named
+#         WINDOW, GROUPING SETS, ANY, ...)
+#      4  a statement the runner does not carry out (TRUNCATE, ALTER TABLE,
+#         CREATE OR REPLACE TABLE, INSERT OVERWRITE, ...)
+#      3  a statement making or changing a table that Spark refuses, which the
+#         engine, running queries alone, has no part in
+#      3  arrays, structs and maps
+#      2  Spark's SET of a configuration
+#      2  Spark's function array()
+#      1  RAND's numbers, each engine's own
+
+# tenk1, which Spark's SQLQueryTestSuite makes before the file runs (createTestTables), in the schema it gives it
+statement ok
+CREATE TABLE tenk1 (unique1 INT, unique2 INT, two INT, four INT, ten INT, twenty INT, hundred INT, thousand INT, twothousand INT, fivethous INT, tenthous INT, odd INT, even INT, stringu1 STRING, stringu2 STRING, string4 STRING)
+
+statement ok
+COPY tenk1 FROM '../../postgres/data/tenk.data'
+
+# with.sql:111
+query STRING rowsort
+WITH q AS (SELECT 'foo' AS x)
+SELECT x FROM q
+----
+foo
+
+# with.sql:163, USING parquet dropped
+statement ok
+CREATE TABLE department (
+	id INTEGER,  -- department ID
+	parent_department INTEGER, -- upper department ID
+	name string -- department name
+)
+
+# with.sql:169
+statement ok
+INSERT INTO department VALUES (0, NULL, 'ROOT')
+
+# with.sql:170
+statement ok
+INSERT INTO department VALUES (1, 0, 'A')
+
+# with.sql:171
+statement ok
+INSERT INTO department VALUES (2, 1, 'B')
+
+# with.sql:172
+statement ok
+INSERT INTO department VALUES (3, 2, 'C')
+
+# with.sql:173
+statement ok
+INSERT INTO department VALUES (4, 2, 'D')
+
+# with.sql:174
+statement ok
+INSERT INTO department VALUES (5, 0, 'E')
+
+# with.sql:175
+statement ok
+INSERT INTO department VALUES (6, 4, 'F')
+
+# with.sql:176
+statement ok
+INSERT INTO department VALUES (7, 5, 'G')
+
+# with.sql:335, USING parquet dropped
+statement ok
+CREATE TABLE tree(
+    id INTEGER,
+    parent_id INTEGER
+)
+
+# with.sql:340
+statement ok
+INSERT INTO tree
+VALUES (1, NULL), (2, 1), (3,1), (4,2), (5,2), (6,2), (7,3), (8,3),
+       (9,4), (10,4), (11,7), (12,7), (13,7), (14, 9), (15,11), (16,11)
+
+# with.sql:422, USING parquet dropped
+statement ok
+create table graph( f int, t int, label string )
+
+# with.sql:424
+statement ok
+insert into graph values
+	(1, 2, 'arc 1 -> 2'),
+	(1, 3, 'arc 1 -> 3'),
+	(2, 3, 'arc 2 -> 3'),
+	(1, 4, 'arc 1 -> 4'),
+	(4, 5, 'arc 4 -> 5'),
+	(5, 1, 'arc 5 -> 1')
+
+# with.sql:524, USING parquet dropped
+statement ok
+CREATE TABLE y (a INTEGER)
+
+# with.sql:1062, USING parquet dropped
+statement ok
+CREATE TABLE yy (a INTEGER)
+
+# with.sql:1073
+query INT rowsort
+SELECT * FROM yy
+----
+
+# with.sql:1084
+query INT rowsort
+SELECT * FROM yy
+----
+
+# with.sql:1163, USING parquet dropped
+statement ok
+CREATE TABLE parent ( id int, val string )
+
+# with.sql:1169
+statement ok
+INSERT INTO parent VALUES ( 1, 'p1' )
+
+# with.sql:1177
+query INT,STRING rowsort
+SELECT * FROM parent
+----
+1	p1
+
+# with.sql:1189
+query INT,STRING rowsort
+SELECT * FROM parent
+----
+1	p1
+
+# with.sql:1240
+query INT rowsort
+with ordinality as (select 1 as x) select * from ordinality
+----
+1
+
+# with.sql:1250, USING parquet dropped
+statement ok
+create table test (i int)
+
+# with.sql:1262
+statement ok
+DROP TABLE department
+
+# with.sql:1263
+statement ok
+DROP TABLE tree
+
+# with.sql:1264
+statement ok
+DROP TABLE graph
+
+# with.sql:1266
+statement ok
+DROP TABLE yy
+
+# with.sql:1267
+statement ok
+DROP TABLE parent

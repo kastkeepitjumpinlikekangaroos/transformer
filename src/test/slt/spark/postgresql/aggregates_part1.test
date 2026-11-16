@@ -1,0 +1,233 @@
+# From Apache Spark's SQL query tests (https://github.com/apache/spark):
+# sql/core/src/test/resources/sql-tests/inputs/postgreSQL/aggregates_part1.sql
+# at commit b98123545915a84403c7fa89e8d977ee0b2f5aed, with every answer from
+# the golden file results/postgreSQL/aggregates_part1.sql.out at that commit,
+# Spark's answer under ANSI mode, never the engine's. Licensed to the Apache
+# Software Foundation under the Apache License, Version 2.0: LICENSE and NOTICE
+# in src/test/slt/spark/ hold the license and Spark's notice. Spark's file is
+# its port of a file of PostgreSQL's regression suite, Portions Copyright (c)
+# 1996-2019, PostgreSQL Global Development Group, under the PostgreSQL License,
+# whose text is src/test/slt/postgres/COPYRIGHT. Written by
+# //src/test/scala/com/transformer/slt:spark_import, which docs/extending.md
+# describes; edit the converter, not this file.
+#
+# The aggregates over onek, tenk1 and aggtest: avg, sum, max and the
+# statistics, over NULL, NaN and infinite inputs and over groups
+# (aggregates.sql's first part). 24 of the file's 57 statements are here.
+#
+# A statement is as Spark wrote it but where a rewrite cannot change what it
+# means, which its record names: a temporary view of a VALUES list of literals
+# as a table of the types Spark gives its columns (each column the wider of its
+# values' types, an integer an INT, past it a BIGINT, a number with a point the
+# DECIMAL of its digits, with an exponent a DOUBLE) holding its rows; a decimal
+# literal, a number with a point and no exponent or one with Spark's BD suffix,
+# as the CAST of its text to the DECIMAL(p,s) Spark types it as (here a number
+# with a point is a DOUBLE until it meets a DECIMAL). A column is the engine's
+# type of the name Spark's schema gives it. A result is compared as rowsort
+# unless its query ends in ORDER BY, as Spark sorts every result its plan does
+# not.
+#
+# onek, tenk1, aggtest are the suite's own tables, which Spark makes before
+# each file runs, in the schema it gives them: onek and tenk1 read from
+# test-data/postgresql/onek.data and tenk.data, PostgreSQL's files, which are
+# src/test/slt/postgres/data/'s byte for byte and are loaded from there, and
+# aggtest from agg.data, whose four lines its INSERT holds.
+#
+# Left out (33 statements), by what they need:
+#     17  a function the engine has not
+#     10  Spark's function range()
+#      3  a construct the engine refuses (a subquery, VALUES in FROM, a named
+#         WINDOW, GROUPING SETS, ANY, ...)
+#      2  a statistic over FLOATs whose last digits follow the order a layout
+#         merges its partial results in, which a column compared exactly cannot
+#         hold
+#      1  a statement the runner does not carry out (TRUNCATE, ALTER TABLE,
+#         CREATE OR REPLACE TABLE, INSERT OVERWRITE, ...)
+
+# onek, which Spark's SQLQueryTestSuite makes before the file runs (createTestTables), in the schema it gives it
+statement ok
+CREATE TABLE onek (unique1 INT, unique2 INT, two INT, four INT, ten INT, twenty INT, hundred INT, thousand INT, twothousand INT, fivethous INT, tenthous INT, odd INT, even INT, stringu1 STRING, stringu2 STRING, string4 STRING)
+
+statement ok
+COPY onek FROM '../../postgres/data/onek.data'
+
+# tenk1, which Spark's SQLQueryTestSuite makes before the file runs (createTestTables), in the schema it gives it
+statement ok
+CREATE TABLE tenk1 (unique1 INT, unique2 INT, two INT, four INT, ten INT, twenty INT, hundred INT, thousand INT, twothousand INT, fivethous INT, tenthous INT, odd INT, even INT, stringu1 STRING, stringu2 STRING, string4 STRING)
+
+statement ok
+COPY tenk1 FROM '../../postgres/data/tenk.data'
+
+# aggtest, which Spark's SQLQueryTestSuite makes before the file runs (createTestTables), in the schema it gives it
+statement ok
+CREATE TABLE aggtest (a INT, b FLOAT)
+
+statement ok
+INSERT INTO aggtest VALUES (56, 7.8), (100, 99.097), (0, 0.09561), (42, 324.78)
+
+# aggregates_part1.sql:16
+query DOUBLE rowsort
+SELECT avg(four) AS avg_1 FROM onek
+----
+1.5
+
+# aggregates_part1.sql:18
+query DOUBLE rowsort
+SELECT avg(a) AS avg_32 FROM aggtest WHERE a < 100
+----
+32.666666666666664
+
+# aggregates_part1.sql:23
+query DECIMAL(10,3) rowsort
+select CAST(avg(b) AS Decimal(10,3)) AS avg_107_943 FROM aggtest
+----
+107.943
+
+# aggregates_part1.sql:27
+query BIGINT rowsort
+SELECT sum(four) AS sum_1500 FROM onek
+----
+1500
+
+# aggregates_part1.sql:28
+query BIGINT rowsort
+SELECT sum(a) AS sum_198 FROM aggtest
+----
+198
+
+# aggregates_part1.sql:29
+query DOUBLE rowsort
+SELECT sum(b) AS avg_431_773 FROM aggtest
+----
+431.77260909229517
+
+# aggregates_part1.sql:33
+query INT rowsort
+SELECT max(four) AS max_3 FROM onek
+----
+3
+
+# aggregates_part1.sql:34
+query INT rowsort
+SELECT max(a) AS max_100 FROM aggtest
+----
+100
+
+# aggregates_part1.sql:35
+query FLOAT rowsort
+SELECT max(aggtest.b) AS max_324_78 FROM aggtest
+----
+324.78
+
+# aggregates_part1.sql:39
+query DOUBLE rowsort
+SELECT stddev_pop(b) FROM aggtest
+----
+131.10703231895047
+
+# aggregates_part1.sql:40
+query DOUBLE rowsort
+SELECT stddev_samp(b) FROM aggtest
+----
+151.38936080399804
+
+# aggregates_part1.sql:44
+query DOUBLE rowsort
+SELECT stddev_pop(CAST(b AS Decimal(38,0))) FROM aggtest
+----
+131.18117242958306
+
+# aggregates_part1.sql:45
+query DOUBLE rowsort
+SELECT stddev_samp(CAST(b AS Decimal(38,0))) FROM aggtest
+----
+151.47497042966097
+
+# aggregates_part1.sql:46
+query DOUBLE rowsort
+SELECT var_pop(CAST(b AS Decimal(38,0))) FROM aggtest
+----
+17208.5
+
+# aggregates_part1.sql:47
+query DOUBLE rowsort
+SELECT var_samp(CAST(b AS Decimal(38,0))) FROM aggtest
+----
+22944.666666666668
+
+# aggregates_part1.sql:51; each decimal literal written as the CAST to Spark's
+# DECIMAL type for it
+query DOUBLE,DOUBLE rowsort
+SELECT var_pop(CAST('1.0' AS DECIMAL(2,1))), var_samp(CAST('2.0' AS DECIMAL(2,1)))
+----
+0.0	NULL
+
+# aggregates_part1.sql:52; each decimal literal written as the CAST to Spark's
+# DECIMAL type for it
+query DOUBLE,DOUBLE rowsort
+SELECT stddev_pop(CAST(CAST('3.0' AS DECIMAL(2,1)) AS Decimal(38,0))), stddev_samp(CAST(CAST('4.0' AS DECIMAL(2,1)) AS Decimal(38,0)))
+----
+0.0	NULL
+
+# aggregates_part1.sql:90
+query DOUBLE,DOUBLE rowsort
+SELECT covar_pop(b, a), covar_samp(b, a) FROM aggtest
+----
+653.6289553875104	871.5052738500139
+
+# aggregates_part1.sql:91
+query DOUBLE rowsort
+SELECT corr(b, a) FROM aggtest
+----
+0.1396345165178734
+
+# aggregates_part1.sql:95, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+CREATE TABLE regr_test (x INT, y INT)
+
+statement ok
+INSERT INTO regr_test VALUES (10, 150), (20, 250), (30, 350), (80, 540), (100, 200)
+
+# aggregates_part1.sql:119
+query BIGINT rowsort
+SELECT count(four) AS cnt_1000 FROM onek
+----
+1000
+
+# aggregates_part1.sql:120
+query BIGINT rowsort
+SELECT count(DISTINCT four) AS cnt_4 FROM onek
+----
+4
+
+# aggregates_part1.sql:122
+query INT,BIGINT,BIGINT nosort
+select ten, count(*), sum(four) from onek
+group by ten order by ten
+----
+0	100	100
+1	100	200
+2	100	100
+3	100	200
+4	100	100
+5	100	200
+6	100	100
+7	100	200
+8	100	100
+9	100	200
+
+# aggregates_part1.sql:125
+query INT,BIGINT,BIGINT nosort
+select ten, count(four), sum(DISTINCT four) from onek
+group by ten order by ten
+----
+0	100	2
+1	100	4
+2	100	2
+3	100	4
+4	100	2
+5	100	4
+6	100	2
+7	100	4
+8	100	2
+9	100	4

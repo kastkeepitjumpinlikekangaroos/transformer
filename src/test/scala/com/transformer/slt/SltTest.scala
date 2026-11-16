@@ -86,8 +86,9 @@ object SltTest {
     * by the system property `slt.only` (a comma-separated list of path
     * prefixes), and not in `slt_test`, whose shards are past half their
     * timeout under the `serial` configuration: DuckDB's own scripts
-    * (`slt_duckdb_test`, plans/testing/34). */
-  val OwnTargets: Seq[String] = Seq("duckdb/")
+    * (`slt_duckdb_test`) and Spark's ports of PostgreSQL's tests
+    * (`slt_spark_postgresql_test`), both of plans/testing/34. */
+  val OwnTargets: Seq[String] = Seq("duckdb/", "spark/postgresql/")
 
   /** The ledger every script's conditions on transformer cite. */
   private lazy val ledger: Ledger = Ledger.load(Ledger.DefaultPath)

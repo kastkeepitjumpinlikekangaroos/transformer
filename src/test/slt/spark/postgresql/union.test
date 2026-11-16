@@ -1,0 +1,158 @@
+# From Apache Spark's SQL query tests (https://github.com/apache/spark):
+# sql/core/src/test/resources/sql-tests/inputs/postgreSQL/union.sql at commit
+# b98123545915a84403c7fa89e8d977ee0b2f5aed, with every answer from the golden
+# file results/postgreSQL/union.sql.out at that commit, Spark's answer under
+# ANSI mode, never the engine's. Licensed to the Apache Software Foundation
+# under the Apache License, Version 2.0: LICENSE and NOTICE in
+# src/test/slt/spark/ hold the license and Spark's notice. Spark's file is its
+# port of a file of PostgreSQL's regression suite, Portions Copyright (c)
+# 1996-2019, PostgreSQL Global Development Group, under the PostgreSQL License,
+# whose text is src/test/slt/postgres/COPYRIGHT. Written by
+# //src/test/scala/com/transformer/slt:spark_import, which docs/extending.md
+# describes; edit the converter, not this file.
+#
+# UNION and UNION ALL, and INTERSECT and EXCEPT, over constants and tables. 13
+# of the file's 72 statements are here, 1 of them records the engine answers
+# otherwise by a rule of the ledger in docs/gotchas.md, marked skipif
+# transformer <id> and, for a rule that is no refusal, followed by its twin,
+# onlyif transformer <id> with the engine's own answer.
+#
+# A statement is as Spark wrote it but where a rewrite cannot change what it
+# means, which its record names: a temporary view of a VALUES list of literals
+# as a table of the types Spark gives its columns (each column the wider of its
+# values' types, an integer an INT, past it a BIGINT, a number with a point the
+# DECIMAL of its digits, with an exponent a DOUBLE) holding its rows; a decimal
+# literal, a number with a point and no exponent or one with Spark's BD suffix,
+# as the CAST of its text to the DECIMAL(p,s) Spark types it as (here a number
+# with a point is a DOUBLE until it meets a DECIMAL). A column is the engine's
+# type of the name Spark's schema gives it. A result is compared as rowsort
+# unless its query ends in ORDER BY, as Spark sorts every result its plan does
+# not. An error under ANSI is a statement error, Spark's error class in its
+# comment and after ---- the engine's own words for the same reason.
+#
+# tenk1 is the suite's own tables, which Spark makes before each file runs, in
+# the schema it gives them: onek and tenk1 read from
+# test-data/postgresql/onek.data and tenk.data, PostgreSQL's files, which are
+# src/test/slt/postgres/data/'s byte for byte and are loaded from there, and
+# aggtest from agg.data, whose four lines its INSERT holds.
+#
+# Skipped, by rule:
+#      1  refused-text-branch
+#
+# Left out (59 statements), by what they need:
+#     27  a construct the engine refuses (a subquery, VALUES in FROM, a named
+#         WINDOW, GROUPING SETS, ANY, ...)
+#     13  Spark's function range()
+#      8  a view over arrays, maps or Spark's VALUES
+#      3  Spark's function double()
+#      2  a function the engine has not
+#      1  RAND's numbers, each engine's own
+#      5  the engine answers otherwise, by no rule of the ledger: held for the user
+
+# tenk1, which Spark's SQLQueryTestSuite makes before the file runs (createTestTables), in the schema it gives it
+statement ok
+CREATE TABLE tenk1 (unique1 INT, unique2 INT, two INT, four INT, ten INT, twenty INT, hundred INT, thousand INT, twothousand INT, fivethous INT, tenthous INT, odd INT, even INT, stringu1 STRING, stringu2 STRING, string4 STRING)
+
+statement ok
+COPY tenk1 FROM '../../postgres/data/tenk.data'
+
+# union.sql:9, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS INT4_TBL
+
+statement ok
+CREATE TABLE INT4_TBL (f1 INT)
+
+statement ok
+INSERT INTO INT4_TBL VALUES (0), (123456), (-123456), (2147483647), (-2147483647)
+
+# union.sql:12, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS INT8_TBL
+
+statement ok
+CREATE TABLE INT8_TBL (q1 BIGINT, q2 BIGINT)
+
+statement ok
+INSERT INTO INT8_TBL VALUES (123, 456), (123, 4567890123456789), (4567890123456789, 123), (4567890123456789, 4567890123456789), (4567890123456789, -4567890123456789)
+
+# union.sql:27
+query INT nosort
+SELECT 1 AS two UNION SELECT 2 ORDER BY 1
+----
+1
+2
+
+# union.sql:29
+query INT nosort
+SELECT 1 AS one UNION SELECT 1 ORDER BY 1
+----
+1
+
+# union.sql:31
+query INT rowsort
+SELECT 1 AS two UNION ALL SELECT 2
+----
+1
+2
+
+# union.sql:33
+query INT rowsort
+SELECT 1 AS two UNION ALL SELECT 1
+----
+1
+1
+
+# union.sql:35
+query INT nosort
+SELECT 1 AS three UNION SELECT 2 UNION SELECT 3 ORDER BY 1
+----
+1
+2
+3
+
+# union.sql:37
+query INT nosort
+SELECT 1 AS two UNION SELECT 2 UNION SELECT 2 ORDER BY 1
+----
+1
+2
+
+# union.sql:39
+query INT nosort
+SELECT 1 AS three UNION SELECT 2 UNION ALL SELECT 2 ORDER BY 1
+----
+1
+2
+2
+
+# union.sql:41; each decimal literal written as the CAST to Spark's DECIMAL
+# type for it
+query DECIMAL(2,1) nosort
+SELECT CAST('1.1' AS DECIMAL(2,1)) AS two UNION SELECT CAST('2.2' AS DECIMAL(2,1)) ORDER BY 1
+----
+1.1
+2.2
+
+# union.sql:61; each decimal literal written as the CAST to Spark's DECIMAL
+# type for it
+query DECIMAL(11,1) nosort
+SELECT CAST('1.1' AS DECIMAL(2,1)) AS two UNION (SELECT 2 UNION ALL SELECT 2) ORDER BY 1
+----
+1.1
+2.0
+
+# union.sql:213
+query BIGINT,BIGINT rowsort
+(((((select * from int8_tbl)))))
+----
+123	456
+123	4567890123456789
+4567890123456789	-4567890123456789
+4567890123456789	123
+4567890123456789	4567890123456789
+
+# union.sql:273; Spark: CAST_INVALID_INPUT
+skipif transformer refused-text-branch # a STRING that is no literal becoming one result with another type
+statement error
+SELECT cast('3.4' as decimal(38, 18)) UNION SELECT 'foo'

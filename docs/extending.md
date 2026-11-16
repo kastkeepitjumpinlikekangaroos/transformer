@@ -1110,6 +1110,23 @@ commit carries the new scripts with it. A file's records keep Spark's answers,
 already make (`SparkImport.Rewrite`) is a change to the converter, named in
 each record it touches and in the script's header.
 
+A file of Spark's `postgreSQL/` (its ports of PostgreSQL's regression tests)
+reads tables Spark's suite makes before the file runs; `SparkImport.SuiteTables`
+makes the ones a file names, at the top of its script (onek and tenk1 loaded
+with `COPY` from `postgres/data/`, which holds Spark's `test-data/postgresql/`
+files byte for byte, and aggtest's four rows as an `INSERT`), and its script
+goes under `spark/postgresql/`, which `slt_spark_postgresql_test` runs. A
+statement the runner cannot carry out (`TRUNCATE`, `ALTER TABLE`, an `INSERT`
+of a value its `DECIMAL` column holds only rounded, a function in its values
+the engine has not) is left out with its table, and so is every statement and
+query after it that reads that table, until a statement makes it again. A
+record the engine answers with an integral quotient is put down to
+`division-keeps-type` only where the query with each `/` dividing `DOUBLE`s
+(`SparkImport.divideDoubles`) answers as Spark does, and a statistic over
+`FLOAT`s that a mode answers in other last digits only is left out, since an
+exact column cannot compare it. A script is written where a query or an error
+is kept, not only the statements that make its tables.
+
 A **golden plan** pins the plan a query gets, where a planner change could
 keep its answer and lose what makes it fast (a join that stops hashing, a
 filter that stops reaching its scan): a `query T nosort` record of `EXPLAIN

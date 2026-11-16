@@ -1,0 +1,55 @@
+# From Apache Spark's SQL query tests (https://github.com/apache/spark):
+# sql/core/src/test/resources/sql-tests/inputs/postgreSQL/comments.sql at
+# commit b98123545915a84403c7fa89e8d977ee0b2f5aed, with every answer from the
+# golden file results/postgreSQL/comments.sql.out at that commit, Spark's
+# answer under ANSI mode, never the engine's. Licensed to the Apache Software
+# Foundation under the Apache License, Version 2.0: LICENSE and NOTICE in
+# src/test/slt/spark/ hold the license and Spark's notice. Spark's file is its
+# port of a file of PostgreSQL's regression suite, Portions Copyright (c)
+# 1996-2019, PostgreSQL Global Development Group, under the PostgreSQL License,
+# whose text is src/test/slt/postgres/COPYRIGHT. Written by
+# //src/test/scala/com/transformer/slt:spark_import, which docs/extending.md
+# describes; edit the converter, not this file.
+#
+# Comments in SQL text, nested and at a statement's ends. 5 of the file's 6
+# statements are here.
+#
+# Each statement is as Spark wrote it. A column is the engine's type of the
+# name Spark's schema gives it. A result is compared as rowsort unless its
+# query ends in ORDER BY, as Spark sorts every result its plan does not.
+#
+# Left out (1 statements), by what they need:
+#      1  text the runner's lexer does not read (a comment inside another)
+
+# comments.sql:9
+query STRING rowsort
+SELECT 'trailing' AS first
+----
+trailing
+
+# comments.sql:10
+query STRING rowsort
+SELECT /* embedded single line */ 'embedded' AS `second`
+----
+embedded
+
+# comments.sql:11
+query STRING rowsort
+SELECT /* both embedded and trailing single line */ 'both' AS third
+----
+both
+
+# comments.sql:13
+query STRING rowsort
+SELECT 'before multi-line' AS fourth
+----
+before multi-line
+
+# comments.sql:15
+query STRING rowsort
+/* This is an example of SQL which should not execute:
+ * select 'multi-line';
+ */
+SELECT 'after multi-line' AS fifth
+----
+after multi-line

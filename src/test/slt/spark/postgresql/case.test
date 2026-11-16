@@ -1,0 +1,341 @@
+# From Apache Spark's SQL query tests (https://github.com/apache/spark):
+# sql/core/src/test/resources/sql-tests/inputs/postgreSQL/case.sql at commit
+# b98123545915a84403c7fa89e8d977ee0b2f5aed, with every answer from the golden
+# file results/postgreSQL/case.sql.out at that commit, Spark's answer under
+# ANSI mode, never the engine's. Licensed to the Apache Software Foundation
+# under the Apache License, Version 2.0: LICENSE and NOTICE in
+# src/test/slt/spark/ hold the license and Spark's notice. Spark's file is its
+# port of a file of PostgreSQL's regression suite, Portions Copyright (c)
+# 1996-2019, PostgreSQL Global Development Group, under the PostgreSQL License,
+# whose text is src/test/slt/postgres/COPYRIGHT. Written by
+# //src/test/scala/com/transformer/slt:spark_import, which docs/extending.md
+# describes; edit the converter, not this file.
+#
+# CASE, simple and searched, over constants and tables, and NULLIF and
+# COALESCE. 33 of the file's 35 statements are here, 3 of them records the
+# engine answers otherwise by a rule of the ledger in docs/gotchas.md, marked
+# skipif transformer <id> and, for a rule that is no refusal, followed by its
+# twin, onlyif transformer <id> with the engine's own answer.
+#
+# A statement is as Spark wrote it but where a rewrite cannot change what it
+# means, which its record names: USING parquet dropped. A column is the
+# engine's type of the name Spark's schema gives it. A result is compared as
+# rowsort unless its query ends in ORDER BY, as Spark sorts every result its
+# plan does not.
+#
+# Skipped, by rule:
+#      3  division-keeps-type
+#
+# Left out (2 statements), by what they need:
+#      1  RAND's numbers, each engine's own
+#      1  a function the engine has not
+
+# case.sql:9, USING parquet dropped
+statement ok
+CREATE TABLE CASE_TBL (
+  i integer,
+  f double
+)
+
+# case.sql:14, USING parquet dropped
+statement ok
+CREATE TABLE CASE2_TBL (
+  i integer,
+  j integer
+)
+
+# case.sql:19
+statement ok
+INSERT INTO CASE_TBL VALUES (1, 10.1)
+
+# case.sql:20
+statement ok
+INSERT INTO CASE_TBL VALUES (2, 20.2)
+
+# case.sql:21
+statement ok
+INSERT INTO CASE_TBL VALUES (3, -30.3)
+
+# case.sql:22
+statement ok
+INSERT INTO CASE_TBL VALUES (4, NULL)
+
+# case.sql:24
+statement ok
+INSERT INTO CASE2_TBL VALUES (1, -1)
+
+# case.sql:25
+statement ok
+INSERT INTO CASE2_TBL VALUES (2, -2)
+
+# case.sql:26
+statement ok
+INSERT INTO CASE2_TBL VALUES (3, -3)
+
+# case.sql:27
+statement ok
+INSERT INTO CASE2_TBL VALUES (2, -4)
+
+# case.sql:28
+statement ok
+INSERT INTO CASE2_TBL VALUES (1, NULL)
+
+# case.sql:29
+statement ok
+INSERT INTO CASE2_TBL VALUES (NULL, -6)
+
+# case.sql:35
+query STRING,INT rowsort
+SELECT '3' AS `One`,
+  CASE
+    WHEN 1 < 2 THEN 3
+  END AS `Simple WHEN`
+----
+3	3
+
+# case.sql:40
+query STRING,INT rowsort
+SELECT '<NULL>' AS `One`,
+  CASE
+    WHEN 1 > 2 THEN 3
+  END AS `Simple default`
+----
+<NULL>	NULL
+
+# case.sql:45
+query STRING,INT rowsort
+SELECT '3' AS `One`,
+  CASE
+    WHEN 1 < 2 THEN 3
+    ELSE 4
+  END AS `Simple ELSE`
+----
+3	3
+
+# case.sql:51
+query STRING,INT rowsort
+SELECT '4' AS `One`,
+  CASE
+    WHEN 1 > 2 THEN 3
+    ELSE 4
+  END AS `ELSE default`
+----
+4	4
+
+# case.sql:57
+query STRING,INT rowsort
+SELECT '6' AS `One`,
+  CASE
+    WHEN 1 > 2 THEN 3
+    WHEN 4 < 5 THEN 6
+    ELSE 7
+  END AS `Two WHEN with default`
+----
+6	6
+
+# case.sql:69
+skipif transformer division-keeps-type # / keeps its operands' type
+query DOUBLE rowsort
+SELECT CASE WHEN 1=0 THEN 1/0 WHEN 1=1 THEN 1 ELSE 2/0 END
+----
+1.0
+
+onlyif transformer division-keeps-type
+query INT rowsort
+SELECT CASE WHEN 1=0 THEN 1/0 WHEN 1=1 THEN 1 ELSE 2/0 END
+----
+1
+
+# case.sql:70
+skipif transformer division-keeps-type # / keeps its operands' type
+query DOUBLE rowsort
+SELECT CASE 1 WHEN 0 THEN 1/0 WHEN 1 THEN 1 ELSE 2/0 END
+----
+1.0
+
+onlyif transformer division-keeps-type
+query INT rowsort
+SELECT CASE 1 WHEN 0 THEN 1/0 WHEN 1 THEN 1 ELSE 2/0 END
+----
+1
+
+# case.sql:74
+skipif transformer division-keeps-type # / keeps its operands' type
+query DOUBLE rowsort
+SELECT CASE WHEN i > 100 THEN 1/0 ELSE 0 END FROM case_tbl
+----
+0.0
+0.0
+0.0
+0.0
+
+onlyif transformer division-keeps-type
+query INT rowsort
+SELECT CASE WHEN i > 100 THEN 1/0 ELSE 0 END FROM case_tbl
+----
+0
+0
+0
+0
+
+# case.sql:77
+query INT rowsort
+SELECT CASE 'a' WHEN 'a' THEN 1 ELSE 2 END
+----
+1
+
+# case.sql:83
+query STRING,INT rowsort
+SELECT '' AS `Five`,
+  CASE
+    WHEN i >= 3 THEN i
+  END AS `>= 3 or Null`
+  FROM CASE_TBL
+----
+(empty)	3
+(empty)	4
+(empty)	NULL
+(empty)	NULL
+
+# case.sql:89
+query STRING,INT rowsort
+SELECT '' AS `Five`,
+  CASE WHEN i >= 3 THEN (i + i)
+       ELSE i
+  END AS `Simplest Math`
+  FROM CASE_TBL
+----
+(empty)	1
+(empty)	2
+(empty)	6
+(empty)	8
+
+# case.sql:95
+query STRING,INT,STRING rowsort
+SELECT '' AS `Five`, i AS `Value`,
+  CASE WHEN (i < 0) THEN 'small'
+       WHEN (i = 0) THEN 'zero'
+       WHEN (i = 1) THEN 'one'
+       WHEN (i = 2) THEN 'two'
+       ELSE 'big'
+  END AS `Category`
+  FROM CASE_TBL
+----
+(empty)	1	one
+(empty)	2	two
+(empty)	3	big
+(empty)	4	big
+
+# case.sql:104
+query STRING,STRING rowsort
+SELECT '' AS `Five`,
+  CASE WHEN ((i < 0) or (i < 0)) THEN 'small'
+       WHEN ((i = 0) or (i = 0)) THEN 'zero'
+       WHEN ((i = 1) or (i = 1)) THEN 'one'
+       WHEN ((i = 2) or (i = 2)) THEN 'two'
+       ELSE 'big'
+  END AS `Category`
+  FROM CASE_TBL
+----
+(empty)	big
+(empty)	big
+(empty)	one
+(empty)	two
+
+# case.sql:123
+query INT,DOUBLE rowsort
+SELECT * FROM CASE_TBL WHERE COALESCE(f,i) = 4
+----
+4	NULL
+
+# case.sql:125
+query INT,DOUBLE rowsort
+SELECT * FROM CASE_TBL WHERE NULLIF(f,i) = 2
+----
+
+# case.sql:127
+query DOUBLE rowsort
+SELECT COALESCE(a.f, b.i, b.j)
+  FROM CASE_TBL a, CASE2_TBL b
+----
+-30.3
+-30.3
+-30.3
+-30.3
+-30.3
+-30.3
+-6.0
+1.0
+1.0
+10.1
+10.1
+10.1
+10.1
+10.1
+10.1
+2.0
+2.0
+20.2
+20.2
+20.2
+20.2
+20.2
+20.2
+3.0
+
+# case.sql:130
+query INT,DOUBLE,INT,INT rowsort
+SELECT *
+  FROM CASE_TBL a, CASE2_TBL b
+  WHERE COALESCE(a.f, b.i, b.j) = 2
+----
+4	NULL	2	-2
+4	NULL	2	-4
+
+# case.sql:134
+query STRING,INT,INT rowsort
+SELECT '' AS Five, NULLIF(a.i,b.i) AS `NULLIF(a.i,b.i)`,
+  NULLIF(b.i, 4) AS `NULLIF(b.i,4)`
+  FROM CASE_TBL a, CASE2_TBL b
+----
+(empty)	1	2
+(empty)	1	2
+(empty)	1	3
+(empty)	1	NULL
+(empty)	2	1
+(empty)	2	1
+(empty)	2	3
+(empty)	2	NULL
+(empty)	3	1
+(empty)	3	1
+(empty)	3	2
+(empty)	3	2
+(empty)	3	NULL
+(empty)	4	1
+(empty)	4	1
+(empty)	4	2
+(empty)	4	2
+(empty)	4	3
+(empty)	4	NULL
+(empty)	NULL	1
+(empty)	NULL	1
+(empty)	NULL	2
+(empty)	NULL	2
+(empty)	NULL	3
+
+# case.sql:138
+query STRING,INT,DOUBLE,INT,INT rowsort
+SELECT '' AS `Two`, *
+  FROM CASE_TBL a, CASE2_TBL b
+  WHERE COALESCE(f,b.i) = 2
+----
+(empty)	4	NULL	2	-2
+(empty)	4	NULL	2	-4
+
+# case.sql:261
+statement ok
+DROP TABLE CASE_TBL
+
+# case.sql:262
+statement ok
+DROP TABLE CASE2_TBL

@@ -1,0 +1,227 @@
+# From Apache Spark's SQL query tests (https://github.com/apache/spark):
+# sql/core/src/test/resources/sql-tests/inputs/postgreSQL/date.sql at commit
+# b98123545915a84403c7fa89e8d977ee0b2f5aed, with every answer from the golden
+# file results/postgreSQL/date.sql.out at that commit, Spark's answer under
+# ANSI mode, never the engine's. Licensed to the Apache Software Foundation
+# under the Apache License, Version 2.0: LICENSE and NOTICE in
+# src/test/slt/spark/ hold the license and Spark's notice. Spark's file is its
+# port of a file of PostgreSQL's regression suite, Portions Copyright (c)
+# 1996-2019, PostgreSQL Global Development Group, under the PostgreSQL License,
+# whose text is src/test/slt/postgres/COPYRIGHT. Written by
+# //src/test/scala/com/transformer/slt:spark_import, which docs/extending.md
+# describes; edit the converter, not this file.
+#
+# DATE: text read as dates, comparisons, and the date functions. 28 of the
+# file's 60 statements are here, 4 of them records the engine answers otherwise
+# by a rule of the ledger in docs/gotchas.md, marked skipif transformer <id>
+# and, for a rule that is no refusal, followed by its twin, onlyif transformer
+# <id> with the engine's own answer.
+#
+# A statement is as Spark wrote it but where a rewrite cannot change what it
+# means, which its record names: USING parquet dropped. A column is the
+# engine's type of the name Spark's schema gives it. A result is compared as
+# rowsort unless its query ends in ORDER BY, as Spark sorts every result its
+# plan does not. An error under ANSI is a statement error, Spark's error class
+# in its comment and after ---- the engine's own words for the same reason.
+#
+# Skipped, by rule:
+#      4  date-text-iso
+#
+# Left out (32 statements), by what they need:
+#     20  a table or view a statement left out above makes or fills
+#      6  Spark's type interval
+#      6  a function the engine has not
+
+# date.sql:8, USING parquet dropped
+statement ok
+CREATE TABLE DATE_TBL (f1 date)
+
+# date.sql:47
+query DATE rowsort
+SELECT date '1999-01-08'
+----
+1999-01-08
+
+# date.sql:48
+query DATE rowsort
+SELECT date '1999-01-18'
+----
+1999-01-18
+
+# date.sql:69; Spark: INVALID_TYPED_LITERAL
+statement error
+SELECT date '1999 Jan 08'
+----
+Cannot cast '1999 Jan 08' to date
+
+# date.sql:75; Spark: INVALID_TYPED_LITERAL
+statement error
+SELECT date '1999 08 Jan'
+----
+Cannot cast '1999 08 Jan' to date
+
+# date.sql:78
+query DATE rowsort
+SELECT date '1999-01-08'
+----
+1999-01-08
+
+# date.sql:84
+query DATE rowsort
+SELECT date '1999-08-01'
+----
+1999-08-01
+
+# date.sql:87; Spark: INVALID_TYPED_LITERAL
+statement error
+SELECT date '1999 01 08'
+----
+Cannot cast '1999 01 08' to date
+
+# date.sql:93; Spark: INVALID_TYPED_LITERAL
+statement error
+SELECT date '1999 08 01'
+----
+Cannot cast '1999 08 01' to date
+
+# date.sql:98
+query DATE rowsort
+SELECT date '1999-01-08'
+----
+1999-01-08
+
+# date.sql:120; Spark: INVALID_TYPED_LITERAL
+statement error
+SELECT date '1999 Jan 08'
+----
+Cannot cast '1999 Jan 08' to date
+
+# date.sql:126; Spark: INVALID_TYPED_LITERAL
+statement error
+SELECT date '1999 08 Jan'
+----
+Cannot cast '1999 08 Jan' to date
+
+# date.sql:129
+query DATE rowsort
+SELECT date '1999-01-08'
+----
+1999-01-08
+
+# date.sql:135
+query DATE rowsort
+SELECT date '1999-08-01'
+----
+1999-08-01
+
+# date.sql:138; Spark: INVALID_TYPED_LITERAL
+statement error
+SELECT date '1999 01 08'
+----
+Cannot cast '1999 01 08' to date
+
+# date.sql:144; Spark: INVALID_TYPED_LITERAL
+statement error
+SELECT date '1999 08 01'
+----
+Cannot cast '1999 08 01' to date
+
+# date.sql:149
+query DATE rowsort
+SELECT date '1999-01-08'
+----
+1999-01-08
+
+# date.sql:150
+query DATE rowsort
+SELECT date '1999-01-18'
+----
+1999-01-18
+
+# date.sql:171; Spark: INVALID_TYPED_LITERAL
+statement error
+SELECT date '1999 Jan 08'
+----
+Cannot cast '1999 Jan 08' to date
+
+# date.sql:177; Spark: INVALID_TYPED_LITERAL
+statement error
+SELECT date '1999 08 Jan'
+----
+Cannot cast '1999 08 Jan' to date
+
+# date.sql:180
+query DATE rowsort
+SELECT date '1999-01-08'
+----
+1999-01-08
+
+# date.sql:186
+query DATE rowsort
+SELECT date '1999-08-01'
+----
+1999-08-01
+
+# date.sql:189; Spark: INVALID_TYPED_LITERAL
+statement error
+SELECT date '1999 01 08'
+----
+Cannot cast '1999 01 08' to date
+
+# date.sql:195; Spark: INVALID_TYPED_LITERAL
+statement error
+SELECT date '1999 08 01'
+----
+Cannot cast '1999 08 01' to date
+
+# date.sql:199
+skipif transformer date-text-iso # text casts to DATE from an ISO date alone
+query DATE rowsort
+SELECT date '4714-11-24 BC'
+----
+4714-11-24
+
+onlyif transformer date-text-iso
+statement error
+SELECT date '4714-11-24 BC'
+----
+Cannot cast '4714-11-24 BC' to date
+
+# date.sql:200
+skipif transformer date-text-iso # text casts to DATE from an ISO date alone
+query DATE rowsort
+SELECT date '4714-11-23 BC'
+----
+4714-11-23
+
+onlyif transformer date-text-iso
+statement error
+SELECT date '4714-11-23 BC'
+----
+Cannot cast '4714-11-23 BC' to date
+
+# date.sql:201
+skipif transformer date-text-iso # text casts to DATE from an ISO date alone
+query DATE rowsort
+SELECT date '5874897-12-31'
+----
++5874897-12-31
+
+onlyif transformer date-text-iso
+statement error
+SELECT date '5874897-12-31'
+----
+Cannot cast '5874897-12-31' to date
+
+# date.sql:202
+skipif transformer date-text-iso # text casts to DATE from an ISO date alone
+query DATE rowsort
+SELECT date '5874898-01-01'
+----
++5874898-01-01
+
+onlyif transformer date-text-iso
+statement error
+SELECT date '5874898-01-01'
+----
+Cannot cast '5874898-01-01' to date

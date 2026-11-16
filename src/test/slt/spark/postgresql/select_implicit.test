@@ -1,0 +1,395 @@
+# From Apache Spark's SQL query tests (https://github.com/apache/spark):
+# sql/core/src/test/resources/sql-tests/inputs/postgreSQL/select_implicit.sql
+# at commit b98123545915a84403c7fa89e8d977ee0b2f5aed, with every answer from
+# the golden file results/postgreSQL/select_implicit.sql.out at that commit,
+# Spark's answer under ANSI mode, never the engine's. Licensed to the Apache
+# Software Foundation under the Apache License, Version 2.0: LICENSE and NOTICE
+# in src/test/slt/spark/ hold the license and Spark's notice. Spark's file is
+# its port of a file of PostgreSQL's regression suite, Portions Copyright (c)
+# 1996-2019, PostgreSQL Global Development Group, under the PostgreSQL License,
+# whose text is src/test/slt/postgres/COPYRIGHT. Written by
+# //src/test/scala/com/transformer/slt:spark_import, which docs/extending.md
+# describes; edit the converter, not this file.
+#
+# GROUP BY and ORDER BY a column the SELECT list does not name. 36 of the
+# file's 38 statements are here, 5 of them records the engine answers otherwise
+# by a rule of the ledger in docs/gotchas.md, marked skipif transformer <id>
+# and, for a rule that is no refusal, followed by its twin, onlyif transformer
+# <id> with the engine's own answer.
+#
+# A statement is as Spark wrote it but where a rewrite cannot change what it
+# means, which its record names: USING parquet dropped. A column is the
+# engine's type of the name Spark's schema gives it. A result is compared as
+# rowsort unless its query ends in ORDER BY, as Spark sorts every result its
+# plan does not. An error under ANSI is a statement error, Spark's error class
+# in its comment and after ---- the engine's own words for the same reason.
+#
+# Skipped, by rule:
+#      5  division-keeps-type
+#
+# Left out (2 statements), by what they need:
+#      2  both engines refuse it, for different reasons, which is no
+#         agreement: each is held for the user (plans/testing/10)
+
+# select_implicit.sql:14, USING parquet dropped
+statement ok
+CREATE TABLE test_missing_target (a int, b int, c string, d string)
+
+# select_implicit.sql:15
+statement ok
+INSERT INTO test_missing_target VALUES (0, 1, 'XXXX', 'A')
+
+# select_implicit.sql:16
+statement ok
+INSERT INTO test_missing_target VALUES (1, 2, 'ABAB', 'b')
+
+# select_implicit.sql:17
+statement ok
+INSERT INTO test_missing_target VALUES (2, 2, 'ABAB', 'c')
+
+# select_implicit.sql:18
+statement ok
+INSERT INTO test_missing_target VALUES (3, 3, 'BBBB', 'D')
+
+# select_implicit.sql:19
+statement ok
+INSERT INTO test_missing_target VALUES (4, 3, 'BBBB', 'e')
+
+# select_implicit.sql:20
+statement ok
+INSERT INTO test_missing_target VALUES (5, 3, 'bbbb', 'F')
+
+# select_implicit.sql:21
+statement ok
+INSERT INTO test_missing_target VALUES (6, 4, 'cccc', 'g')
+
+# select_implicit.sql:22
+statement ok
+INSERT INTO test_missing_target VALUES (7, 4, 'cccc', 'h')
+
+# select_implicit.sql:23
+statement ok
+INSERT INTO test_missing_target VALUES (8, 4, 'CCCC', 'I')
+
+# select_implicit.sql:24
+statement ok
+INSERT INTO test_missing_target VALUES (9, 4, 'CCCC', 'j')
+
+# select_implicit.sql:28
+query STRING,BIGINT nosort
+SELECT c, count(*) FROM test_missing_target GROUP BY test_missing_target.c ORDER BY c
+----
+ABAB	2
+BBBB	2
+CCCC	2
+XXXX	1
+bbbb	1
+cccc	2
+
+# select_implicit.sql:31
+query BIGINT nosort
+SELECT count(*) FROM test_missing_target GROUP BY test_missing_target.c ORDER BY c
+----
+2
+2
+2
+1
+1
+2
+
+# select_implicit.sql:38
+query BIGINT nosort
+SELECT count(*) FROM test_missing_target GROUP BY b ORDER BY b
+----
+1
+2
+3
+4
+
+# select_implicit.sql:41
+query INT,BIGINT nosort
+SELECT test_missing_target.b, count(*)
+  FROM test_missing_target GROUP BY b ORDER BY b
+----
+1	1
+2	2
+3	3
+4	4
+
+# select_implicit.sql:45
+query STRING nosort
+SELECT c FROM test_missing_target ORDER BY a
+----
+XXXX
+ABAB
+ABAB
+BBBB
+BBBB
+bbbb
+cccc
+cccc
+CCCC
+CCCC
+
+# select_implicit.sql:48
+query BIGINT nosort
+SELECT count(*) FROM test_missing_target GROUP BY b ORDER BY b desc
+----
+4
+3
+2
+1
+
+# select_implicit.sql:51
+query BIGINT nosort
+SELECT count(*) FROM test_missing_target ORDER BY 1 desc
+----
+10
+
+# select_implicit.sql:54
+query STRING,BIGINT nosort
+SELECT c, count(*) FROM test_missing_target GROUP BY 1 ORDER BY 1
+----
+ABAB	2
+BBBB	2
+CCCC	2
+XXXX	1
+bbbb	1
+cccc	2
+
+# select_implicit.sql:58; Spark: GROUP_BY_POS_OUT_OF_RANGE
+statement error
+SELECT c, count(*) FROM test_missing_target GROUP BY 3
+----
+GROUP BY position 3 is not in select list (size 2)
+
+# select_implicit.sql:62; Spark: AMBIGUOUS_REFERENCE
+statement error
+SELECT count(*) FROM test_missing_target x, test_missing_target y
+	WHERE x.a = y.a
+	GROUP BY b ORDER BY b
+----
+Ambiguous column reference 'b' matches 2 columns
+
+# select_implicit.sql:68
+query INT,INT nosort
+SELECT a, a FROM test_missing_target
+	ORDER BY a
+----
+0	0
+1	1
+2	2
+3	3
+4	4
+5	5
+6	6
+7	7
+8	8
+9	9
+
+# select_implicit.sql:73
+skipif transformer division-keeps-type # / keeps its operands' type
+query DOUBLE,DOUBLE nosort
+SELECT a/2, a/2 FROM test_missing_target
+	ORDER BY a/2
+----
+0.0	0.0
+0.5	0.5
+1.0	1.0
+1.5	1.5
+2.0	2.0
+2.5	2.5
+3.0	3.0
+3.5	3.5
+4.0	4.0
+4.5	4.5
+
+onlyif transformer division-keeps-type
+query INT,INT nosort
+SELECT a/2, a/2 FROM test_missing_target
+	ORDER BY a/2
+----
+0	0
+0	0
+1	1
+1	1
+2	2
+2	2
+3	3
+3	3
+4	4
+4	4
+
+# select_implicit.sql:78
+skipif transformer division-keeps-type # / keeps its operands' type
+query DOUBLE,DOUBLE nosort
+SELECT a/2, a/2 FROM test_missing_target
+	GROUP BY a/2 ORDER BY a/2
+----
+0.0	0.0
+0.5	0.5
+1.0	1.0
+1.5	1.5
+2.0	2.0
+2.5	2.5
+3.0	3.0
+3.5	3.5
+4.0	4.0
+4.5	4.5
+
+onlyif transformer division-keeps-type
+query INT,INT nosort
+SELECT a/2, a/2 FROM test_missing_target
+	GROUP BY a/2 ORDER BY a/2
+----
+0	0
+1	1
+2	2
+3	3
+4	4
+
+# select_implicit.sql:82
+query INT,BIGINT nosort
+SELECT x.b, count(*) FROM test_missing_target x, test_missing_target y
+	WHERE x.a = y.a
+	GROUP BY x.b ORDER BY x.b
+----
+1	1
+2	2
+3	3
+4	4
+
+# select_implicit.sql:87
+query BIGINT nosort
+SELECT count(*) FROM test_missing_target x, test_missing_target y
+	WHERE x.a = y.a
+	GROUP BY x.b ORDER BY x.b
+----
+1
+2
+3
+4
+
+# select_implicit.sql:104
+query INT,BIGINT nosort
+SELECT a%2, count(b) FROM test_missing_target
+GROUP BY test_missing_target.a%2
+ORDER BY test_missing_target.a%2
+----
+0	5
+1	5
+
+# select_implicit.sql:109
+query BIGINT rowsort
+SELECT count(c) FROM test_missing_target
+GROUP BY lower(test_missing_target.c)
+ORDER BY lower(test_missing_target.c)
+----
+1
+2
+3
+4
+
+# select_implicit.sql:118
+skipif transformer division-keeps-type # / keeps its operands' type
+query BIGINT nosort
+SELECT count(b) FROM test_missing_target GROUP BY b/2 ORDER BY b/2
+----
+1
+2
+3
+4
+
+onlyif transformer division-keeps-type
+query BIGINT nosort
+SELECT count(b) FROM test_missing_target GROUP BY b/2 ORDER BY b/2
+----
+1
+5
+4
+
+# select_implicit.sql:121
+query STRING,BIGINT rowsort
+SELECT lower(test_missing_target.c), count(c)
+  FROM test_missing_target GROUP BY lower(c) ORDER BY lower(c)
+----
+abab	2
+bbbb	3
+cccc	4
+xxxx	1
+
+# select_implicit.sql:125
+query INT rowsort
+SELECT a FROM test_missing_target ORDER BY upper(d)
+----
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+
+# select_implicit.sql:128
+skipif transformer division-keeps-type # / keeps its operands' type
+query BIGINT rowsort
+SELECT count(b) FROM test_missing_target
+	GROUP BY (b + 1) / 2 ORDER BY (b + 1) / 2 desc
+----
+1
+2
+3
+4
+
+onlyif transformer division-keeps-type
+query BIGINT rowsort
+SELECT count(b) FROM test_missing_target
+	GROUP BY (b + 1) / 2 ORDER BY (b + 1) / 2 desc
+----
+3
+7
+
+# select_implicit.sql:133; Spark: AMBIGUOUS_REFERENCE
+statement error
+SELECT count(x.a) FROM test_missing_target x, test_missing_target y
+	WHERE x.a = y.a
+	GROUP BY b/2 ORDER BY b/2
+----
+Ambiguous column reference 'b' matches 2 columns
+
+# select_implicit.sql:138
+skipif transformer division-keeps-type # / keeps its operands' type
+query DOUBLE,BIGINT nosort
+SELECT x.b/2, count(x.b) FROM test_missing_target x, test_missing_target y
+	WHERE x.a = y.a
+	GROUP BY x.b/2 ORDER BY x.b/2
+----
+0.5	1
+1.0	2
+1.5	3
+2.0	4
+
+onlyif transformer division-keeps-type
+query INT,BIGINT nosort
+SELECT x.b/2, count(x.b) FROM test_missing_target x, test_missing_target y
+	WHERE x.a = y.a
+	GROUP BY x.b/2 ORDER BY x.b/2
+----
+0	1
+1	5
+2	4
+
+# select_implicit.sql:144; Spark: AMBIGUOUS_REFERENCE
+statement error
+SELECT count(b) FROM test_missing_target x, test_missing_target y
+	WHERE x.a = y.a
+	GROUP BY x.b/2
+----
+Ambiguous column reference 'b' matches 2 columns
+
+# select_implicit.sql:158
+statement ok
+DROP TABLE test_missing_target

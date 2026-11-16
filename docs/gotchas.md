@@ -4520,6 +4520,36 @@ the ledger saying why; the converter holds them out of the scripts (decision
 - **A1 of plans/testing/14** (1, string-functions.sql:63): `substring('Spark
   SQL', -3)` is `SQL` in Spark and `Spark SQL` here.
 
+Spark's `postgreSQL/` files, converted after (`spark/postgresql/`), hold out
+22 more:
+
+- **S8. An ESCAPE character that is `%` or `_`, used inside the pattern** (8,
+  strings.sql:307 to :317): `'maca' LIKE 'm%aca' ESCAPE '%'` and its NOT LIKE,
+  and the same with `_`, which Spark refuses (`INVALID_FORMAT.ESC_IN_THE_MIDDLE`)
+  and the engine answers as Postgres does (`postgres/strings.test` holds
+  them with Postgres's answers).
+- **S9. A UNION of a number with a point and an integer** (5, union.sql:45
+  to :59): `SELECT 1.1 UNION SELECT 2` is a `DECIMAL(2,1)` here, the integer
+  typed by its written digits as a number beside a `DECIMAL` is (plans/testing/13),
+  and a `DECIMAL(11,1)` in Spark, the integer an `INT`'s `DECIMAL(10,0)`; the
+  values agree.
+- **S10. The ranking functions' type** (4, window_part1.sql:60, :62, :64,
+  :170): `row_number()`, `rank()` and `dense_rank()` are `BIGINT` here and
+  `INT` in Spark; the values agree.
+- **S11. AVG of a DECIMAL** (1, numeric.sql:693): `AVG` of a `DECIMAL(38,10)`
+  is a `DECIMAL(38,10)` here, SQL Server's type, and a `DECIMAL(38,14)` in
+  Spark; the value agrees. Whether `decimal-result-type` covers it is the
+  user's call.
+- **S12. A column outside GROUP BY, refused for two reasons** (3,
+  select_having.sql:46, select_implicit.sql:35 and :115): `HAVING a > 1` with
+  no GROUP BY and `GROUP BY a ORDER BY b`, which Spark refuses as a column it
+  cannot resolve after grouping and the engine as one outside GROUP BY; one
+  reason in two words, held as plans/testing/10 holds every refusal for two.
+- **S13. A division by zero in a WHERE** (1, select_having.sql:54): `WHERE
+  1/a = 1 HAVING 1 < 2`, where Spark raises `DIVIDE_BY_ZERO` and the engine's
+  NULL (`div-zero-null`) drops the row and answers 1; the rule explains it,
+  but the answer holds no NULL for the converter to see.
+
 ## What Calcite's operator checks held out (2026-11-15, held for the user)
 
 [plans/testing/34](../plans/testing/34-more-outside-corpora.md) (W4) holds the

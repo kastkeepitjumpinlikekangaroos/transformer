@@ -1,0 +1,88 @@
+# From Apache Spark's SQL query tests (https://github.com/apache/spark):
+# sql/core/src/test/resources/sql-tests/inputs/postgreSQL/text.sql at commit
+# b98123545915a84403c7fa89e8d977ee0b2f5aed, with every answer from the golden
+# file results/postgreSQL/text.sql.out at that commit, Spark's answer under
+# ANSI mode, never the engine's. Licensed to the Apache Software Foundation
+# under the Apache License, Version 2.0: LICENSE and NOTICE in
+# src/test/slt/spark/ hold the license and Spark's notice. Spark's file is its
+# port of a file of PostgreSQL's regression suite, Portions Copyright (c)
+# 1996-2019, PostgreSQL Global Development Group, under the PostgreSQL License,
+# whose text is src/test/slt/postgres/COPYRIGHT. Written by
+# //src/test/scala/com/transformer/slt:spark_import, which docs/extending.md
+# describes; edit the converter, not this file.
+#
+# Text: concatenation, the string functions over it, and casts to it. 9 of the
+# file's 42 statements are here, 3 of them records the engine answers otherwise
+# by a rule of the ledger in docs/gotchas.md, marked skipif transformer <id>
+# and, for a rule that is no refusal, followed by its twin, onlyif transformer
+# <id> with the engine's own answer.
+#
+# A statement is as Spark wrote it but where a rewrite cannot change what it
+# means, which its record names: USING parquet dropped; a decimal literal, a
+# number with a point and no exponent or one with Spark's BD suffix, as the
+# CAST of its text to the DECIMAL(p,s) Spark types it as (here a number with a
+# point is a DOUBLE until it meets a DECIMAL). A column is the engine's type of
+# the name Spark's schema gives it. A result is compared as rowsort unless its
+# query ends in ORDER BY, as Spark sorts every result its plan does not. An
+# error under ANSI is a statement error, Spark's error class in its comment and
+# after ---- the engine's own words for the same reason.
+#
+# Skipped, by rule:
+#      3  refused-implicit-text
+#
+# Left out (33 statements), by what they need:
+#     29  a function the engine has not
+#      3  Spark's function string()
+#      1  Spark's function range()
+
+# text.sql:12, USING parquet dropped
+statement ok
+CREATE TABLE TEXT_TBL (f1 string)
+
+# text.sql:14
+statement ok
+INSERT INTO TEXT_TBL VALUES ('doh!')
+
+# text.sql:15
+statement ok
+INSERT INTO TEXT_TBL VALUES ('hi de ho neighbor')
+
+# text.sql:17
+query STRING,STRING rowsort
+SELECT '' AS two, * FROM TEXT_TBL
+----
+(empty)	doh!
+(empty)	hi de ho neighbor
+
+# text.sql:22
+skipif transformer refused-implicit-text # a function, LIKE or || takes a STRING
+query INT rowsort
+select length(42)
+----
+2
+
+# text.sql:29; Spark: CAST_INVALID_INPUT
+skipif transformer refused-implicit-text # a function, LIKE or || takes a STRING
+statement error
+select 'four: ' || 2+2
+
+# text.sql:33; each decimal literal written as the CAST to Spark's DECIMAL type
+# for it
+skipif transformer refused-implicit-text # a function, LIKE or || takes a STRING
+query STRING rowsort
+select 3 || CAST('4.0' AS DECIMAL(2,1))
+----
+34.0
+
+# text.sql:35
+query STRING rowsort
+/*
+ * various string functions
+ */
+select concat('one')
+----
+one
+
+# text.sql:133
+statement ok
+DROP TABLE TEXT_TBL

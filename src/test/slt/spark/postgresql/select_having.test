@@ -1,0 +1,127 @@
+# From Apache Spark's SQL query tests (https://github.com/apache/spark):
+# sql/core/src/test/resources/sql-tests/inputs/postgreSQL/select_having.sql at
+# commit b98123545915a84403c7fa89e8d977ee0b2f5aed, with every answer from the
+# golden file results/postgreSQL/select_having.sql.out at that commit, Spark's
+# answer under ANSI mode, never the engine's. Licensed to the Apache Software
+# Foundation under the Apache License, Version 2.0: LICENSE and NOTICE in
+# src/test/slt/spark/ hold the license and Spark's notice. Spark's file is its
+# port of a file of PostgreSQL's regression suite, Portions Copyright (c)
+# 1996-2019, PostgreSQL Global Development Group, under the PostgreSQL License,
+# whose text is src/test/slt/postgres/COPYRIGHT. Written by
+# //src/test/scala/com/transformer/slt:spark_import, which docs/extending.md
+# describes; edit the converter, not this file.
+#
+# HAVING over a table's groups. 20 of the file's 22 statements are here.
+#
+# A statement is as Spark wrote it but where a rewrite cannot change what it
+# means, which its record names: USING parquet dropped. A column is the
+# engine's type of the name Spark's schema gives it. A result is compared as
+# rowsort unless its query ends in ORDER BY, as Spark sorts every result its
+# plan does not. An error under ANSI is a statement error, Spark's error class
+# in its comment and after ---- the engine's own words for the same reason.
+#
+# Left out (2 statements), by what they need:
+#      1  both engines refuse it, for different reasons, which is no
+#         agreement: each is held for the user (plans/testing/10)
+#      1  the engine answers otherwise, by no rule of the ledger: held for the user
+
+# select_having.sql:10, USING parquet dropped
+statement ok
+CREATE TABLE test_having (a int, b int, c string, d string)
+
+# select_having.sql:11
+statement ok
+INSERT INTO test_having VALUES (0, 1, 'XXXX', 'A')
+
+# select_having.sql:12
+statement ok
+INSERT INTO test_having VALUES (1, 2, 'AAAA', 'b')
+
+# select_having.sql:13
+statement ok
+INSERT INTO test_having VALUES (2, 2, 'AAAA', 'c')
+
+# select_having.sql:14
+statement ok
+INSERT INTO test_having VALUES (3, 3, 'BBBB', 'D')
+
+# select_having.sql:15
+statement ok
+INSERT INTO test_having VALUES (4, 3, 'BBBB', 'e')
+
+# select_having.sql:16
+statement ok
+INSERT INTO test_having VALUES (5, 3, 'bbbb', 'F')
+
+# select_having.sql:17
+statement ok
+INSERT INTO test_having VALUES (6, 4, 'cccc', 'g')
+
+# select_having.sql:18
+statement ok
+INSERT INTO test_having VALUES (7, 4, 'cccc', 'h')
+
+# select_having.sql:19
+statement ok
+INSERT INTO test_having VALUES (8, 4, 'CCCC', 'I')
+
+# select_having.sql:20
+statement ok
+INSERT INTO test_having VALUES (9, 4, 'CCCC', 'j')
+
+# select_having.sql:22
+query INT,STRING nosort
+SELECT b, c FROM test_having
+	GROUP BY b, c HAVING count(*) = 1 ORDER BY b, c
+----
+1	XXXX
+3	bbbb
+
+# select_having.sql:26
+query INT,STRING nosort
+SELECT b, c FROM test_having
+	GROUP BY b, c HAVING b = 3 ORDER BY b, c
+----
+3	BBBB
+3	bbbb
+
+# select_having.sql:34
+query STRING,INT nosort
+SELECT c, max(a) FROM test_having
+	GROUP BY c HAVING count(*) > 2 OR min(a) = max(a)
+	ORDER BY c
+----
+XXXX	0
+bbbb	5
+
+# select_having.sql:41
+query INT,INT rowsort
+SELECT min(a), max(a) FROM test_having HAVING min(a) = max(a)
+----
+
+# select_having.sql:42
+query INT,INT rowsort
+SELECT min(a), max(a) FROM test_having HAVING min(a) < max(a)
+----
+0	9
+
+# select_having.sql:45; Spark: MISSING_GROUP_BY
+statement error
+SELECT a FROM test_having HAVING min(a) < max(a)
+----
+Column 'a' must appear in GROUP BY or inside an aggregate
+
+# select_having.sql:49
+query INT rowsort
+SELECT 1 AS one FROM test_having HAVING 1 > 2
+----
+
+# select_having.sql:50
+query INT rowsort
+SELECT 1 AS one FROM test_having HAVING 1 < 2
+----
+1
+
+# select_having.sql:56
+statement ok
+DROP TABLE test_having

@@ -1,0 +1,1784 @@
+# From Apache Spark's SQL query tests (https://github.com/apache/spark):
+# sql/core/src/test/resources/sql-tests/inputs/postgreSQL/join.sql at commit
+# b98123545915a84403c7fa89e8d977ee0b2f5aed, with every answer from the golden
+# file results/postgreSQL/join.sql.out at that commit, Spark's answer under
+# ANSI mode, never the engine's. Licensed to the Apache Software Foundation
+# under the Apache License, Version 2.0: LICENSE and NOTICE in
+# src/test/slt/spark/ hold the license and Spark's notice. Spark's file is its
+# port of a file of PostgreSQL's regression suite, Portions Copyright (c)
+# 1996-2019, PostgreSQL Global Development Group, under the PostgreSQL License,
+# whose text is src/test/slt/postgres/COPYRIGHT. Written by
+# //src/test/scala/com/transformer/slt:spark_import, which docs/extending.md
+# describes; edit the converter, not this file.
+#
+# Joins of every kind, over the test tables and tenk1. 92 of the file's 199
+# statements are here.
+#
+# A statement is as Spark wrote it but where a rewrite cannot change what it
+# means, which its record names: a temporary view of a VALUES list of literals
+# as a table of the types Spark gives its columns (each column the wider of its
+# values' types, an integer an INT, past it a BIGINT, a number with a point the
+# DECIMAL of its digits, with an exponent a DOUBLE) holding its rows; USING
+# parquet dropped. A column is the engine's type of the name Spark's schema
+# gives it. A result is compared as rowsort unless its query ends in ORDER BY,
+# as Spark sorts every result its plan does not. An error under ANSI is a
+# statement error, Spark's error class in its comment and after ---- the
+# engine's own words for the same reason.
+#
+# tenk1 is the suite's own tables, which Spark makes before each file runs, in
+# the schema it gives them: onek and tenk1 read from
+# test-data/postgresql/onek.data and tenk.data, PostgreSQL's files, which are
+# src/test/slt/postgres/data/'s byte for byte and are loaded from there, and
+# aggtest from agg.data, whose four lines its INSERT holds.
+#
+# Left out (107 statements), by what they need:
+#     50  a construct the engine refuses (a subquery, VALUES in FROM, a named
+#         WINDOW, GROUPING SETS, ANY, ...)
+#     29  a table or view a statement left out above makes or fills
+#     18  a function the engine has not
+#      5  a statement the runner does not carry out (TRUNCATE, ALTER TABLE,
+#         CREATE OR REPLACE TABLE, INSERT OVERWRITE, ...)
+#      5  a view over arrays, maps or Spark's VALUES
+
+# tenk1, which Spark's SQLQueryTestSuite makes before the file runs (createTestTables), in the schema it gives it
+statement ok
+CREATE TABLE tenk1 (unique1 INT, unique2 INT, two INT, four INT, ten INT, twenty INT, hundred INT, thousand INT, twothousand INT, fivethous INT, tenthous INT, odd INT, even INT, stringu1 STRING, stringu2 STRING, string4 STRING)
+
+statement ok
+COPY tenk1 FROM '../../postgres/data/tenk.data'
+
+# join.sql:28, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS INT4_TBL
+
+statement ok
+CREATE TABLE INT4_TBL (f1 INT)
+
+statement ok
+INSERT INTO INT4_TBL VALUES (0), (123456), (-123456), (2147483647), (-2147483647)
+
+# join.sql:31, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS INT8_TBL
+
+statement ok
+CREATE TABLE INT8_TBL (q1 BIGINT, q2 BIGINT)
+
+statement ok
+INSERT INTO INT8_TBL VALUES (123, 456), (123, 4567890123456789), (4567890123456789, 123), (4567890123456789, 4567890123456789), (4567890123456789, -4567890123456789)
+
+# join.sql:43, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS TEXT_TBL
+
+statement ok
+CREATE TABLE TEXT_TBL (f1 STRING)
+
+statement ok
+INSERT INTO TEXT_TBL VALUES ('doh!'), ('hi de ho neighbor')
+
+# join.sql:48, USING parquet dropped
+statement ok
+CREATE TABLE J1_TBL (
+  i integer,
+  j integer,
+  t string
+)
+
+# join.sql:54, USING parquet dropped
+statement ok
+CREATE TABLE J2_TBL (
+  i integer,
+  k integer
+)
+
+# join.sql:60
+statement ok
+INSERT INTO J1_TBL VALUES (1, 4, 'one')
+
+# join.sql:61
+statement ok
+INSERT INTO J1_TBL VALUES (2, 3, 'two')
+
+# join.sql:62
+statement ok
+INSERT INTO J1_TBL VALUES (3, 2, 'three')
+
+# join.sql:63
+statement ok
+INSERT INTO J1_TBL VALUES (4, 1, 'four')
+
+# join.sql:64
+statement ok
+INSERT INTO J1_TBL VALUES (5, 0, 'five')
+
+# join.sql:65
+statement ok
+INSERT INTO J1_TBL VALUES (6, 6, 'six')
+
+# join.sql:66
+statement ok
+INSERT INTO J1_TBL VALUES (7, 7, 'seven')
+
+# join.sql:67
+statement ok
+INSERT INTO J1_TBL VALUES (8, 8, 'eight')
+
+# join.sql:68
+statement ok
+INSERT INTO J1_TBL VALUES (0, NULL, 'zero')
+
+# join.sql:69
+statement ok
+INSERT INTO J1_TBL VALUES (NULL, NULL, 'null')
+
+# join.sql:70
+statement ok
+INSERT INTO J1_TBL VALUES (NULL, 0, 'zero')
+
+# join.sql:72
+statement ok
+INSERT INTO J2_TBL VALUES (1, -1)
+
+# join.sql:73
+statement ok
+INSERT INTO J2_TBL VALUES (2, 2)
+
+# join.sql:74
+statement ok
+INSERT INTO J2_TBL VALUES (3, -3)
+
+# join.sql:75
+statement ok
+INSERT INTO J2_TBL VALUES (2, 4)
+
+# join.sql:76
+statement ok
+INSERT INTO J2_TBL VALUES (5, -5)
+
+# join.sql:77
+statement ok
+INSERT INTO J2_TBL VALUES (5, -5)
+
+# join.sql:78
+statement ok
+INSERT INTO J2_TBL VALUES (0, NULL)
+
+# join.sql:79
+statement ok
+INSERT INTO J2_TBL VALUES (NULL, NULL)
+
+# join.sql:80
+statement ok
+INSERT INTO J2_TBL VALUES (NULL, 0)
+
+# join.sql:95
+query STRING,INT,INT,STRING rowsort
+SELECT '' AS `xxx`, *
+  FROM J1_TBL AS tx
+----
+(empty)	0	NULL	zero
+(empty)	1	4	one
+(empty)	2	3	two
+(empty)	3	2	three
+(empty)	4	1	four
+(empty)	5	0	five
+(empty)	6	6	six
+(empty)	7	7	seven
+(empty)	8	8	eight
+(empty)	NULL	0	zero
+(empty)	NULL	NULL	null
+
+# join.sql:98
+query STRING,INT,INT,STRING rowsort
+SELECT '' AS `xxx`, *
+  FROM J1_TBL tx
+----
+(empty)	0	NULL	zero
+(empty)	1	4	one
+(empty)	2	3	two
+(empty)	3	2	three
+(empty)	4	1	four
+(empty)	5	0	five
+(empty)	6	6	six
+(empty)	7	7	seven
+(empty)	8	8	eight
+(empty)	NULL	0	zero
+(empty)	NULL	NULL	null
+
+# join.sql:122
+query STRING,INT,INT,STRING,INT,INT rowsort
+SELECT '' AS `xxx`, *
+  FROM J1_TBL CROSS JOIN J2_TBL
+----
+(empty)	0	NULL	zero	0	NULL
+(empty)	0	NULL	zero	1	-1
+(empty)	0	NULL	zero	2	2
+(empty)	0	NULL	zero	2	4
+(empty)	0	NULL	zero	3	-3
+(empty)	0	NULL	zero	5	-5
+(empty)	0	NULL	zero	5	-5
+(empty)	0	NULL	zero	NULL	0
+(empty)	0	NULL	zero	NULL	NULL
+(empty)	1	4	one	0	NULL
+(empty)	1	4	one	1	-1
+(empty)	1	4	one	2	2
+(empty)	1	4	one	2	4
+(empty)	1	4	one	3	-3
+(empty)	1	4	one	5	-5
+(empty)	1	4	one	5	-5
+(empty)	1	4	one	NULL	0
+(empty)	1	4	one	NULL	NULL
+(empty)	2	3	two	0	NULL
+(empty)	2	3	two	1	-1
+(empty)	2	3	two	2	2
+(empty)	2	3	two	2	4
+(empty)	2	3	two	3	-3
+(empty)	2	3	two	5	-5
+(empty)	2	3	two	5	-5
+(empty)	2	3	two	NULL	0
+(empty)	2	3	two	NULL	NULL
+(empty)	3	2	three	0	NULL
+(empty)	3	2	three	1	-1
+(empty)	3	2	three	2	2
+(empty)	3	2	three	2	4
+(empty)	3	2	three	3	-3
+(empty)	3	2	three	5	-5
+(empty)	3	2	three	5	-5
+(empty)	3	2	three	NULL	0
+(empty)	3	2	three	NULL	NULL
+(empty)	4	1	four	0	NULL
+(empty)	4	1	four	1	-1
+(empty)	4	1	four	2	2
+(empty)	4	1	four	2	4
+(empty)	4	1	four	3	-3
+(empty)	4	1	four	5	-5
+(empty)	4	1	four	5	-5
+(empty)	4	1	four	NULL	0
+(empty)	4	1	four	NULL	NULL
+(empty)	5	0	five	0	NULL
+(empty)	5	0	five	1	-1
+(empty)	5	0	five	2	2
+(empty)	5	0	five	2	4
+(empty)	5	0	five	3	-3
+(empty)	5	0	five	5	-5
+(empty)	5	0	five	5	-5
+(empty)	5	0	five	NULL	0
+(empty)	5	0	five	NULL	NULL
+(empty)	6	6	six	0	NULL
+(empty)	6	6	six	1	-1
+(empty)	6	6	six	2	2
+(empty)	6	6	six	2	4
+(empty)	6	6	six	3	-3
+(empty)	6	6	six	5	-5
+(empty)	6	6	six	5	-5
+(empty)	6	6	six	NULL	0
+(empty)	6	6	six	NULL	NULL
+(empty)	7	7	seven	0	NULL
+(empty)	7	7	seven	1	-1
+(empty)	7	7	seven	2	2
+(empty)	7	7	seven	2	4
+(empty)	7	7	seven	3	-3
+(empty)	7	7	seven	5	-5
+(empty)	7	7	seven	5	-5
+(empty)	7	7	seven	NULL	0
+(empty)	7	7	seven	NULL	NULL
+(empty)	8	8	eight	0	NULL
+(empty)	8	8	eight	1	-1
+(empty)	8	8	eight	2	2
+(empty)	8	8	eight	2	4
+(empty)	8	8	eight	3	-3
+(empty)	8	8	eight	5	-5
+(empty)	8	8	eight	5	-5
+(empty)	8	8	eight	NULL	0
+(empty)	8	8	eight	NULL	NULL
+(empty)	NULL	0	zero	0	NULL
+(empty)	NULL	0	zero	1	-1
+(empty)	NULL	0	zero	2	2
+(empty)	NULL	0	zero	2	4
+(empty)	NULL	0	zero	3	-3
+(empty)	NULL	0	zero	5	-5
+(empty)	NULL	0	zero	5	-5
+(empty)	NULL	0	zero	NULL	0
+(empty)	NULL	0	zero	NULL	NULL
+(empty)	NULL	NULL	null	0	NULL
+(empty)	NULL	NULL	null	1	-1
+(empty)	NULL	NULL	null	2	2
+(empty)	NULL	NULL	null	2	4
+(empty)	NULL	NULL	null	3	-3
+(empty)	NULL	NULL	null	5	-5
+(empty)	NULL	NULL	null	5	-5
+(empty)	NULL	NULL	null	NULL	0
+(empty)	NULL	NULL	null	NULL	NULL
+
+# join.sql:126; Spark: AMBIGUOUS_REFERENCE
+statement error
+SELECT '' AS `xxx`, i, k, t
+  FROM J1_TBL CROSS JOIN J2_TBL
+----
+Ambiguous column reference 'i' matches 2 columns
+
+# join.sql:130
+query STRING,INT,INT,STRING rowsort
+SELECT '' AS `xxx`, t1.i, k, t
+  FROM J1_TBL t1 CROSS JOIN J2_TBL t2
+----
+(empty)	0	-1	zero
+(empty)	0	-3	zero
+(empty)	0	-5	zero
+(empty)	0	-5	zero
+(empty)	0	0	zero
+(empty)	0	2	zero
+(empty)	0	4	zero
+(empty)	0	NULL	zero
+(empty)	0	NULL	zero
+(empty)	1	-1	one
+(empty)	1	-3	one
+(empty)	1	-5	one
+(empty)	1	-5	one
+(empty)	1	0	one
+(empty)	1	2	one
+(empty)	1	4	one
+(empty)	1	NULL	one
+(empty)	1	NULL	one
+(empty)	2	-1	two
+(empty)	2	-3	two
+(empty)	2	-5	two
+(empty)	2	-5	two
+(empty)	2	0	two
+(empty)	2	2	two
+(empty)	2	4	two
+(empty)	2	NULL	two
+(empty)	2	NULL	two
+(empty)	3	-1	three
+(empty)	3	-3	three
+(empty)	3	-5	three
+(empty)	3	-5	three
+(empty)	3	0	three
+(empty)	3	2	three
+(empty)	3	4	three
+(empty)	3	NULL	three
+(empty)	3	NULL	three
+(empty)	4	-1	four
+(empty)	4	-3	four
+(empty)	4	-5	four
+(empty)	4	-5	four
+(empty)	4	0	four
+(empty)	4	2	four
+(empty)	4	4	four
+(empty)	4	NULL	four
+(empty)	4	NULL	four
+(empty)	5	-1	five
+(empty)	5	-3	five
+(empty)	5	-5	five
+(empty)	5	-5	five
+(empty)	5	0	five
+(empty)	5	2	five
+(empty)	5	4	five
+(empty)	5	NULL	five
+(empty)	5	NULL	five
+(empty)	6	-1	six
+(empty)	6	-3	six
+(empty)	6	-5	six
+(empty)	6	-5	six
+(empty)	6	0	six
+(empty)	6	2	six
+(empty)	6	4	six
+(empty)	6	NULL	six
+(empty)	6	NULL	six
+(empty)	7	-1	seven
+(empty)	7	-3	seven
+(empty)	7	-5	seven
+(empty)	7	-5	seven
+(empty)	7	0	seven
+(empty)	7	2	seven
+(empty)	7	4	seven
+(empty)	7	NULL	seven
+(empty)	7	NULL	seven
+(empty)	8	-1	eight
+(empty)	8	-3	eight
+(empty)	8	-5	eight
+(empty)	8	-5	eight
+(empty)	8	0	eight
+(empty)	8	2	eight
+(empty)	8	4	eight
+(empty)	8	NULL	eight
+(empty)	8	NULL	eight
+(empty)	NULL	-1	null
+(empty)	NULL	-1	zero
+(empty)	NULL	-3	null
+(empty)	NULL	-3	zero
+(empty)	NULL	-5	null
+(empty)	NULL	-5	null
+(empty)	NULL	-5	zero
+(empty)	NULL	-5	zero
+(empty)	NULL	0	null
+(empty)	NULL	0	zero
+(empty)	NULL	2	null
+(empty)	NULL	2	zero
+(empty)	NULL	4	null
+(empty)	NULL	4	zero
+(empty)	NULL	NULL	null
+(empty)	NULL	NULL	null
+(empty)	NULL	NULL	zero
+(empty)	NULL	NULL	zero
+
+# join.sql:142
+query STRING,INT,INT,STRING,INT,INT,INT,INT rowsort
+SELECT '' AS `xxx`, *
+  FROM J1_TBL CROSS JOIN J2_TBL a CROSS JOIN J2_TBL b
+----
+(empty)	0	NULL	zero	0	NULL	0	NULL
+(empty)	0	NULL	zero	0	NULL	1	-1
+(empty)	0	NULL	zero	0	NULL	2	2
+(empty)	0	NULL	zero	0	NULL	2	4
+(empty)	0	NULL	zero	0	NULL	3	-3
+(empty)	0	NULL	zero	0	NULL	5	-5
+(empty)	0	NULL	zero	0	NULL	5	-5
+(empty)	0	NULL	zero	0	NULL	NULL	0
+(empty)	0	NULL	zero	0	NULL	NULL	NULL
+(empty)	0	NULL	zero	1	-1	0	NULL
+(empty)	0	NULL	zero	1	-1	1	-1
+(empty)	0	NULL	zero	1	-1	2	2
+(empty)	0	NULL	zero	1	-1	2	4
+(empty)	0	NULL	zero	1	-1	3	-3
+(empty)	0	NULL	zero	1	-1	5	-5
+(empty)	0	NULL	zero	1	-1	5	-5
+(empty)	0	NULL	zero	1	-1	NULL	0
+(empty)	0	NULL	zero	1	-1	NULL	NULL
+(empty)	0	NULL	zero	2	2	0	NULL
+(empty)	0	NULL	zero	2	2	1	-1
+(empty)	0	NULL	zero	2	2	2	2
+(empty)	0	NULL	zero	2	2	2	4
+(empty)	0	NULL	zero	2	2	3	-3
+(empty)	0	NULL	zero	2	2	5	-5
+(empty)	0	NULL	zero	2	2	5	-5
+(empty)	0	NULL	zero	2	2	NULL	0
+(empty)	0	NULL	zero	2	2	NULL	NULL
+(empty)	0	NULL	zero	2	4	0	NULL
+(empty)	0	NULL	zero	2	4	1	-1
+(empty)	0	NULL	zero	2	4	2	2
+(empty)	0	NULL	zero	2	4	2	4
+(empty)	0	NULL	zero	2	4	3	-3
+(empty)	0	NULL	zero	2	4	5	-5
+(empty)	0	NULL	zero	2	4	5	-5
+(empty)	0	NULL	zero	2	4	NULL	0
+(empty)	0	NULL	zero	2	4	NULL	NULL
+(empty)	0	NULL	zero	3	-3	0	NULL
+(empty)	0	NULL	zero	3	-3	1	-1
+(empty)	0	NULL	zero	3	-3	2	2
+(empty)	0	NULL	zero	3	-3	2	4
+(empty)	0	NULL	zero	3	-3	3	-3
+(empty)	0	NULL	zero	3	-3	5	-5
+(empty)	0	NULL	zero	3	-3	5	-5
+(empty)	0	NULL	zero	3	-3	NULL	0
+(empty)	0	NULL	zero	3	-3	NULL	NULL
+(empty)	0	NULL	zero	5	-5	0	NULL
+(empty)	0	NULL	zero	5	-5	0	NULL
+(empty)	0	NULL	zero	5	-5	1	-1
+(empty)	0	NULL	zero	5	-5	1	-1
+(empty)	0	NULL	zero	5	-5	2	2
+(empty)	0	NULL	zero	5	-5	2	2
+(empty)	0	NULL	zero	5	-5	2	4
+(empty)	0	NULL	zero	5	-5	2	4
+(empty)	0	NULL	zero	5	-5	3	-3
+(empty)	0	NULL	zero	5	-5	3	-3
+(empty)	0	NULL	zero	5	-5	5	-5
+(empty)	0	NULL	zero	5	-5	5	-5
+(empty)	0	NULL	zero	5	-5	5	-5
+(empty)	0	NULL	zero	5	-5	5	-5
+(empty)	0	NULL	zero	5	-5	NULL	0
+(empty)	0	NULL	zero	5	-5	NULL	0
+(empty)	0	NULL	zero	5	-5	NULL	NULL
+(empty)	0	NULL	zero	5	-5	NULL	NULL
+(empty)	0	NULL	zero	NULL	0	0	NULL
+(empty)	0	NULL	zero	NULL	0	1	-1
+(empty)	0	NULL	zero	NULL	0	2	2
+(empty)	0	NULL	zero	NULL	0	2	4
+(empty)	0	NULL	zero	NULL	0	3	-3
+(empty)	0	NULL	zero	NULL	0	5	-5
+(empty)	0	NULL	zero	NULL	0	5	-5
+(empty)	0	NULL	zero	NULL	0	NULL	0
+(empty)	0	NULL	zero	NULL	0	NULL	NULL
+(empty)	0	NULL	zero	NULL	NULL	0	NULL
+(empty)	0	NULL	zero	NULL	NULL	1	-1
+(empty)	0	NULL	zero	NULL	NULL	2	2
+(empty)	0	NULL	zero	NULL	NULL	2	4
+(empty)	0	NULL	zero	NULL	NULL	3	-3
+(empty)	0	NULL	zero	NULL	NULL	5	-5
+(empty)	0	NULL	zero	NULL	NULL	5	-5
+(empty)	0	NULL	zero	NULL	NULL	NULL	0
+(empty)	0	NULL	zero	NULL	NULL	NULL	NULL
+(empty)	1	4	one	0	NULL	0	NULL
+(empty)	1	4	one	0	NULL	1	-1
+(empty)	1	4	one	0	NULL	2	2
+(empty)	1	4	one	0	NULL	2	4
+(empty)	1	4	one	0	NULL	3	-3
+(empty)	1	4	one	0	NULL	5	-5
+(empty)	1	4	one	0	NULL	5	-5
+(empty)	1	4	one	0	NULL	NULL	0
+(empty)	1	4	one	0	NULL	NULL	NULL
+(empty)	1	4	one	1	-1	0	NULL
+(empty)	1	4	one	1	-1	1	-1
+(empty)	1	4	one	1	-1	2	2
+(empty)	1	4	one	1	-1	2	4
+(empty)	1	4	one	1	-1	3	-3
+(empty)	1	4	one	1	-1	5	-5
+(empty)	1	4	one	1	-1	5	-5
+(empty)	1	4	one	1	-1	NULL	0
+(empty)	1	4	one	1	-1	NULL	NULL
+(empty)	1	4	one	2	2	0	NULL
+(empty)	1	4	one	2	2	1	-1
+(empty)	1	4	one	2	2	2	2
+(empty)	1	4	one	2	2	2	4
+(empty)	1	4	one	2	2	3	-3
+(empty)	1	4	one	2	2	5	-5
+(empty)	1	4	one	2	2	5	-5
+(empty)	1	4	one	2	2	NULL	0
+(empty)	1	4	one	2	2	NULL	NULL
+(empty)	1	4	one	2	4	0	NULL
+(empty)	1	4	one	2	4	1	-1
+(empty)	1	4	one	2	4	2	2
+(empty)	1	4	one	2	4	2	4
+(empty)	1	4	one	2	4	3	-3
+(empty)	1	4	one	2	4	5	-5
+(empty)	1	4	one	2	4	5	-5
+(empty)	1	4	one	2	4	NULL	0
+(empty)	1	4	one	2	4	NULL	NULL
+(empty)	1	4	one	3	-3	0	NULL
+(empty)	1	4	one	3	-3	1	-1
+(empty)	1	4	one	3	-3	2	2
+(empty)	1	4	one	3	-3	2	4
+(empty)	1	4	one	3	-3	3	-3
+(empty)	1	4	one	3	-3	5	-5
+(empty)	1	4	one	3	-3	5	-5
+(empty)	1	4	one	3	-3	NULL	0
+(empty)	1	4	one	3	-3	NULL	NULL
+(empty)	1	4	one	5	-5	0	NULL
+(empty)	1	4	one	5	-5	0	NULL
+(empty)	1	4	one	5	-5	1	-1
+(empty)	1	4	one	5	-5	1	-1
+(empty)	1	4	one	5	-5	2	2
+(empty)	1	4	one	5	-5	2	2
+(empty)	1	4	one	5	-5	2	4
+(empty)	1	4	one	5	-5	2	4
+(empty)	1	4	one	5	-5	3	-3
+(empty)	1	4	one	5	-5	3	-3
+(empty)	1	4	one	5	-5	5	-5
+(empty)	1	4	one	5	-5	5	-5
+(empty)	1	4	one	5	-5	5	-5
+(empty)	1	4	one	5	-5	5	-5
+(empty)	1	4	one	5	-5	NULL	0
+(empty)	1	4	one	5	-5	NULL	0
+(empty)	1	4	one	5	-5	NULL	NULL
+(empty)	1	4	one	5	-5	NULL	NULL
+(empty)	1	4	one	NULL	0	0	NULL
+(empty)	1	4	one	NULL	0	1	-1
+(empty)	1	4	one	NULL	0	2	2
+(empty)	1	4	one	NULL	0	2	4
+(empty)	1	4	one	NULL	0	3	-3
+(empty)	1	4	one	NULL	0	5	-5
+(empty)	1	4	one	NULL	0	5	-5
+(empty)	1	4	one	NULL	0	NULL	0
+(empty)	1	4	one	NULL	0	NULL	NULL
+(empty)	1	4	one	NULL	NULL	0	NULL
+(empty)	1	4	one	NULL	NULL	1	-1
+(empty)	1	4	one	NULL	NULL	2	2
+(empty)	1	4	one	NULL	NULL	2	4
+(empty)	1	4	one	NULL	NULL	3	-3
+(empty)	1	4	one	NULL	NULL	5	-5
+(empty)	1	4	one	NULL	NULL	5	-5
+(empty)	1	4	one	NULL	NULL	NULL	0
+(empty)	1	4	one	NULL	NULL	NULL	NULL
+(empty)	2	3	two	0	NULL	0	NULL
+(empty)	2	3	two	0	NULL	1	-1
+(empty)	2	3	two	0	NULL	2	2
+(empty)	2	3	two	0	NULL	2	4
+(empty)	2	3	two	0	NULL	3	-3
+(empty)	2	3	two	0	NULL	5	-5
+(empty)	2	3	two	0	NULL	5	-5
+(empty)	2	3	two	0	NULL	NULL	0
+(empty)	2	3	two	0	NULL	NULL	NULL
+(empty)	2	3	two	1	-1	0	NULL
+(empty)	2	3	two	1	-1	1	-1
+(empty)	2	3	two	1	-1	2	2
+(empty)	2	3	two	1	-1	2	4
+(empty)	2	3	two	1	-1	3	-3
+(empty)	2	3	two	1	-1	5	-5
+(empty)	2	3	two	1	-1	5	-5
+(empty)	2	3	two	1	-1	NULL	0
+(empty)	2	3	two	1	-1	NULL	NULL
+(empty)	2	3	two	2	2	0	NULL
+(empty)	2	3	two	2	2	1	-1
+(empty)	2	3	two	2	2	2	2
+(empty)	2	3	two	2	2	2	4
+(empty)	2	3	two	2	2	3	-3
+(empty)	2	3	two	2	2	5	-5
+(empty)	2	3	two	2	2	5	-5
+(empty)	2	3	two	2	2	NULL	0
+(empty)	2	3	two	2	2	NULL	NULL
+(empty)	2	3	two	2	4	0	NULL
+(empty)	2	3	two	2	4	1	-1
+(empty)	2	3	two	2	4	2	2
+(empty)	2	3	two	2	4	2	4
+(empty)	2	3	two	2	4	3	-3
+(empty)	2	3	two	2	4	5	-5
+(empty)	2	3	two	2	4	5	-5
+(empty)	2	3	two	2	4	NULL	0
+(empty)	2	3	two	2	4	NULL	NULL
+(empty)	2	3	two	3	-3	0	NULL
+(empty)	2	3	two	3	-3	1	-1
+(empty)	2	3	two	3	-3	2	2
+(empty)	2	3	two	3	-3	2	4
+(empty)	2	3	two	3	-3	3	-3
+(empty)	2	3	two	3	-3	5	-5
+(empty)	2	3	two	3	-3	5	-5
+(empty)	2	3	two	3	-3	NULL	0
+(empty)	2	3	two	3	-3	NULL	NULL
+(empty)	2	3	two	5	-5	0	NULL
+(empty)	2	3	two	5	-5	0	NULL
+(empty)	2	3	two	5	-5	1	-1
+(empty)	2	3	two	5	-5	1	-1
+(empty)	2	3	two	5	-5	2	2
+(empty)	2	3	two	5	-5	2	2
+(empty)	2	3	two	5	-5	2	4
+(empty)	2	3	two	5	-5	2	4
+(empty)	2	3	two	5	-5	3	-3
+(empty)	2	3	two	5	-5	3	-3
+(empty)	2	3	two	5	-5	5	-5
+(empty)	2	3	two	5	-5	5	-5
+(empty)	2	3	two	5	-5	5	-5
+(empty)	2	3	two	5	-5	5	-5
+(empty)	2	3	two	5	-5	NULL	0
+(empty)	2	3	two	5	-5	NULL	0
+(empty)	2	3	two	5	-5	NULL	NULL
+(empty)	2	3	two	5	-5	NULL	NULL
+(empty)	2	3	two	NULL	0	0	NULL
+(empty)	2	3	two	NULL	0	1	-1
+(empty)	2	3	two	NULL	0	2	2
+(empty)	2	3	two	NULL	0	2	4
+(empty)	2	3	two	NULL	0	3	-3
+(empty)	2	3	two	NULL	0	5	-5
+(empty)	2	3	two	NULL	0	5	-5
+(empty)	2	3	two	NULL	0	NULL	0
+(empty)	2	3	two	NULL	0	NULL	NULL
+(empty)	2	3	two	NULL	NULL	0	NULL
+(empty)	2	3	two	NULL	NULL	1	-1
+(empty)	2	3	two	NULL	NULL	2	2
+(empty)	2	3	two	NULL	NULL	2	4
+(empty)	2	3	two	NULL	NULL	3	-3
+(empty)	2	3	two	NULL	NULL	5	-5
+(empty)	2	3	two	NULL	NULL	5	-5
+(empty)	2	3	two	NULL	NULL	NULL	0
+(empty)	2	3	two	NULL	NULL	NULL	NULL
+(empty)	3	2	three	0	NULL	0	NULL
+(empty)	3	2	three	0	NULL	1	-1
+(empty)	3	2	three	0	NULL	2	2
+(empty)	3	2	three	0	NULL	2	4
+(empty)	3	2	three	0	NULL	3	-3
+(empty)	3	2	three	0	NULL	5	-5
+(empty)	3	2	three	0	NULL	5	-5
+(empty)	3	2	three	0	NULL	NULL	0
+(empty)	3	2	three	0	NULL	NULL	NULL
+(empty)	3	2	three	1	-1	0	NULL
+(empty)	3	2	three	1	-1	1	-1
+(empty)	3	2	three	1	-1	2	2
+(empty)	3	2	three	1	-1	2	4
+(empty)	3	2	three	1	-1	3	-3
+(empty)	3	2	three	1	-1	5	-5
+(empty)	3	2	three	1	-1	5	-5
+(empty)	3	2	three	1	-1	NULL	0
+(empty)	3	2	three	1	-1	NULL	NULL
+(empty)	3	2	three	2	2	0	NULL
+(empty)	3	2	three	2	2	1	-1
+(empty)	3	2	three	2	2	2	2
+(empty)	3	2	three	2	2	2	4
+(empty)	3	2	three	2	2	3	-3
+(empty)	3	2	three	2	2	5	-5
+(empty)	3	2	three	2	2	5	-5
+(empty)	3	2	three	2	2	NULL	0
+(empty)	3	2	three	2	2	NULL	NULL
+(empty)	3	2	three	2	4	0	NULL
+(empty)	3	2	three	2	4	1	-1
+(empty)	3	2	three	2	4	2	2
+(empty)	3	2	three	2	4	2	4
+(empty)	3	2	three	2	4	3	-3
+(empty)	3	2	three	2	4	5	-5
+(empty)	3	2	three	2	4	5	-5
+(empty)	3	2	three	2	4	NULL	0
+(empty)	3	2	three	2	4	NULL	NULL
+(empty)	3	2	three	3	-3	0	NULL
+(empty)	3	2	three	3	-3	1	-1
+(empty)	3	2	three	3	-3	2	2
+(empty)	3	2	three	3	-3	2	4
+(empty)	3	2	three	3	-3	3	-3
+(empty)	3	2	three	3	-3	5	-5
+(empty)	3	2	three	3	-3	5	-5
+(empty)	3	2	three	3	-3	NULL	0
+(empty)	3	2	three	3	-3	NULL	NULL
+(empty)	3	2	three	5	-5	0	NULL
+(empty)	3	2	three	5	-5	0	NULL
+(empty)	3	2	three	5	-5	1	-1
+(empty)	3	2	three	5	-5	1	-1
+(empty)	3	2	three	5	-5	2	2
+(empty)	3	2	three	5	-5	2	2
+(empty)	3	2	three	5	-5	2	4
+(empty)	3	2	three	5	-5	2	4
+(empty)	3	2	three	5	-5	3	-3
+(empty)	3	2	three	5	-5	3	-3
+(empty)	3	2	three	5	-5	5	-5
+(empty)	3	2	three	5	-5	5	-5
+(empty)	3	2	three	5	-5	5	-5
+(empty)	3	2	three	5	-5	5	-5
+(empty)	3	2	three	5	-5	NULL	0
+(empty)	3	2	three	5	-5	NULL	0
+(empty)	3	2	three	5	-5	NULL	NULL
+(empty)	3	2	three	5	-5	NULL	NULL
+(empty)	3	2	three	NULL	0	0	NULL
+(empty)	3	2	three	NULL	0	1	-1
+(empty)	3	2	three	NULL	0	2	2
+(empty)	3	2	three	NULL	0	2	4
+(empty)	3	2	three	NULL	0	3	-3
+(empty)	3	2	three	NULL	0	5	-5
+(empty)	3	2	three	NULL	0	5	-5
+(empty)	3	2	three	NULL	0	NULL	0
+(empty)	3	2	three	NULL	0	NULL	NULL
+(empty)	3	2	three	NULL	NULL	0	NULL
+(empty)	3	2	three	NULL	NULL	1	-1
+(empty)	3	2	three	NULL	NULL	2	2
+(empty)	3	2	three	NULL	NULL	2	4
+(empty)	3	2	three	NULL	NULL	3	-3
+(empty)	3	2	three	NULL	NULL	5	-5
+(empty)	3	2	three	NULL	NULL	5	-5
+(empty)	3	2	three	NULL	NULL	NULL	0
+(empty)	3	2	three	NULL	NULL	NULL	NULL
+(empty)	4	1	four	0	NULL	0	NULL
+(empty)	4	1	four	0	NULL	1	-1
+(empty)	4	1	four	0	NULL	2	2
+(empty)	4	1	four	0	NULL	2	4
+(empty)	4	1	four	0	NULL	3	-3
+(empty)	4	1	four	0	NULL	5	-5
+(empty)	4	1	four	0	NULL	5	-5
+(empty)	4	1	four	0	NULL	NULL	0
+(empty)	4	1	four	0	NULL	NULL	NULL
+(empty)	4	1	four	1	-1	0	NULL
+(empty)	4	1	four	1	-1	1	-1
+(empty)	4	1	four	1	-1	2	2
+(empty)	4	1	four	1	-1	2	4
+(empty)	4	1	four	1	-1	3	-3
+(empty)	4	1	four	1	-1	5	-5
+(empty)	4	1	four	1	-1	5	-5
+(empty)	4	1	four	1	-1	NULL	0
+(empty)	4	1	four	1	-1	NULL	NULL
+(empty)	4	1	four	2	2	0	NULL
+(empty)	4	1	four	2	2	1	-1
+(empty)	4	1	four	2	2	2	2
+(empty)	4	1	four	2	2	2	4
+(empty)	4	1	four	2	2	3	-3
+(empty)	4	1	four	2	2	5	-5
+(empty)	4	1	four	2	2	5	-5
+(empty)	4	1	four	2	2	NULL	0
+(empty)	4	1	four	2	2	NULL	NULL
+(empty)	4	1	four	2	4	0	NULL
+(empty)	4	1	four	2	4	1	-1
+(empty)	4	1	four	2	4	2	2
+(empty)	4	1	four	2	4	2	4
+(empty)	4	1	four	2	4	3	-3
+(empty)	4	1	four	2	4	5	-5
+(empty)	4	1	four	2	4	5	-5
+(empty)	4	1	four	2	4	NULL	0
+(empty)	4	1	four	2	4	NULL	NULL
+(empty)	4	1	four	3	-3	0	NULL
+(empty)	4	1	four	3	-3	1	-1
+(empty)	4	1	four	3	-3	2	2
+(empty)	4	1	four	3	-3	2	4
+(empty)	4	1	four	3	-3	3	-3
+(empty)	4	1	four	3	-3	5	-5
+(empty)	4	1	four	3	-3	5	-5
+(empty)	4	1	four	3	-3	NULL	0
+(empty)	4	1	four	3	-3	NULL	NULL
+(empty)	4	1	four	5	-5	0	NULL
+(empty)	4	1	four	5	-5	0	NULL
+(empty)	4	1	four	5	-5	1	-1
+(empty)	4	1	four	5	-5	1	-1
+(empty)	4	1	four	5	-5	2	2
+(empty)	4	1	four	5	-5	2	2
+(empty)	4	1	four	5	-5	2	4
+(empty)	4	1	four	5	-5	2	4
+(empty)	4	1	four	5	-5	3	-3
+(empty)	4	1	four	5	-5	3	-3
+(empty)	4	1	four	5	-5	5	-5
+(empty)	4	1	four	5	-5	5	-5
+(empty)	4	1	four	5	-5	5	-5
+(empty)	4	1	four	5	-5	5	-5
+(empty)	4	1	four	5	-5	NULL	0
+(empty)	4	1	four	5	-5	NULL	0
+(empty)	4	1	four	5	-5	NULL	NULL
+(empty)	4	1	four	5	-5	NULL	NULL
+(empty)	4	1	four	NULL	0	0	NULL
+(empty)	4	1	four	NULL	0	1	-1
+(empty)	4	1	four	NULL	0	2	2
+(empty)	4	1	four	NULL	0	2	4
+(empty)	4	1	four	NULL	0	3	-3
+(empty)	4	1	four	NULL	0	5	-5
+(empty)	4	1	four	NULL	0	5	-5
+(empty)	4	1	four	NULL	0	NULL	0
+(empty)	4	1	four	NULL	0	NULL	NULL
+(empty)	4	1	four	NULL	NULL	0	NULL
+(empty)	4	1	four	NULL	NULL	1	-1
+(empty)	4	1	four	NULL	NULL	2	2
+(empty)	4	1	four	NULL	NULL	2	4
+(empty)	4	1	four	NULL	NULL	3	-3
+(empty)	4	1	four	NULL	NULL	5	-5
+(empty)	4	1	four	NULL	NULL	5	-5
+(empty)	4	1	four	NULL	NULL	NULL	0
+(empty)	4	1	four	NULL	NULL	NULL	NULL
+(empty)	5	0	five	0	NULL	0	NULL
+(empty)	5	0	five	0	NULL	1	-1
+(empty)	5	0	five	0	NULL	2	2
+(empty)	5	0	five	0	NULL	2	4
+(empty)	5	0	five	0	NULL	3	-3
+(empty)	5	0	five	0	NULL	5	-5
+(empty)	5	0	five	0	NULL	5	-5
+(empty)	5	0	five	0	NULL	NULL	0
+(empty)	5	0	five	0	NULL	NULL	NULL
+(empty)	5	0	five	1	-1	0	NULL
+(empty)	5	0	five	1	-1	1	-1
+(empty)	5	0	five	1	-1	2	2
+(empty)	5	0	five	1	-1	2	4
+(empty)	5	0	five	1	-1	3	-3
+(empty)	5	0	five	1	-1	5	-5
+(empty)	5	0	five	1	-1	5	-5
+(empty)	5	0	five	1	-1	NULL	0
+(empty)	5	0	five	1	-1	NULL	NULL
+(empty)	5	0	five	2	2	0	NULL
+(empty)	5	0	five	2	2	1	-1
+(empty)	5	0	five	2	2	2	2
+(empty)	5	0	five	2	2	2	4
+(empty)	5	0	five	2	2	3	-3
+(empty)	5	0	five	2	2	5	-5
+(empty)	5	0	five	2	2	5	-5
+(empty)	5	0	five	2	2	NULL	0
+(empty)	5	0	five	2	2	NULL	NULL
+(empty)	5	0	five	2	4	0	NULL
+(empty)	5	0	five	2	4	1	-1
+(empty)	5	0	five	2	4	2	2
+(empty)	5	0	five	2	4	2	4
+(empty)	5	0	five	2	4	3	-3
+(empty)	5	0	five	2	4	5	-5
+(empty)	5	0	five	2	4	5	-5
+(empty)	5	0	five	2	4	NULL	0
+(empty)	5	0	five	2	4	NULL	NULL
+(empty)	5	0	five	3	-3	0	NULL
+(empty)	5	0	five	3	-3	1	-1
+(empty)	5	0	five	3	-3	2	2
+(empty)	5	0	five	3	-3	2	4
+(empty)	5	0	five	3	-3	3	-3
+(empty)	5	0	five	3	-3	5	-5
+(empty)	5	0	five	3	-3	5	-5
+(empty)	5	0	five	3	-3	NULL	0
+(empty)	5	0	five	3	-3	NULL	NULL
+(empty)	5	0	five	5	-5	0	NULL
+(empty)	5	0	five	5	-5	0	NULL
+(empty)	5	0	five	5	-5	1	-1
+(empty)	5	0	five	5	-5	1	-1
+(empty)	5	0	five	5	-5	2	2
+(empty)	5	0	five	5	-5	2	2
+(empty)	5	0	five	5	-5	2	4
+(empty)	5	0	five	5	-5	2	4
+(empty)	5	0	five	5	-5	3	-3
+(empty)	5	0	five	5	-5	3	-3
+(empty)	5	0	five	5	-5	5	-5
+(empty)	5	0	five	5	-5	5	-5
+(empty)	5	0	five	5	-5	5	-5
+(empty)	5	0	five	5	-5	5	-5
+(empty)	5	0	five	5	-5	NULL	0
+(empty)	5	0	five	5	-5	NULL	0
+(empty)	5	0	five	5	-5	NULL	NULL
+(empty)	5	0	five	5	-5	NULL	NULL
+(empty)	5	0	five	NULL	0	0	NULL
+(empty)	5	0	five	NULL	0	1	-1
+(empty)	5	0	five	NULL	0	2	2
+(empty)	5	0	five	NULL	0	2	4
+(empty)	5	0	five	NULL	0	3	-3
+(empty)	5	0	five	NULL	0	5	-5
+(empty)	5	0	five	NULL	0	5	-5
+(empty)	5	0	five	NULL	0	NULL	0
+(empty)	5	0	five	NULL	0	NULL	NULL
+(empty)	5	0	five	NULL	NULL	0	NULL
+(empty)	5	0	five	NULL	NULL	1	-1
+(empty)	5	0	five	NULL	NULL	2	2
+(empty)	5	0	five	NULL	NULL	2	4
+(empty)	5	0	five	NULL	NULL	3	-3
+(empty)	5	0	five	NULL	NULL	5	-5
+(empty)	5	0	five	NULL	NULL	5	-5
+(empty)	5	0	five	NULL	NULL	NULL	0
+(empty)	5	0	five	NULL	NULL	NULL	NULL
+(empty)	6	6	six	0	NULL	0	NULL
+(empty)	6	6	six	0	NULL	1	-1
+(empty)	6	6	six	0	NULL	2	2
+(empty)	6	6	six	0	NULL	2	4
+(empty)	6	6	six	0	NULL	3	-3
+(empty)	6	6	six	0	NULL	5	-5
+(empty)	6	6	six	0	NULL	5	-5
+(empty)	6	6	six	0	NULL	NULL	0
+(empty)	6	6	six	0	NULL	NULL	NULL
+(empty)	6	6	six	1	-1	0	NULL
+(empty)	6	6	six	1	-1	1	-1
+(empty)	6	6	six	1	-1	2	2
+(empty)	6	6	six	1	-1	2	4
+(empty)	6	6	six	1	-1	3	-3
+(empty)	6	6	six	1	-1	5	-5
+(empty)	6	6	six	1	-1	5	-5
+(empty)	6	6	six	1	-1	NULL	0
+(empty)	6	6	six	1	-1	NULL	NULL
+(empty)	6	6	six	2	2	0	NULL
+(empty)	6	6	six	2	2	1	-1
+(empty)	6	6	six	2	2	2	2
+(empty)	6	6	six	2	2	2	4
+(empty)	6	6	six	2	2	3	-3
+(empty)	6	6	six	2	2	5	-5
+(empty)	6	6	six	2	2	5	-5
+(empty)	6	6	six	2	2	NULL	0
+(empty)	6	6	six	2	2	NULL	NULL
+(empty)	6	6	six	2	4	0	NULL
+(empty)	6	6	six	2	4	1	-1
+(empty)	6	6	six	2	4	2	2
+(empty)	6	6	six	2	4	2	4
+(empty)	6	6	six	2	4	3	-3
+(empty)	6	6	six	2	4	5	-5
+(empty)	6	6	six	2	4	5	-5
+(empty)	6	6	six	2	4	NULL	0
+(empty)	6	6	six	2	4	NULL	NULL
+(empty)	6	6	six	3	-3	0	NULL
+(empty)	6	6	six	3	-3	1	-1
+(empty)	6	6	six	3	-3	2	2
+(empty)	6	6	six	3	-3	2	4
+(empty)	6	6	six	3	-3	3	-3
+(empty)	6	6	six	3	-3	5	-5
+(empty)	6	6	six	3	-3	5	-5
+(empty)	6	6	six	3	-3	NULL	0
+(empty)	6	6	six	3	-3	NULL	NULL
+(empty)	6	6	six	5	-5	0	NULL
+(empty)	6	6	six	5	-5	0	NULL
+(empty)	6	6	six	5	-5	1	-1
+(empty)	6	6	six	5	-5	1	-1
+(empty)	6	6	six	5	-5	2	2
+(empty)	6	6	six	5	-5	2	2
+(empty)	6	6	six	5	-5	2	4
+(empty)	6	6	six	5	-5	2	4
+(empty)	6	6	six	5	-5	3	-3
+(empty)	6	6	six	5	-5	3	-3
+(empty)	6	6	six	5	-5	5	-5
+(empty)	6	6	six	5	-5	5	-5
+(empty)	6	6	six	5	-5	5	-5
+(empty)	6	6	six	5	-5	5	-5
+(empty)	6	6	six	5	-5	NULL	0
+(empty)	6	6	six	5	-5	NULL	0
+(empty)	6	6	six	5	-5	NULL	NULL
+(empty)	6	6	six	5	-5	NULL	NULL
+(empty)	6	6	six	NULL	0	0	NULL
+(empty)	6	6	six	NULL	0	1	-1
+(empty)	6	6	six	NULL	0	2	2
+(empty)	6	6	six	NULL	0	2	4
+(empty)	6	6	six	NULL	0	3	-3
+(empty)	6	6	six	NULL	0	5	-5
+(empty)	6	6	six	NULL	0	5	-5
+(empty)	6	6	six	NULL	0	NULL	0
+(empty)	6	6	six	NULL	0	NULL	NULL
+(empty)	6	6	six	NULL	NULL	0	NULL
+(empty)	6	6	six	NULL	NULL	1	-1
+(empty)	6	6	six	NULL	NULL	2	2
+(empty)	6	6	six	NULL	NULL	2	4
+(empty)	6	6	six	NULL	NULL	3	-3
+(empty)	6	6	six	NULL	NULL	5	-5
+(empty)	6	6	six	NULL	NULL	5	-5
+(empty)	6	6	six	NULL	NULL	NULL	0
+(empty)	6	6	six	NULL	NULL	NULL	NULL
+(empty)	7	7	seven	0	NULL	0	NULL
+(empty)	7	7	seven	0	NULL	1	-1
+(empty)	7	7	seven	0	NULL	2	2
+(empty)	7	7	seven	0	NULL	2	4
+(empty)	7	7	seven	0	NULL	3	-3
+(empty)	7	7	seven	0	NULL	5	-5
+(empty)	7	7	seven	0	NULL	5	-5
+(empty)	7	7	seven	0	NULL	NULL	0
+(empty)	7	7	seven	0	NULL	NULL	NULL
+(empty)	7	7	seven	1	-1	0	NULL
+(empty)	7	7	seven	1	-1	1	-1
+(empty)	7	7	seven	1	-1	2	2
+(empty)	7	7	seven	1	-1	2	4
+(empty)	7	7	seven	1	-1	3	-3
+(empty)	7	7	seven	1	-1	5	-5
+(empty)	7	7	seven	1	-1	5	-5
+(empty)	7	7	seven	1	-1	NULL	0
+(empty)	7	7	seven	1	-1	NULL	NULL
+(empty)	7	7	seven	2	2	0	NULL
+(empty)	7	7	seven	2	2	1	-1
+(empty)	7	7	seven	2	2	2	2
+(empty)	7	7	seven	2	2	2	4
+(empty)	7	7	seven	2	2	3	-3
+(empty)	7	7	seven	2	2	5	-5
+(empty)	7	7	seven	2	2	5	-5
+(empty)	7	7	seven	2	2	NULL	0
+(empty)	7	7	seven	2	2	NULL	NULL
+(empty)	7	7	seven	2	4	0	NULL
+(empty)	7	7	seven	2	4	1	-1
+(empty)	7	7	seven	2	4	2	2
+(empty)	7	7	seven	2	4	2	4
+(empty)	7	7	seven	2	4	3	-3
+(empty)	7	7	seven	2	4	5	-5
+(empty)	7	7	seven	2	4	5	-5
+(empty)	7	7	seven	2	4	NULL	0
+(empty)	7	7	seven	2	4	NULL	NULL
+(empty)	7	7	seven	3	-3	0	NULL
+(empty)	7	7	seven	3	-3	1	-1
+(empty)	7	7	seven	3	-3	2	2
+(empty)	7	7	seven	3	-3	2	4
+(empty)	7	7	seven	3	-3	3	-3
+(empty)	7	7	seven	3	-3	5	-5
+(empty)	7	7	seven	3	-3	5	-5
+(empty)	7	7	seven	3	-3	NULL	0
+(empty)	7	7	seven	3	-3	NULL	NULL
+(empty)	7	7	seven	5	-5	0	NULL
+(empty)	7	7	seven	5	-5	0	NULL
+(empty)	7	7	seven	5	-5	1	-1
+(empty)	7	7	seven	5	-5	1	-1
+(empty)	7	7	seven	5	-5	2	2
+(empty)	7	7	seven	5	-5	2	2
+(empty)	7	7	seven	5	-5	2	4
+(empty)	7	7	seven	5	-5	2	4
+(empty)	7	7	seven	5	-5	3	-3
+(empty)	7	7	seven	5	-5	3	-3
+(empty)	7	7	seven	5	-5	5	-5
+(empty)	7	7	seven	5	-5	5	-5
+(empty)	7	7	seven	5	-5	5	-5
+(empty)	7	7	seven	5	-5	5	-5
+(empty)	7	7	seven	5	-5	NULL	0
+(empty)	7	7	seven	5	-5	NULL	0
+(empty)	7	7	seven	5	-5	NULL	NULL
+(empty)	7	7	seven	5	-5	NULL	NULL
+(empty)	7	7	seven	NULL	0	0	NULL
+(empty)	7	7	seven	NULL	0	1	-1
+(empty)	7	7	seven	NULL	0	2	2
+(empty)	7	7	seven	NULL	0	2	4
+(empty)	7	7	seven	NULL	0	3	-3
+(empty)	7	7	seven	NULL	0	5	-5
+(empty)	7	7	seven	NULL	0	5	-5
+(empty)	7	7	seven	NULL	0	NULL	0
+(empty)	7	7	seven	NULL	0	NULL	NULL
+(empty)	7	7	seven	NULL	NULL	0	NULL
+(empty)	7	7	seven	NULL	NULL	1	-1
+(empty)	7	7	seven	NULL	NULL	2	2
+(empty)	7	7	seven	NULL	NULL	2	4
+(empty)	7	7	seven	NULL	NULL	3	-3
+(empty)	7	7	seven	NULL	NULL	5	-5
+(empty)	7	7	seven	NULL	NULL	5	-5
+(empty)	7	7	seven	NULL	NULL	NULL	0
+(empty)	7	7	seven	NULL	NULL	NULL	NULL
+(empty)	8	8	eight	0	NULL	0	NULL
+(empty)	8	8	eight	0	NULL	1	-1
+(empty)	8	8	eight	0	NULL	2	2
+(empty)	8	8	eight	0	NULL	2	4
+(empty)	8	8	eight	0	NULL	3	-3
+(empty)	8	8	eight	0	NULL	5	-5
+(empty)	8	8	eight	0	NULL	5	-5
+(empty)	8	8	eight	0	NULL	NULL	0
+(empty)	8	8	eight	0	NULL	NULL	NULL
+(empty)	8	8	eight	1	-1	0	NULL
+(empty)	8	8	eight	1	-1	1	-1
+(empty)	8	8	eight	1	-1	2	2
+(empty)	8	8	eight	1	-1	2	4
+(empty)	8	8	eight	1	-1	3	-3
+(empty)	8	8	eight	1	-1	5	-5
+(empty)	8	8	eight	1	-1	5	-5
+(empty)	8	8	eight	1	-1	NULL	0
+(empty)	8	8	eight	1	-1	NULL	NULL
+(empty)	8	8	eight	2	2	0	NULL
+(empty)	8	8	eight	2	2	1	-1
+(empty)	8	8	eight	2	2	2	2
+(empty)	8	8	eight	2	2	2	4
+(empty)	8	8	eight	2	2	3	-3
+(empty)	8	8	eight	2	2	5	-5
+(empty)	8	8	eight	2	2	5	-5
+(empty)	8	8	eight	2	2	NULL	0
+(empty)	8	8	eight	2	2	NULL	NULL
+(empty)	8	8	eight	2	4	0	NULL
+(empty)	8	8	eight	2	4	1	-1
+(empty)	8	8	eight	2	4	2	2
+(empty)	8	8	eight	2	4	2	4
+(empty)	8	8	eight	2	4	3	-3
+(empty)	8	8	eight	2	4	5	-5
+(empty)	8	8	eight	2	4	5	-5
+(empty)	8	8	eight	2	4	NULL	0
+(empty)	8	8	eight	2	4	NULL	NULL
+(empty)	8	8	eight	3	-3	0	NULL
+(empty)	8	8	eight	3	-3	1	-1
+(empty)	8	8	eight	3	-3	2	2
+(empty)	8	8	eight	3	-3	2	4
+(empty)	8	8	eight	3	-3	3	-3
+(empty)	8	8	eight	3	-3	5	-5
+(empty)	8	8	eight	3	-3	5	-5
+(empty)	8	8	eight	3	-3	NULL	0
+(empty)	8	8	eight	3	-3	NULL	NULL
+(empty)	8	8	eight	5	-5	0	NULL
+(empty)	8	8	eight	5	-5	0	NULL
+(empty)	8	8	eight	5	-5	1	-1
+(empty)	8	8	eight	5	-5	1	-1
+(empty)	8	8	eight	5	-5	2	2
+(empty)	8	8	eight	5	-5	2	2
+(empty)	8	8	eight	5	-5	2	4
+(empty)	8	8	eight	5	-5	2	4
+(empty)	8	8	eight	5	-5	3	-3
+(empty)	8	8	eight	5	-5	3	-3
+(empty)	8	8	eight	5	-5	5	-5
+(empty)	8	8	eight	5	-5	5	-5
+(empty)	8	8	eight	5	-5	5	-5
+(empty)	8	8	eight	5	-5	5	-5
+(empty)	8	8	eight	5	-5	NULL	0
+(empty)	8	8	eight	5	-5	NULL	0
+(empty)	8	8	eight	5	-5	NULL	NULL
+(empty)	8	8	eight	5	-5	NULL	NULL
+(empty)	8	8	eight	NULL	0	0	NULL
+(empty)	8	8	eight	NULL	0	1	-1
+(empty)	8	8	eight	NULL	0	2	2
+(empty)	8	8	eight	NULL	0	2	4
+(empty)	8	8	eight	NULL	0	3	-3
+(empty)	8	8	eight	NULL	0	5	-5
+(empty)	8	8	eight	NULL	0	5	-5
+(empty)	8	8	eight	NULL	0	NULL	0
+(empty)	8	8	eight	NULL	0	NULL	NULL
+(empty)	8	8	eight	NULL	NULL	0	NULL
+(empty)	8	8	eight	NULL	NULL	1	-1
+(empty)	8	8	eight	NULL	NULL	2	2
+(empty)	8	8	eight	NULL	NULL	2	4
+(empty)	8	8	eight	NULL	NULL	3	-3
+(empty)	8	8	eight	NULL	NULL	5	-5
+(empty)	8	8	eight	NULL	NULL	5	-5
+(empty)	8	8	eight	NULL	NULL	NULL	0
+(empty)	8	8	eight	NULL	NULL	NULL	NULL
+(empty)	NULL	0	zero	0	NULL	0	NULL
+(empty)	NULL	0	zero	0	NULL	1	-1
+(empty)	NULL	0	zero	0	NULL	2	2
+(empty)	NULL	0	zero	0	NULL	2	4
+(empty)	NULL	0	zero	0	NULL	3	-3
+(empty)	NULL	0	zero	0	NULL	5	-5
+(empty)	NULL	0	zero	0	NULL	5	-5
+(empty)	NULL	0	zero	0	NULL	NULL	0
+(empty)	NULL	0	zero	0	NULL	NULL	NULL
+(empty)	NULL	0	zero	1	-1	0	NULL
+(empty)	NULL	0	zero	1	-1	1	-1
+(empty)	NULL	0	zero	1	-1	2	2
+(empty)	NULL	0	zero	1	-1	2	4
+(empty)	NULL	0	zero	1	-1	3	-3
+(empty)	NULL	0	zero	1	-1	5	-5
+(empty)	NULL	0	zero	1	-1	5	-5
+(empty)	NULL	0	zero	1	-1	NULL	0
+(empty)	NULL	0	zero	1	-1	NULL	NULL
+(empty)	NULL	0	zero	2	2	0	NULL
+(empty)	NULL	0	zero	2	2	1	-1
+(empty)	NULL	0	zero	2	2	2	2
+(empty)	NULL	0	zero	2	2	2	4
+(empty)	NULL	0	zero	2	2	3	-3
+(empty)	NULL	0	zero	2	2	5	-5
+(empty)	NULL	0	zero	2	2	5	-5
+(empty)	NULL	0	zero	2	2	NULL	0
+(empty)	NULL	0	zero	2	2	NULL	NULL
+(empty)	NULL	0	zero	2	4	0	NULL
+(empty)	NULL	0	zero	2	4	1	-1
+(empty)	NULL	0	zero	2	4	2	2
+(empty)	NULL	0	zero	2	4	2	4
+(empty)	NULL	0	zero	2	4	3	-3
+(empty)	NULL	0	zero	2	4	5	-5
+(empty)	NULL	0	zero	2	4	5	-5
+(empty)	NULL	0	zero	2	4	NULL	0
+(empty)	NULL	0	zero	2	4	NULL	NULL
+(empty)	NULL	0	zero	3	-3	0	NULL
+(empty)	NULL	0	zero	3	-3	1	-1
+(empty)	NULL	0	zero	3	-3	2	2
+(empty)	NULL	0	zero	3	-3	2	4
+(empty)	NULL	0	zero	3	-3	3	-3
+(empty)	NULL	0	zero	3	-3	5	-5
+(empty)	NULL	0	zero	3	-3	5	-5
+(empty)	NULL	0	zero	3	-3	NULL	0
+(empty)	NULL	0	zero	3	-3	NULL	NULL
+(empty)	NULL	0	zero	5	-5	0	NULL
+(empty)	NULL	0	zero	5	-5	0	NULL
+(empty)	NULL	0	zero	5	-5	1	-1
+(empty)	NULL	0	zero	5	-5	1	-1
+(empty)	NULL	0	zero	5	-5	2	2
+(empty)	NULL	0	zero	5	-5	2	2
+(empty)	NULL	0	zero	5	-5	2	4
+(empty)	NULL	0	zero	5	-5	2	4
+(empty)	NULL	0	zero	5	-5	3	-3
+(empty)	NULL	0	zero	5	-5	3	-3
+(empty)	NULL	0	zero	5	-5	5	-5
+(empty)	NULL	0	zero	5	-5	5	-5
+(empty)	NULL	0	zero	5	-5	5	-5
+(empty)	NULL	0	zero	5	-5	5	-5
+(empty)	NULL	0	zero	5	-5	NULL	0
+(empty)	NULL	0	zero	5	-5	NULL	0
+(empty)	NULL	0	zero	5	-5	NULL	NULL
+(empty)	NULL	0	zero	5	-5	NULL	NULL
+(empty)	NULL	0	zero	NULL	0	0	NULL
+(empty)	NULL	0	zero	NULL	0	1	-1
+(empty)	NULL	0	zero	NULL	0	2	2
+(empty)	NULL	0	zero	NULL	0	2	4
+(empty)	NULL	0	zero	NULL	0	3	-3
+(empty)	NULL	0	zero	NULL	0	5	-5
+(empty)	NULL	0	zero	NULL	0	5	-5
+(empty)	NULL	0	zero	NULL	0	NULL	0
+(empty)	NULL	0	zero	NULL	0	NULL	NULL
+(empty)	NULL	0	zero	NULL	NULL	0	NULL
+(empty)	NULL	0	zero	NULL	NULL	1	-1
+(empty)	NULL	0	zero	NULL	NULL	2	2
+(empty)	NULL	0	zero	NULL	NULL	2	4
+(empty)	NULL	0	zero	NULL	NULL	3	-3
+(empty)	NULL	0	zero	NULL	NULL	5	-5
+(empty)	NULL	0	zero	NULL	NULL	5	-5
+(empty)	NULL	0	zero	NULL	NULL	NULL	0
+(empty)	NULL	0	zero	NULL	NULL	NULL	NULL
+(empty)	NULL	NULL	null	0	NULL	0	NULL
+(empty)	NULL	NULL	null	0	NULL	1	-1
+(empty)	NULL	NULL	null	0	NULL	2	2
+(empty)	NULL	NULL	null	0	NULL	2	4
+(empty)	NULL	NULL	null	0	NULL	3	-3
+(empty)	NULL	NULL	null	0	NULL	5	-5
+(empty)	NULL	NULL	null	0	NULL	5	-5
+(empty)	NULL	NULL	null	0	NULL	NULL	0
+(empty)	NULL	NULL	null	0	NULL	NULL	NULL
+(empty)	NULL	NULL	null	1	-1	0	NULL
+(empty)	NULL	NULL	null	1	-1	1	-1
+(empty)	NULL	NULL	null	1	-1	2	2
+(empty)	NULL	NULL	null	1	-1	2	4
+(empty)	NULL	NULL	null	1	-1	3	-3
+(empty)	NULL	NULL	null	1	-1	5	-5
+(empty)	NULL	NULL	null	1	-1	5	-5
+(empty)	NULL	NULL	null	1	-1	NULL	0
+(empty)	NULL	NULL	null	1	-1	NULL	NULL
+(empty)	NULL	NULL	null	2	2	0	NULL
+(empty)	NULL	NULL	null	2	2	1	-1
+(empty)	NULL	NULL	null	2	2	2	2
+(empty)	NULL	NULL	null	2	2	2	4
+(empty)	NULL	NULL	null	2	2	3	-3
+(empty)	NULL	NULL	null	2	2	5	-5
+(empty)	NULL	NULL	null	2	2	5	-5
+(empty)	NULL	NULL	null	2	2	NULL	0
+(empty)	NULL	NULL	null	2	2	NULL	NULL
+(empty)	NULL	NULL	null	2	4	0	NULL
+(empty)	NULL	NULL	null	2	4	1	-1
+(empty)	NULL	NULL	null	2	4	2	2
+(empty)	NULL	NULL	null	2	4	2	4
+(empty)	NULL	NULL	null	2	4	3	-3
+(empty)	NULL	NULL	null	2	4	5	-5
+(empty)	NULL	NULL	null	2	4	5	-5
+(empty)	NULL	NULL	null	2	4	NULL	0
+(empty)	NULL	NULL	null	2	4	NULL	NULL
+(empty)	NULL	NULL	null	3	-3	0	NULL
+(empty)	NULL	NULL	null	3	-3	1	-1
+(empty)	NULL	NULL	null	3	-3	2	2
+(empty)	NULL	NULL	null	3	-3	2	4
+(empty)	NULL	NULL	null	3	-3	3	-3
+(empty)	NULL	NULL	null	3	-3	5	-5
+(empty)	NULL	NULL	null	3	-3	5	-5
+(empty)	NULL	NULL	null	3	-3	NULL	0
+(empty)	NULL	NULL	null	3	-3	NULL	NULL
+(empty)	NULL	NULL	null	5	-5	0	NULL
+(empty)	NULL	NULL	null	5	-5	0	NULL
+(empty)	NULL	NULL	null	5	-5	1	-1
+(empty)	NULL	NULL	null	5	-5	1	-1
+(empty)	NULL	NULL	null	5	-5	2	2
+(empty)	NULL	NULL	null	5	-5	2	2
+(empty)	NULL	NULL	null	5	-5	2	4
+(empty)	NULL	NULL	null	5	-5	2	4
+(empty)	NULL	NULL	null	5	-5	3	-3
+(empty)	NULL	NULL	null	5	-5	3	-3
+(empty)	NULL	NULL	null	5	-5	5	-5
+(empty)	NULL	NULL	null	5	-5	5	-5
+(empty)	NULL	NULL	null	5	-5	5	-5
+(empty)	NULL	NULL	null	5	-5	5	-5
+(empty)	NULL	NULL	null	5	-5	NULL	0
+(empty)	NULL	NULL	null	5	-5	NULL	0
+(empty)	NULL	NULL	null	5	-5	NULL	NULL
+(empty)	NULL	NULL	null	5	-5	NULL	NULL
+(empty)	NULL	NULL	null	NULL	0	0	NULL
+(empty)	NULL	NULL	null	NULL	0	1	-1
+(empty)	NULL	NULL	null	NULL	0	2	2
+(empty)	NULL	NULL	null	NULL	0	2	4
+(empty)	NULL	NULL	null	NULL	0	3	-3
+(empty)	NULL	NULL	null	NULL	0	5	-5
+(empty)	NULL	NULL	null	NULL	0	5	-5
+(empty)	NULL	NULL	null	NULL	0	NULL	0
+(empty)	NULL	NULL	null	NULL	0	NULL	NULL
+(empty)	NULL	NULL	null	NULL	NULL	0	NULL
+(empty)	NULL	NULL	null	NULL	NULL	1	-1
+(empty)	NULL	NULL	null	NULL	NULL	2	2
+(empty)	NULL	NULL	null	NULL	NULL	2	4
+(empty)	NULL	NULL	null	NULL	NULL	3	-3
+(empty)	NULL	NULL	null	NULL	NULL	5	-5
+(empty)	NULL	NULL	null	NULL	NULL	5	-5
+(empty)	NULL	NULL	null	NULL	NULL	NULL	0
+(empty)	NULL	NULL	null	NULL	NULL	NULL	NULL
+
+# join.sql:201
+query STRING,INT,INT,STRING,INT,INT rowsort
+SELECT '' AS `xxx`, *
+  FROM J1_TBL JOIN J2_TBL ON (J1_TBL.i = J2_TBL.i)
+----
+(empty)	0	NULL	zero	0	NULL
+(empty)	1	4	one	1	-1
+(empty)	2	3	two	2	2
+(empty)	2	3	two	2	4
+(empty)	3	2	three	3	-3
+(empty)	5	0	five	5	-5
+(empty)	5	0	five	5	-5
+
+# join.sql:204
+query STRING,INT,INT,STRING,INT,INT rowsort
+SELECT '' AS `xxx`, *
+  FROM J1_TBL JOIN J2_TBL ON (J1_TBL.i = J2_TBL.k)
+----
+(empty)	0	NULL	zero	NULL	0
+(empty)	2	3	two	2	2
+(empty)	4	1	four	2	4
+
+# join.sql:212
+query STRING,INT,INT,STRING,INT,INT rowsort
+SELECT '' AS `xxx`, *
+  FROM J1_TBL JOIN J2_TBL ON (J1_TBL.i <= J2_TBL.k)
+----
+(empty)	0	NULL	zero	2	2
+(empty)	0	NULL	zero	2	4
+(empty)	0	NULL	zero	NULL	0
+(empty)	1	4	one	2	2
+(empty)	1	4	one	2	4
+(empty)	2	3	two	2	2
+(empty)	2	3	two	2	4
+(empty)	3	2	three	2	4
+(empty)	4	1	four	2	4
+
+# join.sql:267, USING parquet dropped
+statement ok
+CREATE TABLE t1 (name STRING, n INTEGER)
+
+# join.sql:268, USING parquet dropped
+statement ok
+CREATE TABLE t2 (name STRING, n INTEGER)
+
+# join.sql:269, USING parquet dropped
+statement ok
+CREATE TABLE t3 (name STRING, n INTEGER)
+
+# join.sql:271
+statement ok
+INSERT INTO t1 VALUES ( 'bb', 11 )
+
+# join.sql:272
+statement ok
+INSERT INTO t2 VALUES ( 'bb', 12 )
+
+# join.sql:273
+statement ok
+INSERT INTO t2 VALUES ( 'cc', 22 )
+
+# join.sql:274
+statement ok
+INSERT INTO t2 VALUES ( 'ee', 42 )
+
+# join.sql:275
+statement ok
+INSERT INTO t3 VALUES ( 'bb', 13 )
+
+# join.sql:276
+statement ok
+INSERT INTO t3 VALUES ( 'cc', 23 )
+
+# join.sql:277
+statement ok
+INSERT INTO t3 VALUES ( 'dd', 33 )
+
+# join.sql:363, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS x
+
+statement ok
+CREATE TABLE x (x1 INT, x2 INT)
+
+statement ok
+INSERT INTO x VALUES (1, 11), (2, 22), (3, NULL), (4, 44), (5, NULL)
+
+# join.sql:367, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS y
+
+statement ok
+CREATE TABLE y (y1 INT, y2 INT)
+
+statement ok
+INSERT INTO y VALUES (1, 111), (2, 222), (3, 333), (4, NULL)
+
+# join.sql:371
+query INT,INT rowsort
+select * from x
+----
+1	11
+2	22
+3	NULL
+4	44
+5	NULL
+
+# join.sql:372
+query INT,INT rowsort
+select * from y
+----
+1	111
+2	222
+3	333
+4	NULL
+
+# join.sql:374
+query INT,INT,INT,INT rowsort
+select * from x left join y on (x1 = y1 and x2 is not null)
+----
+1	11	1	111
+2	22	2	222
+3	NULL	NULL	NULL
+4	44	4	NULL
+5	NULL	NULL	NULL
+
+# join.sql:375
+query INT,INT,INT,INT rowsort
+select * from x left join y on (x1 = y1 and y2 is not null)
+----
+1	11	1	111
+2	22	2	222
+3	NULL	3	333
+4	44	NULL	NULL
+5	NULL	NULL	NULL
+
+# join.sql:512
+statement ok
+DROP TABLE t1
+
+# join.sql:513
+statement ok
+DROP TABLE t2
+
+# join.sql:514
+statement ok
+DROP TABLE t3
+
+# join.sql:516
+statement ok
+DROP TABLE J1_TBL
+
+# join.sql:517
+statement ok
+DROP TABLE J2_TBL
+
+# join.sql:559, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS tt1
+
+statement ok
+CREATE TABLE tt1 (tt1_id INT, joincol INT)
+
+statement ok
+INSERT INTO tt1 VALUES (1, 11), (2, NULL)
+
+# join.sql:563, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS tt2
+
+statement ok
+CREATE TABLE tt2 (tt2_id INT, joincol INT)
+
+statement ok
+INSERT INTO tt2 VALUES (21, 11), (22, 11)
+
+# join.sql:572
+query INT,INT,INT,INT rowsort
+select tt1.*, tt2.* from tt1 left join tt2 on tt1.joincol = tt2.joincol
+----
+1	11	21	11
+1	11	22	11
+2	NULL	NULL	NULL
+
+# join.sql:574
+query INT,INT,INT,INT rowsort
+select tt1.*, tt2.* from tt2 right join tt1 on tt1.joincol = tt2.joincol
+----
+1	11	21	11
+1	11	22	11
+2	NULL	NULL	NULL
+
+# join.sql:589
+query BIGINT rowsort
+select count(*) from tenk1 a, tenk1 b
+  where a.hundred = b.thousand and (b.fivethous % 10) < 10
+----
+100000
+
+# join.sql:605, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS tt4
+
+statement ok
+CREATE TABLE tt4 (f1 INT)
+
+statement ok
+INSERT INTO tt4 VALUES (0), (1), (9999)
+
+# join.sql:640, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS tt5
+
+statement ok
+CREATE TABLE tt5 (f1 INT, f2 INT)
+
+statement ok
+INSERT INTO tt5 VALUES (1, 10), (1, 11)
+
+# join.sql:643, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS tt6
+
+statement ok
+CREATE TABLE tt6 (f1 INT, f2 INT)
+
+statement ok
+INSERT INTO tt6 VALUES (1, 9), (1, 2), (2, 9)
+
+# join.sql:647
+query INT,INT,INT,INT rowsort
+select * from tt5,tt6 where tt5.f1 = tt6.f1 and tt5.f1 = tt5.f2 - tt6.f2
+----
+1	10	1	9
+
+# join.sql:653, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS xx
+
+statement ok
+CREATE TABLE xx (pkxx INT)
+
+statement ok
+INSERT INTO xx VALUES (1), (2), (3)
+
+# join.sql:656, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS yy
+
+statement ok
+CREATE TABLE yy (pkyy INT, pkxx INT)
+
+statement ok
+INSERT INTO yy VALUES (101, 1), (201, 2), (301, NULL)
+
+# join.sql:672, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS zt1
+
+statement ok
+CREATE TABLE zt1 (f1 INT)
+
+statement ok
+INSERT INTO zt1 VALUES (53)
+
+# join.sql:675, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS zt2
+
+statement ok
+CREATE TABLE zt2 (f2 INT)
+
+statement ok
+INSERT INTO zt2 VALUES (53)
+
+# join.sql:685
+statement ok
+create temp view zv1 as select *,'dummy' AS junk from zt1
+
+# join.sql:697
+query INT,INT,INT,INT,INT rowsort
+select a.unique2, a.ten, b.tenthous, b.unique2, b.hundred
+from tenk1 a left join tenk1 b on a.unique2 = b.tenthous
+where a.unique1 = 42 and
+      ((b.unique2 is null and a.ten = 2) or b.hundred = 3)
+----
+
+# join.sql:780, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS a
+
+statement ok
+CREATE TABLE a (code STRING)
+
+statement ok
+INSERT INTO a VALUES ('p'), ('q')
+
+# join.sql:783, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS b
+
+statement ok
+CREATE TABLE b (a STRING, num INT)
+
+statement ok
+INSERT INTO b VALUES ('p', 1), ('p', 2)
+
+# join.sql:786, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS c
+
+statement ok
+CREATE TABLE c (name STRING, a STRING)
+
+statement ok
+INSERT INTO c VALUES ('A', 'p'), ('B', 'q'), ('C', NULL)
+
+# join.sql:864, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS nt1
+
+statement ok
+CREATE TABLE nt1 (id INT, a1 BOOLEAN, a2 BOOLEAN)
+
+statement ok
+INSERT INTO nt1 VALUES (1, TRUE, TRUE), (2, TRUE, FALSE), (3, FALSE, FALSE)
+
+# join.sql:867, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS nt2
+
+statement ok
+CREATE TABLE nt2 (id INT, nt1_id INT, b1 BOOLEAN, b2 BOOLEAN)
+
+statement ok
+INSERT INTO nt2 VALUES (1, 1, TRUE, TRUE), (2, 2, TRUE, FALSE), (3, 3, FALSE, FALSE)
+
+# join.sql:870, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS nt3
+
+statement ok
+CREATE TABLE nt3 (id INT, nt2_id INT, c1 BOOLEAN)
+
+statement ok
+INSERT INTO nt3 VALUES (1, 1, TRUE), (2, 2, FALSE), (3, 3, TRUE)
+
+# join.sql:1275
+query STRING,BIGINT,BIGINT,STRING,INT rowsort
+select * from
+  text_tbl t1
+  inner join int8_tbl i8
+  on i8.q2 = 456
+  right join text_tbl t2
+  on t1.f1 = 'doh!'
+  left join int4_tbl i4
+  on i8.q1 = i4.f1
+----
+doh!	123	456	doh!	NULL
+doh!	123	456	hi de ho neighbor	NULL
+
+# join.sql:1481, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS parent
+
+statement ok
+CREATE TABLE parent (k INT, pd INT)
+
+statement ok
+INSERT INTO parent VALUES (1, 10), (2, 20), (3, 30)
+
+# join.sql:1484, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS child
+
+statement ok
+CREATE TABLE child (k INT, cd INT)
+
+statement ok
+INSERT INTO child VALUES (1, 100), (4, 400)
+
+# join.sql:1489
+query INT,INT rowsort
+select p.* from parent p left join child c on (p.k = c.k)
+----
+1	10
+2	20
+3	30
+
+# join.sql:1503
+query INT,INT rowsort
+select p.* from
+  parent p left join child c on (p.k = c.k)
+  where p.k = 1 and p.k = 2
+----
+
+# join.sql:1522, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS a
+
+statement ok
+CREATE TABLE a (id INT)
+
+statement ok
+INSERT INTO a VALUES (0), (1)
+
+# join.sql:1525, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS b
+
+statement ok
+CREATE TABLE b (id INT, a_id INT)
+
+statement ok
+INSERT INTO b VALUES (0, 0), (1, NULL)
+
+# join.sql:1537, the temporary view of a VALUES list as a table of Spark's types for it
+statement ok
+DROP TABLE IF EXISTS innertab
+
+statement ok
+CREATE TABLE innertab (id BIGINT, dat1 BIGINT)
+
+statement ok
+INSERT INTO innertab VALUES (123, 42)
+
+# join.sql:2020, USING parquet dropped
+statement ok
+CREATE TABLE j1 (id1 int, id2 int)
+
+# join.sql:2021, USING parquet dropped
+statement ok
+CREATE TABLE j2 (id1 int, id2 int)
+
+# join.sql:2024
+statement ok
+INSERT INTO j1 values(1,1),(1,2)
+
+# join.sql:2025
+statement ok
+INSERT INTO j2 values(1,1)
+
+# join.sql:2066
+statement ok
+INSERT INTO j2 values(1,2)
+
+# join.sql:2073
+query INT,INT,INT,INT rowsort
+select * from j1
+inner join j2 on j1.id1 = j2.id1 and j1.id2 = j2.id2
+where j1.id1 % 1000 = 1 and j2.id1 % 1000 = 1
+----
+1	1	1	1
+1	2	1	2
+
+# join.sql:2081
+statement ok
+drop table j1
+
+# join.sql:2082
+statement ok
+drop table j2
