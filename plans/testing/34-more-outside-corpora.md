@@ -252,7 +252,10 @@ port shows a documented claim to be wrong.
 
 Measured 2026-11-15 by the corpus binary in the baseline, the sources fetched
 sparse and blob-less into the scratchpad at the commits named, nothing in them
-run. The plan's additions stay under 15 MB, and no corpus past 5 MB.
+run. The plan's additions stay under 15 MB, and no corpus past 5 MB. The two
+rows marked resumed were measured when the coordinator asked for the files the
+first Outcome left out with no reason, before their commits: with them the
+plan adds about 1.7 MB.
 
 | corpus | source at | measured before | budget | vendored |
 |---|---|---|---|---|
@@ -260,6 +263,8 @@ run. The plan's additions stay under 15 MB, and no corpus past 5 MB.
 | Spark's eleven files and `postgreSQL/` (W1) | `b981235`, the other Spark ports' commit | 0.46 MB of inputs and golden files for the sixteen files | 0.6 MB of converted scripts | 59 KB, eleven scripts (fdc77e8) |
 | Calcite's `SqlOperatorTest` (W4) | tag calcite-1.42.0, `c01f6b5` | 1,904 checks with literal arguments on the standard fixture, 0.18 MB extracted (2,135 on another library, conformance or parser, 162 with an argument no literal, left out) | 0.4 MB of table | 0.23 MB, 1,520 checks, and Calcite's LICENSE and NOTICE (378c862) |
 | PostgreSQL's `limit`, `select_distinct`, `union` (W3) | REL_18_6, `724edf9`, the other ports' commit | 0.11 MB of `.sql` and `.out`; `numeric_big` 0.72 MB for 30 SELECTs, left out; `strings` and `aggregates` 0.27 MB | 0.4 MB | 52 KB: `limit` and `select_distinct`, their `.sql` and `.out` (cc191d6) |
+| Spark's `postgreSQL/` (W1, resumed) | `b981235`, as above | 1.26 MB of inputs and golden files for its 33 files, which the converter reads and nothing vendors; its data files (`test-data/postgresql/onek.data` and `tenk.data`) are `postgres/data/`'s byte for byte and are read from there, and `agg.data`'s four lines are an INSERT; converted, 21 scripts of 173 KB | within W1's 0.6 MB | |
+| PostgreSQL's `aggregates` and `union`, and `strings` again (W3, resumed) | REL_18_6, `724edf9`, as above | `aggregates.sql` and `.out` 163 KB, `union.sql` and `.out` 59 KB, `data/agg.data` 38 bytes; the ports 9 KB and 7 KB; `strings` already vendored, four records more | within W3's 0.4 MB | |
 
 DuckDB's skip rates under the existing ledger rules (W2's risk), per
 directory, of the records the 202 files hold, counted as written: skipped by a
