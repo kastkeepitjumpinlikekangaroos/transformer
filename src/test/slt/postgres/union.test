@@ -1,0 +1,315 @@
+# From PostgreSQL's regression suite (https://github.com/postgres/postgres):
+# src/test/regress/sql/union.sql at REL_18_6, commit
+# 724edf9bde9d356724ad384a2e196edc3c9f80f7, with every answer from
+# src/test/regress/expected/union.out at that commit, never the engine's.
+# Portions Copyright (c) 1996-2026, PostgreSQL Global Development Group;
+# Portions Copyright (c) 1994, The Regents of the University of California.
+# Distributed under the PostgreSQL License, a permissive license whose text
+# travels with every copy: it is COPYRIGHT beside this file.
+#
+# UNION and UNION ALL: of constants, of an INT beside a number with a point,
+# of three queries and of one in parentheses, under ORDER BY; over FLOAT8_TBL
+# and INT4_TBL, a DOUBLE beside an INT, with a WHERE in each arm; and a query
+# in five parentheses. 20 of the file's 198 statements are here, each record
+# naming the line of union.sql it comes from, and the engine's answer is
+# Postgres's in each. A statement is as Postgres wrote it. The tables are
+# test_setup.sql's, onek and tenk1 loaded with COPY from data/onek.data and
+# data/tenk.data, Postgres's files, as test_setup.sql loads them, tenk2 its
+# copy of tenk1, and the small tables filled with the values test_setup.sql
+# writes as strings; int4 is written INT, int8 BIGINT, float8 DOUBLE, text and
+# varchar(4) STRING. A numeric Postgres makes of 1.1 is a DOUBLE in the
+# engine, as 1.1 is; its values are written as the DOUBLE prints them. A
+# result in no fixed order is compared as rowsort.
+#
+# Left out (178 statements), by what they need:
+#   56  a construct the engine refuses: INTERSECT and EXCEPT (35), a subquery
+#       in FROM (13), VALUES in FROM (7) and FOR UPDATE
+#   44  EXPLAIN, whose answer is Postgres's plan
+#   32  planner settings, which change no answer
+#   18  a table the port does not make, and the statements and queries over
+#       it: CHAR_TBL, of the char(n) type, and the tables of the planner's
+#       tests (one made by generate_series())
+#   16  syntax the parser does not read: a SELECT with no list
+#    5  a CAST to a type the engine does not read: float8 and char(4)
+#    4  user-defined types and functions
+#    3  indexes, which change no answer
+
+# test_setup.sql:118-138, 144-164: onek and tenk1 as test_setup.sql creates
+# them, int4 written INT and name STRING, each loaded with COPY from
+# data/onek.data and data/tenk.data, Postgres's files, as test_setup.sql loads
+# them.
+statement ok
+CREATE TABLE onek (
+    unique1     INT,
+    unique2     INT,
+    two         INT,
+    four        INT,
+    ten         INT,
+    twenty      INT,
+    hundred     INT,
+    thousand    INT,
+    twothousand INT,
+    fivethous   INT,
+    tenthous    INT,
+    odd         INT,
+    even        INT,
+    stringu1    STRING,
+    stringu2    STRING,
+    string4     STRING
+)
+
+statement ok
+COPY onek FROM 'data/onek.data'
+
+statement ok
+CREATE TABLE tenk1 (
+    unique1     INT,
+    unique2     INT,
+    two         INT,
+    four        INT,
+    ten         INT,
+    twenty      INT,
+    hundred     INT,
+    thousand    INT,
+    twothousand INT,
+    fivethous   INT,
+    tenthous    INT,
+    odd         INT,
+    even        INT,
+    stringu1    STRING,
+    stringu2    STRING,
+    string4     STRING
+)
+
+statement ok
+COPY tenk1 FROM 'data/tenk.data'
+
+# test_setup.sql:67-84, 109-115: INT4_TBL, INT8_TBL and VARCHAR_TBL as
+# test_setup.sql creates and fills them, int4 written INT, int8 BIGINT and
+# varchar(4) STRING; it fills them from strings ('   0  '), written here as
+# the values they read as.
+statement ok
+CREATE TABLE INT4_TBL(f1 INT)
+
+statement ok
+INSERT INTO INT4_TBL(f1) VALUES (0), (123456), (-123456), (2147483647), (-2147483647)
+
+statement ok
+CREATE TABLE INT8_TBL(q1 BIGINT, q2 BIGINT)
+
+statement ok
+INSERT INTO INT8_TBL VALUES (123, 456), (123, 4567890123456789), (4567890123456789, 123), (4567890123456789, 4567890123456789), (4567890123456789, -4567890123456789)
+
+statement ok
+CREATE TABLE VARCHAR_TBL(f1 STRING)
+
+statement ok
+INSERT INTO VARCHAR_TBL (f1) VALUES ('a'), ('ab'), ('abcd'), ('abcd    ')
+
+statement ok
+CREATE TABLE tenk2 AS SELECT * FROM tenk1
+
+# test_setup.sql:47-54, 102-107: FLOAT8_TBL and TEXT_TBL as test_setup.sql
+# creates and fills them, float8 written DOUBLE and text STRING; it fills
+# FLOAT8_TBL from strings ('-34.84'), written here as the numbers.
+statement ok
+CREATE TABLE FLOAT8_TBL(f1 DOUBLE)
+
+statement ok
+INSERT INTO FLOAT8_TBL(f1) VALUES (0.0), (-34.84), (-1004.30), (-1.2345678901234e+200), (-1.2345678901234e-200)
+
+statement ok
+CREATE TABLE TEXT_TBL (f1 STRING)
+
+statement ok
+INSERT INTO TEXT_TBL VALUES ('doh!'), ('hi de ho neighbor')
+
+# union.sql:7
+query INT nosort
+SELECT 1 AS two UNION SELECT 2 ORDER BY 1
+----
+1
+2
+
+# union.sql:9
+query INT nosort
+SELECT 1 AS one UNION SELECT 1 ORDER BY 1
+----
+1
+
+# union.sql:11
+query INT rowsort
+SELECT 1 AS two UNION ALL SELECT 2
+----
+1
+2
+
+# union.sql:13
+query INT rowsort
+SELECT 1 AS two UNION ALL SELECT 1
+----
+1
+1
+
+# union.sql:15
+query INT nosort
+SELECT 1 AS three UNION SELECT 2 UNION SELECT 3 ORDER BY 1
+----
+1
+2
+3
+
+# union.sql:17
+query INT nosort
+SELECT 1 AS two UNION SELECT 2 UNION SELECT 2 ORDER BY 1
+----
+1
+2
+
+# union.sql:19
+query INT nosort
+SELECT 1 AS three UNION SELECT 2 UNION ALL SELECT 2 ORDER BY 1
+----
+1
+2
+2
+
+# union.sql:21
+query DOUBLE nosort
+SELECT 1.1 AS two UNION SELECT 2.2 ORDER BY 1
+----
+1.1
+2.2
+
+# union.sql:25
+query DOUBLE nosort
+SELECT 1.1 AS two UNION SELECT 2 ORDER BY 1
+----
+1.1
+2.0
+
+# union.sql:27
+query DOUBLE nosort
+SELECT 1 AS two UNION SELECT 2.2 ORDER BY 1
+----
+1.0
+2.2
+
+# union.sql:31
+query DOUBLE nosort
+SELECT 1.1 AS two UNION ALL SELECT 2 ORDER BY 1
+----
+1.1
+2.0
+
+# union.sql:35
+query DOUBLE nosort
+SELECT 1.1 AS three UNION SELECT 2 UNION SELECT 3 ORDER BY 1
+----
+1.1
+2.0
+3.0
+
+# union.sql:39
+query DOUBLE nosort
+SELECT 1.1 AS three UNION SELECT 2 UNION ALL SELECT 2 ORDER BY 1
+----
+1.1
+2.0
+2.0
+
+# union.sql:41
+query DOUBLE nosort
+SELECT 1.1 AS two UNION (SELECT 2 UNION ALL SELECT 2) ORDER BY 1
+----
+1.1
+2.0
+
+# union.sql:47
+query DOUBLE nosort
+SELECT f1 AS five FROM FLOAT8_TBL
+UNION
+SELECT f1 FROM FLOAT8_TBL
+ORDER BY 1
+----
+-1.2345678901234E200
+-1004.3
+-34.84
+-1.2345678901234E-200
+0.0
+
+# union.sql:52
+query DOUBLE rowsort
+SELECT f1 AS ten FROM FLOAT8_TBL
+UNION ALL
+SELECT f1 FROM FLOAT8_TBL
+----
+-1.2345678901234E-200
+-1.2345678901234E-200
+-1.2345678901234E200
+-1.2345678901234E200
+-1004.3
+-1004.3
+-34.84
+-34.84
+0.0
+0.0
+
+# union.sql:56
+query DOUBLE nosort
+SELECT f1 AS nine FROM FLOAT8_TBL
+UNION
+SELECT f1 FROM INT4_TBL
+ORDER BY 1
+----
+-1.2345678901234E200
+-2.147483647E9
+-123456.0
+-1004.3
+-34.84
+-1.2345678901234E-200
+0.0
+123456.0
+2.147483647E9
+
+# union.sql:61
+query DOUBLE rowsort
+SELECT f1 AS ten FROM FLOAT8_TBL
+UNION ALL
+SELECT f1 FROM INT4_TBL
+----
+-1.2345678901234E-200
+-1.2345678901234E200
+-1004.3
+-123456.0
+-2.147483647E9
+-34.84
+0.0
+0.0
+123456.0
+2.147483647E9
+
+# union.sql:65
+query DOUBLE nosort
+SELECT f1 AS five FROM FLOAT8_TBL
+  WHERE f1 BETWEEN -1e6 AND 1e6
+UNION
+SELECT f1 FROM INT4_TBL
+  WHERE f1 BETWEEN 0 AND 1000000
+ORDER BY 1
+----
+-1004.3
+-34.84
+-1.2345678901234E-200
+0.0
+123456.0
+
+# union.sql:312
+query BIGINT,BIGINT rowsort
+(((((select * from int8_tbl)))))
+----
+123	456
+123	4567890123456789
+4567890123456789	-4567890123456789
+4567890123456789	123
+4567890123456789	4567890123456789
