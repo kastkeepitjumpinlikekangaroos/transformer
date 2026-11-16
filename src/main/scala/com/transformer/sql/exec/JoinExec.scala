@@ -410,8 +410,6 @@ final case class HashJoinExec(
       while (i < n) {
         if (!col.isNull(i)) {
           val k = KeyCodec.readAsLong(col, i)
-          // Inline get-then-put to avoid the per-row Function0 allocation
-          // `getOrInsert` would create from its by-name parameter.
           var list = keyMap.get(k)
           if (list == null) {
             list = new IntList

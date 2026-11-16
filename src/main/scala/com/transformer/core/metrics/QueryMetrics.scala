@@ -38,13 +38,7 @@ final case class QueryMetrics(
     optimizeNanos: Long,
     physicalPlanNanos: Long,
     executeNanos: Long,
-    operatorTree: OperatorMetrics) {
-
-  /** Serialize to the `_perf.json` operator-tree payload. The wrapping
-    * task-level fields (taskName, timestamps, cpu/gc samples) are added by
-    * [[TaskMetricsRecord.serialize]]. */
-  def toJsonFragment: String = QueryMetrics.serializeFragment(this)
-}
+    operatorTree: OperatorMetrics)
 
 object QueryMetrics {
 

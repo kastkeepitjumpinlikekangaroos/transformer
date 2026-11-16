@@ -31,7 +31,7 @@ class DagLayoutTest {
     val a = task("SELECT * FROM events", "a")
     val b = task("SELECT * FROM a", "b")
     val dag = TaskDag.build(Seq(a, b), Set("events"), vars)
-    val layout = DagLayout.compute(dag)
+    val layout = DagLayout.compute(dag, IndexedSeq.empty)
     assertTrue(layout.inputBoxes.isEmpty)
     assertEquals(2, layout.taskBoxes.size)
     // Task `a` is layer 0, `b` is layer 1, so they have different x.

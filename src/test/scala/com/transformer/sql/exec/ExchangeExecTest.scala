@@ -269,10 +269,10 @@ class ExchangeExecTest {
   // ---- Schema preservation --------------------------------------------------
 
   /** The exchange works a batch's shards out a key column at a time
-    * (`HashPartitioner.shardsOf`); each row lands where `shardIdx`, a row at
-    * a time, sends it: every vector type a key can be, the floats' NaN and
-    * zeros, NULLs in any key, one key and three, both NULL policies, at two,
-    * three and seven shards. */
+    * (`HashPartitioner.shardsOf`); each row lands where [[RowWiseShards]], a
+    * row at a time, sends it: every vector type a key can be, the floats'
+    * NaN and zeros, NULLs in any key, one key and three, both NULL policies,
+    * at two, three and seven shards. */
   @Test def aBatchsShardsAreTheShardsOfItsRows(): Unit = {
     val n = 300
     val rnd = new Random(5)
@@ -307,7 +307,7 @@ class ExchangeExecTest {
          policy <- Seq(HashPartitioner.NullsToLast, HashPartitioner.NullsToZero)) {
       val out = new Array[Int](n)
       val nulls = HashPartitioner.shardsOf(keys, n, shards, policy, out)
-      val rowWise = (0 until n).map(r => HashPartitioner.shardIdx(keys, r, shards, policy))
+      val rowWise = (0 until n).map(r => RowWiseShards.shardOf(keys, r, shards, policy))
       assertEquals(s"${keys.map(_.dataType).mkString(",")} at $shards shards, $policy", rowWise, out.toSeq)
       assertEquals((0 until n).count(r => keys.exists(_.isNull(r))), nulls)
     }
@@ -666,5 +666,60 @@ private final class InMemoryPartitionedPlan(
       b.setNumRows(chunk.length)
       b
     }
+  }
+}
+
+/** The shard a row of key vectors lands in, worked out a row at a time from
+  * the definition `HashPartitioner.shardsOf` states: a row with a NULL key
+  * goes to the last shard or the first by the policy; any other to its hash's
+  * low 31 bits modulo the shards, the hash Murmur3's 32-bit finalizer over
+  * `31 * h + cell` of its cells' hashes. The reference the vectorized
+  * routing is held to (plans/testing/33, decision 3 (a): a reference a test
+  * compares the engine with lives in the test tree). */
+object RowWiseShards {
+  def shardOf(keyVecs: Array[ColumnVector], row: Int, numShards: Int, nullPolicy: HashPartitioner.NullPolicy): Int =
+    if (keyVecs.isEmpty) 0
+    else if (keyVecs.exists(_.isNull(row))) nullPolicy match {
+      case HashPartitioner.NullsToLast => numShards - 1
+      case HashPartitioner.NullsToZero => 0
+    }
+    else {
+      var h = 1
+      keyVecs.foreach(c => h = 31 * h + cellHash(c, row))
+      (KeyHash(fmix32(h)) & 0x7FFFFFFF) % numShards
+    }
+
+  private def cellHash(col: ColumnVector, row: Int): Int = col match {
+    case v: IntVector => fmix32(v.values(row))
+    case v: LongVector => fmix64ToInt(v.values(row))
+    case v: FloatVector => fmix32(KeyCodec.floatKeyBits(v.values(row)))
+    case v: DoubleVector => fmix64ToInt(KeyCodec.doubleKeyBits(v.values(row)))
+    case v: BooleanVector => if (v.values(row)) 1231 else 1237
+    case v: DateVector => fmix32(v.values(row))
+    case v: TimestampVector => fmix64ToInt(v.values(row))
+    case v: StringVector => v.values(row).hashCode
+    case v: BinaryVector => java.util.Arrays.hashCode(v.values(row))
+    case v: DecimalVector => HashPartitioner.decimalHash(v.values(row))
+    case other => other.getBoxed(row).hashCode
+  }
+
+  private def fmix32(h0: Int): Int = {
+    var h = h0
+    h ^= (h >>> 16)
+    h *= 0x85ebca6b
+    h ^= (h >>> 13)
+    h *= 0xc2b2ae35
+    h ^= (h >>> 16)
+    h
+  }
+
+  private def fmix64ToInt(v: Long): Int = {
+    var h = v
+    h ^= (h >>> 33)
+    h *= 0xff51afd7ed558ccdL
+    h ^= (h >>> 33)
+    h *= 0xc4ceb9fe1a85ec53L
+    h ^= (h >>> 33)
+    ((h ^ (h >>> 32)) & 0xffffffffL).toInt
   }
 }

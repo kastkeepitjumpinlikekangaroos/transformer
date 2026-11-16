@@ -13,6 +13,14 @@ import scala.util.Random
   * a probe finds the group of its key and no other. */
 class KeyedRowsTest {
 
+  /** The key the engine makes for row `r` of `b`: a scratch key filled from
+    * the batch, then owned, as an operator does with a key it has not seen. */
+  private def rowKey(codec: KeyCodec, b: ColumnarBatch, r: Int): AnyRef = {
+    val scratch = codec.newScratch()
+    codec.encodeIntoScratch(scratch, b, r)
+    codec.ownFromScratch(scratch)
+  }
+
   private val rnd = new Random(29)
 
   private val types: Vector[DataType] = Vector(DataType.IntType, DataType.LongType, DataType.FloatType,
@@ -55,7 +63,7 @@ class KeyedRowsTest {
       val codec = KeyCodec.forColumns(keyTypes.indices.toArray, keyTypes)
       val batch = ColumnarBatch.fromColumns(Schema(keyTypes.indices.map(k => Field(s"k$k", keyTypes(k))).toVector), keys, n)
       // A key with a NULL in it matches nothing: no codec key.
-      val codecKeys = (0 until n).map(r => if (keys.exists(_.isNull(r))) null else codec.encodeFromBatch(batch, r))
+      val codecKeys = (0 until n).map(r => if (keys.exists(_.isNull(r))) null else rowKey(codec, batch, r))
       val hashes = new Array[Long](n)
       val nulls = new java.util.BitSet(n)
       JoinKeys.hashes(keys, keyTypes, n, hashes, 0, nulls)
@@ -131,7 +139,7 @@ class KeyedRowsTest {
       val keys = keyTypes.indices.map(k => column(keyTypes(k), cells(k))).toArray
       val codec = KeyCodec.forColumns(keyTypes.indices.toArray, keyTypes)
       val batch = ColumnarBatch.fromColumns(Schema(keyTypes.indices.map(k => Field(s"k$k", keyTypes(k))).toVector), keys, n)
-      val codecKeys = (0 until n).map(r => codec.encodeFromBatch(batch, r))
+      val codecKeys = (0 until n).map(r => rowKey(codec, batch, r))
       // The rows in chunks of 1 to 16, each chunk's vectors of capacity 16,
       // NULL bits set past its rows.
       val shift = 4

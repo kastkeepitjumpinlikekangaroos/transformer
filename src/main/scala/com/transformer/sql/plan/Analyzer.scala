@@ -7,13 +7,6 @@ import java.util.Locale
 /** Helpers for the analyzer: name resolution, implicit casting, type widening. */
 object Analyzer {
 
-  /** Bind `(qualifier, name)` against one or more child schemas with optional aliases. */
-  def resolveColumn(
-      qualifier: Option[String],
-      name: String,
-      sources: Seq[(Option[String], Schema)]): ColRefExpr =
-    findColumn(qualifier, name, sources).getOrElse(throw unknownColumn(qualifier, name, sources))
-
   /** The column `(qualifier, name)` names among `sources`, if one does; an
     * error when several do. */
   def findColumn(

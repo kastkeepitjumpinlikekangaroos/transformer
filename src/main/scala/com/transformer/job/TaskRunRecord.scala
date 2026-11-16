@@ -60,11 +60,7 @@ final case class TaskRunRecord(
     options: Map[String, String] = Map.empty,
     schema: Option[Schema] = None,
     sql: Option[String] = None
-) {
-  /** True when the recorded status implies on-disk part files (and so a
-    * missing one is a consistency warning). */
-  def expectsDataFiles: Boolean = TaskRunStatus.wroteOutput(status) && outputFiles.nonEmpty
-}
+)
 
 /** Flat status discriminator persisted as a string in `_run.json`. The runner
   * uses the richer in-memory [[TaskStatus]] for control flow; this enum is

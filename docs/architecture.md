@@ -41,7 +41,7 @@ keys a type at a time (§2e). See
 
 | Path | Role | Key files |
 |---|---|---|
-| `core/` | Shared types crossed by every module. Zero deps. | `DataType.scala` (`sqlName`, the one spelling every grid and listing shows a type in: `BIGINT`, `DECIMAL(10,2)`), `PathScheme.scala` (whether a path has a scheme, and is on this machine: §3j), `IoDoor.scala` (the one door every file the product opens, lists, makes, renames or deletes goes through, counted by kind: §3l; bytecode rule R13), `TextFile.scala` (the one door a text file the product is given is read by: a SQL script by `--file`, `.read` or standard input, a task's SQL and validations, a config file, a run record, a validation's sample; UTF-8, a byte-order mark skipped, other bytes refused naming the file and offset; bytecode rule R12 holds that nothing else reads a file or a stream as text), `ExecutionOptions.scala` (per-query knobs: spill, metrics, and `stopped`, §3g), `Schema.scala`, `ColumnarBatch.scala` (with each vector's `copyRange`, `gather` and `gatherChunks`, the typed copies a sort and a join move rows with), `IndexSort.scala` (the stable sort of the `Int`s naming a sort's rows, by an `IntComparator`, §2e), `Row.scala`, `Catalog.scala`, `Json.scala` (the one JSON reader and writer: RFC 8259's grammar and nothing else, every refusal at a position in its own words, nesting past 512 levels refused, a number kept as its text so a whole one reads back exact, a key written twice refused; a job's config files, its run records, `_perf.json` and the bench tools' results are read by it), `NumberText.scala` (the one grammar text becomes a number by, for a CSV field and a CAST alike, a DECIMAL's judged by its digits and exponent before any power of ten is computed), `DateTimeText.scala` (the one grammar text becomes a date or a timestamp by, ISO 8601's extended format read strictly, for a CSV field and a CAST alike, a CAST's space before the time its own), `Scheduler.scala` (the shared `ForkJoinPool` every parallel call site funnels through), `ParallelDrain.scala` (a whole result's partitions read on that pool, each partition's result in partition order (`eachPartition`) or every batch in order with a bounded read-ahead (`inOrder`), with no queue and no pool task waiting for the consumer, §3), `SqlExecutor.scala` (`SqlExecutorRegistry`; `ExecutedQuery`, whose `claim` gives a partition to a reader on several threads), `WrittenParts.scala` (the part files a partitioned write committed, which a run record names), `Settings.scala` (every setting the engine reads from outside the program, a `transformer.*` system property or its `TRANSFORMER_*` environment twin, each with its default and how it parses: the one place that reads a property or the environment, rule R8), `Faults.scala` (the fault points every disk change of a run calls, armed by a test or `-Dtransformer.fault`, §3a) |
+| `core/` | Shared types crossed by every module. Zero deps. | `DataType.scala` (`sqlName`, the one spelling every grid and listing shows a type in: `BIGINT`, `DECIMAL(10,2)`), `PathScheme.scala` (whether a path has a scheme, and is on this machine: §3j), `IoDoor.scala` (the one door every file the product opens, lists, makes, renames or deletes goes through, counted by kind: §3l; bytecode rule R13), `TextFile.scala` (the one door a text file the product is given is read by: a SQL script by `--file`, `.read` or standard input, a task's SQL and validations, a config file, a run record, a validation's sample; UTF-8, a byte-order mark skipped, other bytes refused naming the file and offset; bytecode rule R12 holds that nothing else reads a file or a stream as text), `ExecutionOptions.scala` (per-query knobs: spill, metrics, and `stopped`, §3g), `Schema.scala`, `ColumnarBatch.scala` (with each vector's `copyRange`, `gather` and `gatherChunks`, the typed copies a sort and a join move rows with), `IndexSort.scala` (the stable sort of the `Int`s naming a sort's rows, by an `IntComparator`, §2e), `Catalog.scala`, `Json.scala` (the one JSON reader and writer: RFC 8259's grammar and nothing else, every refusal at a position in its own words, nesting past 512 levels refused, a number kept as its text so a whole one reads back exact, a key written twice refused; a job's config files, its run records, `_perf.json` and the bench tools' results are read by it), `NumberText.scala` (the one grammar text becomes a number by, for a CSV field and a CAST alike, a DECIMAL's judged by its digits and exponent before any power of ten is computed), `DateTimeText.scala` (the one grammar text becomes a date or a timestamp by, ISO 8601's extended format read strictly, for a CSV field and a CAST alike, a CAST's space before the time its own), `Scheduler.scala` (the shared `ForkJoinPool` every parallel call site funnels through), `ParallelDrain.scala` (a whole result's partitions read on that pool, each partition's result in partition order (`eachPartition`) or every batch in order with a bounded read-ahead (`inOrder`), with no queue and no pool task waiting for the consumer, §3), `SqlExecutor.scala` (`SqlExecutorRegistry`; `ExecutedQuery`, whose `claim` gives a partition to a reader on several threads), `WrittenParts.scala` (the part files a partitioned write committed, which a run record names), `Settings.scala` (every setting the engine reads from outside the program, a `transformer.*` system property or its `TRANSFORMER_*` environment twin, each with its default and how it parses: the one place that reads a property or the environment, rule R8), `Faults.scala` (the fault points every disk change of a run calls, armed by a test or `-Dtransformer.fault`, §3a) |
 | `temporal/` | Date/time template variables. No deps. | `TemporalVariables.scala`, `TemplateRenderer.scala` |
 | `read/csv/` | CSV input. Stdlib only. | `CsvOptions.scala` (also `forWrittenFile`, the options a job reads back its own CSV output with, and `checkSeparators`, which the writer shares), `CsvRowParser.scala` (state machine: an unquoted null string is NULL, a blank line is flagged rather than skipped, an unclosed quote fails), `CsvByteParser.scala` (the same rows read straight off a UTF-8 file's bytes, a range of it or the whole: plain fields decoded where they lie, and a range's first line counted only when a failing row asks for it; `CsvRows`, what both parsers give), `CsvSplit.scala` (a large UTF-8 file cut into ranges where rows start, each chunk scanned in parallel from every state the parser could be in at its start), `CsvValues.scala` (the text of each type's values: what the writer prints, what the reader parses strictly, and what inference recognizes and joins), `CsvSchemaInferer.scala`, `PathGlob.scala` (what a path names: a file or directory that exists is itself whatever its name holds, the directory a relative path resolves under is never a pattern, and only a path naming nothing is a glob), `CsvReader.scala` (inference over the first rows of the glob's files in order, each later file read by its header's names, row width, blank lines as rows in a one-column file, typed parse errors naming file, line and column) |
 | `read/parquet/` | Parquet input. Depends on `parquet-hadoop` + minimal Hadoop. | `ParquetReader.scala` (each partition opens its file, through `java.nio` (`LocalParquetFile`), for just its own row groups, checked against the footer the view read once), `ColumnChunkReader.scala` (a column chunk's pages decoded in bulk, §3c), `ParquetColumns.scala` (the type each parquet column reads as and how its values decode, decided per file from that file's footer; matches a view's columns to each file's by name), `ParquetFooter.scala` (why a footer parquet-mr refused does not read, in the reader's words, from its Thrift walked leniently by `CompactThrift`), `ParquetFilterTranslator.scala` |
@@ -213,8 +213,8 @@ dominated CPU once group cardinality climbed into the millions.
   Packs the key into a `byte[]` (`ceil(nKeys/8)` null bits + concatenated
   primitive value bytes) wrapped in a `BytesKey` whose `equals` calls
   `Arrays.equals` (JIT-intrinsifies to SIMD) and whose `hashCode` is cached
-  at construction. The fast `encodeFromBatch(batch, row)` path reads
-  primitives straight from the typed `ColumnVector`s — zero boxing.
+  at construction. Its encode reads primitives straight from the typed
+  `ColumnVector`s — zero boxing.
 - **`ObjectArrayCodec`** — chosen when any key column is variable-width
   (String / Binary / Decimal / NullType). Copies the row's key values into
   a fresh `Array[AnyRef]` wrapped in an `ObjectArrayKey` (cached hashCode,
@@ -232,8 +232,8 @@ object-array codec — and rewrite its bytes/values in place via
 HashMap hit the scratch stays unmaterialized; on a miss the operator clones
 it into an owned key via `KeyCodec.ownFromScratch`. For aggregations with
 high group repeat factors (`int_orderbook_market_summary` groups 105M rows
-into 13K keys) this collapses the per-row two-allocation cost of
-`encodeFromBatch` down to roughly one allocation per unique key.
+into 13K keys) this collapses the per-row two-allocation cost of a fresh key
+a row down to roughly one allocation per unique key.
 - **`EmptyKeyCodec`** — singleton sentinel for zero-column keys
   (`GROUP BY ()` from `SELECT COUNT(*)`). Every encode collapses to the
   same object so all rows land in one bucket.
@@ -241,7 +241,7 @@ into 13K keys) this collapses the per-row two-allocation cost of
 `KeyCodec.forColumns(indices, types)` selects the right codec from key
 column types. Operators detect when every key expression is a pure
 `ColRefExpr` (the common case — `GROUP BY a, b` resolves to plain column
-references) and use `encodeFromBatch` for the boxing-free fast path;
+references) and key a row by the scratch path for the boxing-free encode;
 otherwise they eval the expressions into a reusable `Array[Any]` and call
 `encodeBoxed`. NULL keys group together (GROUP BY semantics) via dedicated
 null bits / null elements. A join, where a NULL key matches nothing, keys by
@@ -256,7 +256,7 @@ follow `Ops.floatCompare`: every `NaN` is one value and `-0.0` is `0.0`.
 gives every `NaN` one pattern), and `ObjectArrayCodec` (a mixed key with a float
 column) and the `HashSet`s behind `CountDistinctState` and `DistinctState` hold a
 boxed float as `KeyCodec.floatKeyValue`, so `Double.equals`, which separates
-the zeros, never sees `-0.0`. Shard routing (`HashPartitioner.hashCell`) and the
+the zeros, never sees `-0.0`. Shard routing (`HashPartitioner.shardsOf`) and the
 spill buckets (`HashJoinExec.columnHashCode`) hash the same bits. So grouping,
 `DISTINCT`, `COUNT` / `SUM` / `AVG(DISTINCT …)`, `PARTITION BY` and equi-join
 agree with `=` on these values; until plans/robustness/21 the keys went by bit
@@ -365,9 +365,9 @@ of `ColumnarBatch`es held in heap. `K` defaults to `Scheduler.parallelism`;
 override with the `transformer.scheduler.shard_count` system property or
 `TRANSFORMER_SCHEDULER_SHARD_COUNT` env var.
 
-Routing uses a pinned Murmur3-style cell mix in `HashPartitioner.hashRow`.
-The function dispatches on the key vector's concrete subtype so primitive
-cells stay unboxed; a String goes through `hashCode`, a byte array through
+Routing uses a pinned Murmur3-style cell mix in `HashPartitioner.shardsOf`,
+a key column at a time. It dispatches on the key vector's concrete subtype
+so primitive cells stay unboxed; a String goes through `hashCode`, a byte array through
 `Arrays.hashCode` and a decimal through `decimalHash` (its value, whatever its
 scale), so a route agrees with the key equality each shard's codec applies.
 Cross-column combination is a 31-style
@@ -391,8 +391,9 @@ computed once and read by every partition extends `SharedResult`
 Two do: each exchange, whose build reads all child partitions in parallel
 through `Scheduler.submitAndAwaitAll`, routes every row, and scatters into K
 size-exact output batches (a batch's shards worked out a key column at a
-time, `HashPartitioner.shardsOf`, the same shards `shardIdx` gives a row at a
-time, and each shard's rows `gather`ed a column at a time; a shard that takes
+time, `HashPartitioner.shardsOf`, held by `exchange_exec_test` to the shards
+a reference in the test gives a row at a time, and each shard's rows
+`gather`ed a column at a time; a shard that takes
 every row takes the batch itself): a cell's copy a row, a virtual call each,
 and a type match a cell for the hash, were a third of a sharded join's CPU;
 and each broadcast hash join, whose build side is

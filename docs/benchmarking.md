@@ -95,7 +95,7 @@ Spill counters (zero when the operator never spilled):
 | `bytesSpilled` | Cumulative bytes written to disk across every flush. |
 | `spillRunsWritten` | Total run files written (one per flush). |
 | `spillRunsRead` | Run files read back at emit time. |
-| `serdeWriteNanos` | Time inside `AggStateSerde.serialize` summed across every flushed AggState. |
+| `serdeWriteNanos` | Time inside `AggStateSerde.serializeBytes` summed across every flushed AggState. |
 | `serdeReadNanos` | Time inside `AggStateSerde.deserialize` summed across every restored AggState. |
 | `mergeFromSpillNanos` | Time folding spilled runs back into the final map at emit time. |
 | `peakInMemoryBytes` | High-water-mark of the byte estimator across the partial-aggregate phase. |
@@ -217,7 +217,7 @@ java -cp /tmp/bench-mr/cp:$JAR com.transformer.bench.MicroBench 'com.transformer
 | File | What it measures |
 |---|---|
 | `SmokeBench` | The trivial "is JMH wiring alive" smoke test. |
-| `KeyCodecBench` | `KeyCodec.encode` packed path, object-array path, `LongHashMap.getOrInsert` cold + warm. |
+| `KeyCodecBench` | `KeyCodec` packed path and object-array path (a scratch key filled, then owned), `LongHashMap` get-then-put cold + warm. |
 | `ExprEvalBench` | `Expr.evalVec` for `LitExpr` / `ColRefExpr` / `BinOpExpr` arithmetic / `BinOpExpr` comparison / `IsNullExpr`. |
 | `SortComparatorBench` | The comparison a sort makes, each key's typed order (`SortKey.order`) over two rows of typed vectors: single-key Long, multi-key with mixed ASC/DESC, with NULLs. |
 | `SortExecBench` | The real `SortExec` (`sort`) and `TopNExec` keeping 3 rows (`topN`), drained, over 1M and 4M rows in 8 in-memory partitions, spill off and at 16 MiB a partition, one invocation an iteration (`SingleShotTime`): polymarket's `ORDER BY change_size DESC` shape (a FLOAT key, a third 0.0, a payload of 13,000 strings of 66 characters), one BIGINT key, one STRING key, and two keys (INT ASC, STRING DESC NULLS FIRST, 5% NULLs each). A top-n's iteration is tens of milliseconds, so compare its rows over more iterations (`-wi 10 -i 20`). |

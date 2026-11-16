@@ -94,27 +94,6 @@ object MaterializedView {
     new MaterializedView(q.schema, Scheduler.submitAndAwaitAll(tasks), checked = true)
   }
 
-  /** Drain many views concurrently on the shared [[Scheduler]] pool. All input
-    * partitions across all views are submitted as independent tasks so the
-    * cores-sized pool stays saturated even with mixes of small + large inputs.
-    * Returns one [[MaterializedView]] per input in the original order.
-    */
-  def materializeManyInParallel(views: Seq[CatalogView]): IndexedSeq[MaterializedView] = {
-    val perViewFutures: IndexedSeq[(CatalogView, IndexedSeq[Scheduler.Submitted[IndexedSeq[ColumnarBatch]]])] =
-      views.toIndexedSeq.map { view =>
-        val n = view.numPartitions
-        val fs = (0 until n).map { p =>
-          Scheduler.submit(new Callable[IndexedSeq[ColumnarBatch]] {
-            def call(): IndexedSeq[ColumnarBatch] = drain(view.readPartition(p))
-          })
-        }
-        (view, fs)
-      }
-    perViewFutures.map { case (view, fs) =>
-      new MaterializedView(view.schema, fs.map(_.await()), checked = view.stringsAreText)
-    }
-  }
-
   /** Every batch of `it`, which is closed however the drain ends. */
   private def drain(it: Iterator[ColumnarBatch]): IndexedSeq[ColumnarBatch] = Closing.draining(it) { it =>
     val buf = scala.collection.mutable.ArrayBuffer.empty[ColumnarBatch]

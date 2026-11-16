@@ -73,7 +73,7 @@ class ParquetExternalFormatTest {
     rows(view).map(_(i))
   }
 
-  private def typeOf(view: CatalogView, name: String): DataType = view.schema.field(name).dataType
+  private def typeOf(view: CatalogView, name: String): DataType = view.schema.fields(view.schema.indexOf(name)).dataType
 
   private def query(sql: String, views: (String, CatalogView)*): Seq[Seq[Any]] = {
     val catalog = new Catalog
@@ -272,7 +272,7 @@ class ParquetExternalFormatTest {
     val file = writeFixture("message m { required int32 id; optional fixed_len_byte_array(4) code; }",
       codes.zipWithIndex.map { case (c, n) => Seq(n, c) })
     val projected = read(file).withProjectedColumns(Seq("code")).get
-    assertEquals(DataType.BinaryType, projected.schema.field("code").dataType)
+    assertEquals(DataType.BinaryType, projected.schema.fields(projected.schema.indexOf("code")).dataType)
     assertEquals(codes.map(c => Seq(c.toSeq)), rows(projected))
   }
 

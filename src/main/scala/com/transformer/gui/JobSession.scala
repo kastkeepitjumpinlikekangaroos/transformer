@@ -862,15 +862,6 @@ final class JobSession {
 /** Static helpers — kept here to avoid sprawling another small file. */
 object JobSession {
 
-  /** Best-effort: resolve `dirString` to a Path even if the user typed something
-    * weird. Returns None for empty/invalid input.
-    */
-  def parseDir(dirString: String): Option[Path] = {
-    val trimmed = dirString.trim
-    if (trimmed.isEmpty) None
-    else try Some(Paths.get(trimmed)) catch { case NonFatal(_) => None }
-  }
-
   /** Read an on-disk task output directory as a [[CatalogView]], as the
     * output preview reads it, so the interactive SQL catalog sees the same
     * data the preview tab does.

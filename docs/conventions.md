@@ -44,6 +44,14 @@ specific traps.
   A site no decision covers goes in the rule's `held` list, with why, until the
   user decides. Each bullet here that a rule holds says which one;
   [extending.md](extending.md#add-a-bytecode-rule) says how to add a rule.
+- **Every method of `src/main` has a caller in `src/main`.** A method
+  nothing in the product calls is code no run reaches: delete it. A
+  reference a test compares the engine with lives in the test tree, beside
+  the test (plans/testing/33, decision 3 (a): the exchange's row-wise shards,
+  `RowWiseShards`, are `exchange_exec_test`'s; a key made a row at a time is
+  the scratch path a test calls). Rule R14 of `bytecode_rules_test` holds it;
+  its allowlist names, with why, the library's surface README documents and
+  the hooks a test drives, arms or reads, and nothing else.
 - **Case folding and formatting name `Locale.ROOT`.** `toLowerCase` and
   `toUpperCase` with no argument, `String.format`, an `f"..."` interpolator and
   `DateTimeFormatter.ofPattern(pattern)` read the JVM's default locale, under
@@ -505,7 +513,8 @@ specific traps.
   hashing. New per-row hashing in the engine should land on the same path —
   `KeyCodec.forColumns` picks the packed-bytes or object-array
   representation from key types; the ColRefExpr fast path
-  (`encodeFromBatch`) is the boxing-free fast path. See
+  (`encodeIntoScratch`, then `ownFromScratch` for a new key) is the
+  boxing-free fast path. See
   [architecture.md §2a](architecture.md#2a-keycodec--packed-keys-for-pipeline-breakers).
 - **Hot `Expr` subtypes override `evalVec`; everything else inherits the
   default boxed loop.** The rule of thumb: anything that shows up in a
@@ -614,7 +623,7 @@ specific traps.
   with `KeyCodec.decimalKey`, and route it with `HashPartitioner.decimalHash`),
   and two integers as longs, never through `doubleValue`. Every hash site has to
   answer the same question as `=`, including the ones that only route rows: a
-  shard (`HashPartitioner.hashCell`) or a spill bucket
+  shard (`HashPartitioner.shardsOf`) or a spill bucket
   (`HashJoinExec.columnHashCode`) that separates two equal keys loses the match
   as surely as a hash map would. A float keys and hashes as
   `KeyCodec.floatKeyBits` / `floatKeyValue`, `-0.0` as `0.0`
@@ -885,8 +894,8 @@ land it right than fix it later.
   instrumentation.** Spill files written by a metered run must be
   binary-compatible with an unmetered restore. Timing instrumentation
   goes through the additive `SerdeStats` overload that
-  `AggStateSerde.serialize(state, stats)` /
-  `deserialize(bytes, stats)` accept — never inside the encoded bytes.
+  `AggStateSerde.serializeBytes(state, stats)` /
+  `deserializeBytes(agg, bytes, stats)` accept — never inside the encoded bytes.
 - **Disabled-path cost is the most important invariant.** When
   `opts.metricsEnabled = false`, the operator tree returned by
   `PhysicalPlanner.plan` must be byte-for-byte the un-wrapped tree

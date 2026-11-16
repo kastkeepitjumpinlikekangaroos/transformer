@@ -37,6 +37,7 @@ scala_junit_test(
     srcs = [
         "BytecodeRules.scala",
         "BytecodeRulesTest.scala",
+        "Callers.scala",
     ],
     jvm_flags = [
         "-Duser.language=tr",
@@ -49,6 +50,7 @@ scala_junit_test(
     ],
     runtime_deps = [
         "//src/main/scala/com/transformer/cli",
+        "//src/main/scala/com/transformer/cli:main",
         "//src/main/scala/com/transformer/core",
         "//src/main/scala/com/transformer/gui",
         "//src/main/scala/com/transformer/gui:rows",

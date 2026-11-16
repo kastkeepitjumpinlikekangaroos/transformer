@@ -13,12 +13,13 @@ import java.util.concurrent.TimeUnit
   * HashJoinExec, DistinctExec, ExchangeExec, and WindowExec:
   *
   *   - **Packed bytes** ([[PackedBytesCodec]]) — fixed-width key columns. Per
-  *     `encodeFromBatch` cost is the relevant signal because the operator
-  *     pays it on every row, every batch.
+  *     row encode cost (`encodeIntoScratch`, then `ownFromScratch` for a new
+  *     key) is the relevant signal because the operator pays it on every row,
+  *     every batch.
   *   - **Object array** ([[ObjectArrayCodec]]) — at least one variable-width
   *     key column (String / Binary / Decimal). Boxes column values into a
   *     fresh `Array[AnyRef]` per row.
-  *   - **Single-Long primitive** ([[LongHashMap.getOrInsert]]) — the
+  *   - **Single-Long primitive** ([[LongHashMap]]'s `get` and `put`) — the
   *     fast-path used by HashAggregateExec when the group-by reduces to one
   *     Long-fittable column. No `Key` allocation at all.
   *
@@ -73,14 +74,17 @@ class KeyCodecBench {
     }
   }
 
-  /** Encode every row of the batch via [[PackedBytesCodec.encodeFromBatch]].
-    * One Blackhole consume per row keeps the JIT from dead-code-eliminating
-    * the unused [[BytesKey]] allocations. */
+  /** Encode every row of the batch as an operator keys a row it has not
+    * seen: [[PackedBytesCodec.encodeIntoScratch]], then
+    * [[PackedBytesCodec.ownFromScratch]]. One Blackhole consume per row keeps
+    * the JIT from dead-code-eliminating the unused [[BytesKey]] allocations. */
   @Benchmark
   def packedEncode(bh: Blackhole): Unit = {
+    val scratch = packedCodec.newScratch()
     var r = 0
     while (r < BatchRows) {
-      bh.consume(packedCodec.encodeFromBatch(packedBatch, r))
+      packedCodec.encodeIntoScratch(scratch, packedBatch, r)
+      bh.consume(packedCodec.ownFromScratch(scratch))
       r += 1
     }
   }
@@ -90,9 +94,11 @@ class KeyCodecBench {
     * plus per-element boxing for the String column. */
   @Benchmark
   def objectArrayEncode(bh: Blackhole): Unit = {
+    val scratch = objCodec.newScratch()
     var r = 0
     while (r < BatchRows) {
-      bh.consume(objCodec.encodeFromBatch(objBatch, r))
+      objCodec.encodeIntoScratch(scratch, objBatch, r)
+      bh.consume(objCodec.ownFromScratch(scratch))
       r += 1
     }
   }
@@ -110,8 +116,8 @@ class KeyCodecBench {
     var r = 0
     while (r < BatchRows) {
       val k = kCol.values(r)
-      val v: java.lang.Long = java.lang.Long.valueOf(k)
-      val _ = map.getOrInsert(k, v)
+      // A get, then a put when the key is new, as an aggregation inserts.
+      if (map.get(k) == null) { val _ = map.put(k, java.lang.Long.valueOf(k)) }
       r += 1
     }
     bh.consume(map.size)

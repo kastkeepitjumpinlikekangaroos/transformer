@@ -20,7 +20,6 @@ object Icons {
   /** Data read from a file: a cylinder. */
   def database: Node = icon("M3 4.5 C3 2.5 13 2.5 13 4.5 C13 6.5 3 6.5 3 4.5 V11.5 C3 13.5 13 13.5 13 11.5 V4.5")
   def table: Node = icon("M2.5 3.5 H13.5 V12.5 H2.5 Z M2.5 6.5 H13.5 M6.5 6.5 V12.5")
-  def search: Node = icon("M7 2.5 A4.5 4.5 0 1 1 6.99 2.5 Z M10.3 10.3 L13.5 13.5")
   /** A query: a prompt and a line to type on. */
   def console: Node = icon("M3 4.5 L6.5 8 L3 11.5 M8.5 11.5 H13")
   def back: Node = icon("M10 3.5 L5.5 8 L10 12.5")

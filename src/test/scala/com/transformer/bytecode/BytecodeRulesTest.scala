@@ -65,6 +65,32 @@ class BytecodeRulesTest {
       .exists(f => f.contains("(BytecodeRulesTest.scala:") && f.contains("remove each") && f.contains("Why: advice")))
   }
 
+  /** R14: no method of src/main without a caller in src/main, but those on
+    * its allowlist. */
+  @Test def everyMethodOfSrcMainHasACallerInSrcMain(): Unit = {
+    val (breaking, stale) = uncalled(R14Callers.scope.flatMap(classes), loader, R14Callers.allowed)
+    val text = (if (breaking.isEmpty) Nil
+      else s"Rule ${R14Callers.id}, ${R14Callers.title}: ${breaking.size} methods nothing in src/main calls:" +:
+        breaking.map("  " + _) :+ s"Why: ${R14Callers.advice}") ++
+      (if (stale.isEmpty) Nil
+       else "Allowlist entries of R14 whose method now has a caller, or went (remove each):" +:
+         stale.map(e => s"  ${e.cls}.${e.method}: ${e.reason}"))
+    assertTrue(text.mkString("\n"), breaking.isEmpty && stale.isEmpty)
+  }
+
+  /** R14's sabotage check: a private method nothing calls, added to a class,
+    * breaks the rule, and so does a public one; one a lambda calls, one an
+    * override of a library type's, one only called through a supertype and
+    * an entry point do not. */
+  @Test def anUncalledMethodBreaksR14(): Unit = {
+    val prefix = "com/transformer/bytecode/CallersFixture"
+    val fixture = ClassFiles.in(ClassFiles.locationOf(s"$prefix$$.class", loader))
+      .collect { case (p, b) if p.startsWith(prefix) => ClassFile.read(b) }
+    val found = Callers.uncalled(fixture, loader).map { case (c, m) => s"${c.name.stripPrefix("com/transformer/bytecode/")}.${m.name}" }
+    assertEquals(Vector("CallersFixture$.nobodyCallsThisPrivateMethod", "CallersFixture$.nobodyCallsThisPublicOne"),
+      found.sorted)
+  }
+
   /** Every rule of `BytecodeRules.All`, each failure naming its rule, the
     * sites it found with their source lines, and its advice. */
   @Test def everyRuleHolds(): Unit = {
@@ -82,7 +108,31 @@ object BytecodeRulesTest {
 
   /** Each module's classes, read once per JVM. */
   private lazy val classes: Map[Module, Vector[ClassFile]] =
-    AllModules.map(m => m -> ClassFiles.read(ClassFiles.locationOf(m.classFile, loader))).toMap
+    (AllModules ++ R14Callers.scope).distinct.map(m => m -> ClassFiles.read(ClassFiles.locationOf(m.classFile, loader))).toMap
+}
+
+/** What [[BytecodeRulesTest.anUncalledMethodBreaksR14]] holds R14 against:
+  * `main` calls `viaLambda` through a lambda and `Shape.area` through its
+  * trait, which calls `Square.area`; `toString` overrides `Object`'s. Two
+  * methods nobody calls. */
+object CallersFixture {
+  trait Shape { def area: Double }
+  final class Square(side: Double) extends Shape {
+    def area: Double = side * side
+    override def toString: String = s"Square($side)"
+  }
+
+  def main(args: Array[String]): Unit = {
+    val shapes: Seq[Shape] = Seq(new Square(2))
+    val _ = shapes.map(s => viaLambda(s.area))
+  }
+
+  def viaLambda(x: Double): Double = x + 1
+
+  @scala.annotation.nowarn("cat=unused-privates")
+  private def nobodyCallsThisPrivateMethod(): Int = 1
+
+  def nobodyCallsThisPublicOne(x: Int): Int = x + 2
 }
 
 /** What [[BytecodeRulesTest.allowlistEntriesCoverTheirMethodsAndGoStale]]

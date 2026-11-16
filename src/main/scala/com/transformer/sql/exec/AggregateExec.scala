@@ -265,7 +265,7 @@ final case class HashAggregateExec(
           i += 1
         }
       } else {
-        val _ = if (isNull) a.putNull(bs) else a.put(k, bs)
+        if (isNull) a.putNull(bs) else { val _ = a.put(k, bs) }
       }
     }
     a
@@ -608,17 +608,16 @@ final case class HashAggregateExec(
         var prevKey = 0L
         var prevNull = false
         while (r < nrows) {
-          // Inline get-then-put pattern — same rationale as the codec path
-          // above: avoid the per-row Function0 allocation `getOrInsert` would
-          // create from its by-name parameter. A row whose key is the row
-          // before it's is in that row's group, with no lookup.
+          // A get, then a put when the key is new, as the codec path above
+          // does. A row whose key is the row before it's is in that row's
+          // group, with no lookup.
           rows(r) =
             if (col.isNull(r)) {
               if (r > 0 && prevNull) rows(r - 1)
               else {
                 prevNull = true
                 var s = map.getNull
-                if (s == null) { s = newStates(); val _ = map.putNull(s) }
+                if (s == null) { s = newStates(); map.putNull(s) }
                 s
               }
             } else {
@@ -1186,6 +1185,8 @@ final class LongSumState extends SumState {
     sawAny = in.readBoolean(); sum.read(in)
   }
 }
+/** `SUM` of FLOATs or DOUBLEs, a DOUBLE: an INT's or a BIGINT's goes to
+  * [[LongSumState]] ([[SumState.init]] picks by the result's type). */
 final class DoubleSumState extends SumState {
   private var sum: Double = 0.0
   private var sawAny: Boolean = false
@@ -1194,10 +1195,6 @@ final class DoubleSumState extends SumState {
       if (!dv.isNull(r)) { sum += dv.values(r); sawAny = true }
     case fv: FloatVector =>
       if (!fv.isNull(r)) { sum += fv.values(r).toDouble; sawAny = true }
-    case lv: LongVector =>
-      if (!lv.isNull(r)) { sum += lv.values(r).toDouble; sawAny = true }
-    case iv: IntVector =>
-      if (!iv.isNull(r)) { sum += iv.values(r).toDouble; sawAny = true }
     case other =>
       if (!other.isNull(r)) {
         sum += other.getBoxed(r).asInstanceOf[Number].doubleValue
@@ -1217,20 +1214,6 @@ final class DoubleSumState extends SumState {
       var r = 0
       while (r < n) {
         if (none || !fv.nulls.get(r)) { sum += fv.values(r).toDouble; sawAny = true }
-        r += 1
-      }
-    case lv: LongVector =>
-      val none = lv.nulls.isEmpty
-      var r = 0
-      while (r < n) {
-        if (none || !lv.nulls.get(r)) { sum += lv.values(r).toDouble; sawAny = true }
-        r += 1
-      }
-    case iv: IntVector =>
-      val none = iv.nulls.isEmpty
-      var r = 0
-      while (r < n) {
-        if (none || !iv.nulls.get(r)) { sum += iv.values(r).toDouble; sawAny = true }
         r += 1
       }
     case other =>
@@ -1413,7 +1396,9 @@ final class IntegerAvgState extends AggState {
   }
 }
 
-/** `AVG` of FLOATs or DOUBLEs, summed as a DOUBLE. */
+/** `AVG` of FLOATs or DOUBLEs, summed as a DOUBLE: an INT's or a BIGINT's
+  * goes to [[IntegerAvgState]] ([[AggState.init]] picks by the argument's
+  * type). */
 final class AvgState extends AggState {
   private var sum: Double = 0.0
   private var count: Long = 0L
@@ -1422,10 +1407,6 @@ final class AvgState extends AggState {
       if (!dv.isNull(r)) { sum += dv.values(r); count += 1 }
     case fv: FloatVector =>
       if (!fv.isNull(r)) { sum += fv.values(r).toDouble; count += 1 }
-    case lv: LongVector =>
-      if (!lv.isNull(r)) { sum += lv.values(r).toDouble; count += 1 }
-    case iv: IntVector =>
-      if (!iv.isNull(r)) { sum += iv.values(r).toDouble; count += 1 }
     case other =>
       if (!other.isNull(r)) {
         sum += other.getBoxed(r).asInstanceOf[Number].doubleValue
@@ -1445,20 +1426,6 @@ final class AvgState extends AggState {
       var r = 0
       while (r < n) {
         if (none || !fv.nulls.get(r)) { sum += fv.values(r).toDouble; count += 1 }
-        r += 1
-      }
-    case lv: LongVector =>
-      val none = lv.nulls.isEmpty
-      var r = 0
-      while (r < n) {
-        if (none || !lv.nulls.get(r)) { sum += lv.values(r).toDouble; count += 1 }
-        r += 1
-      }
-    case iv: IntVector =>
-      val none = iv.nulls.isEmpty
-      var r = 0
-      while (r < n) {
-        if (none || !iv.nulls.get(r)) { sum += iv.values(r).toDouble; count += 1 }
         r += 1
       }
     case other =>
@@ -1487,22 +1454,6 @@ final class AvgState extends AggState {
         var r = 0
         while (r < n) {
           if (none || !fv.nulls.get(r)) { val s = rows(r)(a).asInstanceOf[AvgState]; s.sum += vals(r).toDouble; s.count += 1 }
-          r += 1
-        }
-      case lv: LongVector =>
-        val vals = lv.values
-        val none = lv.nulls.isEmpty
-        var r = 0
-        while (r < n) {
-          if (none || !lv.nulls.get(r)) { val s = rows(r)(a).asInstanceOf[AvgState]; s.sum += vals(r).toDouble; s.count += 1 }
-          r += 1
-        }
-      case iv: IntVector =>
-        val vals = iv.values
-        val none = iv.nulls.isEmpty
-        var r = 0
-        while (r < n) {
-          if (none || !iv.nulls.get(r)) { val s = rows(r)(a).asInstanceOf[AvgState]; s.sum += vals(r).toDouble; s.count += 1 }
           r += 1
         }
       case _ => super.updateRows(rows, a, argVecs, n)
@@ -1907,8 +1858,6 @@ final class MomentState(sample: Boolean, stddev: Boolean) extends AggState {
     case other =>
       if (!other.isNull(r)) other.getBoxed(r) match {
         case d: java.math.BigDecimal => ingestDecimal(d)
-        case x: java.lang.Long => ingestLong(x.longValue)
-        case x: java.lang.Integer => ingestLong(x.longValue)
         case x => ingest(x.asInstanceOf[Number].doubleValue)
       }
   }
@@ -2202,17 +2151,8 @@ private[exec] object AggSpiller {
 
   // ---- Codec map (LinkedHashMap[AnyRef, Array[AggState]]) ------------------
 
-  def writeCodecMap(
-      file: Path,
-      codec: KeyCodec,
-      groupKeySchema: Schema,
-      aggs: Array[AggExpr],
-      map: java.util.LinkedHashMap[AnyRef, Array[AggState]]): Unit =
-    writeCodecMap(file, codec, groupKeySchema, aggs, map, null)
-
-  /** Instrumented variant: timings (when `stats != null`) flow into
-    * `stats.writeNanos`. Bytes written are unchanged; only the caller's
-    * counters see a difference. */
+  /** Writes `map` to `file`; timings (when `stats != null`) flow into
+    * `stats.writeNanos`. */
   def writeCodecMap(
       file: Path,
       codec: KeyCodec,
@@ -2254,16 +2194,8 @@ private[exec] object AggSpiller {
     * spill file, decode the key via `codec.encodeBoxed` (uniform across the
     * ColRef/computed-key axis since the spill file's key columns are at
     * indices [0, nKeys)) and either merge into an existing entry or insert
-    * a freshly-constructed state array. */
-  def foldCodecSpillFiles(
-      files: Array[Path],
-      codec: KeyCodec,
-      nKeys: Int,
-      aggs: Array[AggExpr],
-      target: java.util.LinkedHashMap[AnyRef, Array[AggState]]): Unit =
-    foldCodecSpillFiles(files, codec, nKeys, aggs, target, null)
-
-  /** Instrumented variant: deserialize time flows into `stats.readNanos`. */
+    * a freshly-constructed state array. Deserialize time (when
+    * `stats != null`) flows into `stats.readNanos`. */
   def foldCodecSpillFiles(
       files: Array[Path],
       codec: KeyCodec,
@@ -2322,14 +2254,8 @@ private[exec] object AggSpiller {
 
   // ---- Long map (LongHashMap[Array[AggState]]) -----------------------------
 
-  def writeLongMap(
-      file: Path,
-      keyField: Field,
-      aggs: Array[AggExpr],
-      map: LongHashMap[Array[AggState]]): Unit =
-    writeLongMap(file, keyField, aggs, map, null)
-
-  /** Instrumented variant: serialize time flows into `stats.writeNanos`. */
+  /** Writes `map` to `file`; serialize time (when `stats != null`) flows into
+    * `stats.writeNanos`. */
   def writeLongMap(
       file: Path,
       keyField: Field,
@@ -2366,13 +2292,8 @@ private[exec] object AggSpiller {
     val _ = ParquetWriter.writeAll(file, outSchema, batchIter)
   }
 
-  def foldLongSpillFiles(
-      files: Array[Path],
-      aggs: Array[AggExpr],
-      target: LongHashMap[Array[AggState]]): Unit =
-    foldLongSpillFiles(files, aggs, target, null)
-
-  /** Instrumented variant: deserialize time flows into `stats.readNanos`. */
+  /** Folds `files` into `target`; deserialize time (when `stats != null`)
+    * flows into `stats.readNanos`. */
   def foldLongSpillFiles(
       files: Array[Path],
       aggs: Array[AggExpr],
@@ -2412,7 +2333,7 @@ private[exec] object AggSpiller {
                 states(a) = AggStateSerde.deserializeBytes(aggs(a), bytes, stats)
                 a += 1
               }
-              val _ = if (isNull) target.putNull(states) else target.put(k, states)
+              if (isNull) target.putNull(states) else { val _ = target.put(k, states) }
             }
             r += 1
           }

@@ -45,14 +45,22 @@ object Use {
 final case class Instruction(offset: Int, opcode: Int, operand: Int)
 
 /** A method: its code decoded, what the code does that a rule can ban, in
-  * order, and its LineNumberTable, (start offset, source line) sorted by
-  * offset. */
+  * order, its LineNumberTable, (start offset, source line) sorted by
+  * offset, and its access flags (JVMS 4.6). */
 final case class Method(
     name: String,
     descriptor: String,
     code: Vector[Instruction],
     uses: Vector[Use],
-    lines: Vector[(Int, Int)]) {
+    lines: Vector[(Int, Int)],
+    access: Int = 0) {
+
+  def isStatic: Boolean = (access & ClassFile.Access.Static) != 0
+  def isPrivate: Boolean = (access & ClassFile.Access.Private) != 0
+  def isAbstract: Boolean = (access & ClassFile.Access.Abstract) != 0
+  def isFinal: Boolean = (access & ClassFile.Access.Final) != 0
+  /** Written by the compiler: a bridge, or a method marked synthetic. */
+  def isSynthetic: Boolean = (access & (ClassFile.Access.Synthetic | ClassFile.Access.Bridge)) != 0
 
   def references: Vector[MemberRef] = uses.collect { case Use.Reference(r, _) => r }
 
@@ -74,14 +82,22 @@ final case class Method(
   * `classes`, `references` and `strings` are the pool's: every Class
   * constant's name, every Fieldref, Methodref and InterfaceMethodref, every
   * String constant. A lambda's body is a method of its own, named
-  * `$anonfun$<enclosing method>$<n>`. */
+  * `$anonfun$<enclosing method>$<n>`. `access`, `superName` and
+  * `interfaces` are the class's flags and the types it extends (internal
+  * names), as JVMS 4.1 has them, and `fields` its fields' names. */
 final case class ClassFile(
     name: String,
     sourceFile: Option[String],
     classes: Vector[String],
     references: Vector[MemberRef],
     strings: Vector[String],
-    methods: Vector[Method]) {
+    methods: Vector[Method],
+    access: Int = 0,
+    superName: Option[String] = None,
+    interfaces: Vector[String] = Vector.empty,
+    fields: Vector[String] = Vector.empty) {
+
+  def isSynthetic: Boolean = (access & ClassFile.Access.Synthetic) != 0
 
   /** The pool's member references no method's code reaches. Empty for every
     * class scalac or javac writes: a reference is in the pool because an
@@ -94,6 +110,17 @@ final case class ClassFile(
 }
 
 object ClassFile {
+
+  /** The access flags a rule reads (JVMS 4.1, 4.6). */
+  object Access {
+    final val Private = 0x0002
+    final val Static = 0x0008
+    final val Final = 0x0010
+    final val Bridge = 0x0040
+    final val Interface = 0x0200
+    final val Abstract = 0x0400
+    final val Synthetic = 0x1000
+  }
 
   /** Constant-pool tags (JVMS 4.4). */
   private object Tag {
@@ -175,6 +202,10 @@ object ClassFile {
     a
   }
 
+  /** Whether `op` pushes a constant: `aconst_null`, `iconst_m1` to `dconst_1`,
+    * `bipush`, `sipush`, `ldc`, `ldc_w` or `ldc2_w`. */
+  def pushesConstant(op: Int): Boolean = (op >= 0x01 && op <= Op.Sipush) || op == Op.Ldc || op == Op.LdcW || op == Op.Ldc2W
+
   /** The instructions whose operand is a constant-pool index. */
   private def readsPool(op: Int): Boolean =
     op == Op.Ldc || op == Op.LdcW || op == Op.Ldc2W || (op >= Op.GetStatic && op <= 0xbb) || op == 0xbd ||
@@ -228,11 +259,18 @@ object ClassFile {
     require(in.readInt() == 0xCAFEBABE, "not a class file")
     skip(in, 4) // minor and major version
     val pool = Pool.read(in)
-    skip(in, 2) // access flags
+    val access = in.readUnsignedShort()
     val name = pool.className(in.readUnsignedShort())
-    skip(in, 2) // super class
-    skip(in, 2 * in.readUnsignedShort()) // interfaces
-    repeat(in.readUnsignedShort()) { skip(in, 6); skipAttributes(in) } // fields
+    val superIndex = in.readUnsignedShort()
+    val superName = if (superIndex == 0) None else Some(pool.className(superIndex))
+    val interfaces = Vector.fill(in.readUnsignedShort())(pool.className(in.readUnsignedShort()))
+    val fields = Vector.fill(in.readUnsignedShort()) {
+      skip(in, 2) // access flags
+      val field = pool.utf8(in.readUnsignedShort())
+      skip(in, 2) // descriptor
+      skipAttributes(in)
+      field
+    }
     val raw = Vector.fill(in.readUnsignedShort())(readMethod(in, pool))
     var sourceFile = Option.empty[String]
     var bootstraps = Vector.empty[Bootstrap]
@@ -251,10 +289,10 @@ object ClassFile {
     }
     val methods = raw.map { m =>
       val code = decode(m.code)
-      Method(m.name, m.descriptor, code, uses(code, pool, bootstraps), m.lines)
+      Method(m.name, m.descriptor, code, uses(code, pool, bootstraps), m.lines, m.access)
     }
     ClassFile(name, sourceFile, pool.all(Tag.Class).map(pool.className), pool.members, pool.all(Tag.String).map(pool.string),
-      methods)
+      methods, access, superName, interfaces, fields)
   }
 
   /** What each instruction of `code` does that a rule can ban. */
@@ -311,10 +349,11 @@ object ClassFile {
     * the constants passed to it. */
   private final case class Bootstrap(handle: Int, arguments: Vector[Int])
 
-  private final case class RawMethod(name: String, descriptor: String, code: Array[Byte], lines: Vector[(Int, Int)])
+  private final case class RawMethod(name: String, descriptor: String, code: Array[Byte], lines: Vector[(Int, Int)],
+      access: Int)
 
   private def readMethod(in: DataInputStream, pool: Pool): RawMethod = {
-    skip(in, 2) // access flags
+    val access = in.readUnsignedShort()
     val name = pool.utf8(in.readUnsignedShort())
     val descriptor = pool.utf8(in.readUnsignedShort())
     var code = Array.emptyByteArray
@@ -336,7 +375,7 @@ object ClassFile {
         }
       } else skip(in, length)
     }
-    RawMethod(name, descriptor, code, lines.sortBy(_._1))
+    RawMethod(name, descriptor, code, lines.sortBy(_._1), access)
   }
 
   private def repeat(n: Int)(body: => Unit): Unit = (0 until n).foreach(_ => body)

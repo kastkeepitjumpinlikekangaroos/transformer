@@ -8,10 +8,10 @@ package com.transformer.core
   *   - All key columns are fixed-width primitive types (Int/Long/Float/Double/
   *     Boolean/Date/Timestamp) → [[PackedBytesCodec]] packs them into a small
   *     `byte[]` wrapped in a [[BytesKey]] (cached hashCode, `Arrays.equals` for
-  *     equality — JIT-intrinsified to SIMD on hot loops). The fast-path
-  *     [[KeyCodec.encodeFromBatch]] reads primitive arrays directly out of the
-  *     [[ColumnVector]]s, avoiding the per-row boxing the old `Expr.eval`-and-
-  *     `Seq.apply` path paid on every value.
+  *     equality — JIT-intrinsified to SIMD on hot loops). The fast path,
+  *     [[KeyCodec.encodeIntoScratch]], reads primitive arrays directly out of
+  *     the [[ColumnVector]]s, avoiding the per-row boxing the old
+  *     `Expr.eval`-and-`Seq.apply` path paid on every value.
   *   - At least one key column is variable-width (String / Binary / Decimal /
   *     NullType) → [[ObjectArrayCodec]] copies the boxed values into a fresh
   *     `Array[AnyRef]` wrapped in an [[ObjectArrayKey]] (cached hashCode,
@@ -26,11 +26,13 @@ package com.transformer.core
   *
   * Two operator-facing entry points:
   *
-  *   - [[KeyCodec.encodeFromBatch]] reads typed primitives directly from
-  *     `batch.column(idx)` at the indices bound at construction time. Use this
-  *     when every key expression is a pure column reference (the common case
-  *     for GROUP BY / JOIN ON / PARTITION BY) — saves per-row boxing on the
-  *     fixed-width path.
+  *   - [[KeyCodec.encodeIntoScratch]] reads typed primitives directly from
+  *     `batch.column(idx)` at the indices bound at construction time into a
+  *     reused scratch key, and [[KeyCodec.ownFromScratch]] copies it when the
+  *     key is new. Use this when every key expression is a pure column
+  *     reference (the common case for GROUP BY / JOIN ON / PARTITION BY) —
+  *     saves per-row boxing and, on a key already seen, the key's
+  *     allocation.
   *   - [[KeyCodec.encodeBoxed]] takes a pre-evaluated `Array[Any]` of boxed
   *     values. Use when key expressions are computed (e.g. `GROUP BY a + b`).
   *
@@ -53,10 +55,6 @@ sealed trait KeyCodec {
     * must equal [[numKeys]]. The codec does NOT retain the array — callers
     * may reuse it for the next row. */
   def encodeBoxed(values: Array[Any]): AnyRef
-
-  /** Encode a key by reading primitives directly out of `batch`'s columns at
-    * the indices bound at construction. */
-  def encodeFromBatch(batch: ColumnarBatch, row: Int): AnyRef
 
   /** Write the key back into `out`'s columns `[baseCol, baseCol + numKeys)`
     * at row `outRow`. The target columns must have the same [[DataType]]s as
@@ -104,10 +102,6 @@ object KeyCodec {
       else new ObjectArrayCodec(columnIndices.clone(), columnTypes.clone())
     }
   }
-
-  /** Convenience overload taking `Seq`s. */
-  def forColumns(columnIndices: Seq[Int], columnTypes: Seq[DataType]): KeyCodec =
-    forColumns(columnIndices.toArray, columnTypes.toArray)
 
   /** True iff a value of `t` fits in a small fixed-width slot we can pack
     * into a `byte[]` without an interner. */
@@ -208,18 +202,6 @@ object KeyCodec {
       s"writeLongTo: unsupported column type ${other.dataType}")
   }
 
-  /** Unbox a value that came out of `ColumnVector.getBoxed` for a long-fittable
-    * type back into a primitive `Long`. Used by [[HashJoinExec]]'s build-side
-    * keymap build path, where rows are materialized as `Array[Any]` (boxed)
-    * but the keymap stores primitive long keys. */
-  def boxedToLong(v: Any, t: DataType): Long = t match {
-    case DataType.LongType      => v.asInstanceOf[java.lang.Long].longValue
-    case DataType.IntType       => v.asInstanceOf[java.lang.Integer].intValue.toLong
-    case DataType.BooleanType   => if (v.asInstanceOf[java.lang.Boolean].booleanValue) 1L else 0L
-    case DataType.DateType      => DateVector.epochDay(v.asInstanceOf[java.time.LocalDate]).toLong
-    case DataType.TimestampType => TimestampVector.epochMicros(v.asInstanceOf[java.time.Instant])
-    case other => throw new IllegalStateException(s"boxedToLong: unsupported type $other")
-  }
 }
 
 /** Every key hash the engine computes: the hash maps GROUP BY, DISTINCT and
@@ -358,7 +340,6 @@ object EmptyKeyCodec extends KeyCodec {
   private val SENTINEL: AnyRef = new Object()
   def numKeys: Int = 0
   def encodeBoxed(values: Array[Any]): AnyRef = SENTINEL
-  def encodeFromBatch(batch: ColumnarBatch, row: Int): AnyRef = SENTINEL
   def decode(key: AnyRef, out: ColumnarBatch, baseCol: Int, outRow: Int): Unit = ()
   def newScratch(): AnyRef = SENTINEL
   def encodeIntoScratch(scratch: AnyRef, batch: ColumnarBatch, row: Int): Unit = ()
@@ -374,9 +355,10 @@ object EmptyKeyCodec extends KeyCodec {
   * concatenated in column order; a NULL column's value bytes are zeros (the
   * null bit distinguishes "this column is NULL" from "this column equals 0").
   *
-  * Per-row allocations on the encode path: one fresh `byte[]` of size
-  * `nullBytes + Σ width(type)` and one [[BytesKey]] wrapper. No boxing on
-  * [[encodeFromBatch]] — primitives come straight out of the typed
+  * Allocations on the encode path: none for a key already seen; one fresh
+  * `byte[]` of size `nullBytes + Σ width(type)` and one [[BytesKey]] wrapper
+  * when [[ownFromScratch]] owns a new one. No boxing in
+  * [[encodeIntoScratch]] — primitives come straight out of the typed
   * [[ColumnVector]]s. */
 final class PackedBytesCodec private[core] (
     private val columnIndices: Array[Int],
@@ -403,18 +385,6 @@ final class PackedBytesCodec private[core] (
     var i = 0
     while (i < numKeys) { sum += widthOf(columnTypes(i)); i += 1 }
     sum
-  }
-
-  def encodeFromBatch(batch: ColumnarBatch, row: Int): AnyRef = {
-    val bytes = new Array[Byte](totalBytes)
-    var i = 0
-    while (i < numKeys) {
-      val col = batch.column(columnIndices(i))
-      if (col.isNull(row)) setNullBit(bytes, i)
-      else writeFromBatch(bytes, valueOffsets(i), columnTypes(i), col, row)
-      i += 1
-    }
-    new BytesKey(bytes)
   }
 
   def encodeBoxed(values: Array[Any]): AnyRef = {
@@ -624,45 +594,10 @@ final class LongHashMap[V >: Null <: AnyRef](initialCapacity: Int = 16, loadFact
     if (nullEntryIdx >= 0) entryValues(nullEntryIdx).asInstanceOf[V] else null
   }
 
-  /** If `key` is absent, evaluate `supplier`, store it, and return it; else
-    * return the existing value. The supplier is lazy (Scala by-name), so a
-    * fresh `Array[AggState]` initializer only runs on insert. */
-  def getOrInsert(key: Long, supplier: => V): V = {
-    var i = hash(key) & mask
-    while (slotOccupied.get(i)) {
-      if (slotKeys(i) == key) return entryValues(slotEntryIdx(i)).asInstanceOf[V]
-      i = (i + 1) & mask
-    }
-    val v = supplier
-    val entryIdx = appendEntry(key, v, isNull = false)
-    slotKeys(i) = key
-    slotEntryIdx(i) = entryIdx
-    slotOccupied.set(i)
-    if (_size > threshold) resize()
-    v
-  }
-
-  /** [[getOrInsert]] for the NULL key. */
-  def getOrInsertNull(supplier: => V): V = {
-    if (nullEntryIdx >= 0) return entryValues(nullEntryIdx).asInstanceOf[V]
-    val v = supplier
-    nullEntryIdx = appendEntry(0L, v, isNull = true)
-    v
-  }
-
-  /** Strict-arg variant of [[getOrInsertNull]] for hot paths that already
-    * built the value and want to skip the by-name Function0 allocation
-    * Scala creates per call site. Returns the previous value (or `null` if
-    * the NULL key wasn't present). */
-  def putNull(value: V): V = {
-    if (nullEntryIdx >= 0) {
-      val prev = entryValues(nullEntryIdx).asInstanceOf[V]
-      entryValues(nullEntryIdx) = value
-      return prev
-    }
+  /** Store `value` for the NULL key, which holds none: each caller has just
+    * found [[getNull]] empty. */
+  def putNull(value: V): Unit =
     nullEntryIdx = appendEntry(0L, value, isNull = true)
-    null
-  }
 
   /** Unconditionally store `value` at `key`. Overwrites if `key` already
     * exists; preserves the original insertion position. Returns the previous
@@ -778,19 +713,6 @@ final class ObjectArrayCodec private[core] (
   val numKeys: Int = columnTypes.length
 
   private val decimalScales: Array[Int] = KeyCodec.decimalScales(columnTypes)
-
-  def encodeFromBatch(batch: ColumnarBatch, row: Int): AnyRef = {
-    val arr = new Array[AnyRef](numKeys)
-    var i = 0
-    while (i < numKeys) {
-      val col = batch.column(columnIndices(i))
-      arr(i) =
-        if (col.isNull(row)) null
-        else KeyCodec.keyValue(col.getBoxed(row).asInstanceOf[AnyRef], decimalScales(i))
-      i += 1
-    }
-    new ObjectArrayKey(arr)
-  }
 
   def encodeBoxed(values: Array[Any]): AnyRef = {
     val arr = new Array[AnyRef](numKeys)
@@ -912,8 +834,8 @@ final class SingleObjectKeyScratch
   * pipeline is `GROUP BY market_id` over an aggregation of 100M+ rows,
   * where `market_id` is a fixed-width hex string the parquet reader decodes
   * to one `String` per distinct value of a row group's dictionary — so
-  * `encodeFromBatch` returns that shared reference and the wrapper carries
-  * it through the map without copying. */
+  * the key holds that shared reference and the wrapper carries it through
+  * the map without copying. */
 final class SingleObjectKeyCodec private[core] (
     private val columnIndex: Int,
     private val columnType: DataType) extends KeyCodec {
@@ -921,14 +843,6 @@ final class SingleObjectKeyCodec private[core] (
   val numKeys: Int = 1
 
   private val decimalScale: Int = KeyCodec.decimalScales(Array(columnType))(0)
-
-  def encodeFromBatch(batch: ColumnarBatch, row: Int): AnyRef = {
-    val col = batch.column(columnIndex)
-    val v: AnyRef =
-      if (col.isNull(row)) null
-      else KeyCodec.keyValue(col.getBoxed(row).asInstanceOf[AnyRef], decimalScale)
-    new SingleObjectKey(v)
-  }
 
   def encodeBoxed(values: Array[Any]): AnyRef =
     new SingleObjectKey(KeyCodec.keyValue(values(0).asInstanceOf[AnyRef], decimalScale))

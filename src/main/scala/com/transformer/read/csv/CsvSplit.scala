@@ -218,7 +218,8 @@ private[csv] object CsvSplit {
       * quoted field only at a field's start, a doubled quote is one quote, an
       * escape other than the quote takes the byte after it, and anything
       * after a closing quote joins the field until the delimiter or the
-      * line's end, as in an unquoted field. */
+      * line's end, as in an unquoted field. Inside quotes `b` is the quote
+      * or the escape: [[advance]] skips every other byte there. */
     private def step(st: Int, b: Byte): Int =
       st match {
         case RowStart | FieldStart =>
@@ -234,8 +235,7 @@ private[csv] object CsvSplit {
           else Unquoted
         case Quoted =>
           if (distinctEscape && b == esc) EscapeInQuoted
-          else if (b == quote) QuoteInQuoted
-          else Quoted
+          else QuoteInQuoted
         case EscapeInQuoted => Quoted
         case _ => // QuoteInQuoted
           if (b == quote) Quoted

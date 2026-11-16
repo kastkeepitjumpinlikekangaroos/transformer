@@ -1020,27 +1020,6 @@ object VecOps {
     new StringVector(values, cap)
   }
 
-  /** Three-valued AND. `false AND null = false`; `true AND null = null`. */
-  def and(l: ColumnVector, r: ColumnVector, n: Int): BooleanVector = {
-    val cap = math.max(1, n)
-    val values = new Array[Boolean](cap)
-    val nulls = new util.BitSet(cap)
-    val lv = l.asInstanceOf[BooleanVector]
-    val rv = r.asInstanceOf[BooleanVector]
-    var i = 0
-    while (i < n) {
-      val lNull = lv.isNull(i)
-      val rNull = rv.isNull(i)
-      val lf = !lNull && !lv.values(i)
-      val rf = !rNull && !rv.values(i)
-      if (lf || rf) values(i) = false
-      else if (lNull || rNull) nulls.set(i)
-      else values(i) = true
-      i += 1
-    }
-    new BooleanVector(values, nulls, cap)
-  }
-
   /** Fold an AND chain into a single result vector by mutating `acc` in place
     * with the three-valued AND of each `addend`. `acc` MUST be a freshly-
     * allocated [[BooleanVector]] (not an aliased column from the input batch
@@ -1110,27 +1089,6 @@ object VecOps {
       }
       i += 1
     }
-  }
-
-  /** Three-valued OR. `true OR null = true`; `false OR null = null`. */
-  def or(l: ColumnVector, r: ColumnVector, n: Int): BooleanVector = {
-    val cap = math.max(1, n)
-    val values = new Array[Boolean](cap)
-    val nulls = new util.BitSet(cap)
-    val lv = l.asInstanceOf[BooleanVector]
-    val rv = r.asInstanceOf[BooleanVector]
-    var i = 0
-    while (i < n) {
-      val lNull = lv.isNull(i)
-      val rNull = rv.isNull(i)
-      val lt = !lNull && lv.values(i)
-      val rt = !rNull && rv.values(i)
-      if (lt || rt) values(i) = true
-      else if (lNull || rNull) nulls.set(i)
-      else values(i) = false
-      i += 1
-    }
-    new BooleanVector(values, nulls, cap)
   }
 
   /** Vectorized unary negation. Output type matches operand type. */

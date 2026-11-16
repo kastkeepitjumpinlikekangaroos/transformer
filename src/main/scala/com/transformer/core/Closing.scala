@@ -44,10 +44,6 @@ object Closing {
     else new Releasing(derived, () => held.foreach(c => try c.close() catch { case NonFatal(_) => () }))
   }
 
-  /** `inner`, whose `close()` runs `release` once, and closes `inner` too. */
-  def releasing(inner: Iterator[ColumnarBatch])(release: => Unit): Iterator[ColumnarBatch] =
-    new Releasing(inner, () => { close(inner); release })
-
   /** Run `body` over `it`, then close `it`, however `body` ends: a pool
     * task that drains an input, which a failure part way would leave open. */
   def draining[A](it: Iterator[ColumnarBatch])(body: Iterator[ColumnarBatch] => A): A =

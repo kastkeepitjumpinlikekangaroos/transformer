@@ -154,19 +154,6 @@ class DataJobTest {
     assertEquals("user_id,total\n2,49\n1,17\n", normalizeOrder(out))
   }
 
-  /** A record promises part files on disk only when its status wrote output
-    * and it names some: a failed run names none it promises, nor a success
-    * that wrote nothing. */
-  @Test def aRecordExpectsDataFilesOnlyWhenItsStatusWroteThem(): Unit = {
-    def record(status: TaskRunStatus, files: Seq[String]) = TaskRunRecord(
-      TaskRunRecord.SchemaVersion, "t", status, None, Instant.EPOCH, Instant.EPOCH, None, Instant.EPOCH, 0L, "csv",
-      files, Nil)
-    assertTrue(record(TaskRunStatus.Succeeded, Seq("part-00000.csv")).expectsDataFiles)
-    assertTrue(record(TaskRunStatus.ValidationFailed, Seq("part-00000.csv")).expectsDataFiles)
-    assertFalse(record(TaskRunStatus.Succeeded, Nil).expectsDataFiles)
-    assertFalse(record(TaskRunStatus.Failed, Seq("part-00000.csv")).expectsDataFiles)
-  }
-
   /** A run's `_run.json` carries the record format's version, 1, as README's
     * example shows: what a reader of another release checks. */
   @Test def aRunRecordSaysItsFormatIsVersionOne(): Unit = {

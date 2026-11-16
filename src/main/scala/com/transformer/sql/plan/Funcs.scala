@@ -72,11 +72,6 @@ object Funcs {
           if (args.size == 3) args(2).asInstanceOf[Number].longValue else Long.MaxValue)
       case "CONCAT" =>
         if (args.exists(_ == null)) null else args.map(_.toString).mkString
-      case "COALESCE" =>
-        args.find(_ != null).orNull
-      case "IF" =>
-        val cond = args(0)
-        if (cond != null && cond.asInstanceOf[Boolean]) args(1) else args(2)
       case "NULLIF" =>
         if (Ops.eq(args(0), args(1))) null else args(0)
       case "ABS" =>

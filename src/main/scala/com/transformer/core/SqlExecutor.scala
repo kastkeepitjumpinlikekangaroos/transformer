@@ -165,9 +165,6 @@ object ExecutedQuery {
   private val Reading = 1
   private val ClosedUnread = 2
 
-  /** Convenience for callers that have a single, already-flattened iterator. */
-  def single(schema: Schema, batches: Iterator[ColumnarBatch]): ExecutedQuery =
-    new ExecutedQuery(schema, IndexedSeq(batches))
 }
 
 /** Global registry so the job module can find an executor at runtime without
@@ -187,7 +184,4 @@ object SqlExecutorRegistry {
   )
 
   def isInstalled: Boolean = executor.isDefined
-
-  /** For tests: clear the installed executor. */
-  def reset(): Unit = { executor = None }
 }

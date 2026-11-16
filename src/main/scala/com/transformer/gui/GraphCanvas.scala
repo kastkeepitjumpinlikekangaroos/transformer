@@ -243,13 +243,6 @@ abstract class GraphCanvas extends Canvas(800, 600) {
       panY = 0.0
       zoomWrapper.set(1.0)
   }
-
-  /** Pan so the world point `(wx, wy)` sits at the centre, keeping the zoom. */
-  def centerOn(wx: Double, wy: Double): Unit = {
-    panX = getWidth / 2.0 - wx * zoom
-    panY = getHeight / 2.0 - wy * zoom
-    render()
-  }
 }
 
 /** The fonts the canvases paint with, and how they set text: what a graph

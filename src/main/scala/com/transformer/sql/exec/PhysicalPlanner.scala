@@ -627,7 +627,7 @@ object PhysicalPlanner {
       * Pattern-matched per operator: each branch knows the operator's
       * child-arity and reconstructs the case class with new children. A new
       * operator needs a branch here, and one in [[childrenOf]] too; under
-      * verify one with none fails the walk, and `sql/exec:plan_walk_test`
+      * verify one with none fails the walk, and `sql/exec:verify_test`
       * holds that every operator the planner builds has one. */
     private def wrapChildren(plan: PhysicalPlan, node: MetricsNode): (PhysicalPlan, Vector[MetricsNode]) = {
       val reader = plan.getClass.getSimpleName

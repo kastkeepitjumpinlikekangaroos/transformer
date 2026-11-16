@@ -82,13 +82,6 @@ final class LineageCanvas(session: ViewerSession) extends GraphCanvas {
     relayout()
   }
 
-  /** Lay the subject out again in the lineage the session holds now: another
-    * run shown, or the folder read again. */
-  def refresh(): Unit = {
-    picked = picked.filter(n => session.lineage.exists(_.nodes.contains(n)))
-    relayout()
-  }
-
   /** The nodes the graph draws: the subject's lineage, or every node. */
   def drawn: Set[NodeId] = layout.map(_.nodeBoxes.keySet).getOrElse(Set.empty)
 
@@ -431,12 +424,6 @@ final class LineageOverlay private (session: ViewerSession, val canvas: LineageC
   def show(sel: ViewerSelection): Unit = {
     subject = Some(sel)
     canvas.show(sel)
-    refresh()
-  }
-
-  /** Lay out again in the lineage the session holds now. */
-  def update(): Unit = {
-    canvas.refresh()
     refresh()
   }
 

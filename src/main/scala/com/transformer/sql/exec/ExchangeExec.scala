@@ -42,7 +42,7 @@ import scala.collection.mutable
   *   1. Evaluate each `partitionBy` expression once via [[Expr.evalVec]] —
   *      one vector per key per batch. ColRef keys alias the source column;
   *      computed keys allocate one fresh vector.
-  *   2. Per row, ask [[HashPartitioner.shardIdx]] which shard to land in.
+  *   2. Ask [[HashPartitioner.shardsOf]] which shard each row lands in.
   *   3. Pre-count rows per shard, then scatter into K size-exact
   *      [[ColumnarBatch]]es (one per shard for this input batch). Empty
   *      shards emit nothing for this batch.

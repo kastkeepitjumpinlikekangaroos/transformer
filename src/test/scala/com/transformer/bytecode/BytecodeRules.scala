@@ -448,6 +448,105 @@ object BytecodeRules {
   val All: Seq[Rule] = Seq(R1Locale, R1DesktopFolds, R2FloatOrder, R3FloatKeyBits, R4StringOrder, R5Clock, R6Random,
     R7Quiet, R8Settings, R9DateDoors, R10Defaults, R11Schemes, R12TextFiles, R13FileDoor)
 
+  /** R14 (plans/testing/33, W3; the plan's "R11", a number plans/testing/30's
+    * scheme rule took first): every method of `src/main` has a caller in
+    * `src/main` ([[Callers]] says what counts as one). It bans no use, so it
+    * is held by [[uncalled]], not by [[check]]; its allowlist says why each
+    * method on it has none: an entry point of the library README documents,
+    * a framework's callback no supertype names, a hook a test drives. */
+  object R14Callers {
+    val id = "R14"
+    val title = "every method of src/main has a caller in src/main"
+    /** Every module, and the product's entry point beside the CLI, which
+      * calls the CLI's commands. */
+    val scope: Seq[Module] = AllModules :+ module("cli:main", "cli/TransformerMain")
+    val advice: String = "A method nothing in src/main calls is code no run of the product reaches: delete it, or, " +
+      "when a test compares the engine with it as a reference, move it into the test tree beside its callers " +
+      "(plans/testing/33, decision 3 (a)). A method the library's users call (README's \"Embedding in Scala\"), or " +
+      "a framework calls by a name no supertype declares, is an entry in R14's allowlist with the reason."
+    val allowed: Seq[Allow] = Seq(
+      // The library's surface README documents.
+      Allow("com.transformer.job.DataJob", "run",
+        "README's Embedding in Scala: `job.run()`; and a run on another executor, which the job tests give"),
+      Allow("com.transformer.job.DirectoryJobLoader$", "load", "README's Loading a job directory from code"),
+      Allow("com.transformer.sql.exec.SqlEngine$", "explain", "README's Plans and SQL: SqlEngine.explain(query, catalog)"),
+      Allow("com.transformer.core.Catalog", "isEmpty",
+        "README's Running a query: the catalog of views a user of the library fills and empties, as the SQL logic " +
+          "tests' runner does"),
+      Allow("com.transformer.core.Catalog", "remove", "the same catalog, as the fuzz harness and the GUI's tests empty it"),
+      Allow("com.transformer.core.Json$", "write",
+        "the writer half of the one JSON reader and writer (plans/testing/24, decision 1 (a)): json_test holds the " +
+          "reader to it, and the vim corpus writes its cases with it"),
+      // Hooks a test drives, reads or arms: what a test asserts by, kept beside
+      // what it reads.
+      Allow("com.transformer.cli.QuerySession", "addTable",
+        "private[cli]: a view a test built, named in a session (the shell, transcript and README tests)"),
+      Allow("com.transformer.cli.TableSlices", "mostRowsHeld", "result_printer_test: the rows a table held at once"),
+      Allow("com.transformer.core.Chaos$", "lastPoints", "the DAG fuzzer's schedule check: the chaos points passed"),
+      Allow("com.transformer.core.Chaos$", "passed", "chaos_test and chaos_job_test: how often the points were passed"),
+      Allow("com.transformer.core.EmptyKeyCodec$", "numKeys",
+        "KeyCodec's key count, which hash_keys_test reads of every codec (the others' is a val)"),
+      Allow("com.transformer.core.Faults$", "arm", "the fault points' hook, which a test arms (plans/testing/06, 26)"),
+      Allow("com.transformer.core.Faults$", "disarm", "the fault points' hook, which a test disarms"),
+      Allow("com.transformer.core.Faults$", "fired", "the fault points' hook: whether an armed fault fired"),
+      Allow("com.transformer.core.Faults$", "reached", "the fault points' hook: the points a run reached"),
+      Allow("com.transformer.core.Faults$", "ioHit", "the io fault's hook: the operation it failed"),
+      Allow("com.transformer.core.Faults$", "ioKinds", "the io fault's hook: the operations a run made, by kind"),
+      Allow("com.transformer.core.IoDoor$", "count", "io_door_test: the operations the door counted, by kind"),
+      Allow("com.transformer.core.LeakAudit$", "openNow", "the closing tests: what the leak audit holds open now"),
+      Allow("com.transformer.core.LeakAudit$", "openedSoFar",
+        "parquet_roundtrip_test: a scan whose every group is ruled out opens no file (plans/testing/25)"),
+      Allow("com.transformer.core.Metamorphic$", "describe", "the sizes drawn, which a failing property prints"),
+      Allow("com.transformer.core.Scramble$", "readers", "scramble_test: the operators handed copies"),
+      Allow("com.transformer.core.metrics.OperatorMetrics", "counter",
+        "an operator's counter by its name, which the metrics and counters tests read"),
+      Allow("com.transformer.core.metrics.TaskMetricsRecord$", "read",
+        "a `_perf.json` read back, which the jaffle regression guard and the job tests read"),
+      Allow("com.transformer.gui.JobSession", "inputStates", "job_session_live_test: the inputs' states"),
+      Allow("com.transformer.gui.JobSession", "selectTask", "scene_smoke_test: a task selected, as a click selects it"),
+      Allow("com.transformer.gui.VimEngine", "anchorOffset", "the vim corpus test: the state Neovim's answers record"),
+      Allow("com.transformer.gui.VimEngine", "bells", "the vim tests: the commands that failed"),
+      Allow("com.transformer.gui.VimEngine", "cursorOffset", "the vim corpus test: the state Neovim's answers record"),
+      Allow("com.transformer.gui.VimEngine", "isOperatorPending", "vim_engine_test: an operator waiting for its motion"),
+      Allow("com.transformer.gui.VimEngine", "registerContent", "the vim corpus test: the registers Neovim's answers record"),
+      Allow("com.transformer.gui.VimEngine", "statusText", "vim_engine_test: the mode the status line shows"),
+      Allow("com.transformer.gui.VimKey$", "parse", "the vim tests: keys written as text, `<Esc>` and `<C-r>` among them"),
+      Allow("com.transformer.read.parquet.ParquetReader$", "zstdDecoder_$eq",
+        "the zstd decoder a test swaps (plans/testing/25)"),
+      Allow("com.transformer.sql.exec.AggMerges$", "counting_$eq",
+        "merges counted only while a test turns counting on (plans/testing/29)"),
+      Allow("com.transformer.sql.exec.AggMerges$", "snapshot", "the merges counted, which the counters tests read"),
+      Allow("com.transformer.sql.exec.KeyedRows$Grouped", "groups", "keyed_rows_test: one group a key"),
+      Allow("com.transformer.sql.exec.PhysicalPlanner$", "wrapWithMetrics",
+        "private[exec]: a plan wrapped in metrics alone, which the exchange and streaming join tests run"),
+      Allow("com.transformer.sql.plan.FunctionCatalog$Entry", "explainsNull",
+        "the catalog's account of when a function gives NULL, which the function sweep checks every cell by"),
+      Allow("com.transformer.sql.plan.FunctionCatalog$Entry", "explainsNullOver",
+        "the same for an aggregate, which the aggregate sweep checks every cell by"),
+      Allow("com.transformer.sql.plan.FunctionCatalog$RuntimeError", "matches",
+        "whether an error is one its catalog entry declares, which the aggregate sweep checks"),
+      Allow("com.transformer.sql.plan.Kernels$", "since",
+        "the kernels' counts since a mark, which the vector forms and kernel reach tests read (plans/testing/27)"),
+      Allow("com.transformer.sql.plan.UnsupportedClauses$", "fields",
+        "unsupported_clauses_test: every JSqlParser field the binder is held to read or refuse"),
+      Allow("com.transformer.temporal.TemplateRenderer$", "variables",
+        "template_renderer_test holds README's table of variables to it"),
+      Allow("com.transformer.viewer.Box", "centerX", "lineage_test: a box hit at its centre"),
+      Allow("com.transformer.viewer.QueryCatalog", "entry", "query_catalog_test: an entry by its node"))
+  }
+
+  /** What holding R14 over `classes` finds: each method with no caller that
+    * no entry allows, as a site, and each entry that allows no such method. */
+  def uncalled(classes: Seq[ClassFile], loader: ClassLoader, allowed: Seq[Allow]): (Seq[String], Seq[Allow]) = {
+    val found = Callers.uncalled(classes, loader).map { case (c, m) =>
+      val where = c.sourceFile.getOrElse("?") + m.lines.headOption.fold("")(l => s":${l._2}")
+      (c.name.replace('/', '.'), m.name, s"${c.name.replace('/', '.')}.${m.name}${m.descriptor} ($where)")
+    }
+    val breaking = found.filterNot { case (cls, method, _) => allowed.exists(covers(_, cls, method)) }.map(_._3)
+    val stale = allowed.filterNot(e => found.exists { case (cls, method, _) => covers(e, cls, method) })
+    (breaking.distinct.sorted, stale)
+  }
+
   // ---------------------------------------------------------------------------
   // Holding a rule
   // ---------------------------------------------------------------------------

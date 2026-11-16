@@ -29,22 +29,8 @@ final class ColumnarBatch private (
     require(n >= 0 && n <= capacity, s"numRows $n out of range [0,$capacity]")
     _numRows = n
   }
-  def incrementRows(): Int = { _numRows += 1; _numRows }
 
   def column(i: Int): ColumnVector = columns(i)
-  def column(name: String): ColumnVector = columns(schema.indexOf(name))
-
-  /** Materialize row `i` as a plain [[Row]] (boxed). Used at API boundaries only. */
-  def rowAt(i: Int): Row = {
-    require(i >= 0 && i < _numRows, s"row $i out of range [0,${_numRows})")
-    val arr = new Array[Any](schema.length)
-    var c = 0
-    while (c < schema.length) {
-      arr(c) = if (columns(c).isNull(i)) null else columns(c).getBoxed(i)
-      c += 1
-    }
-    Row(schema, arr)
-  }
 
   /** Returns a new batch containing only the rows indicated by `mask` (length must equal numRows). */
   def select(mask: Array[Boolean]): ColumnarBatch = {

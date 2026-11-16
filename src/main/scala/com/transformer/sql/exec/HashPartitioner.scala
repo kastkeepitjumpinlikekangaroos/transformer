@@ -36,45 +36,23 @@ object HashPartitioner {
   case object NullsToLast extends NullPolicy
   case object NullsToZero extends NullPolicy
 
-  /** Shard index for row `row` of pre-evaluated key vectors. Returns a value
-    * in `[0, numShards)`. */
-  def shardIdx(
-      keyVecs: Array[ColumnVector],
-      row: Int,
-      numShards: Int,
-      nullPolicy: NullPolicy): Int = {
-    require(numShards > 0, s"numShards must be positive, got $numShards")
-    val nKeys = keyVecs.length
-    if (nKeys == 0) return 0
-    var anyNull = false
-    var i = 0
-    while (i < nKeys && !anyNull) {
-      if (keyVecs(i).isNull(row)) anyNull = true
-      i += 1
-    }
-    if (anyNull) nullPolicy match {
-      case NullsToLast => numShards - 1
-      case NullsToZero => 0
-    } else {
-      val h = hashRow(keyVecs, row)
-      val nonNeg = h & 0x7FFFFFFF
-      nonNeg % numShards
-    }
-  }
-
-  /** [[shardIdx]] of each of the first `n` rows of `keyVecs`, into `out`,
-    * and how many rows have a NULL key: the same shards, worked out a key
+  /** The shard of each of the first `n` rows of `keyVecs`, into `out`, in
+    * `[0, numShards)`, and how many rows have a NULL key: worked out a key
     * column at a time, one loop over its typed array, where a row at a time
-    * matched every cell's vector type and asked it for NULL. A sharded join of
-    * 5.6M rows a side spent a third of its CPU routing rows. */
+    * matched every cell's vector type and asked it for NULL (a sharded join
+    * of 5.6M rows a side spent a third of its CPU routing rows so). A row's
+    * shard is its hash's low 31 bits modulo `numShards`, the hash Murmur3's
+    * finalizer over a 31-style accumulation of its cells' hashes:
+    * `exec:exchange_exec_test` holds it to a reference that works a row at a
+    * time. */
   def shardsOf(keyVecs: Array[ColumnVector], n: Int, numShards: Int, nullPolicy: NullPolicy, out: Array[Int]): Int = {
     require(numShards > 0, s"numShards must be positive, got $numShards")
     if (keyVecs.length == 0) {
       java.util.Arrays.fill(out, 0, n, 0)
       return 0
     }
-    // Each row's 31-style accumulation, as hashRow makes it; a NULL cell's
-    // slot is worked out too, and thrown away with its row.
+    // Each row's 31-style accumulation; a NULL cell's slot is worked out
+    // too, and thrown away with its row.
     java.util.Arrays.fill(out, 0, n, 1)
     val nulls = new java.util.BitSet(n)
     var k = 0
@@ -104,8 +82,16 @@ object HashPartitioner {
     nulls.cardinality
   }
 
-  /** Fold `col`'s cell hashes ([[hashCell]]) into `h`, a row's as
-    * `31 * h + cell`, and mark its NULL rows in `nulls`. */
+  /** Fold `col`'s cell hashes into `h`, a row's as `31 * h + cell`, and mark
+    * its NULL rows in `nulls`. A cell's hash dispatches on the vector's
+    * concrete type so primitive cells stay unboxed: an INT, a DATE and a
+    * FLOAT's key bits through Murmur3's 32-bit finalizer, a BIGINT, a
+    * TIMESTAMP and a DOUBLE's key bits through Murmur's 64-bit one folded to
+    * 32 bits (`-0.0` as `0.0`, every NaN one, [[PackedBytesCodec]]'s layout,
+    * so two values `=` calls equal go to one shard), a BOOLEAN as `1231` or
+    * `1237`, a string its `hashCode`, a byte array its content's and a
+    * decimal its value's ([[decimalHash]]), the equality the codec keys them
+    * by. */
   private def addColumnHashes(col: ColumnVector, n: Int, h: Array[Int], nulls: java.util.BitSet): Unit = {
     var r = 0
     col match {
@@ -137,44 +123,6 @@ object HashPartitioner {
     }
     val bits = ColumnVector.nullBits(col)
     if (bits != null && !bits.isEmpty) nulls.or(bits)
-  }
-
-  /** The pinned cross-column hash. Per-column hashing dispatches on the
-    * vector's concrete subtype so primitive cells stay unboxed; reference
-    * cells (String, Binary, Decimal) go through their `hashCode` /
-    * `Arrays.hashCode`. Cross-column combination uses Murmur3's 32-bit
-    * finalizer applied to a 31-style accumulator — the finalizer spreads
-    * bits enough that contiguous small-integer keys don't cluster after the
-    * `% numShards`. */
-  def hashRow(keyVecs: Array[ColumnVector], row: Int): Int = {
-    var h = 1
-    var i = 0
-    while (i < keyVecs.length) {
-      h = 31 * h + hashCell(keyVecs(i), row)
-      i += 1
-    }
-    KeyHash(fmix32(h))
-  }
-
-  /** Hash one cell. NULL is the caller's concern — this is only reached for
-    * non-null cells. Float/Double hash their key bits
-    * (`KeyCodec.floatKeyBits`, `-0.0` as `0.0`), [[PackedBytesCodec]]'s
-    * layout, so a row's partitioner-shard membership is consistent with the
-    * codec's bucket computation downstream and two values `=` calls equal go
-    * to one shard. A byte array hashes its content and a decimal
-    * its value ([[decimalHash]]), the equality the codec keys them by. */
-  def hashCell(col: ColumnVector, row: Int): Int = col match {
-    case v: IntVector       => fmix32(v.values(row))
-    case v: LongVector      => fmix64ToInt(v.values(row))
-    case v: FloatVector     => fmix32(KeyCodec.floatKeyBits(v.values(row)))
-    case v: DoubleVector    => fmix64ToInt(KeyCodec.doubleKeyBits(v.values(row)))
-    case v: BooleanVector   => if (v.values(row)) 1231 else 1237
-    case v: DateVector      => fmix32(v.values(row))
-    case v: TimestampVector => fmix64ToInt(v.values(row))
-    case v: StringVector    => v.values(row).hashCode
-    case v: BinaryVector    => java.util.Arrays.hashCode(v.values(row))
-    case v: DecimalVector   => decimalHash(v.values(row))
-    case _                  => col.getBoxed(row).hashCode
   }
 
   /** A decimal's value as a hash, whatever its scale. `BigDecimal.hashCode`

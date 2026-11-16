@@ -1489,7 +1489,7 @@ ship a fix or move something from "not done" to "done".
   predicate gave different answers, for all three types. Behind the codec were
   three more sites with the same defect: `CountDistinctState` and
   `DistinctState` kept a raw `HashSet` (identity for arrays, scale for
-  decimals), `HashPartitioner.hashCell` routed `1.0` and `1.00` to different
+  decimals), `HashPartitioner`'s cell hash routed `1.0` and `1.00` to different
   shards, and `HashJoinExec.columnHashCode`, which routes grace-hash join and
   window spill buckets, hashed a byte array by identity, so two equal keys
   landed in different buckets and never met.

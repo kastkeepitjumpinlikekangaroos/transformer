@@ -843,8 +843,9 @@ name), so an unclassified constant is an error, never a `MatchError`.
 `core/HashKeys.scala`'s `KeyCodec` rather than
 building a `Seq[Any]` per row.** Construct it via
 `KeyCodec.forColumns(indices, types)` with the column indices and types of
-the key columns; for keys that are pure `ColRefExpr` use `encodeFromBatch`
-(skips per-row boxing on fixed-width columns), for computed expressions
+the key columns; for keys that are pure `ColRefExpr` fill a scratch key with
+`encodeIntoScratch` and own it with `ownFromScratch` when it is new (skips
+per-row boxing on fixed-width columns), for computed expressions
 eval into a reusable `Array[Any]` and call `encodeBoxed`. The codec exposes
 `decode` for re-materializing keys into output columns (used by
 `HashAggregateExec`'s emit path). A join's keys and a window's partition
@@ -858,7 +859,7 @@ set of values — has to call the same values equal the codec does: a byte array
 by content (`Arrays.hashCode`, never the array's own `hashCode`), a decimal by
 value (`HashPartitioner.decimalHash` for a route, `KeyCodec.decimalKey` for a
 stored value, never `BigDecimal.hashCode`, which includes the scale).
-`HashPartitioner.hashCell` and `HashJoinExec.columnHashCode` are the routing
+`HashPartitioner.shardsOf` and `HashJoinExec.columnHashCode` are the routing
 models, `DistinctElement` the set one.
 
 ## Add an expression node
@@ -1755,6 +1756,15 @@ desktop's:
    in some module fails the test, naming the rule and its advice.
 5. Say in the convention's bullet in conventions.md that the rule holds it,
    and add it to `bytecode_rules_test`'s row in testing.md.
+
+Rule R14, that every method of `src/main` has a caller there, bans no use and
+is held another way (`BytecodeRules.uncalled` over `Callers`). A method a
+change leaves uncalled goes, its tests with it; a reference a test compares
+the engine with moves into the test tree. One the library's users call
+(README's "Embedding in Scala"), or a hook a test drives, arms or reads, is an
+entry in `R14Callers.allowed` naming the README section or the test: that list
+grows with the library's surface and its hooks, so the ten-entry limit above
+is not its.
 
 A new module joins the scan as a `Module` in `BytecodeRules.scala` and a
 `runtime_deps` entry of the target; `everyTransformerClassAModuleNamesIsInAModuleTheRulesRead`

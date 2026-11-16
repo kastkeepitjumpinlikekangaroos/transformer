@@ -12,7 +12,6 @@ import com.transformer.core.DataType
   */
 
 sealed trait WindowFn {
-  def name: String
   def resultType: DataType
   /** Whether the function reads a frame: an aggregate does; a ranking
     * function and LAG / LEAD read the partition and its order alone, so the
@@ -21,33 +20,27 @@ sealed trait WindowFn {
 }
 
 final case class WindowFnRowNumber() extends WindowFn {
-  val name = "ROW_NUMBER"
   val resultType: DataType = DataType.LongType
   val respectsFrame: Boolean = false
 }
 final case class WindowFnRank() extends WindowFn {
-  val name = "RANK"
   val resultType: DataType = DataType.LongType
   val respectsFrame: Boolean = false
 }
 final case class WindowFnDenseRank() extends WindowFn {
-  val name = "DENSE_RANK"
   val resultType: DataType = DataType.LongType
   val respectsFrame: Boolean = false
 }
 final case class WindowFnLag(child: Expr, offset: Int, default: Option[Expr]) extends WindowFn {
-  val name = "LAG"
   val resultType: DataType = child.dataType
   val respectsFrame: Boolean = false
 }
 final case class WindowFnLead(child: Expr, offset: Int, default: Option[Expr]) extends WindowFn {
-  val name = "LEAD"
   val resultType: DataType = child.dataType
   val respectsFrame: Boolean = false
 }
 /** Aggregate-as-window: any [[AggExpr]] evaluated over the frame's rows. */
 final case class WindowFnAgg(agg: AggExpr) extends WindowFn {
-  val name: String = agg.name
   val resultType: DataType = agg.resultType
   val respectsFrame: Boolean = true
 }

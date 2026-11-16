@@ -27,7 +27,6 @@ final case class NodeBox(
     width: Double,
     height: Double
 ) {
-  def centerX: Double = x + width / 2.0
   def centerY: Double = y + height / 2.0
   def right: Double = x + width
   def bottom: Double = y + height
@@ -66,9 +65,6 @@ final class DagLayout(
   def hitTest(worldX: Double, worldY: Double): Option[NodeBox] =
     nodes.find(_.contains(worldX, worldY))
 
-  def boxForTask(taskIndex: Int): Option[NodeBox] = taskBoxes.lift(taskIndex)
-  def boxForInput(inputIndex: Int): Option[NodeBox] = inputBoxes.lift(inputIndex)
-
   /** Resolve a (lowercased) input viewName to its box, if any. Used by the
     * canvas to draw edges from inputs to tasks given a task's [[TaskDagNode.inputDeps]].
     */
@@ -84,9 +80,6 @@ object DagLayout {
   val LayerSpacing: Double = 80.0
   val NodeSpacing: Double = 24.0
   val Padding: Double = 40.0
-
-  /** Lay out a TaskDag with no input nodes (legacy convenience). */
-  def compute(dag: TaskDag): DagLayout = compute(dag, IndexedSeq.empty)
 
   /** Lay out a TaskDag alongside its declared inputs.
     *

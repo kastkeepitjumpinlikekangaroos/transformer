@@ -1,10 +1,8 @@
 package com.transformer.core
 
 import org.junit.Assert._
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
-import java.util.concurrent.{CountDownLatch, TimeUnit}
 import java.util.concurrent.atomic.AtomicInteger
 
 class CoreTypesTest {
@@ -14,12 +12,6 @@ class CoreTypesTest {
     assertEquals(0, s.indexOf("id"))
     assertEquals(1, s.indexOf("NAME"))
     assertEquals(-1, s.indexOf("missing"))
-  }
-
-  @Test def schemaSelectReorders(): Unit = {
-    val s = Schema(Field("a", DataType.IntType), Field("b", DataType.StringType), Field("c", DataType.DoubleType))
-    val sub = s.select(Seq("c", "a"))
-    assertEquals(Vector("c", "a"), sub.fieldNames)
   }
 
   /** A run record writes a column's type by its name; every type reads back
@@ -56,8 +48,6 @@ class CoreTypesTest {
     assertTrue(v.isNull(1))
     assertEquals(-3, v.get(2))
     assertEquals(Int.MaxValue, v.get(3))
-    assertNull(b.rowAt(1)(0))
-    assertEquals(java.lang.Integer.valueOf(7), b.rowAt(0)(0))
   }
 
   /** `gather` writes each selected source row, NULL for a negative index or a
@@ -197,27 +187,6 @@ class CoreTypesTest {
     val longs = ColumnVector.allocate(DataType.LongType, 3)
     longs.gatherChunks(ints, 2, Array(3, 1, 0), 0, 3, 0)
     assertEquals(Seq[Any](21L, null, 0L), (0 until 3).map(longs.getBoxed))
-  }
-
-  /** A typed getter reads a number or its text, and fails on any other
-    * value as `getString` does, with a cast that names the column and the
-    * value: its match had no case for one, so it threw a bare MatchError. */
-  @Test def rowGettersNameAValueTheyCannotRead(): Unit = {
-    val row = Row(Schema(Field("n", DataType.IntType), Field("flag", DataType.BooleanType), Field("z", DataType.IntType)),
-      Array[Any](java.lang.Integer.valueOf(7), java.lang.Boolean.TRUE, null))
-    assertEquals(7, row.getInt(0))
-    assertEquals(7L, row.getLong(0))
-    assertEquals(7.0, row.getDouble(0), 0.0)
-    assertTrue(row.getBoolean(1))
-    for ((getter, read) <- Seq[(String, Int => Any)](
-        "getInt" -> row.getInt, "getLong" -> row.getLong, "getDouble" -> row.getDouble)) {
-      val e = assertThrows(classOf[ClassCastException], () => read(1))
-      assertEquals(s"Row.$getter: column 1 (flag) holds true, a java.lang.Boolean", e.getMessage)
-    }
-    val e = assertThrows(classOf[ClassCastException], () => row.getBoolean(0))
-    assertEquals("Row.getBoolean: column 0 (n) holds 7, a java.lang.Integer", e.getMessage)
-    val nul = assertThrows(classOf[ClassCastException], () => row.getInt(2))
-    assertEquals("Row.getInt: column 2 (z) holds NULL", nul.getMessage)
   }
 
   @Test def stringVectorNullsUseInlineNull(): Unit = {
@@ -450,56 +419,5 @@ class CoreTypesTest {
     assertEquals(Vector(7, 8, 9), take())
     assertEquals(Vector(7, 8, 9), take())
     assertEquals(1, src.partitionReads.get()) // source only read once
-  }
-
-  @Test def materializeManyInParallelActuallyParallelizesAcrossViewsAndPartitions(): Unit = {
-    assumeTrue("requires a pool of 2 or more threads", Scheduler.parallelism >= 2)
-    // 3 views, each with 2 partitions. Each partition read blocks until at
-    // least N other partition reads are in flight. The shared Scheduler pool's
-    // ForkJoinPool grows compensation threads when workers block on Future.get,
-    // so this resolves even with parallelism = availableProcessors lower than
-    // totalPartitions.
-    val schema = Schema(Field("x", DataType.IntType))
-    val totalPartitions = 6
-    val inFlight = new AtomicInteger(0)
-    val peakInFlight = new AtomicInteger(0)
-    val allInFlight = new CountDownLatch(totalPartitions)
-
-    class BlockingView(val schema: Schema, parts: Int) extends CatalogView {
-      def numPartitions: Int = parts
-      def readPartition(p: Int): Iterator[ColumnarBatch] = {
-        val now = inFlight.incrementAndGet()
-        var observed = peakInFlight.get()
-        while (now > observed && !peakInFlight.compareAndSet(observed, now)) observed = peakInFlight.get()
-        allInFlight.countDown()
-        try {
-          if (!allInFlight.await(10, TimeUnit.SECONDS))
-            throw new AssertionError(s"timed out waiting for all $totalPartitions reads to start (inFlight=${inFlight.get})")
-          Iterator.single(intBatch(schema, Seq(p)))
-        } finally {
-          inFlight.decrementAndGet()
-        }
-      }
-    }
-
-    val views = Seq.fill(3)(new BlockingView(schema, 2))
-    val mvs = MaterializedView.materializeManyInParallel(views)
-    assertEquals(3, mvs.length)
-    mvs.foreach(mv => assertEquals(2, mv.numPartitions))
-    assertEquals(s"expected $totalPartitions concurrent reads, peaked at ${peakInFlight.get}",
-      totalPartitions, peakInFlight.get())
-  }
-
-  @Test def materializeManyInParallelHandlesEmptyView(): Unit = {
-    val empty = new CatalogView {
-      def schema: Schema = Schema(Field("x", DataType.IntType))
-      def numPartitions: Int = 0
-      def readPartition(p: Int): Iterator[ColumnarBatch] =
-        throw new IllegalStateException("should not be called")
-    }
-    val mvs = MaterializedView.materializeManyInParallel(Seq(empty))
-    assertEquals(1, mvs.length)
-    assertEquals(0, mvs.head.numPartitions)
-    assertEquals(0L, mvs.head.totalRows)
   }
 }

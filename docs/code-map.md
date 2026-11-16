@@ -32,7 +32,7 @@ navigation hint, not a comprehensive directory listing.
   which record is a task's, what to fall back to, and what to warn about; the
   `Hydration` oracle in `fuzz/dag_scheduler_fuzz_test` checks it on every
   generated run. Builds without JavaFX as `gui:session`.
-- `sql/exec/AggregateExec.scala` (~1900 LOC) — biggest file. Every `AggState` subclass
+- `sql/exec/AggregateExec.scala` (~2350 LOC) — biggest file. Every `AggState` subclass
   plus the codec / LongHashMap GROUP BY paths. Primitive states
   (`CountStarState`, `CountState`, `CountIfState`, `LongSumState`,
   `DoubleSumState`, `AvgState`, `MinMaxState`) override `updateBatchAt` to
@@ -79,7 +79,7 @@ navigation hint, not a comprehensive directory listing.
   an `evalVec` override; the rest of the hot subtypes delegate to `VecOps`.
   `SwitchCaseExpr` and `BetweenExpr` read a `RAND()` operand once, and the
   `Expr` companion's `readsRandom` says which expressions read RAND().
-- `sql/plan/Ops.scala` (~1300 LOC) — `Ops` (row-at-a-time binary ops, and
+- `sql/plan/Ops.scala` (~1600 LOC) — `Ops` (row-at-a-time binary ops, and
   `eq` / `cmp`, the engine's one equality and total order, with the
   primitives each type orders by, which a sort's `KeyOrder` calls too), `Casts` (the
   binder's casts, and `toWrittenDecimal`, a query's cast to DECIMAL),
@@ -163,7 +163,7 @@ navigation hint, not a comprehensive directory listing.
   column at a time and the key equality, one case a type. A new `DataType` a join can
   key on needs a case in `JoinKeys` and a place among `keyed_rows_test`'s
   types, which holds `JoinKeys` to `KeyCodec`.
-- `core/ColumnarBatch.scala` (~860 LOC) — defines ten `ColumnVector`
+- `core/ColumnarBatch.scala` (~960 LOC) — defines ten `ColumnVector`
   subclasses, each with its typed copies (`copyTo` a cell, `copyRange` a run
   of rows, `gather` by a selection and `gatherChunks` from a sort's chunks),
   which are most of the length. Adding a new `DataType` requires a new vector
@@ -216,7 +216,7 @@ navigation hint, not a comprehensive directory listing.
   `fmix32(hash(partitionKey)) % K` and processes each bucket through the same
   in-memory pipeline — every row sharing a partition key collocates in one
   bucket so LAG/LEAD/frame correctness is preserved.
-- `core/HashKeys.scala` (~955 LOC) — `KeyCodec` (`PackedBytesCodec`,
+- `core/HashKeys.scala` (~870 LOC) — `KeyCodec` (`PackedBytesCodec`,
   `ObjectArrayCodec`, `SingleObjectKeyCodec`, `EmptyKeyCodec`, and
   `decimalKey`, the one spelling a decimal key is stored in) + `BytesKey` /
   `ObjectArrayKey` / `SingleObjectKey` wrappers + `LongHashMap[V]`

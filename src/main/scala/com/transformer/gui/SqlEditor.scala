@@ -135,8 +135,6 @@ final class SqlEditor extends BorderPane {
 
   def textProperty: ObservableValue[String] = area.textProperty
 
-  def isEditable: Boolean = area.isEditable
-
   /** Make the text editable or read-only. Either way vim starts over in
     * normal mode. */
   def setEditable(editable: Boolean): Unit = {

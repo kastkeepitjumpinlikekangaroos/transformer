@@ -31,11 +31,15 @@ scala_library(
 )
 
 # The entry point of the single deploy jar (//:transformer): dispatches `gui`
-# to JavaFX and every other command to :cli.
+# to JavaFX and every other command to :cli. The bytecode rules read it for
+# the CLI's callers (rule R14).
 scala_library(
     name = "main",
     srcs = ["TransformerMain.scala"],
-    visibility = ["//:__pkg__"],
+    visibility = [
+        "//:__pkg__",
+        "//src/test/scala/com/transformer/bytecode:__pkg__",
+    ],
     deps = [
         ":cli",
         "//src/main/scala/com/transformer/core",

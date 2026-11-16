@@ -59,10 +59,6 @@ private[gui] object VimText {
 
   def column(t: String, pos: Int): Int = pos - lineStart(t, pos)
 
-  def hasNextLine(t: String, pos: Int): Boolean = lineEnd(t, pos) < t.length
-  def nextLineStart(t: String, pos: Int): Int = lineEnd(t, pos) + 1
-  def prevLineStart(t: String, pos: Int): Int = lineStart(t, lineStart(t, pos) - 1)
-
   def isEmptyLine(t: String, pos: Int): Boolean = lineStart(t, pos) == lineEnd(t, pos)
 
   def isBlank(c: Char): Boolean = c == ' ' || c == '\t'

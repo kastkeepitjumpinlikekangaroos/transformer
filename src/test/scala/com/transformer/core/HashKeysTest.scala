@@ -5,6 +5,14 @@ import org.junit.Test
 
 class HashKeysTest {
 
+  /** The key the engine makes for row `r` of `b`: a scratch key filled from
+    * the batch, then owned, as an operator does with a key it has not seen. */
+  private def rowKey(codec: KeyCodec, b: ColumnarBatch, r: Int): AnyRef = {
+    val scratch = codec.newScratch()
+    codec.encodeIntoScratch(scratch, b, r)
+    codec.ownFromScratch(scratch)
+  }
+
   // ---------------------------------------------------------------------------
   // Selection: forColumns picks PackedBytesCodec for fixed-width-only keys,
   // SingleObjectKeyCodec for one variable-width column (the common GROUP BY
@@ -58,8 +66,8 @@ class HashKeysTest {
     val c = EmptyKeyCodec
     val b = new ColumnarBatch(Schema(Field("x", DataType.IntType)), 1)
     b.setNumRows(1)
-    val k1 = c.encodeFromBatch(b, 0)
-    val k2 = c.encodeFromBatch(b, 0)
+    val k1 = rowKey(c, b, 0)
+    val k2 = rowKey(c, b, 0)
     val k3 = c.encodeBoxed(new Array[Any](0))
     assertSame(k1, k2)
     assertSame(k1, k3)
@@ -127,7 +135,7 @@ class HashKeysTest {
 
   // ---------------------------------------------------------------------------
   // PackedBytesCodec: round-trip every supported primitive type, including NULL
-  // sentinels and the fast encodeFromBatch path.
+  // sentinels and the scratch path.
   // ---------------------------------------------------------------------------
 
   @Test def packedRoundTripLong(): Unit = {
@@ -142,7 +150,7 @@ class HashKeysTest {
     out.setNumRows(4)
     var r = 0
     while (r < 4) {
-      val key = codec.encodeFromBatch(src, r)
+      val key = rowKey(codec, src, r)
       codec.decode(key, out, 0, r)
       r += 1
     }
@@ -179,7 +187,7 @@ class HashKeysTest {
     src.column(6).asInstanceOf[TimestampVector].set(0, 1700000000000000L)
     src.setNumRows(1)
 
-    val key = codec.encodeFromBatch(src, 0)
+    val key = rowKey(codec, src, 0)
     val out = new ColumnarBatch(schema, 1); out.setNumRows(1)
     codec.decode(key, out, 0, 0)
     assertEquals(Int.MinValue, out.column(0).asInstanceOf[IntVector].values(0))
@@ -208,9 +216,9 @@ class HashKeysTest {
       for (r <- 0 until rows; c <- 0 until width)
         if (c == r) b.column(c).setNull(r) else b.column(c).asInstanceOf[IntVector].set(r, 0)
       b.setNumRows(rows)
-      val keys = (0 until rows).map(r => codec.encodeFromBatch(b, r))
+      val keys = (0 until rows).map(r => rowKey(codec, b, r))
       assertEquals(s"$width columns: a key a NULL's place", rows, keys.distinct.size)
-      assertEquals(s"$width columns: a key is itself", keys(width - 1), codec.encodeFromBatch(b, width - 1))
+      assertEquals(s"$width columns: a key is itself", keys(width - 1), rowKey(codec, b, width - 1))
       val out = new ColumnarBatch(schema, rows)
       out.setNumRows(rows)
       keys.indices.foreach(r => codec.decode(keys(r), out, 0, r))
@@ -230,9 +238,9 @@ class HashKeysTest {
     xs.setNull(1); ys.set(1, 5)
     xs.set(2, 0L); ys.set(2, 5)
     b.setNumRows(3)
-    val k0 = codec.encodeFromBatch(b, 0)
-    val k1 = codec.encodeFromBatch(b, 1)
-    val k2 = codec.encodeFromBatch(b, 2)
+    val k0 = rowKey(codec, b, 0)
+    val k1 = rowKey(codec, b, 1)
+    val k2 = rowKey(codec, b, 2)
     assertEquals(k0, k1)
     assertEquals(k0.hashCode(), k1.hashCode())
     assertNotEquals(k0, k2) // NULL distinct from 0
@@ -245,7 +253,7 @@ class HashKeysTest {
     b.column(0).asInstanceOf[LongVector].set(0, 42L)
     b.column(1).asInstanceOf[IntVector].set(0, 7)
     b.setNumRows(1)
-    val direct = codec.encodeFromBatch(b, 0)
+    val direct = rowKey(codec, b, 0)
     val boxed = codec.encodeBoxed(Array[Any](java.lang.Long.valueOf(42L), java.lang.Integer.valueOf(7)))
     assertEquals(direct, boxed)
     assertEquals(direct.hashCode(), boxed.hashCode())
@@ -260,8 +268,8 @@ class HashKeysTest {
     xs.set(0, 1); ys.set(0, 2)
     xs.set(1, 2); ys.set(1, 1)
     b.setNumRows(2)
-    val k0 = codec.encodeFromBatch(b, 0)
-    val k1 = codec.encodeFromBatch(b, 1)
+    val k0 = rowKey(codec, b, 0)
+    val k1 = rowKey(codec, b, 1)
     assertNotEquals(k0, k1)
   }
 
@@ -286,7 +294,7 @@ class HashKeysTest {
     val out = new ColumnarBatch(schema, 3); out.setNumRows(3)
     var r = 0
     while (r < 3) {
-      val key = codec.encodeFromBatch(src, r)
+      val key = rowKey(codec, src, r)
       codec.decode(key, out, 0, r)
       r += 1
     }
@@ -305,8 +313,8 @@ class HashKeysTest {
     ss.set(0, new String("foo".toCharArray)) // forces a fresh String instance
     ss.set(1, "foo")
     src.setNumRows(2)
-    val k0 = codec.encodeFromBatch(src, 0)
-    val k1 = codec.encodeFromBatch(src, 1)
+    val k0 = rowKey(codec, src, 0)
+    val k1 = rowKey(codec, src, 1)
     assertEquals(k0, k1)
     assertEquals(k0.hashCode(), k1.hashCode())
   }
@@ -317,12 +325,12 @@ class HashKeysTest {
     val src = new ColumnarBatch(schema, 1)
     src.column(0).asInstanceOf[BinaryVector].set(0, Array[Byte](7, 8, 9))
     src.setNumRows(1)
-    val key = codec.encodeFromBatch(src, 0)
+    val key = rowKey(codec, src, 0)
 
     val src2 = new ColumnarBatch(schema, 1)
     src2.column(0).asInstanceOf[BinaryVector].set(0, Array[Byte](7, 8, 9))
     src2.setNumRows(1)
-    val key2 = codec.encodeFromBatch(src2, 0)
+    val key2 = rowKey(codec, src2, 0)
     assertEquals(key, key2)
     assertEquals(key.hashCode(), key2.hashCode())
 
@@ -341,8 +349,8 @@ class HashKeysTest {
     dv.set(0, new java.math.BigDecimal("123.45"))
     dv.set(1, null)
     src.setNumRows(2)
-    val k0 = codec.encodeFromBatch(src, 0)
-    val k1 = codec.encodeFromBatch(src, 1)
+    val k0 = rowKey(codec, src, 0)
+    val k1 = rowKey(codec, src, 1)
     assertNotEquals(k0, k1)
 
     val out = new ColumnarBatch(schema, 2); out.setNumRows(2)
@@ -382,7 +390,7 @@ class HashKeysTest {
         b.setNumRows(1)
         val scratch = codec.newScratch()
         codec.encodeIntoScratch(scratch, b, 0)
-        (codec.encodeFromBatch(b, 0),
+        (rowKey(codec, b, 0),
           codec.encodeBoxed(Array[Any](new java.math.BigDecimal(spelling), "x").take(n)),
           codec.ownFromScratch(scratch))
       }
@@ -409,7 +417,7 @@ class HashKeysTest {
     b.column(0).asInstanceOf[StringVector].set(0, "abc")
     b.column(1).asInstanceOf[LongVector].set(0, 99L)
     b.setNumRows(1)
-    val direct = codec.encodeFromBatch(b, 0)
+    val direct = rowKey(codec, b, 0)
     val boxed = codec.encodeBoxed(Array[Any]("abc", java.lang.Long.valueOf(99L)))
     assertEquals(direct, boxed)
     assertEquals(direct.hashCode(), boxed.hashCode())
@@ -424,8 +432,8 @@ class HashKeysTest {
     b.column(0).asInstanceOf[StringVector].set(1, "y")
     b.column(1).asInstanceOf[StringVector].set(1, "x")
     b.setNumRows(2)
-    val k0 = codec.encodeFromBatch(b, 0)
-    val k1 = codec.encodeFromBatch(b, 1)
+    val k0 = rowKey(codec, b, 0)
+    val k1 = rowKey(codec, b, 1)
     assertNotEquals(k0, k1)
   }
 
@@ -448,8 +456,8 @@ class HashKeysTest {
     b2.column(1).asInstanceOf[IntVector].set(0, 3)
     b2.setNumRows(1)
     val map = new java.util.HashMap[AnyRef, Int]()
-    map.put(codec.encodeFromBatch(b1, 0), 42)
-    assertEquals(java.lang.Integer.valueOf(42), map.get(codec.encodeFromBatch(b2, 0)))
+    map.put(rowKey(codec, b1, 0), 42)
+    assertEquals(java.lang.Integer.valueOf(42), map.get(rowKey(codec, b2, 0)))
   }
 
   @Test def objectArrayKeysWorkAsHashMapKeys(): Unit = {
@@ -464,8 +472,8 @@ class HashKeysTest {
     b2.column(1).asInstanceOf[LongVector].set(0, 100L)
     b2.setNumRows(1)
     val map = new java.util.HashMap[AnyRef, Int]()
-    map.put(codec.encodeFromBatch(b1, 0), 7)
-    assertEquals(java.lang.Integer.valueOf(7), map.get(codec.encodeFromBatch(b2, 0)))
+    map.put(rowKey(codec, b1, 0), 7)
+    assertEquals(java.lang.Integer.valueOf(7), map.get(rowKey(codec, b2, 0)))
   }
 
   // ---------------------------------------------------------------------------
@@ -487,27 +495,17 @@ class HashKeysTest {
   @Test def longHashMapNullKey(): Unit = {
     val m = new LongHashMap[String]()
     assertNull(m.getNull)
-    assertEquals("absent", m.getOrInsertNull("absent"))
+    m.putNull("absent")
     assertEquals("absent", m.getNull)
-    assertEquals("absent", m.getOrInsertNull("ignored"))
+    assertNull("the NULL key is no long key", m.get(0L))
     assertEquals(1, m.size)
-  }
-
-  @Test def longHashMapGetOrInsertOnlyEvaluatesOnAbsent(): Unit = {
-    val m = new LongHashMap[String]()
-    var calls = 0
-    def supplier: String = { calls += 1; "v" }
-    m.getOrInsert(1L, supplier)
-    m.getOrInsert(1L, supplier)
-    m.getOrInsert(1L, supplier)
-    assertEquals(1, calls)
   }
 
   @Test def longHashMapInsertionOrderPreserved(): Unit = {
     val m = new LongHashMap[String]()
     m.put(3L, "three")
     m.put(1L, "one")
-    m.getOrInsertNull("null")
+    m.putNull("null")
     m.put(2L, "two")
     m.put(1L, "one-overwrite") // overwrite doesn't change position
     val pairs = m.iterator.toList
@@ -553,7 +551,7 @@ class HashKeysTest {
     val m = new LongHashMap[String]()
     m.put(10L, "a")
     m.put(20L, "b")
-    m.getOrInsertNull("c")
+    m.putNull("c")
     m.put(30L, "d")
     val collected = scala.collection.mutable.ArrayBuffer.empty[(Boolean, Long, String)]
     m.forEach { (isNull, k, v) => collected += ((isNull, k, v)) }

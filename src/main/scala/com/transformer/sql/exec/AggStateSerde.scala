@@ -39,10 +39,6 @@ object AggStateSerde {
     case _                     => true
   }
 
-  /** Stream the state's accumulator fields into `out`. Delegates to
-    * [[AggState.writeSelf]] — throws if `state` is non-spillable. */
-  def serialize(state: AggState, out: DataOutput): Unit = state.writeSelf(out)
-
   /** Construct the right state subtype for `agg` and populate from `in`.
     * `agg` carries the runtime info needed to pick the recipient state:
     *   - `AggExprSum(_)` and `AggExprAvg(_)` choose their state (Long,

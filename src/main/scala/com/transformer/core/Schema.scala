@@ -13,20 +13,6 @@ final case class Schema(fields: Vector[Field]) {
     fields.indexWhere(_.name.toLowerCase(Locale.ROOT) == lower)
   }
 
-  def fieldOpt(name: String): Option[Field] = {
-    val i = indexOf(name)
-    if (i < 0) None else Some(fields(i))
-  }
-
-  def field(name: String): Field =
-    fieldOpt(name).getOrElse(
-      throw new IllegalArgumentException(s"Field '$name' not in schema [${fieldNames.mkString(",")}]")
-    )
-
-  def add(f: Field): Schema = Schema(fields :+ f)
-
-  def select(names: Seq[String]): Schema = Schema(names.iterator.map(field).toVector)
-
   override def toString: String =
     fields.map(f => s"${f.name}:${f.dataType}${if (f.nullable) "?" else ""}").mkString("Schema(", ", ", ")")
 }
