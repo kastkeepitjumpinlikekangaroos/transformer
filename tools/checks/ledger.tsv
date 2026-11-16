@@ -413,3 +413,12 @@ utc	commit	tree	check	seed	seeds	jobs	outcome	seconds	slowest
 2026-11-15T22:57:47Z	71b6936d22aa525b4924dc094df107aeec51c421	dirty	chaos	1	-	-	green	611	//src/test/scala/com/transformer/slt:slt_test 194/300s 65%
 2026-11-15T23:08:22Z	71b6936d22aa525b4924dc094df107aeec51c421	dirty	metamorphic	1	-	-	green	634	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 165/300s 55%
 2026-11-15T23:18:13Z	71b6936d22aa525b4924dc094df107aeec51c421	dirty	scramble	-	-	-	green	590	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 155/300s 52%
+2026-11-15T23:27:42Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	metamorphic	3411150	-	-	green	522	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 139/300s 46%
+2026-11-15T23:37:08Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	campaign:plan_roundtrip	20261115340000	30000	-	green	564	//src/test/scala/com/transformer/fuzz:plan_roundtrip_fuzz_campaign 565/3600s 16%
+2026-11-15T23:47:25Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	campaign:frontend	20261115340000	150000	-	green	616	//src/test/scala/com/transformer/fuzz:frontend_fuzz_campaign 616/3600s 17%
+2026-11-15T23:47:53Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	examples	-	-	-	green	26	polymarket 24/1800s 1%
+2026-11-15T23:56:50Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	verify	-	-	-	green	519	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 145/300s 48%
+2026-11-16T00:05:37Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	leaks	-	-	-	green	526	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 148/300s 49%
+2026-11-16T00:15:11Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	chaos	1	-	-	green	573	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 156/300s 52%
+2026-11-16T00:24:20Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	metamorphic	1	-	-	green	548	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 151/300s 50%
+2026-11-16T00:37:22Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	scramble	-	-	-	green	781	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 199/300s 66%

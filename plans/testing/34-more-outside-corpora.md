@@ -2,16 +2,18 @@
 
 > Status: **done** 2026-11-15 on `testing-round-4`: f92bbdb, 8f8123f,
 > 3f06a4a, 5789273, c559b24, a32b4fb, cc191d6, fdc77e8, 378c862, a54b471,
-> 51bd587, 0e6a0d5 and the ledger. The four decisions taken as recommended
-> while the user was away (2026-11-10), not yet confirmed (below). W2, W4 and
-> W6 whole; W1 the sixteen files, not `postgreSQL/`; W3 `limit` and
-> `select_distinct`, not `strings`, `aggregates`, `numeric_big` or `union`; W5
-> the agreed corpus, not SQLStorm (Outcome). Three engine defects the corpora
-> found fixed, each with a test failing at its base; 33 records held for the
-> user (Outcome) · from the 2026-11-09 test survey (outside corpora not yet
-> ported; the continuation of plans 10 to 14) · Effort: 1-2 weeks · Risk: low
-> (data and runner extensions; findings are held, never settled by changing
-> semantics) · Depends on: none; shares the SQL logic test runner with
+> 51bd587, 0e6a0d5, 9b3ec00, a4d5366, 71b6936, 7b108a5 and the ledger. The
+> four decisions taken as recommended while the user was away (2026-11-10),
+> not yet confirmed (below). W2, W4 and W6 whole; W1 the sixteen files, not
+> `postgreSQL/`; W3 `limit` and `select_distinct`, not `strings`,
+> `aggregates`, `numeric_big` or `union`; W5 the agreed corpus, not SQLStorm
+> (Outcome). Three engine defects the corpora found fixed, each with a test
+> failing at its base; 33 records held for the user; every whole-suite
+> configuration green at the end (Outcome) · from the 2026-11-09 test survey
+> (outside corpora not yet ported; the continuation of plans 10 to 14) ·
+> Effort: 1-2 weeks · Risk: low (data and runner extensions; findings are
+> held, never settled by changing semantics) · Depends on: none; shares the
+> SQL logic test runner with
 > [27](27-vector-representations.md) and [29](29-independent-references.md) ·
 > Run on: Opus 5.5 at max effort (see [Launch prompt](#launch-prompt))
 
@@ -361,11 +363,65 @@ rounds where Calcite truncates; CHAR with no length; a TIMESTAMP's fraction).
 S1 may be an inconsistency worth a rule: a GROUP BY position that names a
 constant binds, where the constant written as the key is refused.
 
+**What the whole-suite configurations found (a4d5366, 71b6936).** Running
+them at this plan's corpora found two things, neither in the engine:
+
+- Under `zone`'s Turkish default locale, DuckDB's `test_ilike_escape.test` (6
+  records, found by a probe) and 29 of Calcite's checks (by a `zone` run of
+  `semantics_tables_test`) were refused: they write `like` and `ilike` in
+  lower case, which JSqlParser does not read in that locale
+  (plans/testing/10's finding, held for the user). The runner writes those
+  words upper-case before the engine reads them (`Dialect.upperLikes`,
+  a4d5366), which cannot change what a query means; the parser's defect stays
+  held, and docs/gotchas.md says which records no longer show it.
+- Under `serial`, `slt_test`'s third shard of ten passed its 300 s at a load
+  of 65 to 104 (five-minute average): the scripts this plan added moved
+  `tpch/tpch.test` (131 s of it under `batch1`), `postgres/window.test` and
+  `agreed/datetime.test` into one shard of Bazel's round robin, 258 s under
+  `batch1` at a load of 55. `slt_test` runs in twelve shards (71b6936), whose
+  slowest took 155 s under `serial` at a load of 47 to 67, where plan 32
+  measured 161 s in ten at 12 to 60 before this plan's scripts.
+
+**Runs** (`tools/checks/checks`, in the ledger; the load a five-minute average
+over the run, the machine shared with other sessions' builds):
+
+| check | commit | result | time | nearest its timeout | load |
+|---|---|---|---|---|---|
+| default | a4d5366 | green, 139 targets | 524 s | `slt_test` 145 s, 48% | 35-54 |
+| `batch1` | a4d5366 | green | 587 s | `slt_test` 259 s, 86% | 50-60 |
+| `batch2` | a4d5366 | green | 526 s | `slt_test` 171 s, 57% | 41-55 |
+| `sharded` | a4d5366 | green | 619 s | `frontend_fuzz_test` 173 s, 58% | 41-92 |
+| `serial` | a4d5366 | red: `slt_test` TIMEOUT | 620 s | `slt_test` 300 s | 65-104 |
+| `zone` | a4d5366 | green | 721 s | `slt_test` 214 s, 71% | 88-127 |
+| `serial` | 71b6936 | green | 607 s | `slt_test` 155 s, 52% | 47-67 |
+| `batch1` | 71b6936 | green | 615 s | `mode_differential_fuzz_test` 148 s, 49% | 43-55 |
+| `hashzero` | 71b6936 | green | 595 s | `mode_differential_fuzz_test` 145 s, 48% | 48-76 |
+| `verify` | 7b108a5 | green | 519 s | `mode_differential_fuzz_test` 145 s, 48% | 13-28 |
+| `leaks` | 7b108a5 | green | 526 s | `mode_differential_fuzz_test` 148 s, 49% | 26-33 |
+| `chaos` | 7b108a5 | green | 573 s | `mode_differential_fuzz_test` 156 s, 52% | 22-26 |
+| `metamorphic` | 7b108a5 | green | 548 s | `frontend_fuzz_test` 151 s, 50% | 25-37 |
+| `scramble` | 7b108a5 | green | 781 s | `mode_differential_fuzz_test` 199 s, 66% | 35-109 |
+| `metamorphic` at seed 3411150 | 7b108a5 | green | 522 s | `frontend_fuzz_test` 139 s, 46% | 31-33 |
+| `campaign:plan_roundtrip`, 30,000 seeds from 20261115340000 | 7b108a5 | green | 564 s | 565 of 3600 s, 16% | 7-31 |
+| `campaign:frontend`, 150,000 seeds from 20261115340000 | 7b108a5 | green | 616 s | 616 of 3600 s, 17% | 3-7 |
+| examples | 7b108a5 | green: jaffle-shop's 15 of 15 tasks Succeeded, polymarket's exit 0 | 26 s | polymarket 24 s | 3-4 |
+
+`verify`, `leaks`, `chaos`, `metamorphic` and `scramble` ran green at 71b6936
+too, recorded `dirty` for doc edits in the tree during them, and again at
+7b108a5, whose code is 71b6936's. `slt_test`'s slowest shard in twelve took 93
+to 194 s across the configurations (194 under `chaos` at a load of 32 to 50,
+138 at 22 to 26; 155 under `serial`), and `slt_duckdb_test`'s two 40 to 84 s.
+The default suite took 516 to 527 s at this plan's commits, against 508 s
+before it (970788a), so nothing moved to the nightly checks.
+
 Claude's own calls, not asked: DuckDB's float comparison is its runner's 1%,
 since its answers hold no more; an integer compares exactly, where DuckDB
 rounds the written value; a held DuckDB error and a looped record are held
 unrun; a converter record a mode answers otherwise is held, not written;
-`rounding-keeps-type`'s rule text; the agreed corpus's two pipeline rules.
+`rounding-keeps-type`'s rule text; the agreed corpus's two pipeline rules;
+a lowercase LIKE of DuckDB's and Calcite's written upper-case for the parser,
+where plans/testing/10 held Spark's three such records out; `slt_test` in
+twelve shards.
 
 ## Launch prompt
 
