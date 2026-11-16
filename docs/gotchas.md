@@ -2411,6 +2411,16 @@ ship a fix or move something from "not done" to "done".
   thread that prints, as the shell first did, left the query's pool tasks
   running after the prompt returned: a three-way self-join ran the JVM out of
   heap a few seconds after Ctrl-C and took the shell with it.
+- **Held: a scan served more than one batch after the stop, once, under a
+  heavy load.** `QuerySessionTest.cancellingStopsTheEnginesScansAtTheirNextBatch`
+  cancels when an endless three-partition table has served its fifth batch
+  and allows three more, one a partition; under `--config=verify` at a load of
+  68 to 100 (124 at its peak, another project's builds) it saw 13, at 1e42a09,
+  whose plans/testing/34 commits changed nothing on its path. Ten runs of
+  `cli_test` under `verify` at a load of 24, and the configuration again at
+  43 to 55, were green. Whether a scan or a drain reads past the stop when its
+  threads are starved, or the test's bound is too tight for such a load, is
+  held for the user.
 - **A bounded queue between the pool and a consumer is 02b again.** The
   obvious way to read a result's partitions in parallel and print them in
   order is producer tasks putting batches into an `ArrayBlockingQueue` that the

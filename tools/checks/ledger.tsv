@@ -422,3 +422,18 @@ utc	commit	tree	check	seed	seeds	jobs	outcome	seconds	slowest
 2026-11-16T00:15:11Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	chaos	1	-	-	green	573	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 156/300s 52%
 2026-11-16T00:24:20Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	metamorphic	1	-	-	green	548	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 151/300s 50%
 2026-11-16T00:37:22Z	7b108a55cf1d31717cd6bbdb9acea9ca2df771a2	clean	scramble	-	-	-	green	781	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 199/300s 66%
+2026-11-16T01:53:44Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	default	-	-	-	green	648	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 175/300s 58%
+2026-11-16T02:06:30Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	batch1	-	-	-	green	765	//src/test/scala/com/transformer/slt:slt_test 224/300s 75%
+2026-11-16T02:17:01Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	batch2	-	-	-	green	630	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 172/300s 57%
+2026-11-16T02:25:48Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	sharded	-	-	-	green	526	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 138/300s 46%
+2026-11-16T02:34:30Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	serial	-	-	-	green	521	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 137/300s 46%
+2026-11-16T02:43:06Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	zone	-	-	-	green	515	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 137/300s 46%
+2026-11-16T02:54:24Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	hashzero	-	-	-	green	677	//src/test/scala/com/transformer/sql/exec:spill_stress_test 539/900s 60%
+2026-11-16T03:04:47Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	verify	-	-	-	red //src/test/scala/com/transformer/cli:cli_test=FAILED	621	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 171/300s 57%
+2026-11-16T03:15:49Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	leaks	-	-	-	green	662	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 150/300s 50%
+2026-11-16T03:26:43Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	chaos	1	-	-	green	653	//src/test/scala/com/transformer/slt:slt_test 180/300s 60%
+2026-11-16T03:36:43Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	metamorphic	1	-	-	green	598	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 158/300s 53%
+2026-11-16T03:46:42Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	scramble	-	-	-	green	598	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 162/300s 54%
+2026-11-16T03:55:18Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	metamorphic	3411152	-	-	green	514	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 138/300s 46%
+2026-11-16T03:55:48Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	examples	-	-	-	green	29	polymarket 26/1800s 1%
+2026-11-16T04:05:42Z	1e42a09e9dc4a1481b62bfbb71e24f15818f5667	clean	verify	-	-	-	green	558	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 120/300s 40%

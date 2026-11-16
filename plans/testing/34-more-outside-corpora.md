@@ -2,13 +2,13 @@
 
 > Status: **done** 2026-11-15 on `testing-round-4`: f92bbdb, 8f8123f,
 > 3f06a4a, 5789273, c559b24, a32b4fb, cc191d6, fdc77e8, 378c862, a54b471,
-> 51bd587, 0e6a0d5, 9b3ec00, a4d5366, 71b6936, 7b108a5 and the ledger. The
-> four decisions taken as recommended while the user was away (2026-11-10),
-> not yet confirmed (below). W2, W4 and W6 whole; W1 the sixteen files, not
-> `postgreSQL/`; W3 `limit` and `select_distinct`, not `strings`,
-> `aggregates`, `numeric_big` or `union`; W5 the agreed corpus, not SQLStorm
+> 51bd587, 0e6a0d5, 9b3ec00, a4d5366, 71b6936, 7b108a5, 5a6cab8, and,
+> resumed, 5db680c, 9838e58, 6030bcf, 3b18f44, 6a61df0, 1e42a09 and the
+> ledger. The four decisions taken as recommended while the user was away
+> (2026-11-10), not yet confirmed (below). W1, W2, W4 and W6 whole; W3 but
+> `numeric_big` (0.72 MB for 30 SELECTs); W5 the agreed corpus, not SQLStorm
 > (Outcome). Three engine defects the corpora found fixed, each with a test
-> failing at its base; 33 records held for the user; every whole-suite
+> failing at its base; 56 records held for the user; every whole-suite
 > configuration green at the end (Outcome) · from the 2026-11-09 test survey
 > (outside corpora not yet ported; the continuation of plans 10 to 14) ·
 > Effort: 1-2 weeks · Risk: low (data and runner extensions; findings are
@@ -318,12 +318,12 @@ skipped by nine rules, `rounding-keeps-type` new), 1,088 left out by what they
 need, 13 held. The converter learned VALUES views, leaving out what the engine
 lacks rather than holding it, a run under every mode before a record is
 written, and five more of the ledger's rules. Spark's `postgreSQL/` (33 files)
-is not ported.
+followed when the plan resumed (below).
 
 **W3, Postgres (cc191d6).** `limit` (10 of 85 statements) and
 `select_distinct` (9 of 101), each checked whole against Postgres's output.
-Not ported: `strings` beyond its first port, `aggregates`, `union`, and
-`numeric_big` (0.72 MB for 30 SELECTs).
+`aggregates`, `union` and the rest of `strings` followed when the plan
+resumed (below); `numeric_big` is left out, 0.72 MB for 30 SELECTs.
 
 **W4, Calcite (378c862).** 1,520 checks in `src/test/semantics/calcite.txt`:
 406 same, 23 the same value in the engine's type, 1,081 refused, 2 failing
@@ -419,6 +419,113 @@ to 194 s across the configurations (194 under `chaos` at a load of 32 to 50,
 The default suite took 516 to 527 s at this plan's commits, against 508 s
 before it (970788a), so nothing moved to the nightly checks.
 
+**Resumed (2026-11-15, after the coordinator's review).** The first
+Outcome left Spark's `postgreSQL/` and PostgreSQL's `strings` (past its first
+port), `aggregates` and `union` out with no reason given; each is ported now,
+under the same limits, its bytes stated in the budget table before it was
+vendored (5db680c):
+
+- **Spark's `postgreSQL/` (6030bcf).** Its 33 files, Spark's ports of
+  PostgreSQL's regression tests, converted at `b981235` into 21 scripts of
+  173 KB under `spark/postgresql/`, which `slt_spark_postgresql_test` runs (a
+  target of its own, two shards). Of 2,344 statements 786 are in the scripts:
+  260 queries answered as Spark answers them, 23 errors both raise, 19 skipped
+  by five rules with their twins (`division-keeps-type` 10, `date-text-iso`
+  4, `refused-implicit-text` 3, `refused-text-branch` and
+  `window-constant-key` 1 each), and the statements that make their tables.
+  1,536 are left out by need: a table a statement left out makes (722), a
+  function the engine has not (299, and 191 of Spark's own such as `double()`
+  and `range()`), a construct it refuses (157), a statement the runner does
+  not carry out (52), and the rest. 22 are held (S8 to S13). The converter
+  learned the tables Spark's suite makes before a file runs (onek and tenk1
+  loaded from `postgres/data/`, which holds Spark's `test-data/postgresql/`
+  files byte for byte; aggtest's four rows), a statement it cannot carry out
+  left out with its table and what reads it, `division-keeps-type` checked by
+  running the query with each `/` dividing `DOUBLE`s, a statistic over
+  `FLOAT`s whose last digits follow the layout left out, four refusals both
+  engines raise for one reason (a nested aggregate, an ambiguous name, a
+  window function where none may be, a `RANGE` offset with no `ORDER BY`), and
+  a script written wherever a query is kept; every earlier script regenerates
+  unchanged.
+- **PostgreSQL's `aggregates` (3b18f44).** 32 of aggregates.sql's 556
+  statements, with `data/agg.data`: the aggregates the engine has over onek,
+  tenk1 and aggtest, the statistics compared as `T` (the file sets
+  `extra_float_digits` to 0), and a nested aggregate both refuse. 524 left
+  out by need (FILTER, WITHIN GROUP, an aggregate's ORDER BY, VALUES in FROM,
+  table functions, EXPLAIN, the planner's settings and tests, ...); `sum` of a
+  float4 held (P1).
+- **PostgreSQL's `union` (6a61df0).** 20 of union.sql's 198 statements:
+  UNION and UNION ALL of constants, of an integer beside a number with a
+  point, nested and over FLOAT8_TBL and INT4_TBL. 178 left out by need,
+  INTERSECT and EXCEPT (35) among them.
+- **PostgreSQL's `strings` again (1e42a09).** Every statement the first port
+  left out run through the engine again: four answer, all as Postgres does,
+  and are ported (68 of 507 now); the rest need what its header counts.
+- `numeric_big` (0.72 MB for 30 SELECTs) and SQLStorm stay out, for the
+  reasons above. The plan adds about 1.7 MB in all.
+
+**The slt targets under `serial` (the coordinator's limit, half of 300 s).**
+Run alone with the new scripts (the three slt targets, eight JVMs at once, a
+load of 26 to 28), `slt_test`'s slowest shard took 244 s and
+`slt_spark_postgresql_test`'s 239 s: the parquet mode wrote each table in row
+groups of 1 KB and read each as a partition, so tenk1 was read in about a
+thousand partitions by every query (13 queries over tenk1: 11.2 s in that
+mode alone at a low load, 0.4 to 1.5 s in every other), and
+`postgres/aggregates.test` took 140 s, Spark's `aggregates_part2.test` 191 s
+and `tpch.test` 157 s. 9838e58 caps a large table at about eight row groups a
+file (the 13 queries 0.8 s); after it, under `serial` at a load of 23 to 37:
+`slt_test` 118 s at the slowest of its twelve shards (943 s summed, 1,438
+before), `slt_spark_postgresql_test` 21 s (85 s summed, then given two
+shards), `slt_duckdb_test` 66 s. In the whole suite under `serial` (below,
+a load of 42 to 51) `slt_test` took 100 s, the Spark PostgreSQL target 29 s
+in its two shards and `slt_duckdb_test` 55 s, each under half its 300.
+Before the resumed work `slt_test` took 155 s under `serial` at a load of 47
+to 67 (71b6936).
+
+**Runs after the resumed commits** (`tools/checks/checks`, in the ledger;
+load a five-minute average, the machine shared with other sessions' builds):
+
+| check | result | time | nearest its timeout | `slt_test`, the Spark PostgreSQL target, `slt_duckdb_test` | load |
+|---|---|---|---|---|---|
+| default | green, 140 targets | 648 s | `frontend_fuzz_test` 175 s, 58% | 122, 32, 72 s | 35-83 |
+| `batch1` | green | 765 s | `slt_test` 224 s, 75% (`tpch.test` 166 s of it) | 224, 56, 75 s | 54-60 |
+| `batch2` | green | 630 s | `mode_differential_fuzz_test` 172 s, 57% | 141, 35, 76 s | 54-96 |
+| `sharded` | green | 526 s | `mode_differential_fuzz_test` 138 s, 46% | 108, 33, 58 s | 51-66 |
+| `serial` | green | 521 s | `mode_differential_fuzz_test` 137 s, 46% | 100, 29, 55 s | 42-51 |
+| `zone` | green | 515 s | `mode_differential_fuzz_test` 137 s, 46% | 99, 29, 58 s | 30-41 |
+| `hashzero` | green | 677 s | `spill_stress_test` 539 of 900 s, 60% | 103, 33, 46 s | 40-72 |
+| `verify` | red: `cli_test` | 621 s | `frontend_fuzz_test` 171 s, 57% | 134, 33, 73 s | 68-100 |
+| `verify` again | green | 558 s | `frontend_fuzz_test` 120 s, 40% | 106, 27, 50 s | 43-55 |
+| `leaks` | green | 662 s | `frontend_fuzz_test` 150 s, 50% | 133, 40, 76 s | 55-69 |
+| `chaos` | green | 653 s | `slt_test` 180 s, 60% | 180, 28, 70 s | 28-44 |
+| `metamorphic` | green | 598 s | `frontend_fuzz_test` 158 s, 53% | 99, 34, 68 s | 37-48 |
+| `scramble` | green | 598 s | `frontend_fuzz_test` 162 s, 54% | 114, 33, 67 s | 75-89 |
+| `metamorphic` at seed 3411152 | green | 514 s | `mode_differential_fuzz_test` 138 s, 46% | 110, 28, 55 s | 59-64 |
+| examples | green: jaffle-shop 15 of 15 tasks Succeeded, polymarket exit 0 | 29 s | polymarket 26 s | | 51 |
+
+All at 1e42a09, the last code commit. `verify`'s red was
+`QuerySessionTest.cancellingStopsTheEnginesScansAtTheirNextBatch`, which
+cancels at the fifth batch an endless three-partition table serves and allows
+three more: it saw 13, once, at a load of 68 to 100 (124 at its peak) from
+another project's builds. Nothing the resumed work changed is on its path (no `src/main` file,
+no `cli` test); ten runs of `cli_test` under `verify` at a load of 24 and the
+whole configuration again at 43 to 55 were green. Held for the user as a
+timing finding (docs/gotchas.md): under a heavy load a scan can serve more
+than one batch after the stop. No campaign ran: the resumed work changed
+nothing under `src/main`.
+
+**Held for the user, 23 more** (56 in all, docs/gotchas.md): Spark's
+`postgreSQL/` S8 to S13 (22: an ESCAPE of `%` or `_` used inside the pattern,
+which Spark refuses, 8; a UNION of a number with a point and an integer, typed
+`DECIMAL(2,1)` here and `DECIMAL(11,1)` in Spark, 5; the ranking functions
+`BIGINT` here and `INT` in Spark, 4; `AVG` of a `DECIMAL(38,10)` typed
+`DECIMAL(38,10)` here and `DECIMAL(38,14)` in Spark, 1; a column outside GROUP
+BY refused for two reasons, 3; a division by zero in a WHERE, Spark's error
+and the engine's NULL, 1), and PostgreSQL's P1 (`sum` of a float4 a `DOUBLE`
+here, a real in Postgres); and, from the runs, the cancellation test that saw
+a scan serve more than one batch after the stop once under a heavy load
+(above).
+
 Claude's own calls, not asked: DuckDB's float comparison is its runner's 1%,
 since its answers hold no more; an integer compares exactly, where DuckDB
 rounds the written value; a held DuckDB error and a looped record are held
@@ -426,7 +533,14 @@ unrun; a converter record a mode answers otherwise is held, not written;
 `rounding-keeps-type`'s rule text; the agreed corpus's two pipeline rules;
 a lowercase LIKE of DuckDB's and Calcite's written upper-case for the parser,
 where plans/testing/10 held Spark's three such records out; `slt_test` in
-twelve shards.
+twelve shards. Resumed: the parquet mode's row groups capped at about eight
+a file; Spark's `postgreSQL/` in a target of its own; the converter's
+statements left out with their tables, division checked by dividing
+`DOUBLE`s, a statistic's last digits left out, and four refusals counted as
+one reason in both engines; a Postgres port's statistic compared as `T` under
+`extra_float_digits = 0`, as float8.test's are; a construct the engine refuses
+left out of a Postgres port rather than skipped, as select.test leaves its
+subqueries out.
 
 ## Launch prompt
 
