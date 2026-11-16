@@ -11,15 +11,17 @@
 # past the ends of the string and past INT, a negative length an error in
 # both engines; LIKE and NOT LIKE pairs over % and _, with an ESCAPE character
 # that is unused, used, and itself % or _; ILIKE and NOT ILIKE pairs; % and _
-# combined; and LIKE over an empty table. 64 of the file's 507 statements are
-# here, each record naming the line of strings.sql it comes from, and the
+# combined; LIKE over an empty table; and, outside those sections, three
+# concatenations of untyped, text and varchar literals and length() of a
+# literal (plans/testing/34). 68 of the file's 507 statements are here, each
+# record naming the line of strings.sql it comes from, and the
 # engine's answer is Postgres's in each. A statement is as Postgres wrote it
 # but where a rewrite cannot change what it means, which its record says:
 # SUBSTRING(x FROM s FOR n) as SUBSTRING(x, s, n), one function in both
 # engines, as the engine's refusal of the keyword form advises, and text as
 # STRING.
 #
-# Left out (443 statements), by what they need:
+# Left out (439 statements), by what they need:
 #  146  the regular-expression forms: SIMILAR TO, SUBSTRING with SIMILAR or
 #       FROM a pattern, regexp_*() and the ~ operators
 #  109  bytea values, the functions over them and bytea_output
@@ -33,9 +35,8 @@
 #   35  TOAST-ed values and their storage settings
 #   14  the char(n), varchar and name types: casts between the text types,
 #       and LIKE and ILIKE over a name
-#    5  outside the sections ported: length() and four concatenations of
-#       text, char(20) and untyped literals
 #    2  psql's \pset, which changes how NULL prints
+#    1  a concatenation of a char(20) literal, of the char(n) type
 
 # strings.sql:140: E021-06 substring expression, SUBSTRING(x FROM s FOR n)
 # written SUBSTRING(x, s, n), the same function in both engines, as the
@@ -420,3 +421,28 @@ CREATE TABLE texttest (a STRING PRIMARY KEY, b int)
 query STRING,INT rowsort
 SELECT * FROM texttest WHERE a LIKE '%1%'
 ----
+
+# strings.sql:546: E021-07 character concatenation, of literals Postgres
+# leaves untyped.
+query STRING rowsort
+SELECT 'unknown' || ' and unknown' AS "Concat unknown types"
+----
+unknown and unknown
+
+# strings.sql:548: a typed text literal, TEXT 'text', a STRING here.
+query STRING rowsort
+SELECT text 'text' || ' and unknown' AS "Concat text to unknown type"
+----
+text and unknown
+
+# strings.sql:554: a varchar literal, a STRING here.
+query STRING rowsort
+SELECT text 'text' || varchar ' and varchar' AS "Concat text to varchar"
+----
+text and varchar
+
+# strings.sql:658: length() of a literal.
+query INT rowsort
+SELECT length('abcdef') AS "length_6"
+----
+6

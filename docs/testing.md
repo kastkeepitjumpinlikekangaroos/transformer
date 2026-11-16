@@ -921,9 +921,10 @@ identity function), `select.test` (48 of select.sql's 87, over onek, loaded by
 `COPY` from Postgres's `postgres/data/onek.data`: ORDER BY in each direction,
 VALUES joined in and as a query, and where a NULL sorts, nine records skipped
 as `nulls-sort-low`), `float4.test` (63 of float4.sql's 100: the FLOAT at its
-edges, as `float8.test` holds the DOUBLE), `strings.test` (64 of strings.sql's
+edges, as `float8.test` holds the DOUBLE), `strings.test` (68 of strings.sql's
 507: its SUBSTRING, LIKE and ILIKE sections, an ESCAPE that is itself `%` or
-`_` included) and `date.test` (126 of date.sql's 271: ISO dates compared, and
+`_` included, and since plans/testing/34 three concatenations of untyped,
+text and varchar literals and `length()`) and `date.test` (126 of date.sql's 271: ISO dates compared, and
 the text Postgres reads as a date under each DateStyle, 84 records skipped as
 `date-text-iso`); and from [plans/testing/34](../plans/testing/34-more-outside-corpora.md),
 `limit.test` (10 of limit.sql's 85: LIMIT and OFFSET over onek, each past the
