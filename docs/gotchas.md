@@ -4570,6 +4570,19 @@ none is settled by changing the engine (decision 4):
   `cast('1945-02-24 12:42:25.34' as TIMESTAMP)` keeps `.34` here, where
   Calcite's TIMESTAMP is TIMESTAMP(0).
 
+## What PostgreSQL's aggregates.sql held out (2026-11-15, held for the user)
+
+[plans/testing/34](../plans/testing/34-more-outside-corpora.md) (W3, resumed)
+ported the aggregates the engine has from PostgreSQL's `aggregates.sql`
+(`postgres/aggregates.test`). One record answers otherwise, with no rule of
+the ledger saying why, and is held out of the script:
+
+- **P1. SUM of a FLOAT** (1, aggregates.sql:42): `SELECT sum(b) FROM aggtest`
+  over a `FLOAT` (float4) column is the `DOUBLE` 431.77260909229517 here, where
+  Postgres keeps a real and prints 431.773 (six digits, under
+  `extra_float_digits = 0`); Spark's `sum` of a float is a double as the
+  engine's is.
+
 ## Keys the vim engine answers otherwise than Neovim
 
 The SQL editor's vim engine takes Neovim, with its defaults and
