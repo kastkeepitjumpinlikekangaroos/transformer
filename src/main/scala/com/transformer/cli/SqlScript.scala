@@ -123,12 +123,12 @@ object SqlScript {
   }
 
   private def createView(text: String, lex: Lexer): Statement = {
-    def fail(found: Token, expected: String): Nothing = throw new IllegalArgumentException(
+    def fail(found: Token, expected: String) = new IllegalArgumentException(
       s"Expected $expected in CREATE VIEW, found ${describe(found)}; write $CreateViewSyntax")
     var t = lex.next()
     val orReplace = t match {
       case w: Word if w.is("OR") =>
-        lex.next() match { case r: Word if r.is("REPLACE") => (); case other => fail(other, "REPLACE after OR") }
+        lex.next() match { case r: Word if r.is("REPLACE") => (); case other => throw fail(other, "REPLACE after OR") }
         t = lex.next()
         true
       case _ => false
@@ -140,54 +140,54 @@ object SqlScript {
       case w: Word => throw new IllegalArgumentException(
         s"CREATE ${w.text.toUpperCase(Locale.ROOT)} is not supported; $CreateViewSyntax names a query, and a table is " +
           "a file named with --table or .table")
-      case other => fail(other, "VIEW")
+      case other => throw fail(other, "VIEW")
     }
-    val name = lex.next() match { case n: NameToken => n.name; case other => fail(other, "the view's name") }
+    val name = lex.next() match { case n: NameToken => n.name; case other => throw fail(other, "the view's name") }
     var columns = Vector.empty[String]
     t = lex.next()
     if (t.isSym('(')) {
       var more = true
       while (more) {
-        columns :+= (lex.next() match { case n: NameToken => n.name; case other => fail(other, "a column name") })
+        columns :+= (lex.next() match { case n: NameToken => n.name; case other => throw fail(other, "a column name") })
         lex.next() match {
           case s if s.isSym(',') => ()
           case s if s.isSym(')') => more = false
-          case other => fail(other, "',' or ')' in the column list")
+          case other => throw fail(other, "',' or ')' in the column list")
         }
       }
       t = lex.next()
     }
-    t match { case w: Word if w.is("AS") => (); case other => fail(other, "AS") }
+    t match { case w: Word if w.is("AS") => (); case other => throw fail(other, "AS") }
     val query = text.substring(t.end).trim
     if (query.isEmpty) throw new IllegalArgumentException(s"CREATE VIEW $name needs a query after AS")
     Statement.CreateView(name, columns, orReplace, query)
   }
 
   private def dropView(lex: Lexer): Statement = {
-    def fail(found: Token, expected: String): Nothing = throw new IllegalArgumentException(
+    def fail(found: Token, expected: String) = new IllegalArgumentException(
       s"Expected $expected in DROP VIEW, found ${describe(found)}; write $DropViewSyntax")
     lex.next() match {
       case w: Word if w.is("VIEW") => ()
       case w: Word => throw new IllegalArgumentException(
         s"DROP ${w.text.toUpperCase(Locale.ROOT)} is not supported; $DropViewSyntax drops a view, and a table " +
           "named with --table or .table stays for the session")
-      case other => fail(other, "VIEW")
+      case other => throw fail(other, "VIEW")
     }
     var t = lex.next()
     val ifExists = t match {
       case w: Word if w.is("IF") =>
-        lex.next() match { case e: Word if e.is("EXISTS") => (); case other => fail(other, "EXISTS after IF") }
+        lex.next() match { case e: Word if e.is("EXISTS") => (); case other => throw fail(other, "EXISTS after IF") }
         t = lex.next()
         true
       case _ => false
     }
-    val name = t match { case n: NameToken => n.name; case other => fail(other, "the view's name") }
-    lex.next() match { case _: End => (); case other => fail(other, "the end of the statement") }
+    val name = t match { case n: NameToken => n.name; case other => throw fail(other, "the view's name") }
+    lex.next() match { case _: End => (); case other => throw fail(other, "the end of the statement") }
     Statement.DropView(name, ifExists)
   }
 
   private def copy(text: String, lex: Lexer): Statement = {
-    def fail(found: Token, expected: String): Nothing = throw new IllegalArgumentException(
+    def fail(found: Token, expected: String) = new IllegalArgumentException(
       s"Expected $expected in COPY, found ${describe(found)}; write $CopySyntax")
     val source: Either[String, String] = lex.next() match {
       case open if open.isSym('(') =>
@@ -197,21 +197,21 @@ object SqlScript {
           t = lex.next()
           if (t.isSym('(')) depth += 1
           else if (t.isSym(')')) depth -= 1
-          else if (t.isInstanceOf[End]) fail(t, "the ')' that closes the query")
+          else if (t.isInstanceOf[End]) throw fail(t, "the ')' that closes the query")
         }
         val query = text.substring(open.end, t.start).trim
-        if (query.isEmpty) fail(t, "a query inside the parentheses")
+        if (query.isEmpty) throw fail(t, "a query inside the parentheses")
         Right(query)
       case n: NameToken => Left(n.name)
-      case other => fail(other, "a query in parentheses or a table's name after COPY")
+      case other => throw fail(other, "a query in parentheses or a table's name after COPY")
     }
     lex.next() match {
       case w: Word if w.is("TO") => ()
       case w: Word if w.is("FROM") => throw new IllegalArgumentException(
         "COPY ... FROM is not supported; name a file to read with --table or .table")
-      case other => fail(other, "TO")
+      case other => throw fail(other, "TO")
     }
-    val path = lex.next() match { case s: Str => s.value; case other => fail(other, "the file's path in quotes") }
+    val path = lex.next() match { case s: Str => s.value; case other => throw fail(other, "the file's path in quotes") }
     if (path.isEmpty) throw new IllegalArgumentException("COPY TO needs a file's path, not ''")
     var t = lex.next()
     t match { case w: Word if w.is("WITH") => t = lex.next(); case _ => () }
@@ -219,23 +219,23 @@ object SqlScript {
     if (t.isSym('(')) {
       var more = true
       while (more) {
-        val key = lex.next() match { case w: Word => w.text; case other => fail(other, "an option's name") }
+        val key = lex.next() match { case w: Word => w.text; case other => throw fail(other, "an option's name") }
         val value = lex.next() match {
           case s: Str => s.value
           case w: Word => w.text
           case n: Num => n.text
-          case other => fail(other, s"a value for $key")
+          case other => throw fail(other, s"a value for $key")
         }
         options :+= (key -> value)
         lex.next() match {
           case s if s.isSym(',') => ()
           case s if s.isSym(')') => more = false
-          case other => fail(other, "',' or ')' in the options")
+          case other => throw fail(other, "',' or ')' in the options")
         }
       }
       t = lex.next()
     }
-    t match { case _: End => (); case other => fail(other, "the end of the statement") }
+    t match { case _: End => (); case other => throw fail(other, "the end of the statement") }
     Statement.Copy(source, path, options)
   }
 

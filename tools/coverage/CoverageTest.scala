@@ -72,6 +72,11 @@ class CoverageTest {
     assertEquals(1, sign.missedOwn)
   }
 
+  /** A method that returns `Nothing` hides the line that calls it from
+    * JaCoCo (no probe after the call runs), so the analysis names it. */
+  @Test def aMethodThatNeverReturnsIsNamed(): Unit =
+    assertEquals(Vector("refuse" -> lineOf("def refuse")), Analysis.analyze(Vector(a, b), classes).head.neverReturn)
+
   @Test def anItemIsARunOfLinesNeverRunOrWithASideNeverTaken(): Unit = {
     val c = coverage()
     def item(first: String): Item = c.items.find(_.first == lineOf(first)).getOrElse(
@@ -93,7 +98,8 @@ class CoverageTest {
     // tests are raw branches, no item of their own.
     assertEquals(Vector(Kind.NeverRun), item("case _ => \"other\"").lines.map(_.kind))
     assertFalse(c.items.exists(_.text.startsWith("case _: Int")))
-    assertEquals(c.items.map(i => i.where + " " + i.lines.map(_.kind.describe)).mkString("; "), 6, c.items.size)
+    assertEquals(Vector(Kind.NeverRun), item("def refuse").lines.map(_.kind))
+    assertEquals(c.items.map(i => i.where + " " + i.lines.map(_.kind.describe)).mkString("; "), 7, c.items.size)
   }
 
   @Test def theFiguresCountLinesBranchesAndTiers(): Unit = {
@@ -108,8 +114,8 @@ class CoverageTest {
     // a ran kind(1) and sum(3), b kind("x"): each ran lines the other did not.
     assertEquals(Vector(f.run - f.byTier(1), f.run - f.byTier(0)), f.only)
     assertTrue(f.only.forall(_ > 0))
-    assertEquals(6, f.items)
-    assertEquals("no item has a disposition", 6, f.undisposed)
+    assertEquals(7, f.items)
+    assertEquals("no item has a disposition", 7, f.undisposed)
   }
 
   @Test def aDispositionCoversTheItemsWhoseFirstLineHasItsTextAndGoesStale(): Unit = {
@@ -118,7 +124,7 @@ class CoverageTest {
     val gone = Unreached(file, "if (s < -1)", "no such line")
     val c = coverage(Vector(guard, gone))
     assertEquals(Some(guard), c.items.find(_.text == "if (s < 0)").flatMap(c.disposition))
-    assertEquals(5, c.undisposed.size)
+    assertEquals(6, c.undisposed.size)
     assertEquals(Vector(gone), c.stale)
     assertEquals(Vector(gone), Unreached.absent(Vector(guard, gone), f => if (f == file) Some(source) else None))
   }
@@ -126,7 +132,9 @@ class CoverageTest {
   @Test def theReportNamesEveryItemAndTheLedgerEveryPackage(): Unit = {
     val c = coverage(Vector(Unreached("fixture/Fixture.scala", "if (s < 0)", "a sum of naturals is never negative")))
     val md = Report.markdown(c, "Coverage of the fixture")
-    assertTrue(md.contains("## The engine's items with no disposition (5)"))
+    assertTrue(md.contains("## The engine's items with no disposition (6)"))
+    assertTrue(md.contains("## The engine's methods that never return (1)"))
+    assertTrue(md.contains(s"- `fixture/Fixture.scala:${lineOf("def refuse")}` `refuse`"))
     assertTrue(md.contains("Unreached: a sum of naturals is never negative"))
     assertTrue(md.contains(s"${lineOf("throw new")}  " + "      throw new IllegalStateException(\"negative\")    [never run]"))
     assertTrue(md.contains("| engine | ") && md.contains("| fixture | ") && md.contains("| fixture/Fixture.scala | "))
@@ -135,7 +143,7 @@ class CoverageTest {
       c.ledgerFigures)
     val tsv = Report.tsv(c).split("\n")
     assertEquals("file\tfirst\tlast\tnever_run\tsides_never_taken\tdisposition\ttext", tsv.head)
-    assertEquals(7, tsv.length)
+    assertEquals(8, tsv.length)
   }
 
   @Test def aConfigurationsOptionsAreItsLineOfBazelrc(): Unit = {

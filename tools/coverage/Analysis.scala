@@ -19,10 +19,12 @@ import scala.jdk.CollectionConverters._
   * jumps someone wrote ([[org.jacoco.core.internal.analysis.OwnBranches]]). */
 final case class Line(number: Int, run: Boolean, branches: Int, missedBranches: Int, missedOwn: Int)
 
-/** One source file's lines with code, in order, and the first line of each
-  * method compiled from it (not a lambda's). `path` is the file under the
-  * source root, `com/transformer/sql/exec/SortExec.scala`. */
-final case class SourceFile(path: String, lines: Vector[Line], methodStarts: Set[Int] = Set.empty) {
+/** One source file's lines with code, in order, the first line of each
+  * method compiled from it (not a lambda's), and the methods that never
+  * return (they return `Nothing`), each its name and first line. `path` is
+  * the file under the source root, `com/transformer/sql/exec/SortExec.scala`. */
+final case class SourceFile(path: String, lines: Vector[Line], methodStarts: Set[Int] = Set.empty,
+    neverReturn: Vector[(String, Int)] = Vector.empty) {
   lazy val byNumber: Map[Int, Line] = lines.map(l => l.number -> l).toMap
 }
 
@@ -75,11 +77,16 @@ object Analysis {
         }
       }
     }
-    val starts: Map[String, Set[Int]] = builder.getClasses.asScala.toVector.filter(_.getSourceFileName != null)
-      .groupBy(c => pathOf(c.getPackageName, c.getSourceFileName)).map { case (path, cs) =>
-        path -> cs.flatMap(_.getMethods.asScala).filterNot(m => m.getName.startsWith("$anonfun$") ||
-          m.getName.startsWith("lambda$")).map(_.getFirstLine).filter(_ > 0).toSet
-      }
+    val byPath = builder.getClasses.asScala.toVector.filter(_.getSourceFileName != null)
+      .groupBy(c => pathOf(c.getPackageName, c.getSourceFileName))
+    val starts: Map[String, Set[Int]] = byPath.map { case (path, cs) =>
+      path -> cs.flatMap(_.getMethods.asScala).filterNot(m => m.getName.startsWith("$anonfun$") ||
+        m.getName.startsWith("lambda$")).map(_.getFirstLine).filter(_ > 0).toSet
+    }
+    val nothing: Map[String, Vector[(String, Int)]] = byPath.map { case (path, cs) =>
+      path -> cs.flatMap(_.getMethods.asScala).filter(m => m.getDesc.endsWith(")Lscala/runtime/Nothing$;") &&
+        m.getFirstLine > 0).map(m => (m.getName, m.getFirstLine)).sortBy(_._2)
+    }
     builder.getSourceFiles.asScala.toVector.map { sf =>
       val path = pathOf(sf.getPackageName, sf.getName)
       val lines = (sf.getFirstLine to sf.getLastLine).iterator.flatMap { n =>
@@ -88,7 +95,7 @@ object Analysis {
         else Some(Line(n, l.getInstructionCounter.getCoveredCount > 0, l.getBranchCounter.getTotalCount,
           l.getBranchCounter.getMissedCount, own.getOrElse((path, n), 0)))
       }.toVector
-      SourceFile(path, lines, starts.getOrElse(path, Set.empty))
+      SourceFile(path, lines, starts.getOrElse(path, Set.empty), nothing.getOrElse(path, Vector.empty))
     }.filter(_.lines.nonEmpty).sortBy(_.path)
   }
 

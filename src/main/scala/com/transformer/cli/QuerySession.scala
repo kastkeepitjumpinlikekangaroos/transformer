@@ -448,16 +448,17 @@ final class QuerySession {
     val parts = (0 until n).map { p =>
       val it = executed.claim(p)
       new Iterator[ColumnarBatch] {
-        private def failed(t: Throwable): Nothing = {
+        /** `t`, recorded and the statement stopped, for its caller to throw. */
+        private def failed(t: Throwable): Throwable = {
           val _ = failures.compareAndSet(p, null, t)
           stop.cancel()
-          throw t
+          t
         }
         def hasNext: Boolean = {
           if (stop.isCancelled) throw new QueryStoppedException
-          try it.hasNext catch { case t: Throwable => failed(t) }
+          try it.hasNext catch { case t: Throwable => throw failed(t) }
         }
-        def next(): ColumnarBatch = try it.next() catch { case t: Throwable => failed(t) }
+        def next(): ColumnarBatch = try it.next() catch { case t: Throwable => throw failed(t) }
       }
     }
     // The directories the write makes, the deepest first: the target and each
@@ -526,9 +527,9 @@ final class QuerySession {
   // ---------------------------------------------------------------------------
 
   private def dot(d: Statement.Dot, io: Io): Unit = {
-    def usage: Nothing = {
+    def usage: IllegalArgumentException = {
       val syntax = DotCommands.map(_._1).find(_.drop(1).takeWhile(_ != ' ') == d.command)
-      throw new IllegalArgumentException(s"Usage: ${syntax.getOrElse("." + d.command)}")
+      new IllegalArgumentException(s"Usage: ${syntax.getOrElse("." + d.command)}")
     }
     def listing(names: Seq[String], rows: Seq[Seq[String]]): Unit = {
       val (schema, batches) = ResultPrinter.strings(names, rows)
@@ -537,9 +538,9 @@ final class QuerySession {
       ResultPrinter.print(io.out, schema, batches, format, maxRows = 0, width)
     }
     d.command match {
-      case "help" => if (d.args.nonEmpty) usage else io.out.print(Help)
+      case "help" => if (d.args.nonEmpty) throw usage else io.out.print(Help)
       case "tables" =>
-        if (d.args.nonEmpty) usage
+        if (d.args.nonEmpty) throw usage
         listing(Seq("name", "kind", "source"), sources.values.toSeq.map {
           case FileTable(name, path) => Seq(name, "table", path)
           case JobTable(name, kind, path) => Seq(name, kind, path)
@@ -555,7 +556,7 @@ final class QuerySession {
             s"No table or view is named $name; .tables lists them"))
           listing(Seq("column_name", "column_type"),
             schemaOf(s).fields.map(f => Seq(f.name, DataType.sqlName(f.dataType))))
-        case _ => usage
+        case _ => throw usage
       }
       case "table" => d.args match {
         case name +: path +: settings =>
@@ -570,31 +571,31 @@ final class QuerySession {
           }
           val (formats, options) = pairs.partition(_._1 == "format")
           addTable(name, path, formats.headOption.map(_._2), options.toMap)
-        case _ => usage
+        case _ => throw usage
       }
       case "mode" => d.args match {
         case Seq() => io.out.println(format.name)
         case Seq(name) => format = OutputFormat.named(name).getOrElse(throw new IllegalArgumentException(
           s".mode takes ${OutputFormat.names}, not $name"))
-        case _ => usage
+        case _ => throw usage
       }
       case "maxrows" => d.args match {
         case Seq() => io.out.println(maxRows)
         case Seq(n) => maxRows = n.toIntOption.filter(_ >= 0).getOrElse(throw new IllegalArgumentException(
           s".maxrows takes a whole number, 0 for every row, not $n"))
-        case _ => usage
+        case _ => throw usage
       }
       case "timer" => d.args.map(_.toLowerCase(Locale.ROOT)) match {
         case Seq() => io.out.println(if (timer) "on" else "off")
         case Seq("on") => timer = true
         case Seq("off") => timer = false
-        case _ => usage
+        case _ => throw usage
       }
       case "spill" => d.args.map(_.toLowerCase(Locale.ROOT)) match {
         case Seq() => io.out.println(if (spill) "on" else "off")
         case Seq("on") => spill = true
         case Seq("off") => spill = false
-        case _ => usage
+        case _ => throw usage
       }
       case "read" => d.args match {
         case Seq(file) =>
@@ -606,9 +607,9 @@ final class QuerySession {
           reading += 1
           try if (!runScript(TextFile.read(path), io)) throw new ScriptFailed
           finally reading -= 1
-        case _ => usage
+        case _ => throw usage
       }
-      case "quit" | "exit" => if (d.args.nonEmpty) usage else _quit = true
+      case "quit" | "exit" => if (d.args.nonEmpty) throw usage else _quit = true
       case other => throw new IllegalArgumentException(s"Unknown command .$other; .help lists the commands")
     }
   }

@@ -148,7 +148,7 @@ object Json {
     parser.skipWs()
     val v = parser.parseValue(0)
     parser.skipWs()
-    if (!parser.atEnd) parser.error(s"text follows the value: ${parser.shown}")
+    if (!parser.atEnd) throw parser.error(s"text follows the value: ${parser.shown}")
     v
   }
 
@@ -250,7 +250,7 @@ private final class JsonParser(input: String) {
 
   def parseValue(depth: Int): JsonValue = {
     skipWs()
-    if (atEnd) error("the text ends where a value was expected")
+    if (atEnd) throw error("the text ends where a value was expected")
     input.charAt(pos) match {
       case '{' => parseObject(depth + 1)
       case '[' => parseArray(depth + 1)
@@ -259,12 +259,12 @@ private final class JsonParser(input: String) {
       case 'f' => literal("false"); JsonBool(false)
       case 'n' => literal("null"); JsonNull
       case c if c == '-' || (c >= '0' && c <= '9') => parseNumber()
-      case _ => error(s"expected a value (an object, an array, a string, a number, true, false or null), found $shown")
+      case _ => throw error(s"expected a value (an object, an array, a string, a number, true, false or null), found $shown")
     }
   }
 
   private def nest(depth: Int): Unit =
-    if (depth > Json.MaxDepth) error(s"the text nests arrays and objects deeper than ${Json.MaxDepth} levels")
+    if (depth > Json.MaxDepth) throw error(s"the text nests arrays and objects deeper than ${Json.MaxDepth} levels")
 
   private def parseObject(depth: Int): JsonObject = {
     nest(depth)
@@ -275,23 +275,23 @@ private final class JsonParser(input: String) {
     if (!atEnd && input.charAt(pos) == '}') { pos += 1; return JsonObject(fields.result()) }
     while (true) {
       skipWs()
-      if (atEnd || input.charAt(pos) != '"') error(s"expected an object's key, a string, found $shown")
+      if (atEnd || input.charAt(pos) != '"') throw error(s"expected an object's key, a string, found $shown")
       val keyAt = pos
       val key = parseString()
       // A key written twice in one object is a mistake whichever value was
       // meant, and the second used to replace the first unsaid
       // (plans/robustness/27).
-      if (!seen.add(key)) { pos = keyAt; error("the key \"" + Json.escape(key) + "\" is written twice in one object") }
+      if (!seen.add(key)) { pos = keyAt; throw error("the key \"" + Json.escape(key) + "\" is written twice in one object") }
       skipWs()
-      if (atEnd || input.charAt(pos) != ':') error(s"expected ':' after an object's key, found $shown")
+      if (atEnd || input.charAt(pos) != ':') throw error(s"expected ':' after an object's key, found $shown")
       pos += 1
       fields += key -> parseValue(depth)
       skipWs()
-      if (atEnd) error("the text ends inside an object")
+      if (atEnd) throw error("the text ends inside an object")
       input.charAt(pos) match {
         case ',' => pos += 1
         case '}' => pos += 1; return JsonObject(fields.result())
-        case _   => error(s"expected ',' or '}' after an object's value, found $shown")
+        case _   => throw error(s"expected ',' or '}' after an object's value, found $shown")
       }
     }
     throw new IllegalStateException("unreachable")
@@ -306,11 +306,11 @@ private final class JsonParser(input: String) {
     while (true) {
       values += parseValue(depth)
       skipWs()
-      if (atEnd) error("the text ends inside an array")
+      if (atEnd) throw error("the text ends inside an array")
       input.charAt(pos) match {
         case ',' => pos += 1
         case ']' => pos += 1; return JsonArray(values.result())
-        case _   => error(s"expected ',' or ']' after an array's value, found $shown")
+        case _   => throw error(s"expected ',' or ']' after an array's value, found $shown")
       }
     }
     throw new IllegalStateException("unreachable")
@@ -321,14 +321,14 @@ private final class JsonParser(input: String) {
     pos += 1 // '"'
     val sb = new java.lang.StringBuilder()
     while (true) {
-      if (atEnd) { pos = open; error("the string that opens here is never closed") }
+      if (atEnd) { pos = open; throw error("the string that opens here is never closed") }
       val c = input.charAt(pos)
       if (c == '"') { pos += 1; return sb.toString }
-      if (c < 0x20) error(s"a string holds the control character $shown, which JSON writes escaped")
+      if (c < 0x20) throw error(s"a string holds the control character $shown, which JSON writes escaped")
       pos += 1
       if (c != '\\') sb.append(c)
       else {
-        if (atEnd) { pos = open; error("the string that opens here is never closed") }
+        if (atEnd) { pos = open; throw error("the string that opens here is never closed") }
         val esc = input.charAt(pos)
         esc match {
           case '"'  => sb.append('"')
@@ -344,7 +344,7 @@ private final class JsonParser(input: String) {
             var k = 1
             while (k <= 4) {
               val h = if (pos + k < input.length) hexDigit(input.charAt(pos + k)) else -1
-              if (h < 0) { pos -= 1; error("a \\u escape is not followed by four hex digits") }
+              if (h < 0) { pos -= 1; throw error("a \\u escape is not followed by four hex digits") }
               code = code * 16 + h
               k += 1
             }
@@ -352,7 +352,7 @@ private final class JsonParser(input: String) {
             pos += 4
           case _ =>
             pos -= 1
-            error(s"a backslash in a string is followed by ${shownAt(pos + 1)}, which starts no escape JSON has")
+            throw error(s"a backslash in a string is followed by ${shownAt(pos + 1)}, which starts no escape JSON has")
         }
         pos += 1
       }
@@ -378,31 +378,32 @@ private final class JsonParser(input: String) {
   private def parseNumber(): JsonNumber = {
     val start = pos
     if (input.charAt(pos) == '-') pos += 1
-    if (atEnd || !isDigit(input.charAt(pos))) error(s"a number's minus sign is followed by $shown, not a digit")
+    if (atEnd || !isDigit(input.charAt(pos))) throw error(s"a number's minus sign is followed by $shown, not a digit")
     if (input.charAt(pos) == '0') {
       pos += 1
-      if (!atEnd && isDigit(input.charAt(pos))) error("a number's integer part starts with 0, and JSON writes no leading zero")
+      if (!atEnd && isDigit(input.charAt(pos))) throw error("a number's integer part starts with 0, and JSON writes no leading zero")
     } else { val _ = digits() }
     if (!atEnd && input.charAt(pos) == '.') {
       pos += 1
-      if (digits() == 0) error(s"a number's point is followed by $shown, not a digit")
+      if (digits() == 0) throw error(s"a number's point is followed by $shown, not a digit")
     }
     if (!atEnd && (input.charAt(pos) == 'e' || input.charAt(pos) == 'E')) {
       pos += 1
       if (!atEnd && (input.charAt(pos) == '+' || input.charAt(pos) == '-')) pos += 1
-      if (digits() == 0) error(s"a number's exponent is followed by $shown, not a digit")
+      if (digits() == 0) throw error(s"a number's exponent is followed by $shown, not a digit")
     }
     JsonNumber(input.substring(start, pos))
   }
 
   private def literal(text: String): Unit = {
-    if (!input.startsWith(text, pos)) error(s"expected a value (an object, an array, a string, a number, true, false or null), found $shown")
+    if (!input.startsWith(text, pos)) throw error(s"expected a value (an object, an array, a string, a number, true, false or null), found $shown")
     pos += text.length
   }
 
   def skipWs(): Unit =
     while (!atEnd && { val c = input.charAt(pos); c == ' ' || c == '\t' || c == '\n' || c == '\r' }) pos += 1
 
-  def error(msg: String): Nothing =
-    throw new IllegalArgumentException(s"JSON parse error at position $pos: $msg")
+  /** The refusal at the position reached, for its caller to throw. */
+  def error(msg: String): IllegalArgumentException =
+    new IllegalArgumentException(s"JSON parse error at position $pos: $msg")
 }

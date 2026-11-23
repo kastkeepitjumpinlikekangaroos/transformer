@@ -266,7 +266,7 @@ object ParallelDrain {
       val f = fills(reading)
       fills(reading) = null
       val got = try f.await() catch { case t: Throwable => failures.record(reading, t); null }
-      if (got == null || got.failed) fail()
+      if (got == null || got.failed) throw failure()
       batches = got.batches
       at = 0
       last = got.ended
@@ -296,12 +296,12 @@ object ParallelDrain {
       }
     }
 
-    private def check(): Unit = if (failures.any || stop.stopped()) fail()
+    private def check(): Unit = if (failures.any || stop.stopped()) throw failure()
 
-    /** Close, then throw what stopped the read. */
-    private def fail(): Nothing = {
+    /** Close, then what stopped the read, for its caller to throw. */
+    private def failure(): Throwable = {
       close()
-      throw failures.thrown.getOrElse(new QueryStoppedException)
+      failures.thrown.getOrElse(new QueryStoppedException)
     }
   }
 

@@ -138,6 +138,14 @@ object Report {
     val disposed = c.items.filter(i => Coverage.inEngine(i.file) && c.disposition(i).nonEmpty)
     b ++= s"## The engine's items in unreached.tsv (${disposed.size})\n\n"
     disposed.foreach(i => b ++= item(i, c.disposition(i)))
+    val never = c.total.flatMap(f => f.neverReturn.map { case (m, l) => (Items.short(f.path), m, l) })
+      .filter(n => Coverage.inEngine(n._1))
+    b ++= s"## The engine's methods that never return (${never.size})\n\n"
+    b ++= "A method that returns `Nothing` hides the line that calls it: JaCoCo counts a line run when a probe " +
+      "after it runs, and none after the call does. Such a helper returns its exception, and its caller throws " +
+      "it (docs/conventions.md).\n\n"
+    never.foreach { case (f, m, l) => b ++= s"- `$f:$l` `$m`\n" }
+    if (never.nonEmpty) b ++= "\n"
     val desktop = c.items.filterNot(i => Coverage.inEngine(i.file))
     b ++= s"## The desktop GUI's and the data viewer's items (${desktop.size}), which need no disposition\n\n"
     desktop.foreach(i => b ++= item(i, None))

@@ -616,13 +616,13 @@ private[parquet] object ColumnChunkReader {
   /** A data page's non-NULL values, read as its physical type: an `Int`
     * column's `ints`, a byte-array column's `binaries` or `objects`. */
   abstract class Values {
-    def ints(out: Array[Int], at: Int, n: Int): Unit = wrongType("INT32")
-    def longs(out: Array[Long], at: Int, n: Int): Unit = wrongType("INT64")
-    def floats(out: Array[Float], at: Int, n: Int): Unit = wrongType("FLOAT")
-    def doubles(out: Array[Double], at: Int, n: Int): Unit = wrongType("DOUBLE")
-    def booleans(out: Array[Boolean], at: Int, n: Int): Unit = wrongType("BOOLEAN")
+    def ints(out: Array[Int], at: Int, n: Int): Unit = throw wrongType("INT32")
+    def longs(out: Array[Long], at: Int, n: Int): Unit = throw wrongType("INT64")
+    def floats(out: Array[Float], at: Int, n: Int): Unit = throw wrongType("FLOAT")
+    def doubles(out: Array[Double], at: Int, n: Int): Unit = throw wrongType("DOUBLE")
+    def booleans(out: Array[Boolean], at: Int, n: Int): Unit = throw wrongType("BOOLEAN")
     /** The next `n` byte arrays as where they lie. */
-    def binaries(out: Slices, n: Int): Unit = wrongType("a byte array")
+    def binaries(out: Slices, n: Int): Unit = throw wrongType("a byte array")
     /** The next `n` byte arrays converted by `conv` into `out` from `at`. */
     def objects(out: Array[AnyRef], at: Int, n: Int, conv: Conversion): Unit = {
       val s = new Slices(n)
@@ -630,8 +630,8 @@ private[parquet] object ColumnChunkReader {
       var i = 0
       while (i < n) { out(at + i) = conv(s.arrays(i), s.offsets(i), s.lengths(i)); i += 1 }
     }
-    private def wrongType(what: String): Nothing =
-      throw new IllegalStateException(s"${getClass.getSimpleName} holds no $what values")
+    private def wrongType(what: String): IllegalStateException =
+      new IllegalStateException(s"${getClass.getSimpleName} holds no $what values")
   }
 
   /** PLAIN: fixed-width values little-endian one after another, BOOLEANs a

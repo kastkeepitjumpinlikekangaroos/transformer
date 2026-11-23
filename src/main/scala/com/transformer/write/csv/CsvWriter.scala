@@ -206,14 +206,14 @@ final class CsvRowWriter(out: Writer, schema: Schema, options: CsvWriteOptions, 
       if (c == options.delimiter || c == options.quote || c == '\n' || c == '\r') quoted = true
       else if (Character.isSurrogate(c)) {
         if (Character.isHighSurrogate(c) && i + 1 < n && Character.isLowSurrogate(s.charAt(i + 1))) i += 1
-        else unwritable(row, column, "half of a surrogate pair (U+%04X), which is no character".formatLocal(Locale.ROOT, c.toInt))
+        else throw unwritable(row, column, "half of a surrogate pair (U+%04X), which is no character".formatLocal(Locale.ROOT, c.toInt))
       }
       i += 1
     }
     if (checker.isDefined && !checker.get.canEncode(s)) {
       val enc = checker.get
       val bad = s.codePoints.toArray.find(cp => !enc.canEncode(new String(Character.toChars(cp)))).getOrElse(0)
-      unwritable(row, column,
+      throw unwritable(row, column,
         "'%s' (U+%04X), which %s cannot encode".formatLocal(Locale.ROOT, new String(Character.toChars(bad)), bad, options.charset.name))
     }
     if (!quoted) return s
@@ -234,9 +234,9 @@ final class CsvRowWriter(out: Writer, schema: Schema, options: CsvWriteOptions, 
     sb.toString
   }
 
-  private def unwritable(row: Long, column: Int, what: String): Nothing = {
+  private def unwritable(row: Long, column: Int, what: String): IllegalArgumentException = {
     val where = if (row == 0L) "the header" else s"row $row"
-    throw new IllegalArgumentException(
+    new IllegalArgumentException(
       s"Cannot write $destination: $where, column '${schema.fields(column).name}' holds $what")
   }
 }

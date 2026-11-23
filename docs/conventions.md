@@ -835,6 +835,23 @@ specific traps.
   in an output directory calls `Faults.at` first, per file, and joins
   `Faults.Points` (extending.md "Add a fault point"), so the fault matrices and
   the DAG fuzzer stop a run there.
+- **An engine line no test runs has a disposition.** Each item a coverage run
+  reports in the engine (testing.md, "Coverage": a run of a method's lines
+  never run, or with a hand-written conditional's side never taken) gets a
+  test, in the target of the code it covers; or a deletion; or a line in
+  `tools/coverage/unreached.tsv` with the reason no test can reach it (an
+  exhaustive match's fallthrough, a guard against a state another rule
+  forbids, a line only a halting JVM or a real terminal runs). A share of
+  lines gates nothing (plans/testing/33, decision 2 (a)); a round does not
+  close while the engine has an item with no disposition, which the
+  `coverage` check reports.
+- **A helper that makes an exception returns it; its caller throws.** A
+  method that throws and returns `Nothing` (`def error(msg): Nothing`) hides
+  the line that calls it from coverage: JaCoCo counts a line run when a probe
+  after it runs, and none after such a call does, so a refusal its test runs
+  reads as never run. Write `def error(msg): IllegalArgumentException` and
+  `throw error(...)`, as `IoDoor.failed` and `ParquetFooter.refusal` do; the
+  coverage report names any method that never returns.
 - **A surviving mutant gets a test or a ledger line.** A mutant a campaign
   runs (testing.md, "Mutation testing") that no test kills gets a test that
   kills it, in the target nearest the code (a unit test, or an slt record for

@@ -14,8 +14,8 @@ import com.transformer.core.{CatalogView, ColumnarBatch, Schema}
   * resolution never shifts a column index.
   */
 final class PendingCteView(val cteName: String, val schema: Schema) extends CatalogView {
-  private def unresolved: Nothing =
-    throw new IllegalStateException(s"Unresolved CTE '$cteName' reached execution")
-  def numPartitions: Int = unresolved
-  def readPartition(p: Int): Iterator[ColumnarBatch] = unresolved
+  private def unresolved: IllegalStateException =
+    new IllegalStateException(s"Unresolved CTE '$cteName' reached execution")
+  def numPartitions: Int = throw unresolved
+  def readPartition(p: Int): Iterator[ColumnarBatch] = throw unresolved
 }
