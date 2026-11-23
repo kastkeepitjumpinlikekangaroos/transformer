@@ -4593,6 +4593,45 @@ the ledger saying why, and is held out of the script:
   `extra_float_digits = 0`); Spark's `sum` of a float is a double as the
   engine's is.
 
+## What the unrun lines hid (2026-11-23)
+
+plans/testing/33's W2 gave every line of the engine no test ran, and every
+side of a hand-written condition none took, a test, a deletion or a line of
+`tools/coverage/unreached.tsv` (docs/testing.md, "Coverage"). It found no
+wrong answer; what it found was about the measure and about code no caller
+needed:
+
+- **A `try` in the middle of an expression is invisible to coverage.**
+  scalac lifts a `try` whose value is used inside a larger expression
+  (`cause = try ... catch ...`, `val (r, skip) = try ...`) into a synthetic
+  method, `liftedTreeN$M`, and JaCoCo leaves synthetic methods out: their
+  lines count as no code, neither run nor never run, in every figure. The
+  engine has 18 (DataJob's input load, the parquet partition iterator's
+  three, the CSV reader's and writer's, `IoDoor`'s among them). What the
+  report shows of such a line is a lambda on it, a `getOrElse`'s default,
+  which then reads as never run though the line ran.
+- **A pair taken apart from a pair the line builds** (`val (a, b) = if (c)
+  (x, y) else (y, x)`) keeps scalac's null test of the tuple, whose other side
+  throws `MatchError`; the coverage tool counts that jump as hand-written. Two
+  lines hold one (`TaskDag`'s nested outputs, the parquet iterator's open).
+- **A helper that never returns hides the lines that call it**: JaCoCo
+  counts a line run when a probe after it fires, and none after a call of a
+  method returning `Nothing` does. The ten such helpers return their
+  exception now and their callers throw it (docs/conventions.md); the report
+  names any that comes back.
+- **Default arguments no caller used** are methods of their own, never run:
+  eight went (`Scramble.vector`'s salt, `ParquetWriter.slicesInFlight`'s
+  slice groups, `TaskRunRecord.writeValidationSample`'s taken names, the
+  parquet partition iterator's label, `PageCodecs`' three ceilings and
+  `bindExprWithAggs`'s window resolver), with a `toString` nothing printed
+  (`Settings.Setting`'s and three of `FunctionCatalog`'s) and a clause of
+  `Analyzer.findColumn` that read `&& false`.
+- **Behaviour pinned where no test looked**: a job of inputs and no tables
+  runs no task and prints `Job SUCCEEDED ()` (held for the user: the
+  parentheses hold nothing); a DOUBLE cast to FLOAT below a FLOAT's range is
+  an underflow error a batch at a time as a value at a time; `NOT EXISTS` is
+  refused as `EXISTS` is, since JSqlParser reads it as NOT around an EXISTS.
+
 ## Keys the vim engine answers otherwise than Neovim
 
 The SQL editor's vim engine takes Neovim, with its defaults and

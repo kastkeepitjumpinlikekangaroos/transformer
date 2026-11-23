@@ -115,6 +115,8 @@ class JobOutputLayoutTest {
     val unrelated = parent.resolve("cache")
     Files.createDirectories(unrelated)
     Files.writeString(unrelated.resolve("anything.txt"), "noise")
+    // A file beside the runs is no run (plans/testing/33, W2).
+    Files.writeString(parent.resolve("notes.txt"), "noise")
     JobOutputLayout.detect(parent) match {
       case JobOutputLayout.MultiRun(runs) =>
         assertEquals(1, runs.size)
@@ -129,5 +131,15 @@ class JobOutputLayoutTest {
     Files.writeString(dir.resolve("job.json"), "{not valid json")
     // Malformed → can't parse → no usable single-run record → Empty.
     assertEquals(JobOutputLayout.Empty, JobOutputLayout.detect(dir))
+  }
+
+  /** A job record is written into a directory not there yet, and an empty
+    * list of performance records reads back empty. (plans/testing/33, W2) */
+  @Test def aJobRecordMakesItsDirectoryAndKeepsAnEmptyPerfManifest(): Unit = {
+    val t = Instant.parse("2026-01-01T00:00:00Z")
+    val file = root.resolve("not/yet/job.json")
+    JobRunRecord.write(file, JobRunRecord(JobRunRecord.SchemaVersion, succeeded = true, None, t, t, t, Nil, Nil,
+      perfManifest = Some(Nil)))
+    assertEquals(Some(Some(Nil)), JobRunRecord.read(file).map(_.perfManifest))
   }
 }

@@ -167,4 +167,21 @@ class PathGlobTest {
       }
     }
   }
+
+  /** A path that is the base itself lists it; an empty segment before a
+    * pattern is passed over; and on a file system whose separator is a
+    * backslash, a path joined to the base with one is under it, and a root
+    * written with forward slashes is that root. (plans/testing/33, W2) */
+  @Test def aPathIsUnderTheBaseOrItsRootWhicheverSeparatorItIsWrittenWith(): Unit = {
+    val dir = Files.createTempDirectory("glob-edges-")
+    val a = file(dir.resolve("sub/a.csv"))
+    assertEquals(Seq(a), PathGlob.expand(Some(dir.resolve("sub")), dir.resolve("sub").toString))
+    assertEquals(Seq(a), PathGlob.expand(Some(dir), "sub//*.csv"))
+    val windows = com.google.common.jimfs.Jimfs.newFileSystem(com.google.common.jimfs.Configuration.windows())
+    val work = Files.createDirectories(windows.getPath("C:\\work"))
+    val x = file(work.resolve("x.csv"))
+    val y = file(windows.getPath("C:\\other\\y.csv"))
+    assertEquals(Seq(x), PathGlob.expand(Some(work), "C:\\work\\x.csv"))
+    assertEquals(Seq(y), PathGlob.expand(Some(work), "C:/other/y.csv"))
+  }
 }

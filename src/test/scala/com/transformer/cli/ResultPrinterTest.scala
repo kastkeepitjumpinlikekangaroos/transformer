@@ -338,4 +338,18 @@ class ResultPrinterTest {
     assertEquals(None, OutputFormat.named("xml"))
     assertEquals("table, line, csv, tsv, json, jsonl or markdown", OutputFormat.names)
   }
+
+  /** An empty batch keeps no rows, and a partition that read none counts
+    * none: the readers hand on no empty batch, so no query met either.
+    * (plans/testing/33, W2) */
+  @Test def anEmptyBatchKeepsAndCountsNothing(): Unit = {
+    val schema = Schema(Vector(Field("a", DataType.IntType)))
+    val keeping = new TableSlices.Keeping(2, 2)
+    keeping.add(new ColumnarBatch(schema, 1))
+    val kept = keeping.slice()
+    assertEquals((0L, 0L), (kept.count, kept.rows))
+    val counts = new TableSlices.Counts(2)
+    counts.add(0, 0L)
+    assertEquals(3, counts.firstReaching(1L))
+  }
 }

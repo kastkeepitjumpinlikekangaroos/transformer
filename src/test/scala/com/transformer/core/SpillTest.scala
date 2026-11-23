@@ -166,4 +166,22 @@ class SpillTest {
     assertEquals(GiB, at(4 * GiB, 1))
     assertEquals("a threshold given wins", 7L, Spill.effectiveThresholdBytes(none.copy(spillThresholdBytes = Some(7L)), 16))
   }
+
+  /** The stale sweep looks at nothing when there is no base, and passes over
+    * the current JVM's directory and a file in the base; an operator tag of
+    * no letter or digit is named `op`. (plans/testing/33, W2) */
+  @Test def theSweepPassesOverWhatIsNoStaleDirectory(): Unit = {
+    Spill.cleanupStaleRoots(null, "jvm-1-current")
+    Spill.cleanupStaleRoots(tmpRoot.resolve("absent"), "jvm-1-current")
+    val base = Files.createDirectories(tmpRoot.resolve("transformer-spill-current"))
+    val exited = new ProcessBuilder("true").start()
+    exited.waitFor()
+    val current = Files.createDirectories(base.resolve(s"jvm-${exited.pid()}-current"))
+    val loose = Files.write(base.resolve(s"jvm-${exited.pid()}-loose"), Array[Byte](1))
+    Spill.cleanupStaleRoots(base, current.getFileName.toString)
+    assertTrue(Files.isDirectory(current))
+    assertTrue(Files.exists(loose))
+    val op = Spill.openOperatorDir("")
+    try assertTrue(op.dir.getFileName.toString, op.dir.getFileName.toString.startsWith("op-")) finally op.close()
+  }
 }

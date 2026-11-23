@@ -40,5 +40,6 @@ class ChaosTest {
     assertTrue(Chaos.passed >= before + Chaos.Points.size)
     Chaos.Points.foreach(p => assertTrue(p, Chaos.passed(p) >= 1L))
     assertEquals(Seq.empty, Chaos.lastPointsOf(new Thread(() => ())))
+    assertEquals(Seq(Some(Chaos.Points.takeRight(Chaos.Kept))), Seq(Chaos.lastPoints.get("chaos-test-thread")))
   }
 }

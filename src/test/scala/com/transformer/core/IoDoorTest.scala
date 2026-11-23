@@ -176,4 +176,121 @@ class IoDoorTest {
     assertEquals(Faults.Arming(Faults.Io, 7, Faults.Action.Short), Faults.Arming.parse("io:7:short"))
     assertThrows(classOf[IllegalArgumentException], () => Faults.Arming(Faults.FirstBatch, 1, Faults.Action.Short))
   }
+
+  /** While the io fault is armed the door hands back its counting channel,
+    * which is the JDK's for every call the engine makes and every call it
+    * does not: a gathering write and a scattering read count as one operation
+    * each, and position, truncate, force, transfer, map and lock are the inner
+    * channel's own. A short read at the file's end leaves the buffer where it
+    * was. (plans/testing/33, W2: no test made these calls.) */
+  @Test def theCountingChannelIsTheJdksForEveryCall(): Unit = {
+    val f = dir.resolve("whole.bin")
+    Files.write(f, Array.tabulate[Byte](32)(_.toByte))
+    Faults.arm(Faults.Arming(Faults.Io, Int.MaxValue, Faults.Action.Throw))
+    try {
+      val c = IoDoor.openForUpdate(f)
+      try {
+        assertEquals("com.transformer.core.CountedChannel", c.getClass.getName)
+        assertEquals(c, c.position(28L))
+        assertEquals(4L, c.write(Array(ByteBuffer.wrap(Array[Byte](9, 9)), ByteBuffer.wrap(Array[Byte](8, 8))), 0, 2))
+        assertEquals(32L, c.size())
+        val parts = Array(ByteBuffer.allocate(2), ByteBuffer.allocate(2))
+        assertEquals(c, c.position(28L))
+        assertEquals(4L, c.read(parts, 0, 2))
+        assertEquals(Seq[Byte](9, 9, 8, 8), parts.toSeq.flatMap(_.array.toSeq))
+        assertEquals(c, c.truncate(16L))
+        assertEquals(16L, c.size())
+        c.force(true)
+        val copy = dir.resolve("copy.bin")
+        val out = java.nio.channels.FileChannel.open(copy, java.nio.file.StandardOpenOption.CREATE,
+          java.nio.file.StandardOpenOption.WRITE, java.nio.file.StandardOpenOption.READ)
+        try {
+          assertEquals(16L, c.transferTo(0L, 16L, out))
+          val _ = out.position(0L)
+          assertEquals(16L, c.transferFrom(out, 16L, 16L))
+        } finally out.close()
+        assertEquals(32L, c.size())
+        val mapped = c.map(java.nio.channels.FileChannel.MapMode.READ_ONLY, 0L, 4L)
+        assertEquals(3.toByte, mapped.get(3))
+        val lock = c.lock(0L, 4L, false)
+        try assertTrue(lock.isValid) finally lock.release()
+        val tried = c.tryLock(4L, 4L, false)
+        try assertTrue(tried.isValid) finally tried.release()
+      } finally c.close()
+      assertEquals(Seq[Byte](0, 1, 2, 3), Files.readAllBytes(f).take(4).toSeq)
+    } finally Faults.disarm()
+    Faults.arm(Faults.Arming(Faults.Io, 2, Faults.Action.Short))
+    try {
+      val c = IoDoor.openRead(f)
+      try {
+        val buf = ByteBuffer.allocate(8)
+        assertEquals(-1, c.read(buf, 100L))
+        assertEquals("a read at the end moves nothing", 0, buf.position)
+      } finally c.close()
+    } finally Faults.disarm()
+  }
+
+  /** `transformer.fault` read as `<point>:<n>:<action>`, and refused naming
+    * the setting and the part it cannot read: an action no fault has, a count
+    * that is no number, a value of other parts. (plans/testing/33, W2: no test
+    * wrote one wrong.) */
+  @Test def aFaultSettingItCannotReadIsRefusedNamingThePart(): Unit = {
+    def refused(text: String): String =
+      assertThrows(classOf[IllegalArgumentException], () => { val _ = Faults.Arming.parse(text) }).getMessage
+    assertTrue(refused("io:3:explode"), refused("io:3:explode").contains("no fault action is named 'explode'"))
+    assertTrue(refused("io:three:throw"), refused("io:three:throw").contains("'three' is no count"))
+    assertTrue(refused("io:3"), refused("io:3").contains("must be <point>:<n>:<action>, not 'io:3'"))
+    assertTrue(refused("nowhere:1:throw"), refused("nowhere:1:throw").contains("no fault point is named 'nowhere'"))
+  }
+
+  /** The hooks a test reads say nothing while no fault is armed, and the io
+    * kinds nothing while a point other than io is. (plans/testing/33, W2: a
+    * test read them only armed.) */
+  @Test def theFaultHooksSayNothingUnarmed(): Unit = {
+    Faults.disarm()
+    assertEquals((None, Map.empty, false, 0), (Faults.ioHit, Faults.ioKinds, Faults.fired, Faults.reached))
+    Faults.arm(Faults.Arming(Faults.Points.head, 1, Faults.Action.Throw))
+    try assertEquals(Map.empty, Faults.ioKinds) finally Faults.disarm()
+    // A named point armed for its second time does nothing the first.
+    Faults.arm(Faults.Arming(Faults.Points.head, 2, Faults.Action.Throw))
+    try {
+      Faults.at(Faults.Points.head)
+      assertFalse(Faults.fired)
+      assertThrows(classOf[java.io.IOException], () => Faults.at(Faults.Points.head))
+    } finally Faults.disarm()
+    // A named point armed to run out of heap throws as a full heap would.
+    Faults.arm(Faults.Arming(Faults.Points.head, 1, Faults.Action.Oom))
+    try assertThrows(classOf[OutOfMemoryError], () => Faults.at(Faults.Points.head)) finally Faults.disarm()
+  }
+
+  /** Only the whole byte-order mark, EF BB BF, is skipped: a text whose first
+    * character's bytes begin EF BF (U+FFFD) or EF BB 80 (U+FEC0), and one of
+    * two bytes, read as written. (plans/testing/33, W2: no test read one.) */
+  @Test def onlyAWholeByteOrderMarkIsSkipped(): Unit = {
+    def ch(c: Int): String = new String(Character.toChars(c))
+    for (text <- Seq(ch(0xFFFD) + "a", ch(0xFEC0) + "a", "ab")) {
+      val f = dir.resolve("text.txt")
+      Files.write(f, text.getBytes(StandardCharsets.UTF_8))
+      assertEquals(text, TextFile.read(f))
+    }
+  }
+
+  /** A failure's reason when the JDK's exception gives none of its own: a
+    * file system's exception with no reason says its message, one with no
+    * message its class; a message that starts with an abbreviation keeps its
+    * capital; and a throwable that is no I/O failure is handed back as it is.
+    * (plans/testing/33, W2: no test met these.) */
+  @Test def aReasonFallsBackToTheMessageThenTheClass(): Unit = {
+    val f = dir.resolve("f")
+    def why(e: java.io.IOException): String = IoDoor.failed(IoDoor.Op.Read, f, e).getMessage
+    assertEquals(s"cannot read $f: other.txt", why(new java.nio.file.FileSystemException("other.txt")))
+    assertEquals(s"cannot read $f: IOException", why(new java.io.IOException()))
+    assertEquals(s"cannot read $f: EOF before the header", why(new java.io.IOException("EOF before the header")))
+    assertEquals(s"cannot read $f: the disk is gone", why(new java.io.IOException("The disk is gone")))
+    assertEquals(s"cannot read $f: X", why(new java.io.IOException("X")))
+    assertEquals(s"cannot read $f: FileSystemException", why(new java.nio.file.FileSystemException(null, null, "")))
+    assertEquals(s"cannot read $f: IOException", why(new java.io.IOException("")))
+    val bug = new IllegalStateException("not an I/O failure")
+    assertSame(bug, IoDoor.failed(IoDoor.Op.Read, f, bug))
+  }
 }

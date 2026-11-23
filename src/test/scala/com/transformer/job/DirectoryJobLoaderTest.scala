@@ -656,4 +656,17 @@ class DirectoryJobLoaderTest {
       DirectoryJobLoader.load(jobDir, outputDir = Some(tmpDir("o-").toString)))
     assertTrue(ex.getMessage, ex.getMessage.toLowerCase.contains("json"))
   }
+
+  /** An output directory given ending in `/` joins a table's name and its
+    * partition with one slash, and an empty `partitionBy` writes the table's
+    * own directory. (plans/testing/33, W2) */
+  @Test def anOutputDirEndingInASlashJoinsOnceAndAnEmptyPartitionIsNone(): Unit = {
+    val jobDir = tmpDir("loader-slash-")
+    writeFile(jobDir.resolve("tables/a/main.sql"), "SELECT 1 AS k")
+    writeFile(jobDir.resolve("tables/a/output.json"), """{"partitionBy": "p"}""")
+    writeFile(jobDir.resolve("tables/b/main.sql"), "SELECT 1 AS k")
+    writeFile(jobDir.resolve("tables/b/output.json"), """{"partitionBy": ""}""")
+    val job = DirectoryJobLoader.load(jobDir, outputDir = Some("/out/"))
+    assertEquals(Seq("/out/a/p", "/out/b"), job.sql.sortBy(_.displayName).map(_.outputFile.get.path))
+  }
 }

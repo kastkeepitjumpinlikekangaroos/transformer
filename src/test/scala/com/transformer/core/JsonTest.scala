@@ -185,4 +185,21 @@ class JsonTest {
     assertEquals(v, Json.parse(Json.write(v)))
     assertEquals(Seq("z", "a", "\""), Json.parse(Json.write(v)).asObject("t").fields.keys.toSeq)
   }
+
+  /** A value read as another kind is refused naming the context and the kind
+    * it is: an object, an array, a string and a number asked of a value of
+    * another kind; a nested value is no string scalar, and `null` is the
+    * empty one. An object built of fields keeps their order. (plans/testing/33,
+    * W2: no test asked a value for the wrong kind.) */
+  @Test def aValueAskedForAnotherKindIsRefusedNamingIt(): Unit = {
+    def refused(read: => Any): String =
+      assertThrows(classOf[IllegalArgumentException], () => { val _ = read }).getMessage
+    assertEquals("cfg: expected JSON object, got number", refused(Json.parse("1").asObject("cfg")))
+    assertEquals("cfg: expected JSON array, got object", refused(Json.parse("{}").asArray("cfg")))
+    assertEquals("cfg: expected JSON string, got boolean", refused(Json.parse("true").asString("cfg")))
+    assertEquals("cfg: expected JSON number, got null", refused(Json.parse("null").asLong("cfg")))
+    assertEquals("Cannot represent array as a string scalar", refused(Json.parse("[1]").stringValue))
+    assertEquals("", JsonNull.stringValue)
+    assertEquals(Vector("b", "a"), JsonObject("b" -> JsonNull, "a" -> JsonBool(true)).fields.keys.toVector)
+  }
 }

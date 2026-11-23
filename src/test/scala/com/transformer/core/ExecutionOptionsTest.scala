@@ -50,6 +50,11 @@ class ExecutionOptionsTest {
 
   /** A size is a whole number of bytes, 1 or more; `64MB` and the rest were
     * ignored, leaving the operator's own default. */
+  /** A size given as nothing is refused as a word is. (plans/testing/33, W2) */
+  @Test def anEmptySizeIsRefused(): Unit =
+    assertEquals("Option 'k' must be a whole number, 1 or more, not ''",
+      assertThrows(classOf[IllegalArgumentException], () => { val _ = OptionValues.positiveLong("k", "") }).getMessage)
+
   @Test def spillThresholdBytesIsAWholeNumber(): Unit = {
     for (v <- Seq("not-a-number", "64MB", "0", "-100", "1.5", "99999999999999999999"))
       assertEquals(s"Option 'spill_threshold_bytes' must be a whole number, 1 or more, not '$v'",

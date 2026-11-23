@@ -45,6 +45,7 @@ scala_junit_test(
     suffixes = ["Test"],
     deps = [
         "//src/main/scala/com/transformer/read/csv",
+        "@maven//:com_google_jimfs_jimfs",
         "@maven//:junit_junit",
     ],
 )

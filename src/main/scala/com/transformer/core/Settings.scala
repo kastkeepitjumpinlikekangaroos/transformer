@@ -46,8 +46,6 @@ object Settings {
 
     /** The setting: its value parsed, or its default. */
     def get: T = parse(value)
-
-    override def toString: String = property
   }
 
   private def present(v: String): Option[String] = Option(v).map(_.trim).filter(_.nonEmpty)

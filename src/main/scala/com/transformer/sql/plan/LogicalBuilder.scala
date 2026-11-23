@@ -1015,7 +1015,7 @@ object LogicalBuilder {
       e: Expression,
       sources: Sources,
       aggResolver: Expression => Option[Expr],
-      windowResolver: AnalyticExpression => Option[Expr] = _ => None): Expr = {
+      windowResolver: AnalyticExpression => Option[Expr]): Expr = {
     def b(x: Expression): Expr = bindExprWithAggs(x, sources, aggResolver, windowResolver)
     object Resolved {
       def unapply(x: Expression): Option[Expr] = x match {

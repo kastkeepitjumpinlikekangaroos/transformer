@@ -104,6 +104,44 @@ class JobPathsTest {
     assertEquals("data/x.csv", PathScheme.local("data/x.csv"))
   }
 
+  /** A scheme starts with an ASCII letter and holds ASCII alone, `+`, `-`
+    * and `.` among its others; a `file:///C:/` path names its drive where
+    * the file system's separator is a backslash, and keeps its slash
+    * elsewhere. (plans/testing/33, W2) */
+  @Test def aSchemeIsAsciiAndADriveIsWindowsAlone(): Unit = {
+    val e = new String(Character.toChars(0xE9))
+    Seq(e + "a://x", "a" + e + "://x").foreach(p => assertEquals(p, None, PathScheme.of(p)))
+    assertEquals(Some("a-b.c"), PathScheme.of("a-b.c://x"))
+    val windows = Jimfs.newFileSystem(Configuration.windows())
+    assertEquals("C:/data", PathScheme.local("file:///C:/data", windows))
+    assertEquals("/C:/data", PathScheme.local("file:///C:/data", Jimfs.newFileSystem(Configuration.unix())))
+    assertEquals("/1:/data", PathScheme.local("file:///1:/data", windows))
+    assertEquals("/x", PathScheme.local("file:///x", windows))
+  }
+
+  /** A path's format is its extension's, else a `.parquet` or `.csv` within
+    * it (a glob's), else CSV; an output's partition count is 1 or more.
+    * (plans/testing/33, W2) */
+  @Test def aPathsFormatIsItsExtensionsElseOneWithinIt(): Unit = {
+    assertEquals("parquet", InputFilePath("data.parquet/part-*", viewName = "a").detectedFormat)
+    assertEquals("csv", InputFilePath("data.csv.d/x", viewName = "a").detectedFormat)
+    assertEquals(Seq("parquet", "csv", "parquet", "csv", "csv"),
+      Seq("out.parquet", "out.csv", "out.parquet/x", "out.csv/x", "out").map(OutputFilePath(_).detectedFormat))
+    assertTrue(assertThrows(classOf[IllegalArgumentException],
+      () => { val _ = OutputFilePath("out", maxPartitions = Some(0)) }).getMessage.contains("must be >= 1"))
+  }
+
+  /** A task skipped because its input failed to load writes no record when
+    * its output is remote: there is no place here to write one.
+    * (plans/testing/33, W2) */
+  @Test def aSkippedTaskWithARemoteOutputWritesNoRecord(): Unit = {
+    val result = DataJob(
+      inputs = Seq(InputFilePath("/nonexistent/no_such_dir/never.csv", viewName = "ghost")),
+      sql = Seq(SQLTask(name = Some("t"), viewName = Some("t"), sqlString = Some("SELECT * FROM ghost"),
+        outputFile = Some(OutputFilePath("gs://bucket/out/t"))))).run()
+    assertTrue(result.tasks.head.status.toString, result.tasks.head.status.isInstanceOf[TaskStatus.Skipped])
+  }
+
   /** Every scheme but `file`, in each letter case, is refused as `gs://` and
     * `s3://` are: as an input its load fails and the task reading it is
     * skipped, as an output its task fails, and as the run's record the run

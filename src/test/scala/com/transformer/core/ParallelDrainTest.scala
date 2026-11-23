@@ -419,4 +419,23 @@ class ParallelDrainTest {
     })
     assertEquals(120, fromThePool.await())
   }
+
+  /** Once the reader closes it, or reads it to its end, it has no batch:
+    * `hasNext` is false and `next` refuses. (plans/testing/33, W2) */
+  @Test def aClosedOrEndedReaderHasNoBatch(): Unit = {
+    val it = ParallelDrain.inOrder(query(Seq(finite(0, 2), finite(1, 2))), 2, 1, new Flag().stop)
+    assertTrue(it.hasNext)
+    it.close()
+    assertFalse(it.hasNext)
+    // A stop asked before the first look throws it there.
+    val flag = new Flag()
+    val stopped = ParallelDrain.inOrder(query(Seq(finite(0, 2), finite(1, 2))), 2, 1, flag.stop)
+    flag.set.set(true)
+    try assertTrue(thrownBy(stopped.hasNext).isInstanceOf[QueryStoppedException]) finally stopped.close()
+    val ended = ParallelDrain.inOrder(query(Seq(finite(0, 1), finite(1, 1))), 2, 1, new Flag().stop)
+    try {
+      assertEquals(2, ended.toVector.size)
+      assertThrows(classOf[NoSuchElementException], () => { val _ = ended.next() })
+    } finally ended.close()
+  }
 }

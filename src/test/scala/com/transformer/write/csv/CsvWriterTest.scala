@@ -309,4 +309,33 @@ class CsvWriterTest {
       assertTrue(s"$raw: $msg", msg.contains(word))
     }
   }
+
+  /** A batch of another schema is refused, and GB18030 encodes every
+    * character, so its text is not checked before it is written.
+    * (plans/testing/33, W2) */
+  @Test def aBatchOfAnotherSchemaIsRefusedAndGb18030IsWrittenUnchecked(): Unit = {
+    val s = Schema(Field("x", DataType.IntType))
+    val tmp = Files.createTempFile("out-", ".csv")
+    Files.delete(tmp)
+    val w = new CsvWriter(tmp, s)
+    try assertTrue(failure(w.write(makeBatch(Schema(Field("y", DataType.IntType)), Seq(Seq(1))))).startsWith("Batch schema"))
+    finally w.abort()
+    // A batch whose columns are named as the writer's is written whatever
+    // its own schema's types; a first row's empty text is quoted, so it is no
+    // blank line; half a surrogate pair is refused.
+    val named = new CsvWriter(tmp, s)
+    try named.write(makeBatch(Schema(Field("x", DataType.LongType)), Seq(Seq(1L)))) finally named.abort()
+    val text1 = Schema(Field("t", DataType.StringType))
+    assertEquals("t\n\"\"\nb\n", written(text1, Seq(Seq(""), Seq("b"))))
+    assertTrue(failure(written(text1, Seq(Seq(new String(Character.toChars(0xDC00)))))).contains("half of a surrogate pair"))
+    assertTrue(failure(written(text1, Seq(Seq("a" + 0xD800.toChar + "b")))).contains("half of a surrogate pair"))
+    // With a null string of its own, a header's empty name is quoted all the
+    // same, so a one-column header is no blank line a reader skips.
+    assertEquals("\"\"\nx\n", written(Schema(Field("", DataType.StringType)), Seq(Seq("x")),
+      CsvWriteOptions(nullValue = "NULL")))
+    val gb = java.nio.charset.Charset.forName("GB18030")
+    val text = Schema(Field("s", DataType.StringType))
+    assertEquals("s\n" + "caf" + new String(Character.toChars(0xE9)) + "\n",
+      written(text, Seq(Seq("caf" + new String(Character.toChars(0xE9)))), CsvWriteOptions(charset = gb)))
+  }
 }

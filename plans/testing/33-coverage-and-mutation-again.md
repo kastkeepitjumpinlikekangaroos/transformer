@@ -177,6 +177,31 @@ test that kills it, a line in `equivalent.tsv`, or an open entry, by plan
    tree, where their only callers are **(recommended)**; (b) keep them, on
    R11's allowlist.
 
+## Decisions taken
+
+Each taken as recommended while the user was away (2026-11-10), not yet
+confirmed:
+
+1. **(a)** The coverage agent is the JaCoCo inside Bazel's own Java tools,
+   found at run time: `Take.agent` looks for `jacocoagent-<version>.jar` under
+   the output base's `remote_java_tools`, of the version the analysis links.
+   The analysis links the same JaCoCo (0.8.11) inside Bazel's coverage runner,
+   `@bazel_tools//tools/jdk:JacocoCoverage`, which every Bazel has (Claude's
+   call within (a): a build edge to Bazel's own tools, no Maven artifact, and
+   MODULE.bazel unchanged; reflection would have done the same at run time
+   and made the tool's test depend on the output base).
+2. **(a)** Coverage gates nothing: the checks' ledger keeps the engine's and
+   each package's share in a new `lines` column, and the `coverage` check is
+   red only for an item of the engine with no disposition or a stale line of
+   `unreached.tsv`, which a round does not close with.
+3. **(a)** The tests' references move to the test tree: the row-wise shards
+   (`shardIdx`, `hashRow`, `hashCell`) are `exchange_exec_test`'s
+   `RowWiseShards`; `encodeFromBatch` goes, a test keying a row by the scratch
+   path the operators use (`rowKey` in `hash_keys_test` and
+   `keyed_rows_test`); `LongHashMap.getOrInsert` and `getOrInsertNull` go, the
+   tests and `KeyCodecBench` getting, then putting. Every benchmark target
+   builds (`bazel build //benchmarks/...`).
+
 ## Decisions already made
 
 - The mutation tool is hand-rolled; PIT was declined (plan 19, decision 1).

@@ -2704,4 +2704,17 @@ class DataJobTest {
     assertEquals((Map.empty[String, String], None, None), (rec.options, rec.schema, rec.sql))
     assertEquals(Seq("amount"), TaskRunRecord.outputView(t, rec).schema.fieldNames)
   }
+
+  /** A validation's sample writes a NULL as nothing, and a task that started
+    * before its recorded enqueue (a clock stepped back) waited no time.
+    * (plans/testing/33, W2) */
+  @Test def aSampleWritesANullAsNothingAndNoWaitIsNegative(): Unit = {
+    samplesOfFailingValidations(Seq(Validation("nulls", sqlString = Some("SELECT NULL AS n, id FROM result"))))
+      .foreach { case (_, ranWith, readBack) =>
+        assertTrue(ranWith, ranWith.startsWith("n,id\n,1\n"))
+        assertEquals(Some(ranWith), readBack)
+      }
+    val t = Instant.parse("2026-01-01T00:00:00Z")
+    assertEquals(0L, TaskResult("t", TaskStatus.Succeeded, 0L, None, t, t, t.plusSeconds(1)).queueWaitMillis)
+  }
 }

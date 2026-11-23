@@ -1049,6 +1049,28 @@ class ParquetRoundtripTest {
     assertTrue(ExternalParquet.rowGroupSizes(target).length > 1)
     assertEquals(rows.map(_.map(v => if (v == null) null else v.toString)), ExternalParquet.read(target))
   }
+
+  /** A result of no partition writes no part, and a column of strings all
+    * NULL keeps a dictionary with no entry out of the file and reads back
+    * NULL. (plans/testing/33, W2) */
+  @Test def noPartitionWritesNoPartAndAllNullStringsReadBack(): Unit = {
+    val schema = Schema(Field("s", DataType.StringType))
+    val none = Files.createTempDirectory("pq-none-")
+    assertEquals(WrittenParts(Vector.empty, 0L), TParquetWriter.writePartitioned(none, schema, IndexedSeq.empty))
+    val dir = Files.createTempDirectory("pq-nulls-")
+    TParquetWriter.writePartitioned(dir, schema, IndexedSeq(Iterator(makeBatch(schema, Seq(Seq(null), Seq(null))))))
+    assertEquals(Seq(Map("s" -> null), Map("s" -> null)), collectRows(ParquetReader.fromPath(dir.toString)))
+    // A batch asked past the last is refused; a pattern no file matches is
+    // refused naming it.
+    val it = ParquetReader.fromPath(dir.toString).readPartition(0)
+    while (it.hasNext) it.next()
+    assertThrows(classOf[NoSuchElementException], () => { val _ = it.next() })
+    val closed = ParquetReader.fromPath(dir.toString).readPartition(0)
+    Closing.close(closed)
+    assertFalse(closed.hasNext)
+    assertEquals(s"No Parquet files matched '$dir/none*.parquet'", assertThrows(classOf[IllegalArgumentException],
+      () => { val _ = ParquetReader.fromPath(s"$dir/none*.parquet") }).getMessage)
+  }
 }
 
 /** Writes the files [[ParquetRoundtripTest]]'s `theSameRowsAreTheSameBytesInEveryJvm`

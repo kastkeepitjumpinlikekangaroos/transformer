@@ -421,4 +421,40 @@ class JobFilesTest {
     assertEquals("""data\sub/"quoted".csv""", parsed("path").stringValue)
     assertEquals("val\twith\\back\"slash", parsed("options").asObject("test").fields("nullValue").stringValue)
   }
+
+  /** What the GUI's editors can ask that no other test asks: a project over
+    * a directory holding `inputs`, an input's or a table's config changed or
+    * a validation's SQL written when it is not there, a table deleted that is
+    * not there, a table whose only setting is its partition count, SQL given
+    * as null, a validation deleted beside another, an input whose directory
+    * holds a directory ending `.json`, and a path given as null.
+    * (plans/testing/33, W2) */
+  @Test def whatTheEditorsAskThatNoOtherTestAsks(): Unit = {
+    val withInputs = tmpDir("jf-inputs-")
+    Files.createDirectories(withInputs.resolve("inputs"))
+    assertTrue(assertThrows(classOf[IllegalArgumentException], () => JobFiles.createNewProject(withInputs))
+      .getMessage.contains("refusing"))
+    val job = tmpDir("jf-edges-")
+    assertEquals("Input 'nope' does not exist.", assertThrows(classOf[IllegalArgumentException],
+      () => { val _ = JobFiles.updateInputConfig(job, "nope", "x.csv", None, cache = false, Map.empty) }).getMessage)
+    assertEquals("Table 'nope' does not exist.", assertThrows(classOf[IllegalArgumentException],
+      () => JobFiles.updateTableConfig(job, "nope", None, None, None)).getMessage)
+    JobFiles.deleteTable(job, "nope")
+    val _ = JobFiles.addTable(job, "t", null, None, None, Some(3))
+    assertEquals("\n", readString(job.resolve("tables/t/main.sql")))
+    assertTrue(Files.exists(job.resolve("tables/t/output.json")))
+    assertEquals("Validation 'nope' does not exist.", assertThrows(classOf[IllegalArgumentException],
+      () => JobFiles.writeValidationSql(job, "t", "nope", "SELECT 1")).getMessage)
+    val _ = JobFiles.addValidation(job, "t", "one", "SELECT 1")
+    val _ = JobFiles.addValidation(job, "t", "two", "SELECT 2")
+    JobFiles.deleteValidation(job, "t", "one")
+    assertTrue(Files.exists(job.resolve("tables/t/validations/two.sql")))
+    JobFiles.deleteValidation(job, "u", "nope")
+    val input = JobFiles.addInput(job, "i", "x.csv", None, cache = false, Map.empty)
+    Files.createDirectories(input.resolveSibling("a.json"))
+    Files.writeString(input.resolveSibling("notes.txt"), "not a config")
+    assertEquals(input, JobFiles.updateInputConfig(job, "i", "y.csv", None, cache = false, Map.empty))
+    assertEquals("Input path cannot be empty.", assertThrows(classOf[IllegalArgumentException],
+      () => { val _ = JobFiles.addInput(job, "j", null, None, cache = false, Map.empty) }).getMessage)
+  }
 }

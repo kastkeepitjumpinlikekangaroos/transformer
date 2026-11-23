@@ -131,7 +131,8 @@ class MetricsCollectorTest {
       allocBytes = 1024L,
       gcDeltaCount = 1L,
       gcDeltaNanos = 100L)
-    val dir = java.nio.file.Files.createTempDirectory("metrics-rt-")
+    // A directory not there yet is made (plans/testing/33, W2).
+    val dir = java.nio.file.Files.createTempDirectory("metrics-rt-").resolve("made")
     TaskMetricsRecord.write(dir, rec)
     val read = TaskMetricsRecord.read(dir)
       .getOrElse(fail("expected _perf.json to round-trip").asInstanceOf[TaskMetricsRecord])

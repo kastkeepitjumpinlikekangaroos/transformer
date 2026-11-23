@@ -52,6 +52,17 @@ class ShellTest {
     assertTrue(out.toString(UTF_8).contains("{\"one\":1}\n"))
   }
 
+  /** A blank line runs nothing and says nothing. (plans/testing/33, W2: no
+    * test typed one.) */
+  @Test def aBlankLineRunsNothing(): Unit = {
+    val out = new ByteArrayOutputStream()
+    val err = new ByteArrayOutputStream()
+    val t = terminal(new ByteArrayInputStream("\n   \n.mode csv\nSELECT 1 AS one;\n".getBytes(UTF_8)), out)
+    try Shell.run(new QuerySession, t, new PrintStream(err, true, "UTF-8"), None) finally t.close()
+    assertEquals("", err.toString(UTF_8))
+    assertTrue(out.toString(UTF_8).contains("one\n1\n"))
+  }
+
   @Test def ctrlCStopsTheRunningStatementAndTheShellReadsOn(): Unit =
     ctrlCStops("SELECT x, COUNT(*) AS n FROM endless GROUP BY x;\n")
 

@@ -119,13 +119,13 @@ private[parquet] object PageCodecs {
   def snappy(maxPageBytes: Long = ParquetReader.DefaultMaxPageBytes): CompressionCodecFactory.BytesInputDecompressor =
     new Snappy(maxPageBytes)
 
-  def gzip(maxPageBytes: Long = ParquetReader.DefaultMaxPageBytes): CompressionCodecFactory.BytesInputDecompressor =
+  def gzip(maxPageBytes: Long): CompressionCodecFactory.BytesInputDecompressor =
     new Gzip(maxPageBytes)
 
-  def lz4Raw(maxPageBytes: Long = ParquetReader.DefaultMaxPageBytes): CompressionCodecFactory.BytesInputDecompressor =
+  def lz4Raw(maxPageBytes: Long): CompressionCodecFactory.BytesInputDecompressor =
     new Lz4Raw(maxPageBytes)
 
-  def lz4Hadoop(maxPageBytes: Long = ParquetReader.DefaultMaxPageBytes): CompressionCodecFactory.BytesInputDecompressor =
+  def lz4Hadoop(maxPageBytes: Long): CompressionCodecFactory.BytesInputDecompressor =
     new Lz4Hadoop(maxPageBytes)
 
   /** An uncompressed page is its bytes, which parquet-mr has already read

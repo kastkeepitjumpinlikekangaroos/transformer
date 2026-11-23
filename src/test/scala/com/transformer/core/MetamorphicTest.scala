@@ -47,4 +47,11 @@ class MetamorphicTest {
 
   private def assumeOff(): Unit =
     org.junit.Assume.assumeFalse("a size is drawn under --config=metamorphic", Metamorphic.enabled)
+
+  /** A range up to a long's largest draws its top bit length up to the
+    * range's end. (plans/testing/33, W2: no size's range reaches it.) */
+  @Test def aRangeToTheLargestLongDrawsItsTopBitLength(): Unit = {
+    val draws = (0L until 2000L).map(Metamorphic.draw(_, "far", 1L, 1L, Long.MaxValue))
+    assertTrue(draws.exists(_ >= (1L << 62)))
+  }
 }

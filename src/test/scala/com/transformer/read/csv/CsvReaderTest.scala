@@ -565,4 +565,63 @@ class CsvReaderTest {
     if (thread.isAlive) throw new AssertionError(s"not done within $seconds s")
     result.get.fold(e => throw e, identity)
   }
+
+  /** The reader's refusals and edges no other test meets: an option of more
+    * than one character other than `\t`, a carriage return as a separator,
+    * a null string holding one or starting with the quote, a reader told not
+    * to infer that is given no columns, a partition it does not have, a
+    * batch asked past the last, a long malformed field quoted cut short, a
+    * file of two bytes, a file starting as a byte-order mark does not, and
+    * an escape as a file's last byte. (plans/testing/33, W2) */
+  @Test def theRefusalsAndEdgesNoOtherTestMeets(): Unit = {
+    def refused(raw: Map[String, String]): String =
+      assertThrows(classOf[IllegalArgumentException], () => { val _ = CsvOptions.fromMap(raw) }).getMessage
+    assertEquals("Option 'delimiter' must be a single character, got: 'ab'", refused(Map("delimiter" -> "ab")))
+    assertEquals("CSV option 'delimiter' cannot be a line break", refused(Map("delimiter" -> "\r")))
+    assertTrue(refused(Map("nullValue" -> "a\rb")).contains("nullValue"))
+    assertTrue(refused(Map("nullValue" -> "\"x")).contains("nullValue"))
+    val f = tmpCsv("t.csv", "a\n1\n")
+    assertEquals("CsvOptions.columns must be set when inferSchema = false", assertThrows(classOf[IllegalArgumentException],
+      () => { val _ = new CsvReader(IndexedSeq(f), CsvOptions(inferSchema = false)).schema }).getMessage)
+    val r = new CsvReader(IndexedSeq(f), CsvOptions())
+    for (p <- Seq(-1, r.numPartitions))
+      assertThrows(s"$p", classOf[IllegalArgumentException], () => { val _ = r.readPartition(p) })
+    val it = r.readPartition(0)
+    while (it.hasNext) it.next()
+    assertThrows(classOf[NoSuchElementException], () => { val _ = it.next() })
+    val long = "x" * 100
+    val bad = new CsvReader(IndexedSeq(tmpCsv("bad.csv", s"a\n$long\n")), CsvOptions(inferSchema = false,
+      columns = Some(Seq(Field("a", DataType.IntType)))))
+    val msg = assertThrows(classOf[RuntimeException], () => { val _ = bad.readPartition(0).toVector }).getMessage
+    assertTrue(msg, msg.contains("x" * 80 + "...") && !msg.contains("x" * 81))
+    assertEquals(1, wholePartition(new CsvReader(IndexedSeq(tmpCsv("two.csv", "a\n")), CsvOptions(header = false))).numRows)
+    // A file that starts as a byte-order mark does not (EF BF, EF BB 80) is
+    // read as written, whole or cut into ranges.
+    for (cp <- Seq(0xFFFD, 0xFEC0); bytes <- Seq(CsvOptions.DefaultPartitionBytes, 4L)) {
+      val start = new String(Character.toChars(cp))
+      val r = new CsvReader(IndexedSeq(tmpCsv("mark.csv", s"$start\n1\n2\n")), CsvOptions(header = false,
+        inferSchema = false, columns = Some(Seq(Field("a", DataType.StringType))), partitionBytes = bytes))
+      assertEquals(Seq(start, "1", "2"), (0 until r.numPartitions).flatMap(p => r.readPartition(p).flatMap(b =>
+        (0 until b.numRows).map(b.column(0).getBoxed))))
+    }
+    assertTrue(refused(Map("nullValue" -> "a\nb")).contains("nullValue"))
+    val escaped = wholePartition(new CsvReader(IndexedSeq(tmpCsv("esc.csv", "a\nb\\")), CsvOptions(escape = '\\')))
+    assertEquals(1, escaped.numRows)
+  }
+
+  /** A value a later range of a file cannot read is refused naming its line,
+    * counted from the file's start; a buffer of one byte is not gzip's
+    * magic. (plans/testing/33, W2) */
+  @Test def aFailureInALaterRangeNamesItsLineInTheFile(): Unit = {
+    val f = tmpCsv("ranges.csv", "a\r\n1\r\n2\r\n3\r\nx\r\n")
+    val r = new CsvReader(IndexedSeq(f), CsvOptions(inferSchema = false, columns = Some(Seq(Field("a", DataType.IntType))),
+      partitionBytes = 6))
+    assertTrue(r.numPartitions > 1)
+    val msgs = (0 until r.numPartitions).flatMap(p =>
+      try { r.readPartition(p).toVector; None } catch { case e: RuntimeException => Some(e.getMessage) })
+    assertEquals(1, msgs.size)
+    assertTrue(msgs.head, msgs.head.contains("line 5"))
+    assertFalse(CsvSplit.gzipped(Array[Byte](0x1f), 1))
+    assertFalse(CsvSplit.gzipped(Array[Byte](0x1f, 0), 2))
+  }
 }

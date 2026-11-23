@@ -740,13 +740,13 @@ final class ParquetPartitionIterator(
     pushdownFilter: Option[FilterPredicate] = None,
     metricsRecorder: ParquetReader.MetricsRecorder = null,
     binaryAsString: Boolean = false,
-    label: String = null,
+    label: String,
     footer: ParquetMetadata = null,
     maxPageBytes: Long = ParquetReader.DefaultMaxPageBytes
 ) extends Iterator[ColumnarBatch] with AutoCloseable {
 
-  // The file as messages name it: the path its view was given, else its own.
-  private val fileLabel: String = if (label != null) label else file.path.toString
+  // The file as messages name it: the path its view was given.
+  private val fileLabel: String = label
 
   // The file as this iterator's reader reads it, its own: a row group's
   // page headers are walked in the bytes its reader reads (`PageCheck`),

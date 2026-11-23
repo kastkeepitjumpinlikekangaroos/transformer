@@ -93,4 +93,15 @@ class IndexSortTest {
     IndexSort.sort(perm, n, new IntComparator { def compare(a: Int, b: Int): Int = 0 })
     assertArrayEquals(start, perm)
   }
+
+  /** A sort is refused a count or a range outside the permutation or its
+    * scratch. (plans/testing/33, W2: no caller passes one.) */
+  @Test def aSortOutsideThePermutationIsRefused(): Unit = {
+    val cmp = byKeys(Array(3, 1, 2))
+    for (n <- Seq(-1, 4))
+      assertThrows(s"$n", classOf[IllegalArgumentException], () => IndexSort.sort(Array(0, 1, 2), n, cmp))
+    for ((from, until, aux) <- Seq((-1, 2, 3), (2, 1, 3), (0, 4, 4), (0, 3, 2)))
+      assertThrows(s"$from until $until through $aux", classOf[IllegalArgumentException],
+        () => IndexSort.sortRange(Array(0, 1, 2), from, until, cmp, new Array[Int](aux)))
+  }
 }

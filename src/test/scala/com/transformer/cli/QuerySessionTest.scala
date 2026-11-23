@@ -277,6 +277,56 @@ class QuerySessionTest {
     assertTrue(ok(new QuerySession, ".help").contains(".table name path [key=value ...]"))
   }
 
+  /** What no other test gives the session: words the dot commands do not
+    * take; an option of `.table` twice; a remote path to `.table`, `.read`
+    * and COPY; a job's output given a format; a job directory not there;
+    * `.timer` and `.spill` read back on; a dot command timed, which prints no
+    * time; a script `.read` that runs; a COPY with an option other than
+    * PER_PARTITION_OUTPUT; two views reading a third; a failure met once the
+    * run is cancelled, which says nothing. (plans/testing/33, W2) */
+  @Test def whatNoOtherTestGivesTheSession(): Unit = {
+    val s = session()
+    for ((dot, syntax) <- Seq(".help me" -> ".help", ".tables all" -> ".tables", ".mode csv json" -> ".mode",
+        ".maxrows 1 2" -> ".maxrows", ".read a.sql b.sql" -> ".read", ".quit now" -> ".quit"))
+      assertTrue(dot, error(s, dot).contains(s"Usage: $syntax"))
+    assertFalse(s.quit)
+    assertTrue(error(s, s".table q ${dir.resolve("t.csv")} header=true header=false")
+      .contains(".table names the option header twice"))
+    val remote = "Cloud paths are not yet implemented (v1.1). Got: 'gs://bucket/t.csv'"
+    assertTrue(error(s, ".table q gs://bucket/t.csv").contains(remote))
+    assertTrue(error(s, ".read gs://bucket/t.csv").contains(remote))
+    assertTrue(error(s, "COPY t TO 'gs://bucket/t.csv'")
+      .contains("Cloud output paths not yet implemented (v1.1). Got: 'gs://bucket/t.csv'"))
+    val out = dir.resolve("recorded")
+    file("recorded/part-00000.csv", "a\n1\n")
+    file("recorded/_run.json", """{"schemaVersion": 1, "taskName": "t", "status": "Succeeded", "errorMessage": null, """ +
+      """"executionTime": "2026-01-01T00:00:00Z", "startedAt": "2026-01-01T00:00:00Z", """ +
+      """"finishedAt": "2026-01-01T00:00:00Z", "writtenAt": "2026-01-01T00:00:00Z", "rowsProduced": 1, """ +
+      """"format": "csv", "outputFiles": ["part-00000.csv"], "validations": []}""")
+    for (setting <- Seq("format=csv", "header=false"))
+      assertTrue(error(s, s".table q $out $setting").contains(s"$out is a job's output, which reads with the format, " +
+        "options and column types its run recorded; give it no format or options"))
+    assertEquals(s"Job directory not found: ${dir.resolve("absent")}", assertThrows(classOf[IllegalArgumentException],
+      () => s.addJob(dir.resolve("absent"), None, java.time.Instant.EPOCH, System.err)).getMessage)
+    ok(s, ".timer on\n.spill on")
+    val dots = run(s, ".timer\n.spill")
+    assertEquals(lines("on", "on"), dots.out)
+    assertFalse(dots.err, dots.err.contains("Run time"))
+    ok(s, ".timer off")
+    file("good.sql", "SELECT 6 AS six;\n")
+    assertEquals(lines("six", "6"), ok(s, s".read ${dir.resolve("good.sql")}"))
+    ok(s, s"COPY t TO '${dir.resolve("plain.csv")}' (header false)")
+    assertEquals("1,10\n2,20\n3,30\n", Files.readString(dir.resolve("plain.csv")))
+    ok(s, "CREATE VIEW base AS SELECT a FROM t; CREATE VIEW low AS SELECT a FROM base WHERE a < 2; " +
+      "CREATE VIEW high AS SELECT a FROM base WHERE a > 2")
+    assertEquals(lines("a", "1", "3"), ok(s, "SELECT a FROM low UNION ALL SELECT a FROM high ORDER BY a"))
+    val cancelled = new Cancel
+    cancelled.cancel()
+    val quiet = run(s, "SELECT nope FROM t", cancel = cancelled)
+    assertFalse(quiet.ok)
+    assertEquals("", quiet.err)
+  }
+
   // ---- how a script runs -------------------------------------------------------------
 
   @Test def theFirstStatementThatFailsStopsTheScriptAndSaysWhere(): Unit = {

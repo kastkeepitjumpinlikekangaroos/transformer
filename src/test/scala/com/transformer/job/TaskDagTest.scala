@@ -390,4 +390,24 @@ class TaskDagTest {
     assertTrue(dag.nodes(0).renderedMainSql.contains("events_20260101"))
     assertFalse(dag.nodes(0).renderedMainSql.contains("{{"))
   }
+
+  /** A cycle whose tasks also read a task outside it is found and named
+    * alone: the search passes over the task that ran. (plans/testing/33, W2) */
+  @Test def aCycleReadingATaskOutsideItIsNamedAlone(): Unit = {
+    val base = task("SELECT 1 AS k", viewName = "base", name = "base_task")
+    val c = task("SELECT * FROM base JOIN d ON base.k = d.k", viewName = "c", name = "c_task")
+    val d = task("SELECT * FROM c", viewName = "d", name = "d_task")
+    val msg = assertIae { TaskDag.build(Seq(base, c, d), Set.empty, vars) }
+    assertTrue(msg, msg.contains("Cycle") && msg.contains("c_task") && msg.contains("d_task"))
+    assertFalse(msg, msg.contains("base_task"))
+  }
+
+  /** A statement that is no query defines no CTE of a query's, and what a
+    * WITH inside it reads is read: the binder refuses the statement when it
+    * runs, and the DAG orders it by what it names. (plans/testing/33, W2) */
+  @Test def aStatementThatIsNoQueryReadsWhatItsWithNames(): Unit = {
+    val insert = "INSERT INTO t WITH w AS (SELECT * FROM src) SELECT * FROM w"
+    assertEquals(Set.empty, TaskDag.ctesDefined(insert))
+    assertTrue(TaskDag.viewsRead(insert).toString, TaskDag.viewsRead(insert).contains("src"))
+  }
 }

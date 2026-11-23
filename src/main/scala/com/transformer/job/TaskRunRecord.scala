@@ -408,7 +408,7 @@ object TaskRunRecord {
   /** Write `csv` to `<dir>/_validation-<slug>.csv` atomically, under a name not
     * in `taken`. Returns the bare file name so the caller can record it in
     * [[ValidationRecord.sampleFile]]. */
-  def writeValidationSample(dir: Path, validationName: String, csv: String, taken: Set[String] = Set.empty): String = {
+  def writeValidationSample(dir: Path, validationName: String, csv: String, taken: Set[String]): String = {
     if (!Files.isDirectory(dir)) { val _ = IoDoor.createDirectories(dir) }
     val name = validationSampleFileName(validationName, taken)
     IoDoor.replace(dir.resolve(name), csv)

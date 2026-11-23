@@ -541,7 +541,7 @@ object ParquetWriter {
 
   /** [[slicesInFlight]] on a machine of `processors` cores and a heap of
     * `maxHeap` bytes, a slice `sliceGroups` row groups' worth. */
-  def slicesInFlight(rowGroupSize: Long, processors: Int, maxHeap: Long, sliceGroups: Long = SliceGroups): Int = {
+  def slicesInFlight(rowGroupSize: Long, processors: Int, maxHeap: Long, sliceGroups: Long): Int = {
     val cores = math.max(1, processors)
     val slices = maxHeap / 4L / sliceBytesOf(rowGroupSize, sliceGroups)
     math.max(0L, math.min(cores.toLong, (slices - 1L) / 2L)).toInt

@@ -2234,4 +2234,21 @@ class ExprBatchTest {
     for (p <- Seq("BUY%", "%UY%", "_UY"); negated <- Seq(false, true))
       assertParity(LikeExpr(s, LitExpr(p, DataType.StringType), negated), b)
   }
+
+  /** A remainder by zero is NULL row by row, as it is a batch at a time, in
+    * every numeric type, and a DECIMAL quotient or remainder by zero is NULL
+    * too. (plans/testing/33, W2: the row-wise remainder by zero ran in no
+    * test, the batch's in many.) */
+  @Test def aRemainderByZeroIsNullRowByRow(): Unit = {
+    def arith(op: String, t: DataType, l: Any, r: Any): Any =
+      BinOpExpr(op, LitExpr(l, t), LitExpr(r, t), t).eval(null, 0)
+    assertNull(arith("%", DataType.IntType, 7, 0))
+    assertNull(arith("%", DataType.LongType, 7L, 0L))
+    assertNull(arith("%", DataType.FloatType, 7f, 0f))
+    assertNull(arith("%", DataType.DoubleType, 7.0, 0.0))
+    val dec = DataType.DecimalType(5, 2)
+    val (seven, zero) = (new java.math.BigDecimal("7.00"), new java.math.BigDecimal("0.00"))
+    assertNull(arith("%", dec, seven, zero))
+    assertNull(arith("/", dec, seven, zero))
+  }
 }

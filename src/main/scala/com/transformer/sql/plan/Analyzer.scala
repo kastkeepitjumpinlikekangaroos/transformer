@@ -24,9 +24,7 @@ object Analyzer {
       schema.fields.zipWithIndex.foreach { case (f, i) =>
         val fNameLower = f.name.toLowerCase(Locale.ROOT)
         val nameMatches = fNameLower == nameLower
-        val qualMatches = qLower.isEmpty ||
-          aliasLower.contains(qLower.get) ||
-          (qLower.contains(fNameLower) && false)  // unused, kept for symmetry
+        val qualMatches = qLower.isEmpty || aliasLower.contains(qLower.get)
         if (nameMatches && qualMatches) {
           matches = ColRefExpr(offset + i, f.name, f.dataType) :: matches
         }

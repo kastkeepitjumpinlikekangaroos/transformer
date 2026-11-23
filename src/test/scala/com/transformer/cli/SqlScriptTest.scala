@@ -119,6 +119,37 @@ class SqlScriptTest {
     assertEquals(Seq("a'b", "c"), SqlScript.dotWords("'a''b' c"))
   }
 
+  /** The splitter's and the lexer's edges no other test meets: a script
+    * ending in a lone `-` or `/`; a block comment before a statement's first
+    * word and a `--` one ending it; a name that starts with `_`, holds `$` or
+    * is in backticks; a number with a point or a letter; a quote never
+    * closed; what is no view where CREATE's or DROP's VIEW belongs; IF with
+    * no EXISTS; a word other than TO after COPY's source, or other than WITH
+    * after its path; an option list that does not close; a dot command
+    * that is a `.` alone, ends in white space or opens a quote it never
+    * closes. (plans/testing/33, W2: no test met them.) */
+  @Test def theEdgesNoOtherTestMeetsAreReadOrRefused(): Unit = {
+    assertEquals(Seq("SELECT 1 -"), texts("SELECT 1 -"))
+    assertEquals(Seq("SELECT 4 /"), texts("SELECT 4 /"))
+    assertEquals(Statement.CreateView("_v$1", Nil, orReplace = false, "SELECT 1.5 AS x"),
+      statement("/* lead */ CREATE VIEW _v$1 AS SELECT 1.5 AS x"))
+    assertEquals(Statement.DropView("v w", ifExists = false), statement("DROP VIEW `v w` -- gone"))
+    assertEquals(Statement.Copy(Left("t"), "x.csv", Seq("a" -> "1.5", "b" -> "2e3")),
+      statement("COPY t TO 'x.csv' (a 1.5, b 2e3)"))
+    assertTrue(refusal("DROP VIEW 'v").contains("A quote that is never closed starts at 'v"))
+    assertTrue(refusal("CREATE 1 AS SELECT 1").contains("Expected VIEW in CREATE VIEW"))
+    assertTrue(refusal("DROP 1").contains("Expected VIEW in DROP VIEW"))
+    assertTrue(refusal("DROP VIEW IF v").contains("Expected EXISTS after IF in DROP VIEW"))
+    assertTrue(refusal("COPY t INTO 'x.csv'").contains("Expected TO in COPY"))
+    assertTrue(refusal("COPY t TO 'x.csv' header").contains("Expected"))
+    assertTrue(refusal("COPY t TO 'x.csv' (header false header true)").contains("',' or ')' in the options"))
+    assertEquals("A '.' needs a command after it; .help lists them",
+      assertThrows(classOf[IllegalArgumentException], () => { val _ = SqlScript.dotCommand(".") }).getMessage)
+    assertEquals(Seq("a"), SqlScript.dotWords("a  "))
+    assertEquals("A quote in ''a' is never closed",
+      assertThrows(classOf[IllegalArgumentException], () => { val _ = SqlScript.dotWords("'a") }).getMessage)
+  }
+
   // ---- views defined ahead of a query ---------------------------------------------
 
   @Test def definitionsGoInTheQuerysOwnWithOrAWithOfTheirOwn(): Unit = {

@@ -573,4 +573,32 @@ class ParquetFilterTranslatorTest {
     // three groups skip and the iterator produces no rows.
     assertEquals(0L, rawRowCount(pushed))
   }
+
+  /** The translator's edges no other test meets (plans/testing/33, W2): NOT
+    * over a comparison written either way round pushes the inverse; the
+    * negation of the least INT or BIGINT is no constant here, and pushes
+    * nothing; a FLOAT column read as a DOUBLE against a constant no float
+    * equals pushes `<` and `<=` with the bound moved to keep every row, and
+    * no `=`; a LIKE pattern ending in its escape pushes nothing. */
+  @Test def theTranslatorsEdgesNoOtherTestMeets(): Unit = {
+    def pushed(e: Expr): Option[String] = ParquetFilterTranslator.translate(e).map(_.toString)
+    def cmp(op: String, l: Expr, r: Expr): Expr = BinOpExpr(op, l, r, DataType.BooleanType)
+    def not(e: Expr): Expr = UnaryOpExpr("NOT", e, DataType.BooleanType)
+    val i = col("i", DataType.IntType)
+    val five = lit(5, DataType.IntType)
+    assertEquals(pushed(cmp(">=", i, five)), pushed(not(cmp("<", i, five))))
+    assertEquals(pushed(cmp("<=", i, five)), pushed(not(cmp("<", five, i))))
+    val l = col("l", DataType.LongType)
+    assertEquals(None, pushed(cmp("=", i, UnaryOpExpr("-", lit(Int.MinValue, DataType.IntType), DataType.IntType))))
+    assertEquals(None, pushed(cmp("=", l, UnaryOpExpr("-", lit(Long.MinValue, DataType.LongType), DataType.LongType))))
+    assertTrue(pushed(cmp("=", l, UnaryOpExpr("-", lit(7L, DataType.LongType), DataType.LongType))).isDefined)
+    val f = CastExpr(col("f", DataType.FloatType), DataType.DoubleType)
+    val third = lit(1.0 / 3, DataType.DoubleType)
+    for (op <- Seq("<", "<=", ">", ">="))
+      assertTrue(op, pushed(cmp(op, f, third)).isDefined || op == ">" || op == ">=")
+    assertEquals(None, pushed(cmp("=", f, third)))
+    assertTrue(pushed(cmp("=", f, lit(0.5, DataType.DoubleType))).isDefined)
+    val s = col("s", DataType.StringType)
+    assertEquals(None, pushed(LikeExpr(s, lit("ab\\", DataType.StringType), negated = false, LikeSyntax.Default)))
+  }
 }

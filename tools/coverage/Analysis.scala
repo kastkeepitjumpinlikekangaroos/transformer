@@ -84,8 +84,12 @@ object Analysis {
         m.getName.startsWith("lambda$")).map(_.getFirstLine).filter(_ > 0).toSet
     }
     val nothing: Map[String, Vector[(String, Int)]] = byPath.map { case (path, cs) =>
+      // A lambda that throws (`getOrElse(throw ...)`'s) runs to its throw,
+      // where JaCoCo has a probe, so it hides no line: a named method alone
+      // leaves its caller's line with no probe after the call.
       path -> cs.flatMap(_.getMethods.asScala).filter(m => m.getDesc.endsWith(")Lscala/runtime/Nothing$;") &&
-        m.getFirstLine > 0).map(m => (m.getName, m.getFirstLine)).sortBy(_._2)
+        m.getFirstLine > 0 && !m.getName.startsWith("$anonfun$") && !m.getName.startsWith("lambda$"))
+        .map(m => (m.getName, m.getFirstLine)).sortBy(_._2)
     }
     builder.getSourceFiles.asScala.toVector.map { sf =>
       val path = pathOf(sf.getPackageName, sf.getName)

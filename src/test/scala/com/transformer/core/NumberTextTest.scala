@@ -45,6 +45,11 @@ class NumberTextTest {
     }
     assertEquals(new java.math.BigDecimal("10000000000000000000000"), NumberText.decimal("1e0022", wide, Exact))
     assertEquals(new java.math.BigDecimal("10"), NumberText.decimal("1e0000000001", wide, Exact))
+    // An exponent of more digits than a long holds is read to its end, its
+    // value fixed past 10^15. (plans/testing/33, W2)
+    assertThrows(classOf[RuntimeException], () => { val _ = NumberText.decimal("1e10000000000000000000", wide, HalfUp) })
+    assertEquals(new java.math.BigDecimal("0"), NumberText.decimal("1e-10000000000000000000", wide, HalfUp))
+    assertThrows(classOf[IllegalArgumentException], () => { val _ = NumberText.decimal("1", wide, java.math.RoundingMode.FLOOR) })
   }
 
   /** `NumberText` reads a decimal of few digits by one exact multiplication

@@ -602,4 +602,25 @@ class HashKeysTest {
     assertEquals(12345, dst.column(3).asInstanceOf[DateVector].values(0))
     assertEquals(1700000000000000L, dst.column(4).asInstanceOf[TimestampVector].values(0))
   }
+
+  /** A key equals only a key of its own kind: a map holds one kind, so the
+    * other is never asked, but `equals` answers it all the same. The empty
+    * codec keys no column. (plans/testing/33, W2: no test asked.) */
+  @Test def aKeyIsNoValueOfAnotherKind(): Unit = {
+    val bytes = new BytesKey(Array[Byte](1))
+    val objects = new ObjectArrayKey(Array[AnyRef]("a"))
+    val single = new SingleObjectKey("a")
+    assertFalse(bytes.equals("a"))
+    assertFalse(objects.equals(single))
+    assertFalse(single.equals(objects))
+    assertEquals(0, EmptyKeyCodec.numKeys)
+  }
+
+  /** A map of longs is refused a capacity that is no power of two or a load
+    * factor outside (0, 1). (plans/testing/33, W2) */
+  @Test def aLongHashMapIsRefusedASizeItCannotHold(): Unit = {
+    for ((capacity, load) <- Seq((0, 0.5f), (3, 0.5f), (16, 0f), (16, 1f)))
+      assertThrows(s"$capacity, $load", classOf[IllegalArgumentException],
+        () => { val _ = new LongHashMap[String](capacity, load) })
+  }
 }

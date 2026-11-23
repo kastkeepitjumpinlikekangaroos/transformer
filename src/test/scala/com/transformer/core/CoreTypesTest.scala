@@ -420,4 +420,135 @@ class CoreTypesTest {
     assertEquals(Vector(7, 8, 9), take())
     assertEquals(1, src.partitionReads.get()) // source only read once
   }
+
+  /** Every vector takes cells from a vector of another class, a cell at a
+    * time: a NULL vector's rows, gathered, copied as a range and gathered
+    * from chunks, come out NULL, and a cell copied to a vector of another
+    * type goes as the value it boxes to. Each reads a boxed number into a
+    * FLOAT, DOUBLE or DECIMAL, text into any but a BINARY, and refuses any
+    * other kind naming its class. (plans/testing/33, W2: no operator copies
+    * across classes, so no test ran these.) */
+  @Test def everyVectorTakesCellsFromAVectorOfAnotherClass(): Unit = {
+    def vector(t: DataType): ColumnVector = new ColumnarBatch(Schema(Field("c", t)), 8).column(0)
+    val samples: Seq[(DataType, Any)] = Seq(DataType.IntType -> 7, DataType.LongType -> 7L, DataType.FloatType -> 7f,
+      DataType.DoubleType -> 7.0, DataType.BooleanType -> true, DataType.StringType -> "7",
+      DataType.BinaryType -> Array[Byte](7), DataType.DateType -> java.time.LocalDate.of(2026, 1, 7),
+      DataType.TimestampType -> java.time.Instant.parse("2026-01-07T00:00:00Z"),
+      DataType.DecimalType(10, 2) -> new java.math.BigDecimal("7.00"))
+    val nulls = new NullVectorImpl(8)
+    for ((t, sample) <- samples) {
+      val v = vector(t)
+      (0 until 6).foreach(r => v.setBoxed(r, sample))
+      v.gather(nulls, Array(0, 1), 0, 2, 0)
+      v.copyRange(nulls, 0, 2, 2)
+      v.gatherChunks(Array(nulls), 3, Array(0, 1), 0, 2, 4)
+      assertTrue(t.toString, (0 until 6).forall(v.isNull))
+      v.setBoxed(6, sample)
+      val text = vector(DataType.StringType)
+      v.copyTo(6, text, 0)
+      if (t != DataType.StringType) v.copyTo(6, new NullVectorImpl(1), 0)
+      if (t != DataType.BinaryType) {
+        val back = vector(t)
+        text.copyTo(0, back, 0)
+        assertFalse(t.toString, back.isNull(0))
+      }
+      if (t != DataType.StringType)
+        assertTrue(t.toString, assertThrows(classOf[IllegalArgumentException], () => v.setBoxed(7, Seq(1))).getMessage
+          .startsWith("Cannot set"))
+    }
+    val f = vector(DataType.FloatType); f.setBoxed(0, 3); assertEquals(3f, f.getBoxed(0))
+    val d = vector(DataType.DoubleType); d.setBoxed(0, 3); assertEquals(3.0, d.getBoxed(0))
+    val dec = vector(DataType.DecimalType(10, 2)); dec.setBoxed(0, 3); assertEquals(new java.math.BigDecimal("3.0"), dec.getBoxed(0))
+    val ts = vector(DataType.TimestampType)
+    assertEquals("'x' is no TIMESTAMP", assertThrows(classOf[IllegalArgumentException], () => ts.setBoxed(0, "x")).getMessage)
+  }
+
+  /** A batch is refused a row count past its capacity or below none, built
+    * of columns or set; a selection keeping every row is the batch; the
+    * rows a mask with NULLs keeps are counted with no index asked for; a
+    * date past a DATE's range is refused. (plans/testing/33, W2) */
+  @Test def aBatchIsRefusedARowCountItCannotHold(): Unit = {
+    val schema = Schema(Field("a", DataType.IntType))
+    val b = new ColumnarBatch(schema, 2)
+    for (n <- Seq(-1, 3)) assertThrows(s"$n", classOf[IllegalArgumentException], () => b.setNumRows(n))
+    assertThrows(classOf[IllegalArgumentException], () => { val _ = ColumnarBatch.fromColumns(schema, Array(b.column(0)), 3) })
+    b.setNumRows(2)
+    assertSame(b, b.select(Array(true, true)))
+    val mask = new ColumnarBatch(Schema(Field("m", DataType.BooleanType)), 3).column(0).asInstanceOf[BooleanVector]
+    mask.set(0, true); mask.setNull(1); mask.set(2, true)
+    assertEquals(2, ColumnarBatch.keptRows(mask, 3, null))
+    // A NULL row whose value slot holds true (plans/testing/27) is not kept.
+    mask.values(1) = true
+    assertEquals(2, ColumnarBatch.keptRows(mask, 3, null))
+    assertThrows(classOf[IllegalArgumentException], () => { val _ = ColumnarBatch.fromColumns(schema, Array(b.column(0)), -1) })
+    for (d <- Seq(java.time.LocalDate.MAX, java.time.LocalDate.MIN))
+      assertTrue(assertThrows(classOf[IllegalArgumentException], () => { val _ = DateVector.epochDay(d) })
+        .getMessage.contains("is past the range of a DATE"))
+  }
+
+  /** A view removed is gone, and a catalog with none is empty. (plans/testing/33,
+    * W2: the README's library surface, which no test emptied.) */
+  @Test def catalogRemovesAViewAndSaysWhenItHasNone(): Unit = {
+    val cat = new Catalog
+    assertTrue(cat.isEmpty)
+    cat.register("v", new MaterializedView(Schema(Field("x", DataType.IntType)), IndexedSeq(IndexedSeq.empty)))
+    assertFalse(cat.isEmpty)
+    cat.remove("V")
+    assertTrue(cat.isEmpty)
+  }
+
+  /** The checker of `--config=verify` names a batch whose own schema gives a
+    * column a type other than its vector's and the operator's, holds a NULL
+    * vector to any row count, and shows a long string cut short, a character
+    * past ASCII escaped, bytes in hex and any other value as it prints.
+    * (plans/testing/33, W2) */
+  @Test def theBatchCheckerNamesWhatNoOperatorMakes(): Unit = {
+    val declared = Schema(Field("a", DataType.IntType))
+    val ints = new ColumnarBatch(declared, 1)
+    ints.setNumRows(1)
+    val misnamed = ColumnarBatch.fromColumns(Schema(Field("a", DataType.LongType)), Array(ints.column(0)), 1)
+    assertEquals(Some("the batch's own schema calls it 'a' long where the operator declares 'a' int"),
+      BatchInvariants.violation(misnamed, declared).map(_.what))
+    val nullSchema = Schema(Field("n", DataType.NullType))
+    assertEquals(None, BatchInvariants.violation(ColumnarBatch.fromColumns(nullSchema, Array(new NullVectorImpl(4)), 4), nullSchema))
+    assertEquals("a" * 80 + "...", BatchInvariants.escaped("a" * 81))
+    assertEquals("caf" + "\\u00e9", BatchInvariants.escaped("caf" + new String(Character.toChars(0xE9))))
+    assertEquals("a" + "\\u0009" + "b", BatchInvariants.escaped("a\tb"))
+    assertEquals("X'00ff'", BatchInvariants.show(Array[Byte](0, -1)))
+    assertEquals("7", BatchInvariants.show(7))
+  }
+
+  /** A concatenation or a limit read past its end refuses `next`, and a
+    * concatenation closed has nothing next. (plans/testing/33, W2) */
+  @Test def aClosingIteratorReadPastItsEndRefuses(): Unit = {
+    def one(): Iterator[ColumnarBatch] = {
+      val b = new ColumnarBatch(Schema(Field("a", DataType.IntType)), 1)
+      b.setNumRows(1)
+      Iterator(b)
+    }
+    val all = Closing.concat(Iterator(() => one()))
+    assertEquals(1, all.size)
+    assertThrows(classOf[NoSuchElementException], () => { val _ = all.next() })
+    val closed = Closing.concat(Iterator(() => one(), () => one()))
+    Closing.close(closed)
+    assertFalse(closed.hasNext)
+    val limited = Closing.limited(one(), 5)
+    assertEquals(1, limited.size)
+    assertThrows(classOf[NoSuchElementException], () => { val _ = limited.next() })
+  }
+
+  /** Positions for a message: one alone, or a list ending in `and`. A view
+    * is refused a partition it does not have. No executor installed is
+    * refused naming the target that installs one. A batch of no columns is
+    * scrambled as it is. (plans/testing/33, W2) */
+  @Test def theSmallRefusalsAndEdgesOfCore(): Unit = {
+    assertEquals("2 (b)", Schema.describePositions(Seq("a", "b"), Seq(1)))
+    assertEquals("1 (a), 2 (b) and 3 (a)", Schema.describePositions(Seq("a", "b", "a"), Seq(0, 1, 2)))
+    val view = new MaterializedView(Schema(Field("x", DataType.IntType)), IndexedSeq(IndexedSeq.empty))
+    for (p <- Seq(-1, 1)) assertThrows(s"$p", classOf[IllegalArgumentException], () => { val _ = view.readPartition(p) })
+    assertTrue(assertThrows(classOf[IllegalStateException], () => { val _ = SqlExecutorRegistry.get }).getMessage
+      .contains("No SqlExecutor is installed"))
+    val empty = new ColumnarBatch(Schema.empty, 1)
+    assertSame(empty, Scramble.copy(empty, staleBits = true))
+  }
 }

@@ -76,7 +76,7 @@ object Scramble {
   /** `v`'s first `n` rows in a vector of its class and [[Tail]] slots more,
     * its free slots scrambled; `salt` moves which value a slot holds, so two
     * columns of one batch hold different ones. */
-  def vector(v: ColumnVector, n: Int, staleBits: Boolean, salt: Int = 0): ColumnVector = {
+  def vector(v: ColumnVector, n: Int, staleBits: Boolean, salt: Int): ColumnVector = {
     val cap = n + Tail
     def free(nulls: java.util.BitSet)(put: Int => Unit): Unit = {
       var r = 0

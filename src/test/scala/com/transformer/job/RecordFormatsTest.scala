@@ -216,6 +216,31 @@ class RecordFormatsTest {
       paths.foreach(p => assertTrue(p, Paths.get(p).isAbsolute))
     } finally Files.walk(rel).iterator().asScala.toSeq.reverse.foreach(Files.deleteIfExists(_))
   }
+
+  /** A record of a status no build wrote is unreadable, one whose schema
+    * holds an entry that is no column reads without a schema, a remote
+    * pattern discovers no record, a directory named as a part file is no
+    * part, and a sample is written into a directory not there yet.
+    * (plans/testing/33, W2) */
+  @Test def aRecordsEdgesReadAsNoOtherTestReadsThem(): Unit = {
+    val dir = Files.createTempDirectory("record-edges-")
+    def record(status: String, schema: String): String =
+      s"""{"schemaVersion": 1, "taskName": "t", "status": "$status", "errorMessage": null, """ +
+        """"executionTime": "2026-01-01T00:00:00Z", "startedAt": "2026-01-01T00:00:00Z", """ +
+        """"finishedAt": "2026-01-01T00:00:00Z", "writtenAt": "2026-01-01T00:00:00Z", "rowsProduced": 1, """ +
+        s""""format": "csv", "outputFiles": [], "validations": [], "schema": $schema}"""
+    Files.writeString(dir.resolve("_run.json"), record("Bogus", "[]"))
+    assertTrue(TaskRunRecord.load(dir).isLeft)
+    Files.writeString(dir.resolve("_run.json"), record("Succeeded", "[1]"))
+    assertEquals(Right(None), TaskRunRecord.load(dir).map(_.schema))
+    assertEquals(Nil, TaskRunRecord.discover("gs://bucket/out/{{ today }}"))
+    Files.createDirectories(dir.resolve("part-00000.csv"))
+    Files.writeString(dir.resolve("part-00001.csv"), "a\n")
+    assertEquals(Seq("part-00001.csv"), TaskRunRecord.listPartFiles(dir))
+    val samples = dir.resolve("not/yet")
+    val name = TaskRunRecord.writeValidationSample(samples, "v", "a\n1\n", Set.empty)
+    assertEquals(Some("a\n1\n"), TaskRunRecord.readValidationSample(samples, name))
+  }
 }
 
 object RecordFormatsTest {

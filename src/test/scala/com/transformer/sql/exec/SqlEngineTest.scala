@@ -5753,4 +5753,37 @@ class SqlEngineTest {
     assertEquals(Seq(Seq(1), Seq(1)), rowsOf("SELECT 1 AS one FROM t WHERE a > 4", cat))
     assertEquals(Seq(Seq(2L, 80L)), rowsOf("SELECT COUNT(*) AS n, SUM(c) AS s FROM t WHERE b = 'x' AND d > 1.0", cat))
   }
+
+  /** A SUM of BIGINTs past a BIGINT's range is an overflow error, its
+    * running total carried past 64 bits on the way (three values of 9e18
+    * pass 2^64), where no test summed past one. (plans/testing/33, W2) */
+  @Test def aBigintSumPastItsRangeIsAnOverflowError(): Unit = {
+    val cat = scalaView(DataType.LongType, 9000000000000000000L, 9000000000000000000L, 9000000000000000000L)
+    val e = thrownBy("SELECT SUM(s) AS t FROM v", cat)
+    assertTrue(e.getMessage, e.getMessage.contains("27000000000000000000") && e.getMessage.contains("BIGINT"))
+  }
+
+  /** A column of floating-point values cast to a BIGINT past its range, or
+    * a DOUBLE cast to a FLOAT past a FLOAT's, is an overflow error a batch at
+    * a time, as a value at a time; a DOUBLE too small for a FLOAT, which it
+    * would read as 0, is an underflow error. (plans/testing/33, W2: the
+    * batch's casts met no value out of range.) */
+  @Test def aColumnCastPastItsTargetsRangeIsAnOverflowError(): Unit = {
+    for (cat <- Seq(scalaView(DataType.DoubleType, 1.0, 1e30), scalaView(DataType.FloatType, 1.0f, 1e30f))) {
+      val e = thrownBy("SELECT CAST(s AS BIGINT) AS t FROM v", cat)
+      assertTrue(e.getMessage, e.getMessage.contains("BIGINT"))
+    }
+    val e = thrownBy("SELECT CAST(s AS FLOAT) AS t FROM v", scalaView(DataType.DoubleType, 1.0, 1e300))
+    assertTrue(e.getMessage, e.getMessage.contains("FLOAT"))
+    assertEquals("Float underflow: 1.0E-300 is too small for a FLOAT, which would read it as 0",
+      thrownBy("SELECT CAST(s AS FLOAT) AS t FROM v", scalaView(DataType.DoubleType, 1.0, 1e-300)).getMessage)
+  }
+
+  /** An outer join with no ON is refused, whichever side it keeps.
+    * (plans/testing/33, W2: no test wrote a RIGHT or a FULL one.) */
+  @Test def anOuterJoinWithNoOnIsRefused(): Unit = {
+    val cat = scalaView(DataType.IntType, 1, 2)
+    for (kind <- Seq("LEFT", "RIGHT", "FULL"))
+      assertTrue(kind, thrownBy(s"SELECT * FROM v $kind JOIN v AS w", cat).isInstanceOf[IllegalArgumentException])
+  }
 }

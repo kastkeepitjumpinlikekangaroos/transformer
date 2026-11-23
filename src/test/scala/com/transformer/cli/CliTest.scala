@@ -78,6 +78,27 @@ class CliTest {
   @Test def unknownCommandIsAUsageError(): Unit =
     assertEquals(Left("unknown command 'launch'"), parse("launch"))
 
+  /** The arguments no other test gives: `-h` among a command's, a run's
+    * execution time twice and with no value, a table with no path, an option
+    * with no table or no key, a table's format given twice, and a query's
+    * execution time that is no instant. (plans/testing/33, W2: no test gave
+    * them.) */
+  @Test def theArgumentsNoOtherTestGivesAreReadOrRefused(): Unit = {
+    assertEquals(Right(Command.Help), parse("query", "-h"))
+    assertEquals(Right(Command.Help), parse("run", "job", "-h"))
+    assertEquals(Right(Command.Help), parse("run", "--help"))
+    assertEquals(Left("--execution-time given twice"),
+      parse("run", "job", "--execution-time", "2026-01-01T00:00:00Z", "--execution-time", "2026-01-02T00:00:00Z"))
+    assertEquals(Left("--execution-time needs a value"), parse("run", "job", "--execution-time"))
+    assertEquals(Left("--table takes <name>=<path>, not 'a='"), parse("query", "--table", "a="))
+    assertEquals(Left("--option takes <table>.<key>=<value>, not '.header=false'"),
+      parse("query", "--option", ".header=false"))
+    assertEquals(Left("--option takes <table>.<key>=<value>, not 'a.=false'"), parse("query", "--option", "a.=false"))
+    assertEquals(Left("--option a.format given twice"),
+      parse("query", "--table", "a=x.csv", "--option", "a.format=csv", "--option", "a.format=parquet"))
+    assertTrue(parse("query", "--job", "j", "--execution-time", "yesterday").left.exists(_.contains("not an ISO-8601 instant")))
+  }
+
   @Test def successfulRunExitsZeroAndWritesTemplatedOutput(): Unit = {
     val dir = jobDir()
     val out = Files.createTempDirectory("cli-out-")
@@ -136,6 +157,31 @@ class CliTest {
     val (code, _, stderr) = run(Command.Run(missing, None, fixedNow))
     assertEquals(Cli.ExitRunFailed, code)
     assertTrue(stderr, stderr.contains("Job directory not found"))
+  }
+
+  /** A job of inputs and no tables runs no task: it succeeds with none to
+    * count, and `query --job` reads its inputs with no warning that it has
+    * not run. (plans/testing/33, W2: no test ran a job with no tables.) */
+  @Test def aJobWithNoTablesRunsNoTask(): Unit = {
+    val dir = Files.createTempDirectory("cli-inputs-only-")
+    writeFile(dir.resolve("data/events.csv"), "id,value\n1,a\n")
+    writeFile(dir.resolve("inputs/events/config.json"), """{"path": "data/events.csv"}""")
+    val (code, stdout, stderr) = run(Command.Run(dir, Some(Files.createTempDirectory("cli-out-").toString), fixedNow))
+    assertEquals(stderr, Cli.ExitOk, code)
+    assertTrue(stdout, stdout.contains("Job SUCCEEDED ()"))
+    assertEquals((Cli.ExitOk, "n\n1\n", ""),
+      query("--job", dir.toString, "--format", "csv", "SELECT COUNT(*) AS n FROM events")())
+  }
+
+  /** On a terminal, `--output` with no query is a usage error: the shell
+    * prints results, and writes none. (plans/testing/33, W2) */
+  @Test def outputWithNoQueryOnATerminalIsAUsageError(): Unit = {
+    val err = new ByteArrayOutputStream()
+    val code = Cli.query(Command.Query(output = Some("x.csv")), new ByteArrayInputStream(Array.emptyByteArray),
+      new PrintStream(new ByteArrayOutputStream(), true, "UTF-8"), new PrintStream(err, true, "UTF-8"), terminal = true)
+    assertEquals(Cli.ExitUsage, code)
+    assertEquals("transformer: --output writes a query's result; give the query as an argument, with --file, " +
+      "or on standard input\n", err.toString(StandardCharsets.UTF_8))
   }
 
   @Test def unloadableJobExitsOneWithTheLoaderMessage(): Unit = {

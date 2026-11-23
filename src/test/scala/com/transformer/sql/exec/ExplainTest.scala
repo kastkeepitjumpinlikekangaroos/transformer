@@ -118,4 +118,19 @@ class ExplainTest {
       filterLine("SELECT s, COUNT(*) AS n FROM t WHERE a > 1 GROUP BY s"))
     assertEquals("Filter: a > 1 [1 partition]", filterLine("SELECT a, s FROM t WHERE a > 1"))
   }
+
+  /** EXPLAIN VERBOSE shows a UNION ALL, a window, a sort key's NULLs placed
+    * against its direction and a count from the views' metadata as the
+    * operators they run as. (plans/testing/33, W2: no test explained them.) */
+  @Test def explainVerboseShowsAUnionAWindowAndAMetadataCount(): Unit = {
+    def physical(sql: String): Vector[String] = rows(s"EXPLAIN VERBOSE $sql").dropWhile(_ != "== Physical Plan ==").tail
+    val union = physical("SELECT a FROM t UNION ALL SELECT a FROM u")
+    assertTrue(union.mkString("\n"), union.exists(_.contains("Union ALL")))
+    val window = physical("SELECT a, ROW_NUMBER() OVER (ORDER BY a DESC NULLS LAST) AS n FROM t")
+    assertTrue(window.mkString("\n"), window.exists(_.contains("Window: ")))
+    val sorted = physical("SELECT a FROM t ORDER BY a NULLS LAST")
+    assertTrue(sorted.mkString("\n"), sorted.exists(_.contains("a NULLS LAST")))
+    val first = physical("SELECT a FROM t ORDER BY a DESC NULLS FIRST")
+    assertTrue(first.mkString("\n"), first.exists(_.contains("a DESC NULLS FIRST")))
+  }
 }

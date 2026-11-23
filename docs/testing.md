@@ -2968,7 +2968,14 @@ its execution data (the report counts such classes as never run and says so).
   instruction builder is) reads the probes an instruction at a time and
   leaves out `x == y`'s null test (`dup; ifnonnull` and its null path), a
   pattern's type test (a jump after `instanceof`) and a `match`'s switch, so
-  nobody chases code no line shows (the plan's Risks);
+  nobody chases code no line shows (the plan's Risks). Some of scalac's own
+  jumps it still counts, each named in `unreached.tsv` as scalac's: the flag
+  a `case` keeps when it reuses the list test of the case before it (`iload;
+  ifeq`), the `equals` after a string `match`'s hash switch, the null test of
+  a tuple taken apart or of a caught throwable (`aload; ifnull`), a lazy
+  val's check inside its computation, `Seq()`'s extractor, a partial
+  function's `isDefinedAt` that `collect` never calls, and the copy of a
+  `finally` block for an exception its `try` never throws;
 - an **item** is a run of one method's lines with code, each never run or
   with a side never taken, no other line of code between them. Each of the
   engine's items has a disposition (below);
@@ -2979,6 +2986,11 @@ its execution data (the report counts such classes as never run and says so).
   and its caller throws it (docs/conventions.md; plans/testing/33 changed the
   ten there were, `Json`'s parser's `error` among them, whose refusals
   JSONTestSuite runs and the report had read as never run).
+
+A `try` whose value is used inside a larger expression is lifted by scalac
+into a synthetic method (`liftedTreeN$M`), which JaCoCo leaves out: its lines
+count as no code in every figure (18 in the engine, docs/gotchas.md, "What
+the unrun lines hid").
 
 Each is given for the engine (everything but `gui/` and `viewer/`), for
 `gui/` and `viewer/`, for each package and each file, with the lines each
@@ -3007,12 +3019,36 @@ The lines hand-written tests alone run are the CLI's (`QuerySession` 372 of
 survey's figures (96.0%, 736 lines never run, 580 conditionals) were taken
 by hand at c1540f4 with a coarser count of conditionals.
 
+**After W2** (2026-11-23, the same suite at loads of 2 to 33): the engine
+runs 18,943 of its 19,277 lines (98.3%), 334 never run and 411 sides never
+taken, in 546 items, each with a disposition; `gui/` 78.3% and `viewer/`
+68.6%, which need none. By package: `cli` 98.1%, `core` 98.7%, `core/metrics`
+99.6%, `job` 99.1%, `read/csv` 99.7%, `read/parquet` 96.1%, `sql/exec` 97.9%,
+`sql/parse` 98.0%, `sql/plan` 98.5%, `temporal` 100%, `write/csv` 100%,
+`write/parquet` 98.7%. W2 took the 826 items of the start to there: W3's
+deletions and the ten helpers that never returned took 64, W2's 47 tests
+(in the targets of the code each covers) took most of the rest, and thirteen
+deletions went with them (docs/gotchas.md, "What the unrun lines hid");
+`unreached.tsv` holds 512 lines for the 546: 230 that no test can reach (a
+guard against a state the code before it rules out, an exhaustive match's
+fallthrough, a refusal the binder or the parser makes first), 50 jumps or
+lines that are scalac's or JaCoCo's (above), 14 met only under a
+configuration the run does not take (verify, leaks, metamorphic, sharded, a
+perf test), 12 that are the JVM's, the terminal's or the volume's, and 206
+`Untested:`, which a test could reach and none does yet (most in
+`read/parquet`'s page and footer checks, the plan printer, the spill and
+merge corners of the operators, and the refusals' other spellings).
+
 **Dispositions.** `tools/coverage/unreached.tsv` holds a line an item no
-test can reach: its file under `src/main/scala/com/transformer/`, the text of
-the item's first line (not its number, so the line survives edits elsewhere)
-and the reason, such as an exhaustive match's fallthrough or a guard against
-a state another rule forbids. Every other item of the engine gets a test or
-is deleted. A line that covers no item of a run is stale and makes the run
+test reaches: its file under `src/main/scala/com/transformer/`, the text of
+the item's first line (not its number, so the line survives edits elsewhere;
+one line covers every item of its file whose first line has that text) and
+the reason, such as an exhaustive match's fallthrough or a guard against a
+state another rule forbids. A reason that starts `Untested:` names an item a
+test could reach but none does yet (a parquet page built to fail a check the
+byte mutants have not drawn, a refusal's other spelling): a test for it is
+work still to do, and its line goes when the test comes, as a stale line
+must. Every other item of the engine gets a test or is deleted. A line that covers no item of a run is stale and makes the run
 red, as a stale skip does; `//tools/coverage:coverage_test` holds without a
 run that each line's text is on a line of its file. Coverage gates nothing
 else (decision 2 (a), taken as recommended while the user was away,

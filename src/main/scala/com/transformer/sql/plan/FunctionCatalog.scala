@@ -63,11 +63,6 @@ object FunctionCatalog {
     * `min` on. */
   final case class Arity(min: Int, max: Option[Int]) {
     def admits(n: Int): Boolean = n >= min && max.forall(n <= _)
-    override def toString: String = max match {
-      case Some(m) if m == min => s"$min"
-      case Some(m) => s"$min to $m"
-      case None => s"$min or more"
-    }
   }
   object Arity {
     def exactly(n: Int): Arity = Arity(n, Some(n))
@@ -139,14 +134,11 @@ object FunctionCatalog {
     * it (`rule` names the ledger's row). `applies` reads a scalar function's
     * arguments, or an aggregate's rows whose arguments are all non-NULL,
     * each the sequence of its arguments. */
-  final case class Domain(describe: String, rule: Option[String], applies: Seq[Any] => Boolean) {
-    override def toString: String = describe
-  }
+  final case class Domain(describe: String, rule: Option[String], applies: Seq[Any] => Boolean)
 
   /** An error a call can raise while running, on a value, and its message. */
   final case class RuntimeError(describe: String, message: Regex, rule: Option[String] = None) {
     def matches(m: String): Boolean = message.findFirstIn(m).isDefined
-    override def toString: String = describe
   }
 
   /** What `DISTINCT` inside a call does. */
