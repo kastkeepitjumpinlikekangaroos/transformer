@@ -338,4 +338,20 @@ class CsvWriterTest {
     assertEquals("s\n" + "caf" + new String(Character.toChars(0xE9)) + "\n",
       written(text, Seq(Seq("caf" + new String(Character.toChars(0xE9)))), CsvWriteOptions(charset = gb)))
   }
+
+  /** A writer aborted after it committed deletes the file it committed: a
+    * partitioned write that fails once a part committed takes the part back
+    * (plans/testing/33: the coverage run met this in some runs, by the order
+    * a failing write's partitions finished, and not in others). */
+  @Test def anAbortAfterTheCommitDeletesTheCommittedFile(): Unit = {
+    val s = Schema(Field("x", DataType.IntType))
+    val tmp = Files.createTempFile("out-", ".csv")
+    Files.delete(tmp)
+    val w = new CsvWriter(tmp, s)
+    w.write(makeBatch(s, Seq(Seq(1))))
+    assertEquals(1L, w.close())
+    assertTrue(Files.exists(tmp))
+    w.abort()
+    assertFalse(Files.exists(tmp))
+  }
 }

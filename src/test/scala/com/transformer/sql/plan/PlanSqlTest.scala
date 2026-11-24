@@ -334,6 +334,23 @@ class PlanSqlTest {
       catalog)))
   }
 
+  /** Shapes no other query here gives the printer round trip and answer as
+    * written: LAG and LEAD with an offset of their own, a query that names
+    * its CTEs as the printer names its own (q0, q1), a UNION ALL of three
+    * arms, and sort keys whose NULLs go against their direction.
+    * (plans/testing/33, W2: the printer's branches no test took.) */
+  @Test def theShapesNoOtherQueryGivesRoundTrip(): Unit = Seq(
+    "SELECT a, LAG(a, 2) OVER (ORDER BY a, b) AS l2, LEAD(a, 1) OVER (ORDER BY a, b) AS l1 FROM t",
+    "WITH q0 AS (SELECT a FROM t), q1 AS (SELECT a FROM u) SELECT q0.a FROM q0 JOIN q1 ON q0.a = q1.a WHERE q0.a > 0",
+    "SELECT a FROM t UNION ALL SELECT a FROM t UNION ALL SELECT a FROM u",
+    "SELECT a, b FROM t ORDER BY a DESC NULLS FIRST, b NULLS LAST"
+  ).foreach { sql =>
+    PlanRoundTrip.check(sql, catalog) match {
+      case PlanRoundTrip.Same(printed) => assertSameAnswer(sql, printed, optimize = true)
+      case other => fail(s"$sql\n  did not round trip: $other")
+    }
+  }
+
   /** `printed` answers as `sql` does; run with the optimizer off when
     * `optimize` is false, so an optimized plan's text is what runs. */
   private def assertSameAnswer(sql: String, printed: String, optimize: Boolean): Unit = {

@@ -5786,4 +5786,17 @@ class SqlEngineTest {
     for (kind <- Seq("LEFT", "RIGHT", "FULL"))
       assertTrue(kind, thrownBy(s"SELECT * FROM v $kind JOIN v AS w", cat).isInstanceOf[IllegalArgumentException])
   }
+
+  /** IGNORE NULLS is refused in either place JSqlParser reads it, and
+    * WITHIN GROUP followed by OVER is refused; EXPLAIN passes over a
+    * comment before its query. (plans/testing/33, W2: no test wrote the
+    * other spellings.) */
+  @Test def theOtherSpellingsOfARefusedClauseAreRefused(): Unit = {
+    val cat = scalaView(DataType.StringType, "a", null, "b")
+    for (sql <- Seq("SELECT FIRST_VALUE(s IGNORE NULLS) OVER (ORDER BY s) AS f FROM v",
+        "SELECT FIRST_VALUE(s) IGNORE NULLS OVER (ORDER BY s) AS f FROM v",
+        "SELECT LISTAGG(s, ',') WITHIN GROUP (ORDER BY s) OVER () AS l FROM v"))
+      assertTrue(sql, thrownBy(sql, cat).isInstanceOf[IllegalArgumentException])
+    assertEquals(Seq("plan"), SqlEngine.execute("EXPLAIN -- the plan\nSELECT s FROM v", cat).schema.fieldNames)
+  }
 }
