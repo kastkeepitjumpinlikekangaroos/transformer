@@ -3049,7 +3049,10 @@ state another rule forbids. A reason that starts `Untested:` names an item a
 test could reach but none does yet (a parquet page built to fail a check the
 byte mutants have not drawn, a refusal's other spelling): a test for it is
 work still to do, and its line goes when the test comes, as a stale line
-must. Every other item of the engine gets a test or is deleted. A line that covers no item of a run is stale and makes the run
+must. A reason that starts `Flaky:` names an item a race takes in some
+runs and not others (a task skipped between its submission and its start,
+a parallel write's failure met after the stop it caused): such a line is
+never stale, though its text must still be on a line of its file. Every other item of the engine gets a test or is deleted. A line that covers no item of a run is stale and makes the run
 red, as a stale skip does; `//tools/coverage:coverage_test` holds without a
 run that each line's text is on a line of its file. Coverage gates nothing
 else (decision 2 (a), taken as recommended while the user was away,

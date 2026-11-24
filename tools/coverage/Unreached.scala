@@ -10,6 +10,9 @@ import scala.jdk.CollectionConverters._
   * first line has that text. */
 final case class Unreached(file: String, text: String, reason: String) {
   def covers(item: Item): Boolean = item.file == file && item.text == text
+
+  /** An item a race takes in some runs and not others: never stale. */
+  def flaky: Boolean = reason.startsWith("Flaky:")
 }
 
 /** `tools/coverage/unreached.tsv` (docs/testing.md, "Coverage"): a header,
@@ -38,9 +41,12 @@ object Unreached {
       }
     }
 
-  /** The entries no item covers: each line ran since, or changed. */
+  /** The entries no item covers: each line ran since, or changed. An entry
+    * whose reason starts `Flaky:` names an item a race takes in some runs
+    * and not others, so it is never stale; its text must still be on a line
+    * of its file ([[absent]]). */
   def stale(entries: Seq[Unreached], items: Seq[Item]): Vector[Unreached] =
-    entries.filterNot(e => items.exists(e.covers)).toVector
+    entries.filterNot(e => e.flaky || items.exists(e.covers)).toVector
 
   /** The entries whose text is on no line of their file (`sources` maps a
     * file to its text; a file it lacks is gone). */

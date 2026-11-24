@@ -127,6 +127,11 @@ class CoverageTest {
     assertEquals(6, c.undisposed.size)
     assertEquals(Vector(gone), c.stale)
     assertEquals(Vector(gone), Unreached.absent(Vector(guard, gone), f => if (f == file) Some(source) else None))
+    // One a race takes in some runs is never stale, though its text must be
+    // on a line of its file.
+    val raced = Unreached(file, "if (s < -1)", "Flaky: taken when two threads meet")
+    assertEquals(Vector.empty, coverage(Vector(guard, raced)).stale)
+    assertEquals(Vector(raced), Unreached.absent(Vector(raced), f => if (f == file) Some(source) else None))
   }
 
   @Test def theReportNamesEveryItemAndTheLedgerEveryPackage(): Unit = {
