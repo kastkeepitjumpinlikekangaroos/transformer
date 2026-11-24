@@ -738,7 +738,10 @@ commit and the tests' time is their own. Bazel's results are read from its
 build event protocol (`//tools/mutation:build_events`, which the mutation
 runner reads too), never from the console. Each run's consoles, build events
 and `targets.tsv` (each target's status, seconds and timeout) go to a
-directory of their own under `--logs`, by default `<tmp>/transformer-checks`.
+directory of their own under `--logs`, by default `<tmp>/transformer-checks`,
+kept 14 days: each command of the runner first deletes the run directories
+begun earlier (`Runner.prune`; a night writes about 37 of them, a coverage
+run's 10 MB), and nothing else there.
 A configuration is `bazel test //... --config=<name>`, read from `.bazelrc`'s
 `test:<name>` lines, so a new configuration is a check with no code; `chaos`
 and `metamorphic` take `--seed` (`Catalog.Seeded`), recorded in the run's

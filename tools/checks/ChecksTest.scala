@@ -180,6 +180,23 @@ class ChecksTest {
     assertEquals(Vector.empty, Runner.buildFlags(Vector("--config=chaos")))
   }
 
+  /** A run's directory is kept [[Runner.KeepDays]]: a command deletes those
+    * begun earlier, with what they hold, and nothing else under the logs. */
+  @Test def runDirectoriesPastTheirDaysAreDeletedAndNothingElse(): Unit = {
+    val logs = Files.createTempDirectory("logs")
+    val old = Files.createDirectories(logs.resolve("2026-11-01T225800-examples"))
+    val _ = Files.writeString(Files.createDirectories(old.resolve("jaffle-out/t")).resolve("part.csv"), "x")
+    val recent = Files.createDirectories(logs.resolve("2026-11-20T010203-campaign-csv"))
+    val notARun = Files.createDirectories(logs.resolve("2026-11-01-notes"))
+    val lock = Files.writeString(logs.resolve("nightly.lock"), "")
+    val now = Instant.parse("2026-11-24T08:00:00Z")
+    assertEquals(Vector.empty, Runner.prune(logs, now, 30))
+    assertEquals(Vector(old), Runner.prune(logs, now, Runner.KeepDays))
+    assertFalse(Files.exists(old))
+    assertTrue(Files.isDirectory(recent) && Files.isDirectory(notARun) && Files.exists(lock))
+    assertEquals(Vector.empty, Runner.prune(logs.resolve("absent"), now, Runner.KeepDays))
+  }
+
   /** Polymarket runs at `-Xmx12g`, so only on a machine of 24 GB or more. */
   @Test def polymarketRunsOnlyOnAMachineOfTwiceItsHeap(): Unit = {
     val gb = 1L << 30

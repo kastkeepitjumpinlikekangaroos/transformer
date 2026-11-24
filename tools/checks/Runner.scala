@@ -303,6 +303,34 @@ object Runner {
     * the test JVMs' `JAVA_TOOL_OPTIONS`: the build without it builds the same
     * outputs. */
   def buildFlags(flags: Seq[String]): Vector[String] = flags.filterNot(_.startsWith("--config=")).toVector
+
+  /** The days a run's directory under `--logs` is kept: each command of the
+    * runner deletes those begun before ([[prune]]). A night writes about 37,
+    * a coverage run's 10 MB of them. */
+  val KeepDays: Long = 14
+
+  private val RunDirName = """(\d{4}-\d{2}-\d{2})T(\d{2})(\d{2})(\d{2})-.+""".r
+
+  /** Deletes, with everything in it, each run directory under `logs` (the
+    * `<instant>-<check>` a run makes) begun more than `days` days before
+    * `now`, and returns them; anything else under `logs` is left. */
+  def prune(logs: Path, now: Instant, days: Long): Vector[Path] =
+    if (!Files.isDirectory(logs)) Vector.empty
+    else {
+      val before = now.minus(java.time.Duration.ofDays(days))
+      val list = Files.list(logs)
+      val old =
+        try list.iterator.asScala.filter(Files.isDirectory(_)).filter { d =>
+          d.getFileName.toString match {
+            case RunDirName(day, h, m, s) =>
+              scala.util.Try(Instant.parse(s"${day}T$h:$m:${s}Z")).toOption.exists(_.isBefore(before))
+            case _ => false
+          }
+        }.toVector.sortBy(_.toString)
+        finally list.close()
+      old.foreach(Examples.delete)
+      old
+    }
 }
 
 object Examples {

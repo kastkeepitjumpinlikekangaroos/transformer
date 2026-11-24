@@ -164,6 +164,8 @@ object Main {
     * Ctrl-C). */
   private def start(repo: Path, logs: Path, ledger: Path, seedsFile: Path, history: History): Runner = {
     Files.createDirectories(logs)
+    val pruned = Runner.prune(logs, java.time.Instant.now(), Runner.KeepDays)
+    if (pruned.nonEmpty) println(s"removed ${pruned.size} run directories of $logs begun over ${Runner.KeepDays} days ago")
     val runner = new Runner(repo, logs, ledger, seedsFile, history, line => { println(line); System.out.flush() })
     Runtime.getRuntime.addShutdownHook(new Thread(() => runner.stop()))
     runner
