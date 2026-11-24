@@ -1071,6 +1071,29 @@ class ParquetRoundtripTest {
     assertEquals(s"No Parquet files matched '$dir/none*.parquet'", assertThrows(classOf[IllegalArgumentException],
       () => { val _ = ParquetReader.fromPath(s"$dir/none*.parquet") }).getMessage)
   }
+
+  /** A plain page ends once its bytes reach nine tenths of the page size,
+    * parquet-mr's own cut: INT values written plain (their dictionary given
+    * up at once) at pages of 40 bytes hold nine each (36 bytes), and strings
+    * of 40 bytes (44 written) at pages of 200 bytes five each (220 bytes, past
+    * 180). Answers read alike whatever a page holds, and the small-page test
+    * leaves where a page ends to each writer (plans/testing/33, W5: m073,
+    * which ended a page only past the cut, and m070, which counted a string's
+    * bytes as fewer, survived). */
+  @Test def aPlainPageEndsOnceItsBytesReachNineTenthsOfThePageSize(): Unit = {
+    def written(schema: Schema, rows: Seq[Any], sizes: TParquetWriter.PageSizes): java.nio.file.Path = {
+      val f = Files.createTempFile("pq-pages-", ".parquet")
+      Files.delete(f)
+      TParquetWriter.writeAll(f, schema, Iterator(makeBatch(schema, rows.map(Seq(_)))), pages = sizes)
+      f
+    }
+    val ints = written(Schema(Field("i", DataType.IntType, nullable = false)), (0 until 110).map(i => i * 7919),
+      TParquetWriter.PageSizes(40, 20000, 1))
+    assertEquals(Vector.fill(12)(9) :+ 2, ExternalParquet.pageValueCounts(ints, 0))
+    val text = written(Schema(Field("s", DataType.StringType, nullable = false)), (0 until 50).map(i => f"$i%040d"),
+      TParquetWriter.PageSizes(200, 20000, 1))
+    assertEquals(Vector.fill(10)(5), ExternalParquet.pageValueCounts(text, 0))
+  }
 }
 
 /** Writes the files [[ParquetRoundtripTest]]'s `theSameRowsAreTheSameBytesInEveryJvm`

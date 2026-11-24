@@ -451,6 +451,17 @@ object ExternalParquet {
   def chunks(path: Path): Seq[org.apache.parquet.hadoop.metadata.ColumnChunkMetaData] =
     footer(path).getBlocks.get(0).getColumns.asScala.toSeq
 
+  /** The values each data page of column `column` of row group 0 of `path`
+    * holds, in order, as parquet-mr reads the pages. */
+  def pageValueCounts(path: Path, column: Int): Seq[Int] = {
+    val r = org.apache.parquet.hadoop.ParquetFileReader.open(HadoopInputFile.fromPath(new HPath(path.toUri), conf))
+    try {
+      val descriptor = r.getFooter.getFileMetaData.getSchema.getColumns.get(column)
+      val pages = r.readNextRowGroup().getPageReader(descriptor)
+      Iterator.continually(pages.readPage()).takeWhile(_ != null).map(_.getValueCount).toVector
+    } finally r.close()
+  }
+
   /** Column `column` of row group 0 of `path`: whether every data page is
     * dictionary-encoded, and how many values its dictionary page holds (0
     * for none), as parquet-mr reads them. */
