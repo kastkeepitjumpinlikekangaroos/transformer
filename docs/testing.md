@@ -165,6 +165,7 @@ discovery rule).
 | `read/csv/csv_row_parser_test` | State-machine edge cases (quotes, CRLF, escapes, blanks), and plan 06's regressions, each commenting the old behaviour: a blank line is a row of one empty field that says it is blank (`blank`), where it was skipped and a one-column file lost every NULL row; an unquoted null string is NULL and a quoted field is text (`""` the empty string, `"NULL"` the word), where every empty field was NULL; a byte-order mark before the first row is not text; an unclosed quote fails naming the line it opens on, where it took the rest of the file into one field; bytes that are no text in the charset fail; each row knows the line it starts on (`line`), line breaks inside quotes and lone `\r`s counted; an escape of its own escapes itself. **A NUL is a character wherever the parser reads one** (`aNulIsACharacterWhereverItIs`): after an escape, after a closing quote, after a carriage return outside quotes and in them, and as a NUL quote doubled in a quoted field, each read with `>= 0` where a mutant's `> 0` took the NUL for the end of the input (survivors of the smoke mutation campaign, plans/testing/19); **before its first row a parser is on line 1 and has read no blank line** |
 | `read/csv/csv_corpus_test` | **CSV inputs other programs wrote, each held to its line of a manifest.** `src/test/data/csv/` vendors DuckDB's `data/csv` inputs at `71f47d4` (MIT: all of `afl/`, 244 AFL crash inputs, and `fuzzing/`, 40, `unescaped_quotes/`, `headers/`, `null/`, and the small files of `comments/`, `error/` and `encodings/`), PapaParse's test cases at `1fcb83c` (MIT: 46 core parser, 55 parse and 24 writer cases whose options the reader or writer has, converted once from `tests/test-cases.js` by the `read_test_cases.py` and `write_cases.py` beside them; `left-out.json` lists the rest and why) and csv-spectrum's 12 pairs (BSD-2-Clause). `MANIFEST` gives each input one line: a DuckDB file `reads <rows> <expect>` (its CSV text frozen) or is `refused` cleanly, naming the file, with the message's text or a ledger rule's (`refused-csv-ragged`, `-unclosed-quote`, `-header-name`, `-charset`, `-compressed`); a case read with its options `agrees` with the other parser's rows, value for value, `differs by-design <id> <expect>` (`csv-empty-null`, `csv-blank-line`, `csv-text-after-quote`, `csv-line-ends`, `csv-inference`; it must still differ, and its text is frozen) or is refused by design; a writer case `writes agrees` (the engine's writer writes PapaParse's text). 481 inputs: 69 agree, 24 differ by design, 69 read, 257 refused (the AFL and fuzzing inputs, each clean), 38 refused by design, 24 writer cases agree; one case is held as finding C1 of [gotchas.md](gotchas.md#what-the-external-file-fixtures-held-out-2026-11-02-held-for-the-user). Each read ends within 60 s; green under every whole-suite configuration. `--test_env=CSV_CORPUS_REPORT=1 --test_filter=reportWhatTheEngineDoes` prints what the engine does with every input, from which a line is remade (the directory's README.md). ~0.6 s (plans/testing/13, W5) |
 | `read/csv/csv_reader_test` | **An empty or gzip-compressed file is refused naming it** (`anEmptyOrCompressedFileIsRefusedNamingIt`: the empty file's message named its path unquoted, and a gzipped CSV was refused as text that is not UTF-8, or read as garbage under ISO-8859-1; plans/testing/13, finding 6). **Inference samples the glob's files in order** (`inferenceSamplesTheGlobsFilesInOrder`: a header-only first part file, as a sharded GROUP BY writes, no longer types every column STRING, a later file's values widen the type while the sample lasts, and a sample the first file fills reads nothing after it); **a later file is read by its header's names** (`aLaterFileIsReadByItsHeadersNames`: columns in another order and case read into their own, other names fail naming both headers, declared columns skip every header); Inference, null handling, explicit schema, glob, bare dir, batch splitting, and plan 06's regressions, each commenting the old answer: a one-column file keeps its NULL rows, declared or inferred, while a wider one still skips blank lines; `""` is the empty string in a STRING column and NULL in any other, and a custom null string is NULL only unquoted; a BINARY column reads back from Base64 (it threw `Cannot set BinaryVector from java.lang.String`), `""` the empty byte string; a row with an extra or a missing field fails naming the file, line and both counts (they were dropped or padded with NULL), a line of spaces included; a byte-order mark is not part of the first column's name; bytes that are no UTF-8 fail naming their line, 20000 lines in too, past the decoder's read-ahead, and read under ISO-8859-1; a value that does not read as its column's type fails naming the file, line, column and text (a bare `NumberFormatException` before), a later file's `yes` in an inferred BOOLEAN column included (read as false before), with where the inferred type came from; a declared DECIMAL reads at its scale (`1.5` as `1.50`, `1e5` exactly) or fails (`1.555`, too many digits, `1d`, `NaN`); inference joins only types that read each other's values (`1.5` with `true` is a STRING, where it was a BOOLEAN that read 1.5 as false; `1` with a date a STRING, where the read threw; a date beside a timestamp that day's midnight); only plain numbers infer as numbers (`1d`, `1f`, `0x1p3`, ` 1`, `1_000` and Arabic-Indic digits are STRING; `+5`, `-0`, `007`, `.5`, `5.`, `NaN` and the infinities are numbers); an integer past BIGINT infers an exact DECIMAL(38,0), and past 38 digits or beside a fraction a DOUBLE; and **a number the type cannot hold is no value of it** (`aNumberTheTypeCannotHoldIsNoValueOfIt`: `1e400`, `1e-400` and an integer of 400 digits infer as STRING, where they were a DOUBLE of an infinity or 0, and fail a declared DOUBLE or FLOAT column, `1e40` and `1e-50` a FLOAT one, by name; the largest DOUBLE, the smallest one and `0e400` still read, plans/robustness/24); and **a date or a timestamp past its range is no value of it** (`aDateOrTimestampPastItsRangeIsNoValueOfIt`: text to inference, a failure by name in a declared column, and the earliest microsecond, which failed, reads back, plans/robustness/25); **a header that repeats or leaves out a name fails** (`aHeaderThatRepeatsOrLeavesOutANameFails`: `a,a,,B,b` and names repeated in another case fail naming the file and the columns, where they loaded and a query then failed; a header beside declared columns names nothing and is not checked, plans/robustness/26); and **a DECIMAL field with a huge exponent fails at once** (`aDecimalFieldWithAHugeExponentFailsAtOnce`: `1e100000000` past the sample of a column of wide integers, and `1e-300000000` in a declared DECIMAL, each fail naming its line within 10 s, where each did not return, and a million zeros after the point read; plans/testing/24 finding 1); **a timestamp is read by the grammar a CAST reads** (`aTimestampIsReadByTheGrammarACastReads`: `T24:00:00Z`, lowercase `t` and `z`, a leap second, an offset with seconds and a space for the `T` are text to inference and a failure naming them in a declared column, each but the last two read as a timestamp before; a zone after a time with no seconds and an offset of hours alone, which a CSV column refused, are read; plans/testing/24, decision 5); **an escape past ASCII is never cut** (`anEscapePastAsciiIsNeverCut`: a UTF-8 file whose escape is U+00E9 (two bytes in UTF-8, neither the escape), read in ranges of 16 bytes, is one partition and reads its escaped quotes; with `CsvSplit.cuts`' `escape < 0x80` removed it is 40 and the property's text case at seed 41 fails, plans/testing/24 W8); **a read that fails names the file** (`aReadThatFailsNamesTheFile`: every operation of a 3,000-row file's inference and read fails in turn, `transformer.fault=io`, and each failed read says `cannot read <file>: input/output error`; the inference's read through its decoded text said `Input/output error` alone, plans/testing/26) |
+| `read/csv/csv_reader_seeded_test` | `csv_reader_test`'s tests in a JVM given `-Dtransformer.metamorphic=33` (plans/testing/33, W5): the reader's sizes drawn, each checked against its range as it is first read (`Metamorphic.long`), which no other JVM of the default suite does; the campaign's survivor that topped the CSV buffer's range with `1 >> 20` fails it |
 | `read/csv/csv_byte_parser_test` | `CsvByteParser`, which reads a UTF-8 file's bytes, against `CsvRowParser`, which reads decoded text, and `CsvSplit`'s ranges against the file read whole: the same rows, fields, NULLs, blank flags and line numbers, and the same failures (`theByteParserReadsWhatTheTextParserReads`, 18 texts with quoted delimiters and line breaks, doubled quotes, escapes, text after a closing quote, a quote in an unquoted field, blank lines, every line ending, a byte-order mark, characters past ASCII, under four option sets, each read with a buffer of 1, 2, 3, 7 and 64 bytes and the default, so every token straddles a refill, and each cut below scanned and read at sizes drawn from those and the same blocks: [Sizes drawn small](#sizes-drawn-small)); **every cut of a file reads its rows once, on their lines** (`everyCutOfAFileReadsItsRowsOnceOnTheirLines`: each of those texts cut every 1 to its length + 1 bytes; a split that scanned a byte-order mark as text read the quote after it as a character, found by `randomTextsReadAlikeWholeAndCut`'s 400 random texts and pinned); **long texts cut across the scan's blocks** (`longTextsCutAcrossTheScansBlocksReadAlike`: quoted fields of thousands of characters, chunks past the scan's first 4 KB block, where a scan that merged before finding a row once took the row its leader's later leader found, which `csv_fuzz_test` found at seed 35); **the header and the blank lines before it stay in the first range** (`theHeaderAndTheBlankLinesBeforeItStayInTheFirstRange`: one-column files whose header follows blank lines, read in ranges of every size; a later range read the blank lines and the header as rows, which `csv_fuzz_campaign` found at seeds 500106 and 520352); bytes that are no UTF-8 fail as the text parser fails, and a gzipped file is refused and never cut, and both are known whatever the parser's buffer (`aByteOrderMarkAndGzipAreKnownWhateverTheBuffer`: a buffer of one or two bytes read the mark as text, gotchas.md "Defects the small sizes found"); **a size below 1 is refused** (`aSizeBelowOneIsRefused`: a parser's buffer, a scan's block, a range, a batch or a sample, each refused as it is given, architecture §3k); **a row past the limit is refused alike by both parsers** (`aRowPastTheLimitIsRefusedAlikeByBothParsers`: each text and 150 drawn ones under three option sets read with every `maxRowChars` from 1 past its length, the byte parser at a drawn buffer and in drawn cuts against the text parser, the same rows or the same words, over a thousand refusals and a hundred in a quoted field; plans/testing/24, decision 6); **a quote left open is refused naming the line it opens on** (`aQuoteLeftOpenIsRefusedNamingTheLineItOpensOn`: at buffers of 1, 7 and the default, a long unquoted row naming its own line, a row of the limit's very characters read); **a field is UTF-8 exactly where the JDK's decoder says so** (`aFieldIsUtf8ExactlyWhereTheJdksDecoderSaysSo`: 600 fields of correct sequences of one to four bytes, overlong forms, a surrogate's encoding, past U+10FFFF, lone continuation bytes, cut sequences and bytes no UTF-8 holds, quoted and bare, read at buffers of 1, 2, 3, 5 bytes and the default, so a sequence is cut across every refill, each the decoder's text or refused); **every line of Kuhn's stress test is text exactly where the decoder says so** (`everyLineOfKuhnsStressTestIsTextExactlyWhereTheDecoderSaysSo`: `src/test/data/text/UTF-8-test.txt`, Markus Kuhn's decoder stress test, CC BY 4.0, 22,781 bytes, each line a quoted field at buffers of 1, 3 and the default) |
 | `read/csv/path_glob_test` | **What a path names** (plans/testing/30, decision 1): a file or a directory whose name holds `[`, `]`, `{`, `}`, `*` or `?` is read as itself, by its whole path or by a path relative to a base; the base a path resolves under is never a pattern, so `star*dir/data/*.csv` reads none of `starXdir`'s files; whether a path is absolute is asked of its part before any pattern character; and **every path of a tree with no pattern character above it names what the rule before it named** (`OldRule`, copied from 42f9bef), but for the three that the decision changes: two patterns that also name an existing file, which read the file, and one that matched nothing |
 | `write/csv/csv_writer_test` | Quoting, nulls, roundtrip with reader, abort cleanup, and plan 06's regressions, read back through `CsvOptions.forWrittenFile` the way a job re-reads a task's output: a string equal to the null string is quoted, so an empty string comes back apart from NULL, under a custom null string too; a one-column table keeps its NULL rows; a BINARY column round-trips through Base64; the escape is escaped (`a\b,c` lost its backslash, and a quoted value ending in the escape ran into the next field); any character can be the delimiter or the quote (past ASCII the writer threw `ArrayIndexOutOfBoundsException`); a character the charset cannot encode fails naming its row and column (it was written as `?`), and so does half of a surrogate pair; a value starting with a byte-order mark is quoted; no partitions write one header-only part file (none was written, so the directory could not be read back); **a partition that fails leaves no part file, staged or committed** (`aPartitionThatFailsLeavesNoPartFile`: each part was renamed the moment its partition ended, so `part-00000.csv` stayed beside the failure, plans/testing/06), and a write names the parts it committed, in partition order, with no staged file left; and separators that could not be read back are refused (a delimiter equal to the quote or escape, a null string holding the delimiter or starting with the quote, a `lineEnding` that is no line break); **reader and writer options are read strictly** (`csvOptionsAreReadStrictly`: a boolean is true or false in any case, where both took yes, no, 1 and 0, and an unknown charset is an error naming the option, plans/robustness/27) |
@@ -3362,6 +3363,138 @@ the user ([gotchas.md](gotchas.md#what-the-mutation-campaign-held-out-2026-11-02
 | m244 | `job/DataJob.scala:562` | constant | `val allocDelta = if (alloc0 < 0L \|\| alloc1 < 0L) -1L else alloc1 - alloc0` | `val allocDelta = if (alloc0 < 0L \|\| alloc1 < 1L) -1L else alloc1 - alloc0` | open, believed equivalent |
 | m247 | `job/DataJob.scala:820` | arithmetic | `val from = g * perGroup` | `val from = g / perGroup` | test: `DataJobTest.maxPartitionsCoalescesPartsBelowSourcePartitions` |
 | m248 | `job/DataJob.scala:1005` | logical | `if (path.startsWith("gs://") \|\| path.startsWith("s3://")) path` | `if (path.startsWith("gs://") && path.startsWith("s3://")) path` | test: `DataJobTest.jobRunRecordKeepsACloudInputsPathAsWritten` |
+
+### The 2026-11-23 campaign
+
+The second campaign ([plans/testing/33](../plans/testing/33-coverage-and-mutation-again.md),
+W5) ran 330 mutants, 11 a file stratified by operator with seed 33, all
+thirteen operators (W4's five new), over thirty files: the five plan 19's
+survivors had rewritten (`SortExec`, `JoinExec`, `Ops`, `AggregateExec`,
+`WindowExec`), the ten files written since (`ColumnChunkReader`,
+`ColumnEncoder`, `KeyedRows`, `CsvByteParser`, `ParallelDrain`, `CsvSplit`,
+`KeyOrder`, `PageCodecs`, `SharedResult`, `IndexSort`), eight plan 19 named
+again (`LogicalBuilder`, `Expr`, `ColumnarBatch`, `PhysicalPlanner`,
+`ParquetReader`, `ParquetWriter`, `TaskDag`, `DataJob`), five round 4 changed
+(`Json`, `ParquetFilterTranslator`, `IoDoor`, `ParquetFooter`, `PathGlob`),
+and the exchange's two (`ExchangeExec`, `HashPartitioner`), whose stage 4 ran
+under `--config=sharded` with `SharedResult`'s. At fe9a62f, on the shared
+machine from 2026-11-23 14:38 to 2026-11-24 06:08 UTC (15.5 hours; other
+sessions' builds held the one-minute load at a median of 27, past 50 a tenth
+of the time, between 2 and 195), after baselines of 136 targets and of 40
+under the sharded configuration (14 minutes). A killed mutant cost 102 s, a
+survivor 12 minutes.
+
+| file | mutants | killed | timed out | survived | stillborn | killed or timed out, of those that compiled |
+|---|---:|---:|---:|---:|---:|---:|
+| `core/ColumnarBatch.scala` | 11 | 10 | 0 | 0 | 1 | 100% |
+| `core/IndexSort.scala` | 11 | 10 | 0 | 1 | 0 | 91% |
+| `core/IoDoor.scala` | 11 | 6 | 0 | 1 | 4 | 86% |
+| `core/Json.scala` | 11 | 9 | 0 | 0 | 2 | 100% |
+| `core/ParallelDrain.scala` | 11 | 6 | 2 | 2 | 1 | 80% |
+| `job/DataJob.scala` | 11 | 5 | 2 | 2 | 2 | 78% |
+| `job/TaskDag.scala` | 11 | 10 | 0 | 0 | 1 | 100% |
+| `read/csv/CsvByteParser.scala` | 11 | 8 | 0 | 2 | 1 | 80% |
+| `read/csv/CsvSplit.scala` | 11 | 8 | 1 | 1 | 1 | 90% |
+| `read/csv/PathGlob.scala` | 11 | 8 | 0 | 1 | 2 | 89% |
+| `read/parquet/ColumnChunkReader.scala` | 11 | 9 | 0 | 1 | 1 | 90% |
+| `read/parquet/PageCodecs.scala` | 11 | 8 | 0 | 1 | 2 | 89% |
+| `read/parquet/ParquetFilterTranslator.scala` | 11 | 10 | 0 | 0 | 1 | 100% |
+| `read/parquet/ParquetFooter.scala` | 11 | 6 | 1 | 2 | 2 | 78% |
+| `read/parquet/ParquetReader.scala` | 11 | 10 | 0 | 1 | 0 | 91% |
+| `sql/exec/AggregateExec.scala` | 11 | 10 | 0 | 0 | 1 | 100% |
+| `sql/exec/ExchangeExec.scala` | 11 | 8 | 1 | 1 | 1 | 90% |
+| `sql/exec/HashPartitioner.scala` | 11 | 8 | 0 | 3 | 0 | 73% |
+| `sql/exec/JoinExec.scala` | 11 | 5 | 1 | 3 | 2 | 67% |
+| `sql/exec/KeyedRows.scala` | 11 | 8 | 0 | 2 | 1 | 80% |
+| `sql/exec/PhysicalPlanner.scala` | 11 | 8 | 0 | 1 | 2 | 89% |
+| `sql/exec/SharedResult.scala` | 11 | 7 | 1 | 0 | 3 | 100% |
+| `sql/exec/SortExec.scala` | 11 | 10 | 0 | 1 | 0 | 91% |
+| `sql/exec/WindowExec.scala` | 11 | 7 | 0 | 3 | 1 | 70% |
+| `sql/plan/Expr.scala` | 11 | 10 | 0 | 0 | 1 | 100% |
+| `sql/plan/KeyOrder.scala` | 11 | 10 | 0 | 1 | 0 | 91% |
+| `sql/plan/LogicalBuilder.scala` | 11 | 8 | 0 | 0 | 3 | 100% |
+| `sql/plan/Ops.scala` | 11 | 9 | 0 | 1 | 1 | 90% |
+| `write/parquet/ColumnEncoder.scala` | 11 | 6 | 0 | 5 | 0 | 55% |
+| `write/parquet/ParquetWriter.scala` | 11 | 8 | 0 | 1 | 2 | 89% |
+| **all** | 330 | 245 | 9 | 37 | 39 | 87% |
+
+| operator | mutants | killed | timed out | survived | stillborn | killed or timed out, of those that compiled |
+|---|---:|---:|---:|---:|---:|---:|
+| `argument` | 27 | 6 | 0 | 2 | 19 | 75% |
+| `arithmetic` | 34 | 27 | 3 | 2 | 2 | 94% |
+| `bitwise` | 18 | 12 | 0 | 4 | 2 | 75% |
+| `checked` | 4 | 3 | 0 | 1 | 0 | 75% |
+| `constant` | 35 | 27 | 1 | 7 | 0 | 80% |
+| `copy` | 5 | 3 | 0 | 2 | 0 | 60% |
+| `extremum` | 19 | 16 | 0 | 3 | 0 | 84% |
+| `index` | 32 | 20 | 0 | 1 | 11 | 95% |
+| `logical` | 40 | 39 | 1 | 0 | 0 | 100% |
+| `refusal` | 21 | 16 | 2 | 2 | 1 | 90% |
+| `relational` | 48 | 42 | 1 | 5 | 0 | 90% |
+| `shift` | 16 | 8 | 1 | 7 | 0 | 56% |
+| `statement` | 31 | 26 | 0 | 1 | 4 | 96% |
+| **all** | 330 | 245 | 9 | 37 | 39 | 87% |
+
+213 mutants died at stage 1, 23 at stage 2, 18 at stage 3; no kill was
+refused as flaky. Each of the nine that ran past their stage's timeout loops
+or waits for ever (a loop's step `+ 1` made `+ 0` in `JoinExec`'s and
+`ExchangeExec`'s cuts, `ParallelDrain`'s stop refused or its `!` dropped, a
+CSV scan's block shifted to none, `SharedResult` claimed as its own waiter,
+`DataJob`'s event loop counting past its tasks, a footer walk that never
+meets its end), and the load as each ended was under 50, so none was run
+again. Of the 39 stillborn, 19 are `argument`'s, whose swap of two
+arguments of one kind mostly swaps two of different types (it knows no
+types), and 11 `index`'s.
+
+Of the 37 survivors, 17 now have a test that fails with the mutant applied
+(each checked in the campaign's worktree, 14 tests), one is in the ledger,
+and 19 stay open: 15 believed equivalent but held by the quarter rule (a
+mutant no answer shows: a counter's start, a shift where the value is never
+negative, a symmetric function's arguments swapped, a cache's or an array's
+growth), and four out of a test's reach (a window of more than 2^31 rows'
+chunks, a scramble that records no kinds, a metamorphic draw's lower bound,
+a file parquet-mr reads in pieces)
+([gotchas.md](gotchas.md#what-the-2026-11-23-mutation-campaign-held-out-held-for-the-user)):
+
+| mutant | where | operator | the line | mutated | what became of it |
+|---|---|---|---|---|---|
+| m010 | `sql/exec/SortExec.scala:1136` | constant | `tree(0) = if (k == 1) 0 else winners(1)` | `tree(0) = if (k == 0) 0 else winners(1)` | open, believed equivalent |
+| m017 | `sql/exec/JoinExec.scala:783` | refusal | `if (!hasNext) throw new NoSuchElementException("no batch left")` | `if (!hasNext) ()` | test: `JoinSwapTest.aJoinsPartitionReadPastItsEndRefusesNext` |
+| m020 | `sql/exec/JoinExec.scala:1174` | shift | `h ^= (h >>> 16)` | `h ^= (h >>> 17)` | test: `ExchangeExecTest.theJoinsBucketHashIsMurmursFinalizerAndALongsHashCode` |
+| m021 | `sql/exec/JoinExec.scala:1198` | bitwise | `val v = tv.values(row); (v ^ (v >>> 32)).toInt` | `val v = tv.values(row); (v \| (v >>> 32)).toInt` | test: `ExchangeExecTest.theJoinsBucketHashIsMurmursFinalizerAndALongsHashCode` |
+| m030 | `sql/plan/Ops.scala:922` | bitwise | `next = (next + 1) & 3` | `next = (next + 1) \| 3` | test: `ExprBatchTest.aTextKernelAsksOnceForEachOfFourInstances` |
+| m046 | `sql/exec/WindowExec.scala:189` | constant | `var peakBuffered: Long = 0L` | `var peakBuffered: Long = 1L` | open, believed equivalent |
+| m048 | `sql/exec/WindowExec.scala:309` | refusal | `throw new IllegalStateException(s"a window holds at most $most chunks of rows a partition")` | `()` | open, out of a test's reach |
+| m055 | `sql/exec/WindowExec.scala:649` | shift | `out(name >>> shift).asInstanceOf[LongVector].set(name & mask, v)` | `out(name >> shift).asInstanceOf[LongVector].set(name & mask, v)` | open, believed equivalent |
+| m061 | `read/parquet/ColumnChunkReader.scala:455` | bitwise | `(a(at) & 0xff) \| (a(at + 1) & 0xff) << 8 \| (a(at + 2) & 0xff) << 16 \| (a(at + 3) & 0xff) << 24` | `(a(at) & 0xff) \| (a(at + 1) & 0x7F) << 8 \| (a(at + 2) & 0xff) << 16 \| (a(at + 3) & 0xff) << 24` | test: `PageDecoderTest.aPagesLengthReadsWholeWithEveryHighBitSet` |
+| m070 | `write/parquet/ColumnEncoder.scala:269` | arithmetic | `plainSize += 4L + b.length` | `plainSize += 4L - b.length` | test: `ParquetRoundtripTest.aPlainPageEndsOnceItsBytesReachNineTenthsOfThePageSize` |
+| m072 | `write/parquet/ColumnEncoder.scala:325` | extremum | `if (id >= entryPage.length) entryPage = java.util.Arrays.copyOf(entryPage, math.max(id + 1, entryPage.length * 2))` | `if (id >= entryPage.length) entryPage = java.util.Arrays.copyOf(entryPage, math.min(id + 1, entryPage.length * 2))` | open, believed equivalent |
+| m073 | `write/parquet/ColumnEncoder.scala:329` | relational | `if (plainSize >= pageBytes \|\| rows >= pageRowLimit) writePage()` | `if (plainSize > pageBytes \|\| rows >= pageRowLimit) writePage()` | test: `ParquetRoundtripTest.aPlainPageEndsOnceItsBytesReachNineTenthsOfThePageSize` |
+| m075 | `write/parquet/ColumnEncoder.scala:399` | checked | `BytesInput.concat(BytesInput.fromInt(Math.toIntExact(levels.size)), levels, values)` | `BytesInput.concat(BytesInput.fromInt((levels.size).toInt), levels, values)` | open, believed equivalent |
+| m076 | `write/parquet/ColumnEncoder.scala:659` | shift | `while (i < 8) { buf(len + i) = (v >>> (8 * i)).toByte; i += 1 }` | `while (i < 8) { buf(len + i) = (v >> (8 * i)).toByte; i += 1 }` | ledger |
+| m083 | `sql/exec/KeyedRows.scala:133` | copy | `firstRow = java.util.Arrays.copyOf(firstRow, groups * 2)` | `firstRow = java.util.Arrays.copyOf(firstRow, (groups * 2) - 1)` | open, believed equivalent |
+| m084 | `sql/exec/KeyedRows.scala:235` | constant | `out(r) = if (KeyHash.zero) 0L else mix(out(r))` | `out(r) = if (KeyHash.zero) 1L else mix(out(r))` | open, believed equivalent |
+| m089 | `read/csv/CsvByteParser.scala:90` | constant | `private[csv] var refills, compactions, growths = 0` | `private[csv] var refills, compactions, growths = 1` | test: `CsvByteParserTest.aFileTheBufferHoldsIsReadWithNoRefill` |
+| m099 | `read/csv/CsvByteParser.scala:420` | shift | `val BufferBytes: Int = Metamorphic.int("csv_buffer_bytes", 1 << 20, 1, 1 << 20)` | `val BufferBytes: Int = Metamorphic.int("csv_buffer_bytes", 1 << 20, 1, 1 >> 20)` | test: `read/csv:csv_reader_seeded_test` (`CsvReaderTest` under a metamorphic seed) |
+| m100 | `core/ParallelDrain.scala:123` | extremum | `val tasks = Vector.fill(math.max(1, math.min(inFlight, n)))(Scheduler.submit(new Callable[Unit] {` | `val tasks = Vector.fill(math.min(1, math.min(inFlight, n)))(Scheduler.submit(new Callable[Unit] {` | test: `ParallelDrainTest.partitionsAreReadAsManyAtOnceAsInFlightAllows` |
+| m101 | `core/ParallelDrain.scala:123` | argument | `val tasks = Vector.fill(math.max(1, math.min(inFlight, n)))(Scheduler.submit(new Callable[Unit] {` | `val tasks = Vector.fill(math.max(1, math.min(n, inFlight)))(Scheduler.submit(new Callable[Unit] {` | open, believed equivalent |
+| m113 | `read/csv/CsvSplit.scala:79` | arithmetic | `val n = ((size - dataStart + target - 1) / target).toInt` | `val n = ((size - dataStart + target + 1) / target).toInt` | test: `CsvByteParserTest.aFileOfTwoRangesBytesIsCutInTwo` |
+| m131 | `sql/plan/KeyOrder.scala:169` | argument | `private final class NullOrder(asc: Boolean, nullsFirst: Boolean) extends KeyOrder(asc, nullsFirst) {` | `private final class NullOrder(asc: Boolean, nullsFirst: Boolean) extends KeyOrder(nullsFirst, asc) {` | open, believed equivalent |
+| m142 | `read/parquet/PageCodecs.scala:353` | shift | `(header >>> 1) & 3 match {` | `(header >> 1) & 3 match {` | open, believed equivalent |
+| m162 | `core/IndexSort.scala:67` | copy | `System.arraycopy(src, lo, dst, lo, len)` | `System.arraycopy(src, lo, dst, lo, len - 1)` | test: `IndexSortTest.aRangeWhoseHalvesComeOutInOrderIsCopiedWhole` |
+| m208 | `sql/exec/PhysicalPlanner.scala:757` | bitwise | `val staleBits = ((id + partition + ordinal) & 1) == 1` | `val staleBits = ((id + partition + ordinal) \| 1) == 1` | open, out of a test's reach |
+| m213 | `read/parquet/ParquetReader.scala:581` | relational | `require(maxPageBytes >= 1, s"a parquet page may hold 1 byte or more, not $maxPageBytes")` | `require(maxPageBytes > 1, s"a parquet page may hold 1 byte or more, not $maxPageBytes")` | test: `ParquetRoundtripTest.aReaderTakesAPageCeilingOfOneByte` |
+| m222 | `write/parquet/ParquetWriter.scala:301` | shift | `Metamorphic.int("parquet_page_bytes", DEFAULT_PAGE_SIZE, 1 << 10, DEFAULT_PAGE_SIZE),` | `Metamorphic.int("parquet_page_bytes", DEFAULT_PAGE_SIZE, 1 << 11, DEFAULT_PAGE_SIZE),` | open, out of a test's reach |
+| m245 | `job/DataJob.scala:329` | constant | `while (remainingInputs > 0 \|\| remainingTasks > 0) {` | `while (remainingInputs > 1 \|\| remainingTasks > 0) {` | test: `DataJobTest.aJobOfNoTableWaitsForItsInputAndWarnsOfIt` |
+| m253 | `job/DataJob.scala:893` | relational | `while (r < b.numRows && emitted < maxRows) {` | `while (r < b.numRows && emitted <= maxRows) {` | test: `DataJobTest.aFailingValidationsSampleKeepsTenRows` |
+| m283 | `core/IoDoor.scala:160` | constant | `while ({ n = try channel.read(buf) catch { case e: IOException => throw failed(Op.Read, path, e) }; n >= 0 }) {` | `while ({ n = try channel.read(buf) catch { case e: IOException => throw failed(Op.Read, path, e) }; n >= 1 }) {` | open, believed equivalent |
+| m293 | `read/parquet/ParquetFooter.scala:329` | extremum | `block.limit(math.min(block.capacity.toLong, until - pos).toInt)` | `block.limit(math.max(block.capacity.toLong, until - pos).toInt)` | open, out of a test's reach |
+| m296 | `read/parquet/ParquetFooter.scala:425` | shift | `val delta = h >>> 4` | `val delta = h >> 4` | open, believed equivalent |
+| m306 | `read/csv/PathGlob.scala:89` | relational | `if (firstGlob < 0) path` | `if (firstGlob <= 0) path` | open, believed equivalent |
+| m313 | `sql/exec/ExchangeExec.scala:177` | relational | `if (nullKeyRowsHere > 0L) metricsNode.counters(ExchangeExec.IdxKeyNullCount).add(nullKeyRowsHere)` | `if (nullKeyRowsHere >= 0L) metricsNode.counters(ExchangeExec.IdxKeyNullCount).add(nullKeyRowsHere)` | open, believed equivalent |
+| m320 | `sql/exec/HashPartitioner.scala:51` | statement | `java.util.Arrays.fill(out, 0, n, 0)` | `(deleted)` | test: `ExchangeExecTest.aPartitionerOfNoKeySendsEveryRowToShardZero` |
+| m321 | `sql/exec/HashPartitioner.scala:51` | constant | `java.util.Arrays.fill(out, 0, n, 0)` | `java.util.Arrays.fill(out, 0, n, 1)` | test: `ExchangeExecTest.aPartitionerOfNoKeySendsEveryRowToShardZero` |
+| m326 | `sql/exec/HashPartitioner.scala:119` | index | `while (r < n) {` | `while (r < n + 1) {` | open, believed equivalent |
 
 ## Performance regression guard
 

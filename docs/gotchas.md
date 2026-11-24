@@ -4371,6 +4371,62 @@ changes no answer, as far as reading the code shows:
   twice, `< 1`): a task thread's allocated bytes are never 0 at its start or
   its end.
 
+## What the 2026-11-23 mutation campaign held out (held for the user)
+
+[plans/testing/33](../plans/testing/33-coverage-and-mutation-again.md)'s
+campaign ([testing.md](testing.md#the-2026-11-23-campaign)) gave 17 of its 37
+survivors a test and one a ledger line. Nineteen are held, none a defect.
+
+**Fifteen believed equivalent**, held out of `tools/mutation/equivalent.tsv`
+by the rule that no more than a quarter of a file's survivors go there
+(conventions.md, "A surviving mutant gets a test or a ledger line"). Each
+changes no answer, as far as reading the code shows:
+
+- `SortExec`'s merge tree, `if (k == 1) 0 else winners(1)` as `k == 0`: a
+  merge has a cursor at least, and for one the leaf `winners(1)` is cursor 0.
+- `WindowExec`'s `peakBuffered` starting at 1: any row buffered sets it to 1
+  at least, and the window spills only rows it holds; `putLong`'s
+  `name >>> shift` as `>>`: a row's name is never negative.
+- `ColumnEncoder`'s dictionary ids growing by one where they doubled: the
+  cost alone changes; `Math.toIntExact` of a page's levels' size as `toInt`:
+  a page's levels are far below 2^31 bytes.
+- `KeyedRows`' groups copied to `2g - 1` where `2g`: the array starts at 16,
+  so group `g` still fits; the hash under the hashzero configuration 1 where
+  0: one constant serves as well as another.
+- `ParallelDrain.eachPartition`'s `math.min(inFlight, n)` as `min(n,
+  inFlight)`: the function is symmetric. W4's `argument` operator should
+  leave a symmetric function's arguments alone (`math.min`, `math.max`).
+- `KeyOrder`'s NULL order given `nullsFirst` and `asc` swapped: every value
+  of a NULL-typed key is NULL, and two NULLs tie.
+- `PageCodecs`' ZSTD block header `>>> 3` as `>> 3`, `ParquetFooter`'s
+  compact-thrift field header `>>> 4` as `>> 4`: both read bytes as 0 to 255
+  (three bytes and one), never negative.
+- `IoDoor.readAllBytes`' armed loop going on at a read of 1 byte or more
+  where 0 or more: a file channel's read into a buffer with room returns -1
+  or a byte at least.
+- `PathGlob`'s lead of a path that starts with a pattern character taken as
+  the whole path: neither names an absolute path, so neither has a root.
+- `ExchangeExec`'s NULL-key counter added to at 0 rows too: adding 0 leaves
+  it as it was.
+- `HashPartitioner`'s loop for a vector of another class one row longer: no
+  key's vector reaches that arm, and a NULL vector's would set one NULL bit
+  past the rows, which nothing reads.
+
+**Four out of a test's reach**, not equivalent:
+
+- `WindowExec`'s refusal of more chunks than a window takes: it needs a
+  partition past 2^31 rows, or chunks of 2^30 rows each, which no test's heap
+  holds (a chunk is allocated whole); past it the rows' names would wrap.
+- `ScrambledPlan`'s choice of stale or fresh bits each batch, as stale every
+  batch: the plan wraps operators only under `-Dtransformer.scramble`, and no
+  test asks which kind each batch was handed.
+- `ParquetWriter`'s draw of `parquet_page_bytes` from 2 KB where 1 KB: only a
+  seeded JVM draws, and no test pins which size a seed draws.
+- `ParquetFooter.FileBytes`' block limit as the larger of its capacity and
+  the bytes left: it reads a file for a page walk the stream did not see
+  whole, which no file the tests read needs (W2's `Untested:` lines of
+  `ParquetReader` and `ParquetFooter`).
+
 ## Defects the GUI's tests found (2026-11-14, fixed)
 
 [plans/testing/31](../plans/testing/31-gui-under-test.md) drove the job GUI's
