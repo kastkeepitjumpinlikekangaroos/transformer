@@ -22,6 +22,17 @@ test --test_tag_filters=-perf,-fuzz
 # out and killed processes. More at once on a bigger machine:
 #   bazel test //... --local_test_jobs=8
 test --local_test_jobs=4
+# Every test JVM's heap, 768 MB, and the serial collector, which grows a heap
+# as what it holds grows, where G1 grew one toward its maximum to keep its
+# collections short whatever it held (9 MB live in a heap of 2.0 GB). The
+# launcher Bazel writes for a scala_junit_test puts JVM_FLAGS on java's
+# command line ahead of the target's own jvm_flags, so a target that needs
+# more heap passes its own -Xmx, which wins, and says why in its BUILD file.
+# JAVA_TOOL_OPTIONS stays the configurations' below: each sets it whole, so a
+# default there would be dropped. Set on build too, which reads it for no
+# target, so a build and a test after it keep one analysis. More heap:
+#   bazel test //... "--test_env=JVM_FLAGS=-Xmx2g -XX:+UseSerialGC"
+build "--test_env=JVM_FLAGS=-Xmx768m -XX:+UseSerialGC"
 
 # The whole suite under one JVM-wide setting each, as DuckDB reruns its tests
 # at a vector size of 2, with forced parallelism and in other configurations.

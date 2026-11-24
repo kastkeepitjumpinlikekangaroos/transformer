@@ -790,6 +790,16 @@ specific traps.
   default gates choose, two threads at once) starts with `assumeTrue` and the
   reason, or reads its expectation from the setting (`ColumnarBatch.DefaultCapacity`);
   one that merely read the first batch of a scan reads them all.
+- **A test JVM's heap is the suite's unless its target says why.** `.bazelrc`
+  gives every test JVM `-Xmx768m` and the serial collector through
+  `JVM_FLAGS`, which the launcher of a `scala_junit_test` puts on java's
+  command line ahead of the target's `jvm_flags`, and runs four at once
+  ([testing.md](testing.md#memory-and-disk)). A target that needs a larger
+  heap passes its own `-Xmx` in `jvm_flags`, which comes later and wins, with
+  a comment giving the resident peak measured and why; one that holds its
+  rows in a small heap on purpose (the spill and streaming tests at
+  `-Xmx256m`) says so the same way. A JVM a test starts with `java` reads no
+  `JVM_FLAGS`, so its command line names any heap it needs.
 - **A semantics decision lands with a sqllogictest script.** Write the queries
   it decides, with their expected results checked by hand, in
   `src/test/slt/<area>/`, so every mode is held to them (`slt/slt_test`);

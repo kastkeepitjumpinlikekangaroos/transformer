@@ -4704,6 +4704,31 @@ want of memory, four times in two days; testing.md's
   `jmh-gen-*` directory there at every build of the benchmarks (79 by
   2026-11-24, two of 2.9 MB), and the agreed corpus's generator an `agreed-*`
   directory a case (4,845 on 2026-11-15); each deletes its own now.
+- **A test JVM's heap grows toward its maximum whatever it holds.** With no
+  `-Xmx` a JVM may take a quarter of the machine's memory (4 GB here), and G1
+  grows its heap to keep its collections a small share of the time, not with
+  what it holds: the suite's test JVMs keep at most 269 MB after a collection
+  (an `slt_test` shard), the median 15 MB, yet at four test JVMs at once
+  `csv_byte_parser_test` committed 2.0 GB for 9 MB live and `csv_fuzz_test`
+  2.0 GB for 17 MB. With eight at once every collection takes longer and every
+  heap grows: eight test JVMs of one run held 2.9 to 3.5 GB each 40 s in
+  (2026-11-22). `.bazelrc` gives every test JVM `-Xmx768m` and the serial
+  collector, which grows a heap as what it holds grows.
+- **The launcher Bazel writes for a `scala_junit_test` reads `JVM_FLAGS`.**
+  rules_scala's and rules_java's `java_stub_template` append
+  `-Djava.io.tmpdir=$TEST_TMPDIR` to a `JVM_FLAGS` they never set, and put it
+  on java's command line ahead of the target's `jvm_flags`, so a `--test_env`
+  of it reaches every test JVM and a target's own `-Xmx` wins. A default
+  could not go in `JAVA_TOOL_OPTIONS`, which every configuration sets whole
+  (the later `--test_env` of a name replaces the earlier); `JDK_JAVA_OPTIONS`
+  and `JAVA_TOOL_OPTIONS` each make the JVM print a `Picked up` line, which
+  the transcripts filter out of their children's output. A JVM a test starts
+  with `java` reads none of them.
+- **A persistent compiler worker keeps its memory between commands.** After
+  a build of everything Bazel's four Scalac workers held 1.3 GB at rest, and
+  the jetsam reports of 2026-11-24 show the main tree's workers (one of
+  0.9 GB, four of 0.23 GB) idle for six and a half hours, through every run
+  of the checks. `--worker_quit_after_build` ends them with each command.
 - **Spill files are most of the suite's file churn.** A run of
   `bazel test //...` made about 600,000 file events under the output base
   (creations, writes, renames, deletions; fseventsd takes in every one), two

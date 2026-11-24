@@ -163,6 +163,25 @@ budget:
 | setting | what it does |
 |---|---|
 | `test --local_test_jobs=4` | four test JVMs at once, where Bazel's default is one a core: eight at once share the cores, each collection takes longer, and each JVM grows its heap toward the JVM's default maximum, a quarter of the machine's memory |
+| `build "--test_env=JVM_FLAGS=-Xmx768m -XX:+UseSerialGC"` | every test JVM's heap at most 768 MB, and the serial collector |
+
+`JVM_FLAGS` reaches every test JVM through the launcher Bazel writes for a
+`scala_junit_test` (rules_scala's `java_stub_template`), which puts it on
+java's command line ahead of the target's own `jvm_flags`, so a target's own
+`-Xmx` comes later and wins (the spill and streaming tests' `-Xmx256m` and
+`-Xmx512m`). It is not `JAVA_TOOL_OPTIONS`, which each whole-suite
+configuration sets whole, so a default there would be dropped under every
+configuration, and for which the JVM prints a line, as it does for
+`JDK_JAVA_OPTIONS`. It is set on `build`, which reads it for no target, so a
+`bazel build //...` and a `bazel test //...` after it keep one analysis. A
+JVM a test starts with `java` itself reads none of it; each names its own
+heap where it needs one (the transcripts' `-Xmx256m`, `small_heap_test`'s
+`-Xmx64m`), and the others held under 0.5 GB. The heap a JVM has decides how
+much the engine does at once: at 768 MB `ParallelDrain` reads 3 partitions at
+once where it read 8 at 4 GB, a partitioned parquet write writes 3 files at
+once where it wrote 8, and a sliced write encodes on the calling thread where
+it had 3 slices in flight; the tests of those paths also pass their own counts
+(`writeSliced`'s slices in flight, `parquet_write_parallelism`).
 
 **Measured** on that machine, the whole suite uncached
 (`--nocache_test_results`), every JVM Bazel's server started sampled every
@@ -174,6 +193,8 @@ first test's start to the last's end, and other work ran beside each run:
 | 2026-11-22 07:58 (the jetsam report) | 8 | the JVM's default, 4 GB at most | - | - | 25.6 GB of `java` (memory exhausted) | eight at 2.9 to 3.5 GB |
 | 2026-11-24, at c868af0 | 2 | the same | 830 | 1,623 | 2.5 GB | 352, 744, 1,260 MB (`csv_fuzz_test`) |
 | 2026-11-24, at c868af0 | 4 | the same | 580 | 2,214 | 2.7 GB | 252, 679, 1,553 MB (`csv_fuzz_test`) |
+| 2026-11-24, at c868af0 | 4 | `-Xmx768m` (G1, the JVM's default collector here) | 653 | 2,498 | 2.2 GB | 199, 467, 892 MB (`csv_fuzz_test`) |
+| 2026-11-24, at c868af0 | 4 | `-Xmx768m -XX:+UseSerialGC` | 494 | 1,877 | 2.4 GB | 242, 379, 569 MB (an `slt_test` shard) |
 
 Four at once cost no time: at eight the suite took 274 s on the quiet
 machine (b01ff36), and plans/testing/20 measured 268 s at four, where each
@@ -181,11 +202,33 @@ target took about half its time at eight; beside other work (a load of 33) a
 run at eight took 887 s, its slowest target 240 s of its 300 (2026-11-24, at
 5d43a3f), and at four the slowest took 88 to 105 s.
 
-**On a bigger machine**, run more at once on the command line:
+A test JVM holds little: the most any kept after a collection was 269 MB (an
+`slt_test` shard), the median 15 MB. With no `-Xmx` and G1, a JVM grows its
+heap to keep its collections a small share of its time, whatever it holds:
+at four test JVMs at once `csv_byte_parser_test` committed 2.0 GB for 9 MB
+live and `csv_fuzz_test` 2.0 GB for 17 MB, and when the cores are shared
+every collection takes longer and every heap grows. The serial collector grows a heap as what it holds
+grows: under it the largest test JVM held 569 MB, against 892 MB under G1 at
+the same cap, its collections paused for 26 s summed over the run as G1's did
+(27 s), and no target was slower (the run under G1 had another session's
+build beside it). Its peak of 2.4 GB together counts Bazel's server (0.8 GB)
+and its four Scala compiler workers, idle, which macOS had compressed to
+0.14 GB. A build leaves those workers resident: 1.3 GB between them at rest
+after a build of everything (four of 305 to 337 MB), 1.5 GB while compiling,
+which keeps a run under the budget beside four test JVMs, so their settings
+are Bazel's own; on a smaller machine `--worker_quit_after_build` ends them
+with each command, at the cost of a cold compiler the next time (a rebuild
+of everything took 60 s with new workers, 41 s with warm ones).
+
+**On a bigger machine**, run more at once, and give each more heap, on the
+command line:
 
 ```bash
-bazel test //... --local_test_jobs=8
+bazel test //... --local_test_jobs=8 "--test_env=JVM_FLAGS=-Xmx2g -XX:+UseSerialGC"
 ```
+
+A command line's `--test_env=JVM_FLAGS=...` replaces `.bazelrc`'s whole, so
+it names every flag it wants.
 
 **Disk.** A test's files are under its `TEST_TMPDIR`, in its sandbox under
 the output base, and Bazel deletes them with the sandbox. A run of the suite
