@@ -1094,6 +1094,17 @@ class ParquetRoundtripTest {
       TParquetWriter.PageSizes(200, 20000, 1))
     assertEquals(Vector.fill(10)(5), ExternalParquet.pageValueCounts(text, 0))
   }
+
+  /** A reader takes a page ceiling of one byte, the least, and refuses none
+    * (plans/testing/33, W5: m213, refusing 1, survived). */
+  @Test def aReaderTakesAPageCeilingOfOneByte(): Unit = {
+    val dir = Files.createTempDirectory("pq-ceiling-")
+    val schema = Schema(Field("a", DataType.IntType))
+    TParquetWriter.writePartitioned(dir, schema, IndexedSeq(Iterator(makeBatch(schema, Seq(Seq(1))))))
+    val files = filesIn(dir).map(dir.resolve).toIndexedSeq
+    assertEquals(1, ParquetReader.fromFiles(files, maxPageBytes = 1L).numPartitions)
+    assertThrows(classOf[IllegalArgumentException], () => { val _ = ParquetReader.fromFiles(files, maxPageBytes = 0L) })
+  }
 }
 
 /** Writes the files [[ParquetRoundtripTest]]'s `theSameRowsAreTheSameBytesInEveryJvm`
