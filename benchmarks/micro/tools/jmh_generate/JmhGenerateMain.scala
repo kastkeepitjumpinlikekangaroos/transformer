@@ -64,7 +64,16 @@ object JmhGenerateMain {
       System.exit(1)
     }
 
+    // The JVM's temp directory, which on macOS is the user's own
+    // (/var/folders/.../T) whatever TMPDIR the sandbox sets: deleted after,
+    // or each build of the benchmarks leaves a directory there.
     val work = Files.createTempDirectory("jmh-gen-")
+    try generate(benchJar, classpathJars, output, work)
+    finally deleteTree(work)
+  }
+
+  /** Steps 1 to 4 above, in `work`, a scratch directory the caller deletes. */
+  private def generate(benchJar: String, classpathJars: java.util.List[String], output: String, work: Path): Unit = {
     val classesDir          = work.resolve("classes")
     val sourcesDir          = work.resolve("sources")
     val resourcesDir        = work.resolve("resources")
@@ -174,6 +183,17 @@ object JmhGenerateMain {
       addDirectoryToJar(generatedClassesDir.toFile, generatedClassesDir.toFile, out)
       addDirectoryToJar(resourcesDir.toFile, resourcesDir.toFile, out)
     } finally out.close()
+  }
+
+  /** Delete `root` and everything under it, deepest first. */
+  private def deleteTree(root: Path): Unit = {
+    val stream = Files.walk(root)
+    try {
+      val all = scala.collection.mutable.ArrayBuffer.empty[Path]
+      val it = stream.iterator()
+      while (it.hasNext) all += it.next()
+      all.reverseIterator.foreach(p => Files.deleteIfExists(p))
+    } finally stream.close()
   }
 
   /** Collect every `.java` file under `root` (recursive). */

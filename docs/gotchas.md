@@ -4688,6 +4688,23 @@ needed:
   an underflow error a batch at a time as a value at a time; `NOT EXISTS` is
   refused as `EXISTS` is, since JSqlParser reads it as NOT around an EXISTS.
 
+## What the memory and disk measures found (2026-11-24)
+
+The machine the suite runs on (16 GB, beside a virtual machine of 6 to 8 GB
+and other sessions' builds) went into swap, and macOS killed processes for
+want of memory, four times in two days; testing.md's
+[Memory and disk](testing.md#memory-and-disk) has the measures.
+
+- **On macOS the JVM's temp directory is the user's, whatever `TMPDIR` says.**
+  `java.io.tmpdir` comes from `confstr(_CS_DARWIN_USER_TEMP_DIR)`
+  (`/var/folders/.../T`); a JVM started with `TMPDIR` set elsewhere still
+  says that. Bazel's launcher gives a test JVM `-Djava.io.tmpdir=$TEST_TMPDIR`,
+  but a genrule's tool, a `bazel run` binary and a JVM a test starts with
+  `java` get the user's. The JMH generator, a genrule's tool, left a
+  `jmh-gen-*` directory there at every build of the benchmarks (79 by
+  2026-11-24, two of 2.9 MB), and the agreed corpus's generator an `agreed-*`
+  directory a case (4,845 on 2026-11-15); each deletes its own now.
+
 ## Keys the vim engine answers otherwise than Neovim
 
 The SQL editor's vim engine takes Neovim, with its defaults and

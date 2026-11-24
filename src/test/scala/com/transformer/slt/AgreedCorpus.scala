@@ -305,7 +305,10 @@ final class AgreedCorpus(options: AgreedCorpus.Options, ledger: Ledger) {
       shape -> (if (pastTheYears) Left(PortableSql.PastTheYears)
         else try Right(PortableSql.query(shape)) catch { case o: PortableSql.Outside => Left(o.reason) })
     }
-    val db = new Database(Dialect.Transformer, Files.createTempDirectory("agreed-"))
+    // Under the JVM's temp directory, the user's own outside Bazel: deleted
+    // after, as each case makes one.
+    val dir = Files.createTempDirectory("agreed-")
+    val db = new Database(Dialect.Transformer, dir)
     val views = new Modes.Views
     try {
       engineSetup.foreach(s => db.execute(s, sql => baseline(db, views, sql).fold(e => throw e._1, identity)))
@@ -336,7 +339,10 @@ final class AgreedCorpus(options: AgreedCorpus.Options, ledger: Ledger) {
       }
       val checked = verify(feature, index, engineSetup, tables, verdicts)
       CaseResult(feature, index, block(feature, index, engineSetup, tables, checked), checked.map { case (s, v) => QueryResult(s, v) })
-    } finally views.close()
+    } finally {
+      views.close()
+      IoDoor.deleteTree(dir)
+    }
   }
 
   // ---- the engine ---------------------------------------------------------------------
@@ -712,7 +718,10 @@ final class AgreedCorpus(options: AgreedCorpus.Options, ledger: Ledger) {
     }
     val name = s"agreed/${feature.id}.test#case-$index"
     val records = Script.parse(name, text.result(), ledger)
-    val result = new Runner(Dialect.Transformer, ledger, Modes.Verification).run(name, records, Files.createTempDirectory("agreed-"))
+    val dir = Files.createTempDirectory("agreed-")
+    val result =
+      try new Runner(Dialect.Transformer, ledger, Modes.Verification).run(name, records, dir)
+      finally IoDoor.deleteTree(dir)
     val outcomes = result.results.map(r => r.record.line -> r.outcome).toMap
     verdicts.zipWithIndex.map { case ((sql, v), i) =>
       starts.get(i) match {
