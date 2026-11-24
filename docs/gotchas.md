@@ -4704,6 +4704,20 @@ want of memory, four times in two days; testing.md's
   `jmh-gen-*` directory there at every build of the benchmarks (79 by
   2026-11-24, two of 2.9 MB), and the agreed corpus's generator an `agreed-*`
   directory a case (4,845 on 2026-11-15); each deletes its own now.
+- **Spill files are most of the suite's file churn.** A run of
+  `bazel test //...` made about 600,000 file events under the output base
+  (creations, writes, renames, deletions; fseventsd takes in every one), two
+  thirds of them in the spill directories of the tests that spill at a byte or
+  a few hundred, a file a batch: `slt_test` 82,000, `metamorphic_fuzz_test`
+  66,000, `streaming_join_test`'s grace hash join 64,000 and again 65,000 in
+  `streaming_join_pool2_test`, `io_fault_loop_fuzz_test` 50,000. The pool of
+  two leaves that join out now: it runs on one partition, where the pool's
+  threads change nothing. A spill file is written as an output is, staged
+  under a hidden name and renamed to its own (`ParquetWriter.commit`), so it
+  is two paths' events, not one: 69% of the run's events carry the rename
+  flag. Writing spill files in place would take out about a third of the
+  suite's events (an estimate), but it changes the numbered file operations of
+  every job that spills, which the fault tests count: held for the user.
 
 ## Keys the vim engine answers otherwise than Neovim
 

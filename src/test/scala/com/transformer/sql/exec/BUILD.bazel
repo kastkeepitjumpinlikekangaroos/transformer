@@ -123,7 +123,9 @@ scala_junit_test(
 # The same at a pool of two threads, read once a JVM, so the equivalence
 # matrix's three and five probe partitions are more than the pool's threads
 # and a hash join's cursors wait for a later wave, which only --config=serial
-# reached (plans/testing/21).
+# reached (plans/testing/21). All but the grace hash join, which runs on one
+# partition and whose spill files made 65,000 of the suite's 600,000 file
+# events a second time here (2026-11-24).
 scala_junit_test(
     name = "streaming_join_pool2_test",
     srcs = ["StreamingJoinTest.scala"],

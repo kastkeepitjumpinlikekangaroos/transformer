@@ -357,9 +357,12 @@ class StreamingJoinTest {
 
   /** Grace hash, spill on: both sides bucketed to disk, then bucket by
     * bucket: 1 million probe rows against 5000 build rows, 50 million joined
-    * rows, on one partition. */
+    * rows, on one partition. Not at a pool of two: on one partition the
+    * pool's threads change nothing, and its spill files make about 64,000
+    * file events a run (2026-11-24, docs/testing.md "Memory and disk"). */
   @Test def aGraceHashJoinStreams(): Unit = {
     assumeTrue("needs the default batch capacity", ColumnarBatch.DefaultCapacity >= 1024)
+    assumeTrue("one partition: streaming_join_test runs it at the default pool", !PoolOfTwo)
     val catalog = bigCatalog(probeRows = 1000000, probeKeys = 100, buildRows = 5000, buildKeys = 100, buildOffset = 0)
     val got = rows(SqlEngine.execute("SELECT COUNT(*), SUM(b.w) FROM p JOIN b ON p.k = b.k", catalog,
       ExecutionOptions(spillEnabled = true))).head
