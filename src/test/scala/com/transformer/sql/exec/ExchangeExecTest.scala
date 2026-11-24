@@ -631,6 +631,15 @@ class ExchangeExecTest {
       assertEquals(s"$t $v", java.lang.Long.hashCode(v), HashJoinExec.columnHashCode(c, 0))
     }
   }
+
+  /** A partitioner of no key sends every row to shard 0, and no row is
+    * NULL: no exchange makes one, so only a direct call reaches it
+    * (plans/testing/33, W5: m320 and m321 survived). */
+  @Test def aPartitionerOfNoKeySendsEveryRowToShardZero(): Unit = {
+    val out = Array.fill(5)(7)
+    assertEquals(0, HashPartitioner.shardsOf(Array.empty[ColumnVector], 4, 3, HashPartitioner.NullsToLast, out))
+    assertEquals(Seq(0, 0, 0, 0, 7), out.toSeq)
+  }
 }
 
 /** Wraps a plan and counts `execute(p)` calls, so tests can assert the child
