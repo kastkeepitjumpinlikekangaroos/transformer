@@ -211,18 +211,33 @@ A test JVM holds little: the most any kept after a collection was 269 MB (an
 heap to keep its collections a small share of its time, whatever it holds:
 at four test JVMs at once `csv_byte_parser_test` committed 2.0 GB for 9 MB
 live and `csv_fuzz_test` 2.0 GB for 17 MB, and when the cores are shared
-every collection takes longer and every heap grows. The serial collector grows a heap as what it holds
-grows: under it the largest test JVM held 569 MB, against 892 MB under G1 at
-the same cap, its collections paused for 26 s summed over the run as G1's did
-(27 s), and no target was slower (the run under G1 had another session's
-build beside it). Its peak of 2.4 GB together counts Bazel's server (0.8 GB)
-and its four Scala compiler workers, idle, which macOS had compressed to
-0.14 GB. A build leaves those workers resident: 1.3 GB between them at rest
+every collection takes longer and every heap grows. The serial collector
+grows a heap as what it holds grows: under it the largest test JVM held
+569 MB, against 892 MB under G1 at the same cap, its collections paused for
+26 s summed over the run as G1's did (27 s), and no target was slower (the
+run under G1 had another session's build beside it) but `spill_stress_test`
+under `hashzero` (above). That run's peak of 2.4 GB together counts Bazel's
+server (0.8 GB) and its four Scala compiler workers, idle, which macOS had
+compressed to 0.14 GB. A build leaves those workers resident: 1.3 GB between them at rest
 after a build of everything (four of 305 to 337 MB), 1.5 GB while compiling,
 which keeps a run under the budget beside four test JVMs, so their settings
 are Bazel's own; on a smaller machine `--worker_quit_after_build` ends them
 with each command, at the cost of a cold compiler the next time (a rebuild
 of everything took 60 s with new workers, 41 s with warm ones).
+
+Under these settings, through `tools/checks/checks run` at 5e2ab97 and
+9eece3b (2026-11-24, beside other sessions' work): the default suite green in
+479 s, its slowest target `mode_differential_fuzz_test` 79 s of its 300 (at
+eight test JVMs at once beside other work, 887 s and 240 s of 300); `batch1`
+green in 558 s, `slt_test` 123 s of 300 (at eight it ran out its 300);
+`hashzero` green in 681 s, `spill_stress_test` 487 s of its 900 under the
+serial collector (at eight, 900 twice), which G1 brings to 123 s alone;
+`sharded` green in 498 s, `mode_differential_fuzz_test` 91 s of 300; the
+examples check ran jaffle-shop, 15 of 15, and skipped polymarket; and the
+coverage check found two lines of `unreached.tsv` stale, the parquet writer's
+branches for partitions never submitted, which three writes at once now
+reach (taken out since, its report then clean). In each the JVMs together
+peaked at 2.5 GB at most, a test JVM at 892 MB, and swap did not grow.
 
 **On a bigger machine**, run more at once, and give each more heap, on the
 command line:

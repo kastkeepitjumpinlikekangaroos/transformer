@@ -464,3 +464,9 @@ utc	commit	tree	check	seed	seeds	jobs	outcome	seconds	slowest	lines
 2026-11-24T09:33:38Z	5d43a3fd6b6b94555ac9633ebf0f065fdbc32459	dirty	chaos	1	-	-	green	929	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 259/300s 86%	-
 2026-11-24T09:47:46Z	5d43a3fd6b6b94555ac9633ebf0f065fdbc32459	dirty	metamorphic	1	-	-	green	846	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 249/300s 83%	-
 2026-11-24T10:02:38Z	5d43a3fd6b6b94555ac9633ebf0f065fdbc32459	dirty	scramble	-	-	-	green	890	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 257/300s 86%	-
+2026-11-24T18:28:41Z	5e2ab9792e6ec8ddd40d466be710717e3dfd4ed1	clean	default	-	-	-	green	479	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 79/300s 26%	-
+2026-11-24T18:29:02Z	5e2ab9792e6ec8ddd40d466be710717e3dfd4ed1	clean	examples	-	-	-	green	1	jaffle 1/600s 0%	-
+2026-11-24T18:38:36Z	5e2ab9792e6ec8ddd40d466be710717e3dfd4ed1	clean	batch1	-	-	-	green	558	//src/test/scala/com/transformer/slt:slt_test 123/300s 41%	-
+2026-11-24T18:50:16Z	5e2ab9792e6ec8ddd40d466be710717e3dfd4ed1	clean	hashzero	-	-	-	green	681	//src/test/scala/com/transformer/sql/exec:spill_stress_test 487/900s 54%	-
+2026-11-24T19:05:56Z	9eece3b7adc37a2ca99e41d22be97a41e903a678	clean	sharded	-	-	-	green	498	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 91/300s 30%	-
+2026-11-24T19:15:37Z	9eece3b7adc37a2ca99e41d22be97a41e903a678	clean	coverage	-	-	-	red unreached.tsv=STALE_2	555	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 93/300s 31%	engine=98.3,cli=98.1,core=99.0,core/metrics=99.6,job=99.1,read/csv=99.7,read/parquet=96.1,sql/exec=97.9,sql/parse=98.0,sql/plan=98.5,temporal=100.0,write/csv=100.0,write/parquet=98.7
