@@ -681,4 +681,20 @@ class JoinSwapTest {
       cat))
     assertEquals(0, none.size)
   }
+
+  /** A join's partition read past its end refuses `next`, as an iterator
+    * must, where the probe's iterator handed back null (plans/testing/33,
+    * W5: m017 survived). */
+  @Test def aJoinsPartitionReadPastItsEndRefusesNext(): Unit = {
+    val l = view(LeftSchema, Seq(Array[Any](1, 10), Array[Any](2, 20)), Some(2L))
+    val r = view(RightSchema, Seq(Array[Any](1, 100), Array[Any](3, 300)), Some(2L))
+    val plan = PhysicalPlanner.plan(buildJoinPlan(l, r, JoinKind.Inner))
+    PhysicalPlanner.preMaterialize(plan)
+    val join = findHashJoin(plan)
+    val it = join.execute(0)
+    var rows = 0
+    while (it.hasNext) rows += it.next().numRows
+    assertEquals(1, rows)
+    assertThrows(classOf[NoSuchElementException], () => { val _ = it.next() })
+  }
 }

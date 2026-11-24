@@ -607,6 +607,30 @@ class ExchangeExecTest {
   }
 
   private def row(values: Any*): Array[Any] = values.toArray
+
+  /** The grace join's bucket mixer is MurmurHash3's 32-bit finalizer, as
+    * its comment says (reference values worked from the finalizer's
+    * definition); and a TIMESTAMP's or a BIGINT's cell
+    * hash is its long's `hashCode`, so values one apart in their low word
+    * never share it. Any hash equal on equal keys joins alike, so no answer
+    * told these apart (plans/testing/33, W5: m020 and m021 survived). */
+  @Test def theJoinsBucketHashIsMurmursFinalizerAndALongsHashCode(): Unit = {
+    def reference(h0: Int): Int = {
+      var h = h0
+      h ^= h >>> 16; h *= 0x85ebca6b; h ^= h >>> 13; h *= 0xc2b2ae35; h ^= h >>> 16
+      h
+    }
+    for (x <- Seq(0, 1, -1, 42, 0x7fffffff, Int.MinValue, 0x12345678, 65536, 65537))
+      assertEquals(s"$x", reference(x), HashJoinExec.fmix32(x))
+    for (t <- Seq(DataType.TimestampType, DataType.LongType); v <- Seq(1L << 32, (1L << 32) + 1, -5L, Long.MaxValue)) {
+      val c = ColumnVector.allocate(t, 1)
+      t match {
+        case DataType.TimestampType => c.asInstanceOf[TimestampVector].set(0, v)
+        case _ => c.asInstanceOf[LongVector].set(0, v)
+      }
+      assertEquals(s"$t $v", java.lang.Long.hashCode(v), HashJoinExec.columnHashCode(c, 0))
+    }
+  }
 }
 
 /** Wraps a plan and counts `execute(p)` calls, so tests can assert the child
