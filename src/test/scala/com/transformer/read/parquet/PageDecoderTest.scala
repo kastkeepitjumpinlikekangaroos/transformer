@@ -183,6 +183,14 @@ class PageDecoderTest {
     println(s"[page-decoder] ${fired.size} checks fired; unreachable from a page: ${unreachable.mkString(", ")}")
     assertEquals(Guards.Decoder -- unreachable, fired.keySet.toSet)
   }
+
+  /** A page's little-endian length reads whole with every byte's high bit
+    * set (plans/testing/33, W5: m061, which dropped the second byte's, survived:
+    * no file the tests read has a length with bit 15 set). */
+  @Test def aPagesLengthReadsWholeWithEveryHighBitSet(): Unit = {
+    val bytes = Array(0x81, 0x82, 0x83, 0x04).map(_.toByte)
+    assertEquals(0x04838281, ColumnChunkReader.PageBytes.intAt(bytes, 0, 4))
+  }
 }
 
 // parquet-mr's writers hand their bytes over as a `BytesInput`, whose
