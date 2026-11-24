@@ -445,6 +445,14 @@ class CsvByteParserTest {
     assertEquals(Right(3), records(parser).map(_.size))
     assertEquals((0, 0, 0), (parser.refills, parser.compactions, parser.growths))
   }
+
+  /** A file of exactly two ranges' bytes is cut in two: the count of ranges
+    * is the bytes over the range, rounded up, with no empty range at the end
+    * (plans/testing/33, W5: m113, one more, survived). */
+  @Test def aFileOfTwoRangesBytesIsCutInTwo(): Unit = {
+    val file = write("ab\ncd\nef\ngh\n")
+    assertEquals(2, CsvSplit.ranges(file, Files.size(file), Default, 6L).size)
+  }
 }
 
 object CsvByteParserTest {
