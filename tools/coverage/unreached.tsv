@@ -504,8 +504,6 @@ write/parquet/ColumnEncoder.scala	if (dictionaryUsed && usedEntries > 0) {	Untes
 write/parquet/ColumnEncoder.scala	private def nullsOf(b: java.util.BitSet): java.util.BitSet = if (b == null || b.isEmpty) null else b	nullsOf is given the NULL bits of vectors that keep them, never null: the null side never comes.
 write/parquet/ParquetWriter.scala	while (i < groups.length) {	Untested: a write that fails while row groups are still held, which then releases each; the failure tests fail before or after.
 write/parquet/ParquetWriter.scala	while (submitted < parallelism && submitted < n) {	Untested: a write of fewer partitions than its parallelism with one failing first, which the failure tests do not make.
-write/parquet/ParquetWriter.scala	if (futures(collected) != null) {	Untested: a write whose partition failed before the others were submitted, which leaves them none; the failure tests fail with every partition submitted.
-write/parquet/ParquetWriter.scala	if (submitted < n && firstError == null) {	Untested: a write whose partition failed before the others were submitted, which leaves them none; the failure tests fail with every partition submitted.
 write/parquet/ParquetWriter.scala	WrittenParts(writers.indices.collect { case i if writers(i) != null => partName(i) }.toVector, total)	scalac's partial function: collect calls its applyOrElse, never isDefinedAt.
 write/parquet/ParquetWriter.scala	if (!released) {	Untested: a row group's encoder released twice, which the writer's paths do not do.
 write/parquet/ParquetWriter.scala	finally if (codecs != null) codecs.release()	scalac's copy of the finally block for pages.close() throwing, which it never does in a test.
