@@ -35,6 +35,21 @@ scala_junit_test(
     ],
 )
 
+# The same tests in a JVM given a metamorphic seed (plans/testing/33, W5): the
+# reader's sizes drawn, each checked against its range as it is first read
+# (Metamorphic.long), which no other JVM of the default suite does.
+scala_junit_test(
+    name = "csv_reader_seeded_test",
+    srcs = ["CsvReaderTest.scala"],
+    jvm_flags = ["-Dtransformer.metamorphic=33"],
+    suffixes = ["Test"],
+    deps = [
+        "//src/main/scala/com/transformer/core",
+        "//src/main/scala/com/transformer/read/csv",
+        "@maven//:junit_junit",
+    ],
+)
+
 # What a path names (plans/testing/30, decision 1): a file or directory that
 # exists is itself whatever its name holds, the directory a relative path
 # resolves under is never a pattern, and only a path naming nothing is one; and

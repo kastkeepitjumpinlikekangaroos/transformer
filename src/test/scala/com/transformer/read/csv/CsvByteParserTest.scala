@@ -434,6 +434,17 @@ class CsvByteParserTest {
       case '\r' => "\\r"
       case c => c.toString
     }
+
+  /** A file the buffer holds whole is read with no refill, no compaction and
+    * no growth: each counter starts at 0, where the guards above only ask
+    * that each passes a floor (plans/testing/33, W5: m089, each starting at
+    * 1, survived). */
+  @Test def aFileTheBufferHoldsIsReadWithNoRefill(): Unit = {
+    val file = write("a,b\n1,2\n3,4\n")
+    val parser = new CsvByteParser(file, 0L, Files.size(file), true, Default, file.toString, 1 << 20)
+    assertEquals(Right(3), records(parser).map(_.size))
+    assertEquals((0, 0, 0), (parser.refills, parser.compactions, parser.growths))
+  }
 }
 
 object CsvByteParserTest {
