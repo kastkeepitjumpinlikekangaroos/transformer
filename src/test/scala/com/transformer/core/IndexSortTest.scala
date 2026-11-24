@@ -104,4 +104,15 @@ class IndexSortTest {
       assertThrows(s"$from until $until through $aux", classOf[IllegalArgumentException],
         () => IndexSort.sortRange(Array(0, 1, 2), from, until, cmp, new Array[Int](aux)))
   }
+
+  /** A range whose halves come out in order is copied whole: 64 keys, the
+    * first half in order and the second's largest first, sort as the JDK
+    * sorts them, where a copy one short left the range's original last key
+    * in place (plans/testing/33, W5: m162 survived the random inputs). */
+  @Test def aRangeWhoseHalvesComeOutInOrderIsCopiedWhole(): Unit = {
+    val keys = ((0 until 32) ++ (63 +: (32 until 63))).toArray
+    val perm = Array.tabulate(64)(i => i)
+    IndexSort.sort(perm, 64, byKeys(keys))
+    assertEquals((0 until 64).toSeq, perm.toSeq.map(keys(_)))
+  }
 }
