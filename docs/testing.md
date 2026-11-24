@@ -3040,6 +3040,16 @@ perf test), 12 that are the JVM's, the terminal's or the volume's, and 206
 `read/parquet`'s page and footer checks, the plan printer, the spill and
 merge corners of the operators, and the refusals' other spellings).
 
+**At the plan's end** (5d43a3f, 2026-11-24, after the campaign's tests, at
+a load near 33): the engine runs 18,951 of its 19,277 lines (98.3%) in 540
+items; `gui/` 78.2%, `viewer/` 68.6%. Three of the items a race takes in
+some runs and not others (a task skipped between its submission and its
+start, a parallel write's failure read after the stop it caused), each
+stale in one run and wanting in the next, have `Flaky:` lines since
+94141f9; `unreached.tsv` holds 511 lines, 196 of them `Untested:`. A
+coverage run at 94141f9 was stopped part way, the machine short of memory,
+so no whole run has checked those three lines yet.
+
 **Dispositions.** `tools/coverage/unreached.tsv` holds a line an item no
 test reaches: its file under `src/main/scala/com/transformer/`, the text of
 the item's first line (not its number, so the line survives edits elsewhere;
@@ -3052,9 +3062,11 @@ work still to do, and its line goes when the test comes, as a stale line
 must. A reason that starts `Flaky:` names an item a race takes in some
 runs and not others (a task skipped between its submission and its start,
 a parallel write's failure met after the stop it caused): such a line is
-never stale, though its text must still be on a line of its file. Every other item of the engine gets a test or is deleted. A line that covers no item of a run is stale and makes the run
-red, as a stale skip does; `//tools/coverage:coverage_test` holds without a
-run that each line's text is on a line of its file. Coverage gates nothing
+never stale, though its text must still be on a line of its file. Every
+other item of the engine gets a test or is deleted. A line that covers no
+item of a run is stale and makes the run red, as a stale skip does;
+`//tools/coverage:coverage_test` holds without a run that each line's text
+is on a line of its file. Coverage gates nothing
 else (decision 2 (a), taken as recommended while the user was away,
 2026-11-10, not yet confirmed): the checks' ledger keeps the figures, and a
 round does not close while the engine has an item with no disposition.

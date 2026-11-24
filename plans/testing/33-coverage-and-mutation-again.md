@@ -1,6 +1,16 @@
 # Plan 33: measure the net again: coverage, dead code and mutants
 
-> Status: **not started** · from the 2026-11-09 test survey, category 11 of 11
+> Status: **done** 2026-11-24 on `testing-round-4` (d2ebae4, 43bc0d3,
+> f3c44fd, ad38fb7, fe9a62f, 0e194a3, c273e3d, 6caddfa, 79ffcd6, f2a75d7,
+> 952f541, a10f766, c9dc4b0, e529b43, 4bf4087, ba08813, 88bc014, 5d43a3f,
+> d4f9184, 94141f9 and the ledger; decisions 1 (a), 2 (a) and 3 (a) taken
+> as recommended while the user was away (2026-11-10), not yet confirmed;
+> coverage a tool and a column of the ledger, the engine's lines run from
+> 96.9% to 98.3%, every unrun item with a test, a deletion or a reason; R14
+> and the dead code gone; five mutation operators; the second campaign 87%
+> killed or timed out, 17 survivors killed, 19 held; the last runs stopped
+> at the user's request, the machine short of memory; see Outcome) · from
+> the 2026-11-09 test survey, category 11 of 11
 > (what the tests run, and what they would catch) · Effort: 5-7 days, a day or
 > two of it machine time · Risk: low (a tool, a rule, deletions of code
 > nothing calls, and ordinary tests for survivors) · Depends on: runs last,
@@ -273,3 +283,172 @@ Report: the coverage table at the start and end, the count of lines given a
 test, deleted, and listed as unreachable, R11's allowlist, and the campaign's
 tables per file and per operator with every survivor's disposition.
 ```
+
+## Outcome
+
+Done 2026-11-24 on `testing-round-4`, base 68bfe9d, by round 4's last
+agent (decisions as recorded above). Stopped 2026-11-16 by the weekly usage
+limit after W4, resumed 2026-11-23; its last runs were stopped 2026-11-24
+at the user's request, the machine running out of memory (below).
+
+**Commits.** d2ebae4 (W1), 43bc0d3 (W3), f3c44fd (W4), ad38fb7 and fe9a62f
+(W2), the campaign's survivors a file at a time (0e194a3 `JoinExec`,
+c273e3d `HashPartitioner`, 6caddfa `Ops`, 79ffcd6 `ColumnChunkReader`,
+f2a75d7 `ColumnEncoder`, 952f541 `ParquetReader`, a10f766 `CsvByteParser`,
+c9dc4b0 `CsvSplit`, e529b43 `ParallelDrain`, 4bf4087 `IndexSort`, ba08813
+`DataJob`), 88bc014 (W2's tests of items the campaign's run made stale),
+5d43a3f (W5's tables and what it held), d4f9184 (0e194a3's test read the
+join's partition 0 alone, which the sharded configuration's four
+partitions left empty), 94141f9 (a race's line never stale), then this
+record and the ledger.
+Each survivor's commit ran its targets, each test checked against its
+mutant in the campaign's worktree; the whole suite, the examples, coverage
+and the eleven configurations ran at the end (below).
+
+**W1, coverage as a tool.** `//tools/coverage` takes the default suite (or a
+configuration) under JaCoCo's agent a pass a tier, hand-written and
+generated, and reports each source's lines run, raw branches, the
+hand-written conditionals with a side never taken (`OwnBranches`) and the
+items, with the figures a scope, a package and a file;
+`tools/checks/checks run coverage` records it, the ledger's new `lines`
+column keeping the engine's and each package's share. At the start (68bfe9d):
+the engine 96.9% of 19,530 lines, 610 never run, 555 sides never taken, 826
+items; `gui/` 78.2%, `viewer/` 68.4%.
+
+**W2, a disposition for every unrun line.** First, the ten helpers of the
+engine that returned `Nothing` (`Json`'s parser's `error`, `SqlScript`'s
+`fail`, the query session's `usage` and `failed`, `CsvWriter`'s
+`unwritable`, `ParallelDrain`'s, `ColumnChunkReader`'s `wrongType`,
+`PendingCteView`'s `unresolved`) return their exception and their callers
+throw it: JaCoCo counts a line run when a probe after it fires, and none
+after such a call does, so a refusal JSONTestSuite runs read as never run
+(ad38fb7; docs/conventions.md; the report names any that comes back). Then
+fe9a62f: 47 tests, each in the target of the code it covers; thirteen
+deletions (eight default arguments no caller used, four `toString`s nothing
+printed, a clause of `Analyzer.findColumn` that read `&& false`); and
+`tools/coverage/unreached.tsv`, a line an item: 230 no test can reach, 50
+jumps or lines that are scalac's or JaCoCo's, 14 under a configuration the
+run does not take, 12 the JVM's, a terminal's or a volume's, and 206 marked
+`Untested:`, which a test could reach and none does yet. 88bc014 tested
+three more of those, and five lines the campaign's tests had made stale
+went; 94141f9 let a line whose reason starts `Flaky:` never go stale, for
+three items a race takes in some runs and not others (a task skipped
+between its submission and its start, a parallel write's failure read
+after the stop it caused), each stale in one run and wanting in the next.
+At the end (5d43a3f, after the campaign's tests): 18,951 of 19,277 lines
+(98.3%) in 540 items, `unreached.tsv` 511 lines, 196 of them `Untested:`
+and 3 `Flaky:`.
+
+| | the engine | `gui/` | `viewer/` | items | with no disposition |
+|---|---:|---:|---:|---:|---:|
+| start, 68bfe9d | 18,920 of 19,530 (96.9%) | 78.2% | 68.4% | 826 | 826 |
+| after W3 and W4, f3c44fd | 97.4% | | | 788 | 788 |
+| after the helpers, ad38fb7 | 18,810 of 19,294 (97.5%) | 78.2% | 68.6% | 762 | 762 |
+| after W2, fe9a62f | 18,943 of 19,277 (98.3%) | 78.3% | 68.6% | 546 | 0 |
+| at the end, 5d43a3f | 18,951 of 19,277 (98.3%) | 78.2% | 68.6% | 540 | 1, and 2 lines stale: the raced items, `Flaky:` since 94141f9 |
+
+What the lines hid (docs/gotchas.md, "What the unrun lines hid"): a `try`
+inside an expression is lifted by scalac into a synthetic method JaCoCo
+leaves out (18 in the engine, counted as no code); the coverage tool still
+counts some of scalac's own jumps (a pattern's flag, a string match's
+`equals` after its hash switch, a tuple's null test), each named in
+`unreached.tsv`; no wrong answer.
+
+**W3, dead code and R14.** The plan's R11 is `bytecode_rules_test`'s R14 (an
+earlier plan took R11's number): every method of `src/main` has a caller in
+`src/main`, over every module and the CLI's entry point, with an allowlist
+(README's library surface, the hooks a test drives) and a sabotage check.
+Deleted: `VecOps.and` and `or`, `Funcs.apply`'s COALESCE and IF arms,
+`Analyzer.resolveColumn`, `KeyCodec.boxedToLong`, the integer arms of the
+double SUM and AVG states and `MomentState`'s boxed arms, four spill
+overloads, `CsvSplit`'s quoted state's fallthrough, `putNull`'s replace
+branch, `Row` and `ColumnarBatch.rowAt`, `incrementRows` and
+`column(name)`, `Schema`'s `add`, `select`, `field` and `fieldOpt`, the
+`Seq` overload of `KeyCodec.forColumns`, `materializeManyInParallel`,
+`Closing.releasing`, `ExecutedQuery.single`, `SqlExecutorRegistry.reset`,
+`QueryMetrics.toJsonFragment`, `AggStateSerde.serialize`,
+`TaskRunRecord.expectsDataFiles`, `WindowFn.name`, and the GUI's and the
+viewer's uncalled methods, their tests with them; the tests' references
+moved to the test tree (decision 3 (a)); finding 4's comment names
+`verify_test`. polymarket before and after the hot files' deletions,
+interleaved, at loads of 15 to 19: 29.5, 15.7, 19.4 s before; 19.8, 17.6,
+16.6 s after: nothing slower past the noise.
+
+**W4, five operators.** `shift` (`<<`, `>>`, `>>>` among themselves, an
+amount + 1), `bitwise` (`&` and `|` swapped, `^` to `|`, a mask's top bit
+cleared), `index` (a lone name in a call's parentheses or a loop's bound
++ 1 and - 1), `argument` (two adjacent arguments of one kind swapped) and
+`copy` (an `arraycopy`'s, `copyOfRange`'s or `copyOf`'s offsets and length
++ 1 and - 1), each with its fixture under `tools/mutation/testdata`.
+
+**W5, the campaign.** docs/testing.md, "The 2026-11-23 campaign": 330
+mutants, 11 a file by operator at seed 33, over thirty files (the five
+rewritten, the ten new, the eight named again, the five round 4 changed:
+`core/Json`, `read/parquet/ParquetFilterTranslator`, `core/IoDoor`,
+`read/parquet/ParquetFooter`, `read/csv/PathGlob`; and `ExchangeExec` and
+`HashPartitioner`, whose stage 4 ran sharded with `SharedResult`'s), at
+fe9a62f in a worktree outside the repo with its own output base and disk
+cache (removed after), 2026-11-23 14:38 to 2026-11-24 06:08 UTC at a median
+one-minute load of 27 (2 to 195; other sessions'): 245 killed, 9 timed out
+(each a loop or a wait for ever, under a load of 50 as it ended, so none
+rerun), 37 survived, 39 stillborn; 87% killed or timed out of those that
+compiled (plan 19's: 78%). By operator: `logical` 100%, `index` 95%,
+`statement` 96%, `arithmetic` 94%, `relational` and `refusal` 90%,
+`extremum` 84%, `constant` 80%, `argument`, `bitwise` and `checked` 75%,
+`copy` 60%, `shift` 56% (most of the new operators' survivors change a
+value's bits nothing reads, or a size). Survivors: 17 killed by 14 tests,
+one in the ledger (`ColumnEncoder.writeLong`'s shift), 19 open (15 believed
+equivalent, held by the quarter rule; four out of a test's reach), in
+docs/gotchas.md.
+
+**Runs** (through tools/checks, in the ledger; the loads are one-minute
+averages, other sessions' builds unless said). At 5d43a3f, back to back
+from 2026-11-24 06:48 to 10:02 UTC at loads near 33: the default suite
+green, 142 targets, 887 s; the examples green (jaffle-shop 15 of 15 tasks
+Succeeded with every validation, polymarket 117 s); batch2, serial, zone,
+verify, leaks, chaos, metamorphic (seed 1) and scramble green, 818 to 929 s
+each, `mode_differential_fuzz_test` nearest its timeout at 72 to 87%; four
+red. Coverage: one item with no disposition and two lines stale, the three
+raced items, given `Flaky:` lines in 94141f9 (`coverage_test` green).
+Sharded: `join_swap_test`, as 0e194a3's test read the join's partition 0
+alone and the configuration's four partitions left it empty; d4f9184 reads
+every partition, green under the default and the sharded configuration,
+and still fails with m017 applied. Batch1: `slt_test` timed out at 301 of
+300 s; hashzero: `spill_stress_test` at 900 of 900 s. Alone, at a low load,
+both passed with room: `slt_test` under batch1 in 183 s (its slowest shard,
+`tpch/tpch.test` 107 s of it; the load 3.6 as it began), `spill_stress_test`
+under hashzero in 119 s (its DISTINCT of 200,000 keys under one hash 115 s;
+the load 16 and falling): the timeouts were the load's. A coverage run at
+94141f9 was then stopped part way at the user's request, the machine
+running out of memory (macOS's memory kills that day), and has no line in
+the ledger; nothing ran after it (Undone).
+
+**Held for the user.**
+
+- A job of inputs and no tables runs no task and prints `Job SUCCEEDED ()`:
+  the parentheses hold nothing (pinned by `CliTest.aJobWithNoTablesRunsNoTask`).
+- The campaign's 19 open survivors (docs/gotchas.md, "What the 2026-11-23
+  mutation campaign held out"), and one finding for W4's `argument`: it
+  swaps a symmetric function's arguments (`math.min`), which is always
+  equivalent; it should leave `math.min` and `math.max` alone.
+- CLAUDE.md's required workflow would gain a step; suggested wording, under
+  "1. Unit tests must pass.": "A change that adds a line to `src/main` the
+  tests never run gives it a test, or a line in
+  `tools/coverage/unreached.tsv` saying why none can reach it:
+  `tools/checks/checks run coverage` is green (no item of the engine
+  without a disposition, no stale line), as docs/testing.md, "Coverage",
+  says."
+
+**Undone.** About 200 lines of `unreached.tsv` are `Untested:`: a test could
+reach each and none does yet (most in `read/parquet`'s page and footer
+checks, the plan printer, the operators' spill and merge corners and the
+refusals' other spellings); W2 gave them a reason rather than a test, for
+time, and each line goes when its test comes. The coverage tool does not
+see lifted `try` blocks and still counts some of scalac's jumps; both
+named, neither changed. Not run, the machine short of memory: a whole
+coverage run at 94141f9 (so no whole run has checked the three `Flaky:`
+lines), the sharded, batch1 and hashzero configurations whole after
+d4f9184, metamorphic at a fresh seed, and the campaigns that cover the
+plan's changes to `src/main` (`sharded_mode`, `mode_differential`,
+`join_truth`, `expr_parity`, `plan_roundtrip`, `frontend`, the parquet and
+CSV campaigns, `dag_scheduler`, `print_read_back`).
