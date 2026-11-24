@@ -2251,4 +2251,18 @@ class ExprBatchTest {
     assertNull(arith("%", dec, seven, zero))
     assertNull(arith("/", dec, seven, zero))
   }
+
+  /** A text kernel asks its function once for each of the last four
+    * distinct instances a batch held, however they interleave: four values
+    * cycling through a batch are asked four times (plans/testing/33, W5:
+    * m030, which kept two slots and asked again, survived every answer). */
+  @Test def aTextKernelAsksOnceForEachOfFourInstances(): Unit = {
+    val values = Array("BUY", "SELL", "HOLD", "WAIT").map(s => new String(s))
+    val a = Array.tabulate(40)(i => values(i % 4))
+    var asked = 0
+    val out = new Array[Boolean](40)
+    VecOps.answerByInstance(a, 40, out, new java.util.BitSet(40), s => { asked += 1; s.startsWith("S") })
+    assertEquals(4, asked)
+    assertEquals((0 until 40).map(_ % 4 == 1), out.toSeq)
+  }
 }
