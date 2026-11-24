@@ -438,4 +438,18 @@ class ParallelDrainTest {
       assertThrows(classOf[NoSuchElementException], () => { val _ = ended.next() })
     } finally ended.close()
   }
+
+  /** Partitions are read as many at once as inFlight allows: two that each
+    * wait for the other to start both start, on a pool of two threads or
+    * more (plans/testing/33, W5: m100, one task reading them in turn,
+    * survived; the serial target, a thread alone, skips it). */
+  @Test def partitionsAreReadAsManyAtOnceAsInFlightAllows(): Unit = {
+    assumeTrue(Scheduler.parallelism >= 2)
+    val started = new java.util.concurrent.CountDownLatch(2)
+    val met = ParallelDrain.eachPartition(2, 2, new Flag().stop)(_ => Iterator.empty) { (_, _) =>
+      started.countDown()
+      started.await(30, java.util.concurrent.TimeUnit.SECONDS)
+    }
+    assertEquals(Seq(true, true), met)
+  }
 }
