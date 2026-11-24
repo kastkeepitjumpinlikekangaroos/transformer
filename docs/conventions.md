@@ -798,8 +798,11 @@ specific traps.
   heap passes its own `-Xmx` in `jvm_flags`, which comes later and wins, with
   a comment giving the resident peak measured and why; one that holds its
   rows in a small heap on purpose (the spill and streaming tests at
-  `-Xmx256m`) says so the same way. A JVM a test starts with `java` reads no
-  `JVM_FLAGS`, so its command line names any heap it needs.
+  `-Xmx256m`) says so the same way, as does one that needs another collector
+  (`spill_stress_test`'s `-XX:-UseSerialGC -XX:+UseG1GC`: two collectors named
+  at once fail the JVM, so it turns the suite's off first). A JVM a test
+  starts with `java` reads no `JVM_FLAGS`, so its command line names any heap
+  it needs.
 - **A semantics decision lands with a sqllogictest script.** Write the queries
   it decides, with their expected results checked by hand, in
   `src/test/slt/<area>/`, so every mode is held to them (`slt/slt_test`);

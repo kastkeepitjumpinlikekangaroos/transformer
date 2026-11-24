@@ -4714,6 +4714,16 @@ want of memory, four times in two days; testing.md's
   heap grows: eight test JVMs of one run held 2.9 to 3.5 GB each 40 s in
   (2026-11-22). `.bazelrc` gives every test JVM `-Xmx768m` and the serial
   collector, which grows a heap as what it holds grows.
+- **The serial collector can halve the speed of a walk over a linked
+  structure.** Under `--config=hashzero` every key of a hash map has one hash,
+  so `java.util.HashMap` keeps them in one tree bin and a lookup of a key
+  that is not `Comparable` walks the whole tree: `spill_stress_test`'s
+  DISTINCT of 200,000 keys took 119 s alone under G1 and 235 s under the
+  serial collector, with 4 young collections and 1 full in all, so the time
+  is the walk's, bound by memory; the serial collector copies breadth first,
+  which likely lays a tree's nodes farther apart than G1's copy does. That
+  target names G1 in its BUILD file; in the runs measured no other target
+  was slower under the serial collector.
 - **The launcher Bazel writes for a `scala_junit_test` reads `JVM_FLAGS`.**
   rules_scala's and rules_java's `java_stub_template` append
   `-Djava.io.tmpdir=$TEST_TMPDIR` to a `JVM_FLAGS` they never set, and put it

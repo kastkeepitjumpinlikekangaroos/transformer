@@ -397,12 +397,22 @@ scala_junit_test(
 # GB boxed, stream through grace hash a bucket at a time. The timeout is
 # long for `--config=hashzero`, where its DISTINCT of 200,000 distinct rows
 # scans a hash map per lookup: two minutes alone, past five beside the suite.
+# G1, not the suite's serial collector (.bazelrc): that scan walks a tree of
+# 200,000 nodes a lookup, bound by memory, not by collections (4 young and 1
+# full in the run), and the serial collector, which copies breadth first,
+# likely lays the nodes out farther apart: under hashzero, alone, the
+# DISTINCT took 119 s under G1 and 235 s under the serial collector, and the
+# target 487 s of its 900 in the configuration's run (2026-11-24).
 scala_junit_test(
     name = "spill_stress_test",
     srcs = ["SpillStressTest.scala"],
     suffixes = ["Test"],
     timeout = "long",
-    jvm_flags = ["-Xmx512m"],
+    jvm_flags = [
+        "-Xmx512m",
+        "-XX:-UseSerialGC",
+        "-XX:+UseG1GC",
+    ],
     deps = [
         "//src/main/scala/com/transformer/core",
         "//src/main/scala/com/transformer/sql/exec",

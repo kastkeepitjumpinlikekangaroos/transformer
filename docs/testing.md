@@ -169,7 +169,11 @@ budget:
 `scala_junit_test` (rules_scala's `java_stub_template`), which puts it on
 java's command line ahead of the target's own `jvm_flags`, so a target's own
 `-Xmx` comes later and wins (the spill and streaming tests' `-Xmx256m` and
-`-Xmx512m`). It is not `JAVA_TOOL_OPTIONS`, which each whole-suite
+`-Xmx512m`), and a target that needs another collector turns the serial one
+off first: `spill_stress_test` runs G1, under which its DISTINCT under
+`--config=hashzero` took 119 s alone against 235 s under the serial
+collector ([gotchas.md](gotchas.md#what-the-memory-and-disk-measures-found-2026-11-24)).
+It is not `JAVA_TOOL_OPTIONS`, which each whole-suite
 configuration sets whole, so a default there would be dropped under every
 configuration, and for which the JVM prints a line, as it does for
 `JDK_JAVA_OPTIONS`. It is set on `build`, which reads it for no target, so a
