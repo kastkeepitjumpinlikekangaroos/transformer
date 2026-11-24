@@ -2717,4 +2717,33 @@ class DataJobTest {
     val t = Instant.parse("2026-01-01T00:00:00Z")
     assertEquals(0L, TaskResult("t", TaskStatus.Succeeded, 0L, None, t, t, t.plusSeconds(1)).queueWaitMillis)
   }
+
+  /** A job of one input that fails to load and no table waits for the input
+    * and warns of it (plans/testing/33, W5: m245, which left the loop with
+    * the input still loading, survived: with tasks to wait for, the tests'
+    * unread inputs failed first). */
+  @Test def aJobOfNoTableWaitsForItsInputAndWarnsOfIt(): Unit = {
+    val result = DataJob(inputs = Seq(InputFilePath("/nonexistent/no_such_dir/never.csv", viewName = "ghost")),
+      sql = Seq.empty).run()
+    assertEquals(1, result.warnings.size)
+    assertTrue(result.warnings.head, result.warnings.head.startsWith("failed to load input 'ghost', which no task reads: "))
+  }
+
+  /** A validation that fails on more rows than a sample keeps writes ten
+    * (plans/testing/33, W5: m253, eleven, survived: the tests' failing
+    * validations returned two). */
+  @Test def aFailingValidationsSampleKeepsTenRows(): Unit = {
+    val inDir = tmpDir("dj-sample-ten-")
+    writeCsv(inDir, "a.csv", "id\n" + (1 to 30).mkString("\n") + "\n")
+    val outDir = tmpDir("dj-sample-ten-out-").resolve("out")
+    val result = DataJob(
+      inputs = Seq(InputFilePath(inDir.toString + "/*.csv", viewName = "t")),
+      sql = Seq(SQLTask(sqlString = Some("SELECT id FROM t"), outputFile = Some(OutputFilePath(outDir.toString)),
+        viewName = Some("result"), validations = Seq(Validation("all", sqlString = Some("SELECT id FROM result")))))
+    ).run()
+    result.tasks.head.status match {
+      case TaskStatus.ValidationFailed(fs) => assertEquals("id plus ten rows", 11, fs.head.sampleRowsCsv.split("\n").length)
+      case other => fail(s"Expected ValidationFailed, got $other")
+    }
+  }
 }
