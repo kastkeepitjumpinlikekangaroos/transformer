@@ -211,12 +211,16 @@ final class Runner(repo: Path, logs: Path, ledger: Path, seedsFile: Path, histor
   /** The examples as a user runs them, with this JVM's own `java` (JDK 21):
     * jaffle-shop's deploy jar, which must exit 0 with every task Succeeded,
     * as many as its job has tables; and polymarket's, when the data its inputs
-    * name is on this machine, which exits 0 only on its expected pattern. */
+    * name is on this machine and the machine holds twice its heap
+    * ([[Examples.polymarketFits]]), which exits 0 only on its expected
+    * pattern. */
   def examples(): Entry = {
     val commit = history.head
     val dirty = history.dirty
     val dir = runDir(Check.Examples.name)
-    val polymarket = Examples.polymarketData.forall(p => Files.isDirectory(Paths.get(p)))
+    val data = Examples.polymarketData.forall(p => Files.isDirectory(Paths.get(p)))
+    val machine = Examples.machineBytes
+    val polymarket = data && Examples.polymarketFits(machine)
     val jars = Vector("//examples/jaffle_shop:jaffle_shop_deploy.jar") ++
       (if (polymarket) Vector("//examples/polymarket:polymarket_deploy.jar") else Vector.empty)
     val built = process(Vector("bazel", "build") ++ common ++ jars, dir.resolve("build.log"), 3600)
@@ -242,13 +246,15 @@ final class Runner(repo: Path, logs: Path, ledger: Path, seedsFile: Path, histor
       Examples.delete(out)
       if (polymarket) {
         val pout = dir.resolve("polymarket-out")
-        val (pcode, psecs) = timed(Vector(java, "-Xmx12g", "-jar", "bazel-bin/examples/polymarket/polymarket_deploy.jar",
-          "examples/polymarket/job", pout.toString), dir.resolve("polymarket.log"), Examples.PolymarketSeconds)
+        val (pcode, psecs) = timed(Vector(java, s"-Xmx${Examples.PolymarketHeapGb}g", "-jar",
+          "bazel-bin/examples/polymarket/polymarket_deploy.jar", "examples/polymarket/job", pout.toString),
+          dir.resolve("polymarket.log"), Examples.PolymarketSeconds)
         say(s"  polymarket: exit $pcode, ${psecs}s")
         if (pcode == -1) red += Red("polymarket", "TIMEOUT") else if (pcode != 0) red += Red("polymarket", "FAILED")
         note(Slowest("polymarket", psecs, Examples.PolymarketSeconds))
         Examples.delete(pout)
-      } else say(s"  polymarket: skipped, its data is not at ${Examples.polymarketData.mkString(", ")}")
+      } else if (!data) say(s"  polymarket: skipped, its data is not at ${Examples.polymarketData.mkString(", ")}")
+      else say(s"  polymarket: skipped, ${Examples.polymarketSkip(machine)}")
     }
     val seconds = (System.nanoTime() - started) / 1000000000L
     record(Check.Examples.name, None, None, None, Outcome(red.result(), slowest), seconds, commit, dirty, dir)
@@ -307,6 +313,28 @@ object Examples {
   /** The wall seconds the shell's pseudo-terminal cases may take: about 5 s
     * together on an 8-core machine (2026-11-15). */
   val ShellSeconds: Long = 600
+
+  /** Polymarket's heap, in GB: README's floor for the shipped configuration. */
+  val PolymarketHeapGb: Long = 12
+
+  /** Whether a machine of `bytes` of physical memory runs polymarket: one
+    * that holds twice its heap. On the 16 GB machine the checks were written
+    * on, beside a virtual machine of 6 to 8 GB, its run at `-Xmx12g` reached
+    * 8.3 GB resident and macOS killed processes for want of memory
+    * (2026-11-24). */
+  def polymarketFits(bytes: Long): Boolean = bytes >= 2L * PolymarketHeapGb * (1L << 30)
+
+  /** Why a machine of `bytes` does not run polymarket. */
+  def polymarketSkip(bytes: Long): String =
+    s"its -Xmx${PolymarketHeapGb}g wants a machine of ${2L * PolymarketHeapGb} GB or more, and this one has " +
+      s"${bytes >> 30} GB (README, \"Heavy-load example: polymarket\", runs it by hand)"
+
+  /** This machine's physical memory in bytes, or 0 where the JVM does not
+    * say. */
+  def machineBytes: Long = java.lang.management.ManagementFactory.getOperatingSystemMXBean match {
+    case os: com.sun.management.OperatingSystemMXBean => os.getTotalMemorySize
+    case _ => 0L
+  }
 
   /** The directories polymarket's inputs read (its `inputs/<view>/config.json`
     * paths). */

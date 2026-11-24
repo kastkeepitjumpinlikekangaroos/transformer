@@ -180,6 +180,17 @@ class ChecksTest {
     assertEquals(Vector.empty, Runner.buildFlags(Vector("--config=chaos")))
   }
 
+  /** Polymarket runs at `-Xmx12g`, so only on a machine of 24 GB or more. */
+  @Test def polymarketRunsOnlyOnAMachineOfTwiceItsHeap(): Unit = {
+    val gb = 1L << 30
+    assertFalse("the 16 GB machine", Examples.polymarketFits(16 * gb))
+    assertFalse(Examples.polymarketFits(24 * gb - 1))
+    assertTrue(Examples.polymarketFits(24 * gb))
+    assertTrue(Examples.polymarketFits(64 * gb))
+    assertEquals("its -Xmx12g wants a machine of 24 GB or more, and this one has 16 GB (README, \"Heavy-load example: " +
+      "polymarket\", runs it by hand)", Examples.polymarketSkip(16 * gb))
+  }
+
   @Test def eachNightDrawsItsOwnSeeds(): Unit = {
     assertEquals(20261110000000L, Catalog.seedOfTheDay(LocalDate.parse("2026-11-10")))
     assertEquals(20261110L, Catalog.configurationSeedOfTheDay(LocalDate.parse("2026-11-10")))

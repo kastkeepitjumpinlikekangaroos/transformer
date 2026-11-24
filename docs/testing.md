@@ -717,6 +717,7 @@ tools/checks/checks run batch1 verify           # the suite under each configura
 tools/checks/checks run campaign:metamorphic    # a campaign at the seed of the day and its nightly count
 tools/checks/checks run campaign:sort_parity --seed 910000 --seeds 20000
 tools/checks/checks run examples                # jaffle-shop's deploy jar; polymarket's when its data is here
+                                                # and the machine holds 24 GB
 tools/checks/checks run coverage                # the suite under JaCoCo's agent (below, "Coverage")
 tools/checks/checks run default --alone         # one test at a time: each target's time is its own
 tools/checks/checks run all                     # what a night runs
@@ -789,9 +790,15 @@ defect each (gotchas.md, "Defects the opt-in checks found"). A property that fai
 **`examples`** runs jaffle-shop's deploy jar, as CLAUDE.md's second step
 does by hand (exit 0, every task Succeeded, as many as the job has tables),
 and polymarket's when the data its inputs read is under
-`~/Downloads/archive/` (exit 0, which its launcher gives only on its expected
-pattern), each with the runner's own JDK 21 and a wall limit (600 s and
-1,800 s), its output deleted afterwards.
+`~/Downloads/archive/` and the machine holds twice its `-Xmx12g`, 24 GB or
+more (exit 0, which its launcher gives only on its expected pattern), each
+with the runner's own JDK 21 and a wall limit (600 s and 1,800 s), its output
+deleted afterwards. On the 16 GB machine, beside a virtual machine of 6 to
+8 GB, polymarket's run reached 8.3 GB resident and macOS killed processes for
+want of memory (2026-11-24), so there the check says `polymarket: skipped, its
+-Xmx12g wants a machine of 24 GB or more, and this one has 16 GB` and runs
+jaffle-shop alone ([Memory and disk](#memory-and-disk)); README's command
+runs polymarket by hand, with nothing else running.
 
 **`shell`** runs `tools/checks/shell_pty.py` (plans/testing/32, W4) over the
 product's deploy jar: the `transformer query` shell on a pseudo-terminal of its

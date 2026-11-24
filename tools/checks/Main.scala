@@ -102,7 +102,8 @@ object Main {
       case Vector("list") =>
         println(s"${Catalog.Default.name}\tbazel test //...")
         configurations.foreach(c => println(s"$c\tbazel test //... --config=$c"))
-        println(s"${Check.Examples.name}\tjaffle-shop's deploy jar, and polymarket's when its data is here")
+        println(s"${Check.Examples.name}\tjaffle-shop's deploy jar, and polymarket's when its data is here and the " +
+          s"machine holds ${2L * Examples.PolymarketHeapGb} GB")
         println(s"${Check.Shell.name}\tthe query shell on a pseudo-terminal, tools/checks/shell_pty.py")
         println(s"${Check.Coverage(None).name}\tbazel test //... under JaCoCo's agent, a pass a tier, and the report " +
           "(coverage:<configuration> under one)")
