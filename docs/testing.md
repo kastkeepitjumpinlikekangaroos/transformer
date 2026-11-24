@@ -139,6 +139,66 @@ Tests are JUnit 4 via `scala_junit_test`. Each leaf test directory has a
 sure the test class name ends with `Test` (matches the `suffixes = ["Test"]`
 discovery rule).
 
+## Memory and disk
+
+The suite runs on a 16 GB, 8-core machine that does other work at the same
+time: a virtual machine of 6 to 8 GB, other sessions' builds, fseventsd. From
+2026-11-22 to 24 macOS ran out of memory there four times and killed
+processes (its `JetsamEvent` reports, `vm-compressor-space-shortage`), swap
+reaching 20 GB on the one volume the data is on: eight test JVMs of one run
+held 2.9 to 3.5 GB each 40 s in, 24 GB together beside the virtual machine's
+7.9 GB; polymarket's run at `-Xmx12g` in the examples check held 8.3 GB;
+Bazel's compiler workers held 1.8 GB idle for six and a half hours; and
+fseventsd, which takes in every file event, reached 22 GB. A run is held to a
+budget:
+
+- **the JVMs one `bazel test //...` starts hold under 6 GB resident
+  together**: Bazel's server, its compiler workers, the test JVMs and the
+  JVMs they start;
+- **a test JVM holds about 1 GB at most**, unless its target gives it more
+  and says why ([conventions.md](conventions.md)).
+
+`.bazelrc` sets it:
+
+| setting | what it does |
+|---|---|
+| `test --local_test_jobs=4` | four test JVMs at once, where Bazel's default is one a core: eight at once share the cores, each collection takes longer, and each JVM grows its heap toward the JVM's default maximum, a quarter of the machine's memory |
+
+**Measured** on that machine, the whole suite uncached
+(`--nocache_test_results`), every JVM Bazel's server started sampled every
+3 s (`ps`), and every test JVM's heap from `-Xlog:gc`; the seconds are the
+first test's start to the last's end, and other work ran beside each run:
+
+| run | test JVMs at once | test JVM heap | seconds | summed test seconds | the JVMs' peak together | a test JVM's peak: median, p90, largest |
+|---|---:|---|---:|---:|---:|---|
+| 2026-11-22 07:58 (the jetsam report) | 8 | the JVM's default, 4 GB at most | - | - | 25.6 GB of `java` (memory exhausted) | eight at 2.9 to 3.5 GB |
+| 2026-11-24, at c868af0 | 2 | the same | 830 | 1,623 | 2.5 GB | 352, 744, 1,260 MB (`csv_fuzz_test`) |
+| 2026-11-24, at c868af0 | 4 | the same | 580 | 2,214 | 2.7 GB | 252, 679, 1,553 MB (`csv_fuzz_test`) |
+
+Four at once cost no time: at eight the suite took 274 s on the quiet
+machine (b01ff36), and plans/testing/20 measured 268 s at four, where each
+target took about half its time at eight; beside other work (a load of 33) a
+run at eight took 887 s, its slowest target 240 s of its 300 (2026-11-24, at
+5d43a3f), and at four the slowest took 88 to 105 s.
+
+**On a bigger machine**, run more at once on the command line:
+
+```bash
+bazel test //... --local_test_jobs=8
+```
+
+**Disk.** A test's files are under its `TEST_TMPDIR`, in its sandbox under
+the output base, and Bazel deletes them with the sandbox. A run of the suite
+makes about 600,000 file events there, two thirds of them spill files
+([gotchas.md](gotchas.md#what-the-memory-and-disk-measures-found-2026-11-24));
+fseventsd takes in every one, and four test JVMs at once leave it the cores
+to keep up. Nothing a run writes outlives it but the test logs (a few MB);
+the output base takes about 2 GB, and a worktree's (the mutation campaign's,
+an agent's) as much again: `bazel --output_base=<dir> clean --expunge`
+removes one. On macOS a JVM's `java.io.tmpdir` is the user's temp directory
+whatever `TMPDIR` says, so a tool run outside a test (a genrule's, `bazel
+run`) deletes its scratch directory itself.
+
 ## Test inventory
 
 | Test target | Coverage |
@@ -429,8 +489,9 @@ bazel test //... --config=scramble  # every operator's input copied, its free sl
 
 Each configuration's last measured run, uncached on the quiet 8-core machine
 through `tools/checks/checks run` (the ledger keeps every run; the whole suite
-in parallel, so a target's time is what eight test JVMs at once give it; see
-the time limits under [The opt-in checks](#the-opt-in-checks)):
+in parallel, so a target's time is what eight test JVMs at once gave it, four
+since 2026-11-24, [Memory and disk](#memory-and-disk); see the time limits
+under [The opt-in checks](#the-opt-in-checks)):
 
 | configuration | at b01ff36 | seconds | the target nearest its timeout |
 |---|---|---:|---|
@@ -738,9 +799,10 @@ under `verify`) and under `serial` `slt_test`'s slowest shard at 65 s, 22%; at
 9888829, 490, 500 and 543 s, every target at most 22% (the ledger's first six
 lines). The 2026-11-09 survey's slow targets alone (145 s, 257 s) were measured
 beside another project's build. The parallel suite is where targets near their
-limit: eight test JVMs at once, each with a pool of twice the cores, so a test
-whose queries use every core alone gets about one, and takes three to five and
-a half times its time alone, by what runs beside it. Uncached on the same
+limit: eight test JVMs at once (four since 2026-11-24), each with a pool of
+twice the cores, so a test whose queries use every core alone gets about one,
+and takes three to five and a half times its time alone, by what runs beside
+it. Uncached on the same
 machine (each row one run but where two are given):
 
 | shards (metamorphic, mode_differential, slt, eet, frontend) | first test to last | the slowest targets |
@@ -759,14 +821,15 @@ run. The suite runs at `2, 2, 8, 1, 1`: the two classes past half their limit
 in every run before, each two shards (Bazel's split of a class's methods
 between JVMs, which leaves every seed block, and so every guard's bound, as it
 was; their coverage guards do run queries, where the survey read that they ran
-none), and `slt_test` eight, whose slowest shard reached 173 s at four. Fewer
-test JVMs at once is the other lever, and the stronger: at `2, 2, 8, 1, 1` with
+none), and `slt_test` eight, whose slowest shard reached 173 s at four; since
+then `10, 4, 12, 1, 1`, each target's BUILD comment says why. Fewer test JVMs
+at once is the other lever, and the stronger: at `2, 2, 8, 1, 1` with
 `--local_test_jobs=4` the suite took 268 s from first test to last, as at
 eight, its summed test time halved (1,081 s), and every target stayed under 30%
 of its limit (`mode_differential_fuzz_test` 87 s, `metamorphic_fuzz_test` 73 s,
-`slt_test` 66 s). It is not one of decision 4's options and changes every run
-of the suite, so `.bazelrc` leaves it out, for the user (plans/testing/20,
-Outcome).
+`slt_test` 66 s). It was left out then, for the user (plans/testing/20,
+Outcome); `.bazelrc` sets it since 2026-11-24, when eight at once ran the
+machine out of memory ([Memory and disk](#memory-and-disk)).
 
 **The schedule** is this machine's (plans/testing/20, decision 1, taken as
 recommended while the user was away, 2026-11-10, not yet confirmed): the

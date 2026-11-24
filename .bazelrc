@@ -14,6 +14,15 @@ build --tool_java_language_version=21
 #    campaigns are run on demand with a large `FUZZ_SEEDS` budget.
 test --test_tag_filters=-perf,-fuzz
 
+# Memory (docs/testing.md, "Memory and disk"): the JVMs a `bazel test //...`
+# starts hold under 6 GB together, and a test JVM about 1 GB at most. Four
+# test JVMs at once, where Bazel's default is one a core: eight at once grew
+# to 2.9 to 3.5 GB each on a 16 GB machine (2026-11-22), each heap toward the
+# JVM's default maximum of a quarter of the machine's memory, and macOS ran
+# out and killed processes. More at once on a bigger machine:
+#   bazel test //... --local_test_jobs=8
+test --local_test_jobs=4
+
 # The whole suite under one JVM-wide setting each, as DuckDB reruns its tests
 # at a vector size of 2, with forced parallelism and in other configurations.
 # Each sets JAVA_TOOL_OPTIONS for every test JVM (a target's own jvm_flags
