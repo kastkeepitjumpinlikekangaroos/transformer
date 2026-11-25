@@ -507,3 +507,10 @@ utc	commit	tree	check	seed	seeds	jobs	outcome	seconds	slowest	lines
 2026-11-25T00:56:52Z	6521f2aad77421d39635db2018595611728c5e1e	dirty	campaign:dag_crash	20261124000000	1300	-	green	731	//src/test/scala/com/transformer/fuzz:dag_crash_fuzz_campaign 731/3600s 20%	-
 2026-11-25T01:13:54Z	6521f2aad77421d39635db2018595611728c5e1e	dirty	campaign:io_fault_loop	20261124000000	2500	-	green	1021	//src/test/scala/com/transformer/fuzz:io_fault_loop_fuzz_campaign 1021/3600s 28%	-
 2026-11-25T01:22:19Z	6521f2aad77421d39635db2018595611728c5e1e	dirty	campaign:print_read_back	20261124000000	900000	-	green	504	//src/test/scala/com/transformer/fuzz:print_read_back_fuzz_campaign 504/3600s 14%	-
+2026-11-25T13:31:02Z	cd46f6abeac97a9ad7ff6c473edda3373c57062e	clean	campaign:plan_roundtrip	20261124000000	30000	-	green	490	//src/test/scala/com/transformer/fuzz:plan_roundtrip_fuzz_campaign 490/3600s 14%	-
+2026-11-25T13:41:15Z	cd46f6abeac97a9ad7ff6c473edda3373c57062e	clean	campaign:forced_plan	20261124000000	40000	-	green	600	//src/test/scala/com/transformer/fuzz:forced_plan_fuzz_campaign 600/3600s 17%	-
+2026-11-25T13:46:08Z	cd46f6abeac97a9ad7ff6c473edda3373c57062e	clean	campaign:parquet_mutation	20261124000000	900000	-	green	282	//src/test/scala/com/transformer/fuzz:parquet_mutation_fuzz_campaign 282/3600s 8%	-
+2026-11-25T13:55:29Z	cd46f6abeac97a9ad7ff6c473edda3373c57062e	clean	default	-	-	-	green	525	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 93/300s 31%	-
+2026-11-25T14:07:00Z	cd46f6abeac97a9ad7ff6c473edda3373c57062e	clean	leaks	-	-	-	green	667	//src/test/scala/com/transformer/fuzz:mode_differential_fuzz_test 101/300s 34%	-
+2026-11-25T14:18:31Z	cd46f6abeac97a9ad7ff6c473edda3373c57062e	clean	sharded	-	-	-	green	682	//src/test/scala/com/transformer/fuzz:frontend_fuzz_test 135/300s 45%	-
+2026-11-25T14:18:43Z	cd46f6abeac97a9ad7ff6c473edda3373c57062e	clean	examples	-	-	-	green	1	jaffle 1/600s 0%	-
