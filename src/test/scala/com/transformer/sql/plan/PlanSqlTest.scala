@@ -287,6 +287,35 @@ class PlanSqlTest {
     assertTrue(e.getMessage, e.getMessage.contains("-2147483648"))
   }
 
+  /** An IN list of nothing but NULLs, one of them cast to a type: the binder
+    * folds each into a NULL of the list's type, and the printer wrote every
+    * one as a bare NULL, which bound again as a list of no type
+    * (`plan_roundtrip_fuzz_campaign`, seed 20261124008634). Its left side is
+    * written as the cast; a NULL beside an operand of the list's type stays
+    * bare, as that operand types it again. */
+  @Test def anInListOfNothingButNullsKeepsItsType(): Unit = {
+    def printed(sql: String) = PlanSql.print(LogicalBuilder.build(sql, catalog), catalog)
+    assertEquals("SELECT CAST(NULL AS FLOAT) IN (NULL) AS x\nFROM t",
+      printed("SELECT CAST(NULL AS FLOAT) IN (CAST(NULL AS FLOAT)) AS x FROM t"))
+    assertEquals("SELECT CAST(NULL AS BIGINT) NOT IN (NULL, NULL) AS x\nFROM t",
+      printed("SELECT NULL NOT IN (CAST(NULL AS BIGINT), NULL) AS x FROM t"))
+    assertEquals("SELECT t.b IN (NULL) AS x, NULL IN (NULL) AS y\nFROM t",
+      printed("SELECT b IN (NULL) AS x, NULL IN (NULL) AS y FROM t"))
+    Seq(
+      "SELECT COUNT_IF(IF(CAST(NULL AS FLOAT) IN (CAST(NULL AS FLOAT)), 0.0, 0.0) <> 0.0) AS a0 FROM t",
+      "SELECT NULL NOT IN (CAST(NULL AS BIGINT), NULL) AS x FROM t",
+      "SELECT CAST(NULL AS VARCHAR) IN (NULL) AS s, CAST(NULL AS BOOLEAN) IN (NULL) AS f, " +
+        "CAST(NULL AS DATE) IN (NULL) AS dt, CAST(NULL AS TIMESTAMP) NOT IN (NULL) AS ts, " +
+        "NULL IN (CAST(NULL AS INT)) AS i, CAST(NULL AS DOUBLE) IN (NULL, NULL) AS d FROM t",
+      "SELECT a FROM t WHERE COALESCE(CAST(NULL AS DATE) IN (NULL), TRUE)"
+    ).foreach { sql =>
+      PlanRoundTrip.check(sql, catalog) match {
+        case PlanRoundTrip.Same(text) => assertSameAnswer(sql, text, optimize = true)
+        case other => fail(s"$sql\n  did not round trip: $other")
+      }
+    }
+  }
+
   @Test def aPlanThePrinterCannotWriteSaysWhy(): Unit = {
     val built = LogicalBuilder.build("WITH c AS (SELECT a FROM t) SELECT x.a FROM c x JOIN c y ON x.a = y.a", catalog)
     val resolved = CteResolver.resolve(built, ExecutionOptions.Default)

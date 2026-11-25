@@ -196,7 +196,7 @@ object PlanSql {
         Compare)
     case IsNullExpr(c, negated) => Fragment(s"${operand(expr(c, scope))} IS ${if (negated) "NOT " else ""}NULL", Compare)
     case InListExpr(c, items, negated) =>
-      Fragment(s"${operand(expr(c, scope))} ${if (negated) "NOT " else ""}IN " +
+      Fragment(s"${operand(inListLeft(c, items, scope))} ${if (negated) "NOT " else ""}IN " +
         items.map(i => operand(expr(i, scope))).mkString("(", ", ", ")"), Compare)
     case LikeExpr(c, pattern, negated, syntax) =>
       val keyword = if (syntax.caseInsensitive) "ILIKE" else "LIKE"
@@ -207,6 +207,21 @@ object PlanSql {
       }
       Fragment(s"${operand(expr(c, scope))} ${if (negated) "NOT " else ""}$keyword ${operand(expr(pattern, scope))}$escape",
         Compare)
+  }
+
+  /** An IN list's left side. The binder folds each NULL of a list into a NULL
+    * of the list's type ([[Analyzer.foldedCast]]), which is written bare: the
+    * list's other operands give it that type again. A list of nothing but
+    * NULLs has no other operand to, so its left side is written as the cast
+    * to that type, `CAST(NULL AS FLOAT) IN (NULL)`, where `NULL IN (NULL)`
+    * bound as a list of no type (`plan_roundtrip_fuzz_campaign`, seed
+    * 20261124008634). */
+  private def inListLeft(c: Expr, items: Seq[Expr], scope: Scope): Fragment = c match {
+    case LitExpr(null, t) if t != DataType.NullType && items.forall {
+          case LitExpr(null, _) => true
+          case _ => false
+        } => Fragment(s"CAST(NULL AS ${typeName(t)})", Atomic)
+    case _ => expr(c, scope)
   }
 
   /** A CAST's operand: bare when it is a concatenation or binds tighter, in

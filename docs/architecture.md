@@ -3105,7 +3105,11 @@ output as DuckDB re-parses each statement it prints.
   TIMESTAMP as `DATE '...'` and `TIMESTAMP '...'`, a DECIMAL as its digits
   (one stands only beside a DECIMAL, where a number is the decimal of its
   digits, or past a BIGINT), and a negative number as the negation of its
-  magnitude.
+  magnitude. A NULL of a type (the binder's NULL in an IN list, or beside a
+  DECIMAL in arithmetic) is a bare `NULL`, which the operands beside it type
+  again, but the left side of an IN list of nothing but NULLs, which has no
+  such operand, is the cast to the list's type, `CAST(NULL AS FLOAT) IN
+  (NULL)`.
 - **Unprintable plans.** A scan of a view no catalog holds (a CTE's
   materialized rows: print a plan before `CteResolver.resolve` runs it, or use
   `CteResolver.planned`, which decides without running anything) and a string

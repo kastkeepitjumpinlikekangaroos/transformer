@@ -2712,6 +2712,14 @@ output, over every slt script and every query generator. Details are in
   Found by `plan_roundtrip_fuzz_campaign` on a frontend mutation, `SELECT s,
   COUNT() FROM t GROUP BY s ORDER BY COUNT(*), s` (`COUNT()` is now refused,
   below).
+- **An IN list of nothing but NULLs lost its type** (2026-11-24). The binder
+  folds each NULL of an IN list into a NULL of the list's type (decision 1
+  (a) of plans/testing/27), and the printer writes a NULL bare, which the
+  list's other operands type again; `CAST(NULL AS FLOAT) IN (CAST(NULL AS
+  FLOAT))` has no other operand, so it printed as `NULL IN (NULL)`, a list of
+  no type. The answer was the same, NULL. Its left side now prints as the
+  cast, `CAST(NULL AS FLOAT) IN (NULL)`. Found by the closing nightly's
+  `plan_roundtrip` campaign at seed 20261124008634; `PlanSqlTest` holds it.
 
 ## Defects the agreed corpus found (2026-11-02, all fixed)
 
