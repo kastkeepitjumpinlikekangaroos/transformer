@@ -70,6 +70,27 @@ class ParquetMutationFuzzTest {
     assertArrayEquals(ParquetMutants(a)._1, ParquetMutants(b)._1)
   }
 
+  /** A mutant's changed bytes are those where it differs from its source:
+    * a byte one edit sets and a later one puts back is no change. The
+    * closing nightly's `parquet_mutation` campaign (2026-11-24, seed
+    * 20261124873418) drew `Mutant(Drawn(19,true), PageStart(...,0,129),
+    * ExtremeInt(...,0))`: the first edit set the first byte of a page that
+    * carries a CRC, 0, to 129, and the second wrote four zeros over it, so
+    * the mutant was its source, which reads, where the property took that
+    * byte for changed and the read for a CRC the reader had not checked. */
+  @Test def aByteAnEditPutsBackIsNoChange(): Unit = {
+    val source = ParquetMutants.Drawn(19, checksums = true)
+    val original = ParquetMutants.bytesOf(source)
+    val (from, _, crc) = ParquetMutants.layoutOf(source).pages.head
+    assertTrue("the drawn file's pages carry CRCs", crc)
+    val m = Mutant(source, Vector(ParquetMutants.SetByte(from, (original(from) + 1) & 0xff),
+      ParquetMutants.SetByte(from, original(from) & 0xff)))
+    val (bytes, changed) = ParquetMutants(m)
+    assertArrayEquals(original, bytes)
+    assertEquals(Some(Set.empty[Int]), changed)
+    assertTrue("the mutant reads", ParquetMutation.check(m).rows.isDefined)
+  }
+
   /** The shrinker drops an edit at a time and keeps one. */
   @Test def shrinkerDropsEdits(): Unit = (0 until 50).foreach { s =>
     val m = ParquetMutants.generate(new Rng(s.toLong))

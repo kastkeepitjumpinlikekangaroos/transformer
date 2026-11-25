@@ -193,9 +193,12 @@ object ParquetMutants {
     out.toArray
   }
 
-  /** The mutant's bytes, and the bytes of the source each one changed, by
-    * their place in the source (none for a cut or a field that changed
-    * length, which moved what follows). */
+  /** The mutant's bytes, and the places where they differ from the
+    * source's (none for a cut or a field that changed length, which moved
+    * what follows). A byte one edit sets and a later one puts back is no
+    * change: counted as one, a mutant equal to its source, which read, was
+    * taken for a changed page whose CRC went unchecked (the closing
+    * nightly's `parquet_mutation` campaign, 2026-11-24). */
   def apply(m: Mutant): (Array[Byte], Option[Set[Int]]) = {
     val source = bytesOf(m.source)
     val layout = layoutOf(m.source)
@@ -203,18 +206,12 @@ object ParquetMutants {
     var footerLength = ByteBuffer.wrap(source, source.length - 8, 4).order(ByteOrder.LITTLE_ENDIAN).getInt
     var footerStart = layout.footerStart
     var aligned = true
-    val changed = mutable.Set.empty[Int]
     m.edits.foreach {
       case SetByte(at, value) =>
-        val i = (at % bytes.length).toInt
-        if (bytes(i) != value.toByte) changed += i
-        bytes(i) = value.toByte
+        bytes((at % bytes.length).toInt) = value.toByte
       case ExtremeInt(at, extreme) =>
         val i = (at % math.max(1, bytes.length - 3)).toInt
-        (0 until 4).foreach { k =>
-          if (bytes(i + k) != (extreme >>> (8 * k)).toByte) changed += i + k
-          bytes(i + k) = (extreme >>> (8 * k)).toByte
-        }
+        (0 until 4).foreach(k => bytes(i + k) = (extreme >>> (8 * k)).toByte)
       case ExtremeField(at, extreme) if aligned && layout.fields.nonEmpty =>
         val (i, length) = layout.fields((at % layout.fields.length).toInt)
         val v = zigzag(extreme)
@@ -222,15 +219,11 @@ object ParquetMutants {
         if (v.length != length) {
           aligned = false
           if (i >= footerStart) footerLength += v.length - length else footerStart += v.length - length
-        } else (0 until length).foreach(k => if (source(i + k) != v(k)) changed += i + k)
+        }
       case ExtremeField(_, _) => ()
       case PageStart(at, offset, value) if aligned && layout.pages.nonEmpty =>
         val (from, until, _) = layout.pages((at % layout.pages.length).toInt)
-        if (until > from) {
-          val i = from + offset % math.min(16, until - from)
-          if (bytes(i) != value.toByte) changed += i
-          bytes(i) = value.toByte
-        }
+        if (until > from) bytes(from + offset % math.min(16, until - from)) = value.toByte
       case PageStart(_, _, _) => ()
       case Cut(at, length) =>
         val room = bytes.length - 8 - length
@@ -247,7 +240,7 @@ object ParquetMutants {
       val n = bytes.length
       ByteBuffer.wrap(bytes, n - 8, 4).order(ByteOrder.LITTLE_ENDIAN).putInt(footerLength)
     }
-    (bytes, if (aligned) Some(changed.toSet) else None)
+    (bytes, if (aligned) Some(source.indices.iterator.filter(i => bytes(i) != source(i)).toSet) else None)
   }
 
   def shrink(m: Mutant): Iterator[Mutant] =
