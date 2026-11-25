@@ -45,7 +45,7 @@ class ForcedPlanFuzzTest {
       gen = generate,
       shrink = shrink,
       count = Props.seedCountOr(DefaultOrderSeeds)
-    ) { c => ForcedPlans.checkOrders(c.value, orders(c)); () }
+    ) { c => leavingNoSpillDirectory(ForcedPlans.checkOrders(c.value, orders(c))) }
 
   @Test def fuzzStrategies(): Unit =
     Props.forAll[Case](
@@ -53,7 +53,7 @@ class ForcedPlanFuzzTest {
       gen = generate,
       shrink = shrink,
       count = Props.seedCountOr(DefaultStrategySeeds)
-    ) { c => ForcedPlans.checkStrategies(c.value, strategies(c)); () }
+    ) { c => leavingNoSpillDirectory(ForcedPlans.checkStrategies(c.value, strategies(c))) }
 
   /** A CTE read more than once is computed as its plan is made
     * (`CteResolver`), so a failure on its data, here `-(c1)` over the smallest
@@ -64,6 +64,30 @@ class ForcedPlanFuzzTest {
   @Test def regressionAFailureOnItsDataAsThePlanIsMadeIsTheQuerysOwn(): Unit = {
     val c = generate(new Rng(20261110027679L))
     assertTrue("the strategies ran", ForcedPlans.checkStrategies(c.value, strategies(c)).nonEmpty)
+  }
+
+  /** A partition executed before one whose execution fails is closed, as
+    * `SqlEngine` closes it: here a UNION ALL whose arms each spill a window,
+    * which reads its input as its partition is executed, the second arm's
+    * input failing on its data. The run as written left the first arm's
+    * window open, and with it the spill directory the window had filled,
+    * one for each strategy with spill on (found by the closing nightly's
+    * `forced_plan` campaign, 2026-11-24, at seed 20261124024813, a
+    * generated case of this shape whose second arm's DECIMAL product
+    * overflowed). */
+  @Test def aPartitionExecutedBeforeOneThatFailsIsClosed(): Unit = {
+    val catalog = new Catalog
+    catalog.register("t", DataGen.Dataset(Schema(Vector(Field("k", DataType.IntType), Field("v", DataType.LongType))),
+      IndexedSeq(Array[Any](1, 1L), Array[Any](2, 2L), Array[Any](1, 3L))).singlePartition())
+    val sql = "SELECT k, SUM(v) OVER (PARTITION BY k) AS s FROM t UNION ALL " +
+      "SELECT k, SUM(v) OVER (PARTITION BY k) AS s FROM t WHERE v * 4611686018427387904 > 0"
+    val spill = ForcedPlans.Strategy(ForcedPlans.Spelling.Key, spill = true, swapped = false).options
+    leavingNoSpillDirectory {
+      ForcedPlans.answerAsWritten(catalog, sql, spill) match {
+        case Left(failure) => assertTrue(failure, failure.contains("overflow"))
+        case Right(answer) => fail(s"it answered ${answer.rows.size} rows where the second arm overflows")
+      }
+    }
   }
 
   /** Runs of three inner tables or more are written in other orders, of four
@@ -200,6 +224,23 @@ object ForcedPlanFuzzTest {
   def sizesOf(mc: MetaCase): String => Int = {
     val most = mc.env.relations.map(_.dataset.numRows).maxOption.getOrElse(0)
     name => mc.env.relations.find(_.name == name).map(_.dataset.numRows).getOrElse(most)
+  }
+
+  /** `check`, one case's, failed when the case leaves a spill directory,
+    * which it names: the classes' `@After` sees what a whole property left,
+    * long after the case that left it (the closing nightly's `forced_plan`
+    * campaign, 2026-11-24, named two window directories and no seed). A
+    * directory left is deleted as it is named, and so is one a failing case
+    * leaves, so each later case, and each case the failure shrinks to, is
+    * held to the directories it leaves itself. */
+  def leavingNoSpillDirectory(check: => Any): Unit = {
+    val left =
+      try { val _ = check; Spill.operatorDirsLeft }
+      catch { case t: Throwable => Spill.operatorDirsLeft.foreach(deleteRecursively); throw t }
+    if (left.nonEmpty) {
+      left.foreach(deleteRecursively)
+      throw new AssertionError(s"the case left spill directories: ${left.mkString(", ")}")
+    }
   }
 
   def binds(mc: MetaCase): Boolean =

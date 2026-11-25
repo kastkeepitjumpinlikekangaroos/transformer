@@ -752,10 +752,13 @@ specific traps.
   closes it, a pool task that drains an input does so inside
   `Closing.draining` or a `try ... finally Closing.close(it)`, and a breaker
   that fails releases its spill directory. A consumer of an `ExecutedQuery`
-  closes it in a `finally`. `--config=leaks` fails a target whose JVM leaves
-  anything open. A new handoff between threads (a queue, a latch, a
-  submission, a publish) gets a chaos point (`Chaos.at`, architecture §3i), so
-  `--config=chaos` perturbs it.
+  closes it in a `finally`. A test that runs a physical plan it made runs it
+  through `RelEngine.executed` (`fuzz/oracle`), as `SqlEngine` runs a query's:
+  the shared results published, then every partition executed, those
+  executed before one that fails closed. `--config=leaks` fails a target
+  whose JVM leaves anything open. A new handoff between threads (a queue, a
+  latch, a submission, a publish) gets a chaos point (`Chaos.at`, architecture
+  §3i), so `--config=chaos` perturbs it.
 
 - **A setting is read through `Settings`.** Everything the engine reads from
   outside the program, for the whole JVM, is an entry of `core/Settings.scala`:

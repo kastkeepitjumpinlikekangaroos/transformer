@@ -388,12 +388,8 @@ class PlanSqlTest {
       try {
         val q =
           if (optimize) RelEngine.execute(catalog, printed, ExecutionOptions.Default)
-          else {
-            val physical = PhysicalPlanner.plan(CteResolver.resolve(LogicalBuilder.build(printed, catalog),
-              ExecutionOptions.Default), ExecutionOptions.Default)
-            PhysicalPlanner.preMaterialize(physical)
-            new ExecutedQuery(physical.outputSchema, (0 until physical.numPartitions).map(physical.execute))
-          }
+          else RelEngine.executed(PhysicalPlanner.plan(CteResolver.resolve(LogicalBuilder.build(printed, catalog),
+            ExecutionOptions.Default), ExecutionOptions.Default))
         (q.schema, RelEngine.collectRows(q))
       } catch { case e: Exception => fail(s"$sql\n  printed:\n$printed\n  fails: $e"); throw e }
     RowOracle.multisetEquals(schema, expected, rows).foreach { diff =>

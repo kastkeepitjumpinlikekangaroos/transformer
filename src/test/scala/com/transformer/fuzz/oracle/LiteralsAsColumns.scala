@@ -103,9 +103,7 @@ object LiteralsAsColumns {
 
   /** `built` run under `opts` as `SqlEngine.execute` runs a query's plan. */
   def execute(built: BuiltQuery, opts: ExecutionOptions): ExecutedQuery = {
-    val physical = PhysicalPlanner.plan(LogicalOptimizer.optimize(CteResolver.resolve(built, opts)), opts)
-    PhysicalPlanner.preMaterialize(physical)
-    new ExecutedQuery(physical.outputSchema, (0 until physical.numPartitions).map(p => physical.execute(p)))
+    RelEngine.executed(PhysicalPlanner.plan(LogicalOptimizer.optimize(CteResolver.resolve(built, opts)), opts))
   }
 
   /** How many literals `built`'s plans hold where [[plan]] makes columns of

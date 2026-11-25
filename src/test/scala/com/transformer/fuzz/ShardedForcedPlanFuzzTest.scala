@@ -40,7 +40,7 @@ class ShardedForcedPlanFuzzTest {
       gen = generate,
       shrink = shrink,
       count = Props.seedCountOr(DefaultStrategySeeds)
-    ) { c => ForcedPlans.checkStrategies(c.value, strategies(c)); () }
+    ) { c => leavingNoSpillDirectory(ForcedPlans.checkStrategies(c.value, strategies(c))) }
 
   /** A join on a key runs per shard, and one with none pairs unsharded, on a
     * share of cases. Planning only. */

@@ -41,8 +41,7 @@ class JoinOrderTest {
       ExecutionOptions.Default)
     // Every shared result published first, as the engine does: a join's
     // partitions then never wait for its build side.
-    PhysicalPlanner.preMaterialize(physical)
-    val q = new ExecutedQuery(physical.outputSchema, (0 until physical.numPartitions).map(physical.execute))
+    val q = RelEngine.executed(physical)
     RowOracle.multisetEquals(q.schema, expected, RelEngine.collectRows(q)).foreach(d => fail(s"$sql: $d"))
   }
 
@@ -103,9 +102,7 @@ class JoinOrderTest {
     val reordered = LogicalOptimizer.joinOrder(plan)
     assertEquals(Seq("a", "c", "b"), order(reordered))
     def rows(p: LogicalPlan): Vector[Array[Any]] = {
-      val physical = PhysicalPlanner.plan(p, ExecutionOptions.Default)
-      PhysicalPlanner.preMaterialize(physical)
-      RelEngine.collectRows(new ExecutedQuery(physical.outputSchema, (0 until physical.numPartitions).map(physical.execute)))
+      RelEngine.collectRows(RelEngine.executed(PhysicalPlanner.plan(p, ExecutionOptions.Default)))
     }
     RowOracle.multisetEquals(plan.outputSchema, rows(plan), rows(reordered)).foreach(d => fail(d))
   }

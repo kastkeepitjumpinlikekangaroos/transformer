@@ -2,7 +2,7 @@ package com.transformer.slt
 
 import com.transformer.core._
 import com.transformer.fuzz.{DataGen, Rng}
-import com.transformer.fuzz.oracle.{Eet, LiteralsAsColumns, PlanRoundTrip, RowPath}
+import com.transformer.fuzz.oracle.{Eet, LiteralsAsColumns, PlanRoundTrip, RelEngine, RowPath}
 import com.transformer.read.parquet.ParquetReader
 import com.transformer.sql.exec.{CteResolver, NestedLoopGuardException, PhysicalPlanner, SqlEngine}
 import com.transformer.sql.parse.NestingLimitException
@@ -204,9 +204,7 @@ object Modes {
     * own threshold. */
   private def executeBuilt(sql: String, built: BuiltQuery, mode: Mode): ExecutedQuery = {
     val options = optionsFor(sql, mode)
-    val physical = PhysicalPlanner.plan(LogicalOptimizer.optimize(CteResolver.resolve(built, options)), options)
-    PhysicalPlanner.preMaterialize(physical)
-    new ExecutedQuery(physical.outputSchema, (0 until physical.numPartitions).map(p => physical.execute(p)))
+    RelEngine.executed(PhysicalPlanner.plan(LogicalOptimizer.optimize(CteResolver.resolve(built, options)), options))
   }
 
   /** `sql` rewritten ([[Eet.rewrite]]) under a seed its text fixes, and run.
@@ -298,9 +296,7 @@ object Modes {
         case Optimizer.WithoutProjectionPushdown => LogicalOptimizer.joinOrder(LogicalOptimizer.filterPushdown(resolved))
         case _ => resolved
       }
-      val physical = PhysicalPlanner.plan(optimized, options)
-      PhysicalPlanner.preMaterialize(physical)
-      new ExecutedQuery(physical.outputSchema, (0 until physical.numPartitions).map(p => physical.execute(p)))
+      RelEngine.executed(PhysicalPlanner.plan(optimized, options))
   }
 
   /** The views a mode's catalog holds for a database's tables, built once

@@ -189,10 +189,8 @@ object PlanRoundTripFuzzTest {
       val q =
         if (optimize) RelEngine.execute(catalog, sql, ExecutionOptions.Default)
         else {
-          val physical = PhysicalPlanner.plan(
-            CteResolver.resolve(LogicalBuilder.build(sql, catalog), ExecutionOptions.Default), ExecutionOptions.Default)
-          PhysicalPlanner.preMaterialize(physical)
-          new ExecutedQuery(physical.outputSchema, (0 until physical.numPartitions).map(physical.execute))
+          RelEngine.executed(PhysicalPlanner.plan(
+            CteResolver.resolve(LogicalBuilder.build(sql, catalog), ExecutionOptions.Default), ExecutionOptions.Default))
         }
       Right((q.schema, RelEngine.collectRows(q)))
     } catch { case e: Exception => Left(if (oracle.CleanRejection.isDataError(e)) DataFailure else e.getClass.getName) }

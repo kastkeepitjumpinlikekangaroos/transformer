@@ -3591,6 +3591,20 @@ it: the deletion is all there is to do, and it failed.
   `WindowExecSpillTest.aSpilledWindowThatFailsDeletesItsDirectoryAsTheFailureGoesBy`;
   `ClosingTest` holds a window over every row whose input fails or is
   stopped, which no test read before.
+- **A spilled window reads its input as its partition is executed**
+  (2026-11-24). A grace hash join and a shard of a join do nothing until
+  their first pull, but a window on the spill path routes its whole input
+  into its buckets in `execute(p)`, as a sort sorts its input into runs
+  there, and each emits from its spill files, so a partition executed and
+  never read holds the directory until it is closed. `SqlEngine` closes the
+  partitions it executed when a later one fails; the tests that run a plan
+  they made executed every partition and closed none, so a UNION ALL of two
+  spilled windows whose second arm overflowed left the first arm's directory,
+  two in the closing nightly's `forced_plan` campaign (one for each strategy
+  with spill on), which the class's check saw only once the property ended.
+  Those tests run their plans through `RelEngine.executed` now, which closes
+  them as `SqlEngine` does, and the forced-plan properties check after every
+  case; `ForcedPlanFuzzTest.aPartitionExecutedBeforeOneThatFailsIsClosed`.
 - **A file operation that failed said only its path.** The JDK's file system
   exceptions put the path in the message and the reason elsewhere, or
   nowhere: a read-only task directory failed its task with

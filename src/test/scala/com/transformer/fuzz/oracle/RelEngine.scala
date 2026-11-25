@@ -1,7 +1,7 @@
 package com.transformer.fuzz.oracle
 
-import com.transformer.core.{Catalog, ColumnarBatch, ExecutedQuery, ExecutionOptions, Schema}
-import com.transformer.sql.exec.SqlEngine
+import com.transformer.core.{Catalog, Closing, ColumnarBatch, ExecutedQuery, ExecutionOptions, Schema}
+import com.transformer.sql.exec.{PhysicalPlan, PhysicalPlanner, SqlEngine}
 
 import scala.collection.mutable
 import scala.util.control.NonFatal
@@ -32,6 +32,21 @@ object RelEngine {
   /** Run `sql` against `catalog` under `opts`. */
   def execute(catalog: Catalog, sql: String, opts: ExecutionOptions): ExecutedQuery =
     SqlEngine.execute(sql, catalog, opts)
+
+  /** `physical`, a plan a test made, run as `SqlEngine.execute` runs a
+    * query's: its shared results published, then every partition executed,
+    * one whose execution fails closing those executed before it, which
+    * nothing will read. Executed and left as they were, the first arm of a
+    * UNION ALL whose second arm failed held the spill directory its window
+    * had filled as its partition was executed (the closing nightly's
+    * `forced_plan` campaign, 2026-11-24). */
+  def executed(physical: PhysicalPlan): ExecutedQuery = {
+    PhysicalPlanner.preMaterialize(physical)
+    val parts = IndexedSeq.newBuilder[Iterator[ColumnarBatch]]
+    try (0 until physical.numPartitions).foreach(p => parts += physical.execute(p))
+    catch { case t: Throwable => parts.result().foreach(Closing.close); throw t }
+    new ExecutedQuery(physical.outputSchema, parts.result())
+  }
 
   /** Run `sql` and materialize every output row as an `Array[Any]` aligned to the
     * result schema (SQL NULL as `null`). */

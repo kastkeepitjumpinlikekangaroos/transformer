@@ -1,6 +1,6 @@
 package com.transformer.fuzz.oracle
 
-import com.transformer.core.{Catalog, DataType, ExecutedQuery, ExecutionOptions}
+import com.transformer.core.{Catalog, DataType, ExecutionOptions}
 import com.transformer.core.metrics.MetricsNode
 import com.transformer.fuzz.MetaQueryGen._
 import com.transformer.fuzz.{Rng, RowOracle, Shrinker}
@@ -362,9 +362,7 @@ object ForcedPlans {
     * stopped with. */
   def answerAsWritten(catalog: Catalog, sql: String, opts: ExecutionOptions): Either[String, RelEngine.Answer] =
     try {
-      val physical = PhysicalPlanner.plan(CteResolver.resolve(LogicalBuilder.build(sql, catalog), opts), opts)
-      PhysicalPlanner.preMaterialize(physical)
-      val q = new ExecutedQuery(physical.outputSchema, (0 until physical.numPartitions).map(physical.execute))
+      val q = RelEngine.executed(PhysicalPlanner.plan(CteResolver.resolve(LogicalBuilder.build(sql, catalog), opts), opts))
       Right(RelEngine.Answer(q.schema, RelEngine.collectRows(q)))
     } catch {
       case scala.util.control.NonFatal(e) if CleanRejection.isDataError(e) => Left(RelEngine.dataMessage(e))

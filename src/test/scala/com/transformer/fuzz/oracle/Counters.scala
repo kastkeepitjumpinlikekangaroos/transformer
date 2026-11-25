@@ -1,6 +1,6 @@
 package com.transformer.fuzz.oracle
 
-import com.transformer.core.{Catalog, Closing, ColumnarBatch, ExecutedQuery, ExecutionOptions}
+import com.transformer.core.{Catalog, ExecutionOptions}
 import com.transformer.core.metrics.OperatorMetrics
 import com.transformer.fuzz.{MetaQueryGen, QueryGen, Rng}
 import com.transformer.sql.exec._
@@ -76,11 +76,7 @@ object Counters {
     try {
       val resolved = CteResolver.resolve(built, measured)
       val (physical, root) = PhysicalPlanner.planWithMetrics(LogicalOptimizer.optimize(resolved), measured)
-      PhysicalPlanner.preMaterialize(physical)
-      val parts = IndexedSeq.newBuilder[Iterator[ColumnarBatch]]
-      try (0 until physical.numPartitions).foreach(p => parts += physical.execute(p))
-      catch { case t: Throwable => parts.result().foreach(Closing.close); throw t }
-      val q = new ExecutedQuery(physical.outputSchema, parts.result())
+      val q = RelEngine.executed(physical)
       val rows = RelEngine.collectRows(q)
       root.foreach { r =>
         val problems = check(walk(physical, r.snapshot()), rows.size.toLong, reach)
